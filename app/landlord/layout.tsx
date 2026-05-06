@@ -1,0 +1,28 @@
+import { redirect } from "next/navigation"
+import { DashboardSidebar } from "@/components/dashboard/sidebar"
+import { getCurrentUserFromCookies } from "@/lib/auth-server"
+
+export default async function LandlordLayout({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  const currentUser = await getCurrentUserFromCookies()
+
+  if (!currentUser || currentUser.role !== "LANDLORD") {
+    redirect("/login")
+  }
+
+  return (
+    <div className="min-h-screen bg-muted/30">
+      <DashboardSidebar
+        role="landlord"
+        userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}
+        userEmail={currentUser.email}
+      />
+      <main className="lg:pl-64">
+        <div className="p-4 sm:p-6 lg:p-8">{children}</div>
+      </main>
+    </div>
+  )
+}

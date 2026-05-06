@@ -1,0 +1,92 @@
+import type {
+  Request as PrismaRequest,
+  RequestComment,
+  User,
+  Premise,
+  Building,
+  RequestPriority,
+  RequestStatus,
+} from "@prisma/client"
+
+type RequestWithRelations = PrismaRequest & {
+  author?: Pick<User, "id" | "firstName" | "lastName" | "email" | "role"> | null
+  assignedTo?: Pick<User, "id" | "firstName" | "lastName" | "email" | "role"> | null
+  premise?: (Premise & {
+    building?: Pick<Building, "id" | "name" | "address"> | null
+  }) | null
+  comments?: (RequestComment & {
+    user?: Pick<User, "id" | "firstName" | "lastName" | "email" | "role"> | null
+  })[]
+}
+
+function toUiPriority(priority: RequestPriority) {
+  return priority.toLowerCase()
+}
+
+function toUiStatus(status: RequestStatus) {
+  return status.toLowerCase()
+}
+
+function getUserName(user?: Pick<User, "firstName" | "lastName"> | null) {
+  if (!user) return null
+  return `${user.firstName} ${user.lastName}`.trim()
+}
+
+export function serializeRequest(request: RequestWithRelations) {
+  return {
+    id: request.id,
+    subject: request.subject,
+    title: request.subject,
+    description: request.description,
+    type: request.type,
+    category: request.type,
+    priority: toUiPriority(request.priority),
+    status: toUiStatus(request.status),
+    createdAt: request.createdAt.toISOString(),
+    slaDeadline: request.slaDeadline.toISOString(),
+    authorId: request.authorId,
+    assignedToId: request.assignedToId,
+    authorName: getUserName(request.author),
+    assignedToName: getUserName(request.assignedTo),
+    premiseId: request.premiseId,
+    premise: request.premise
+      ? {
+          id: request.premise.id,
+          number: request.premise.number,
+          floor: request.premise.floor,
+          area: request.premise.area,
+          status: request.premise.status.toLowerCase(),
+          monthlyRent: request.premise.monthlyRent,
+          buildingId: request.premise.buildingId,
+          title: request.premise.building
+            ? `${request.premise.building.name}, помещение ${request.premise.number}`
+            : `Помещение ${request.premise.number}`,
+          address: request.premise.building?.address ?? "",
+          building: request.premise.building
+            ? {
+                id: request.premise.building.id,
+                name: request.premise.building.name,
+                address: request.premise.building.address,
+              }
+            : null,
+        }
+      : null,
+    comments:
+      request.comments?.map((comment) => ({
+        id: comment.id,
+        comment: comment.comment,
+        createdAt: comment.createdAt.toISOString(),
+        userId: comment.userId,
+        userName: getUserName(comment.user) ?? "User",
+        user: comment.user
+          ? {
+              id: comment.user.id,
+              firstName: comment.user.firstName,
+              lastName: comment.user.lastName,
+              email: comment.user.email,
+              role: comment.user.role,
+            }
+          : null,
+      })) ?? [],
+  }
+}

@@ -1,0 +1,98 @@
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
+import path from "node:path"
+import { randomUUID } from "node:crypto"
+
+const UPLOAD_DIR = path.join(process.cwd(), "uploads")
+const MAX_FILE_SIZE = 30 * 1024 * 1024
+
+const allowedMimeTypes = new Map<string, string>([
+  ["application/pdf", ".pdf"],
+  [
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".docx",
+  ],
+  ["image/jpeg", ".jpeg"],
+  ["image/png", ".png"],
+])
+
+const extensionContentTypes: Record<string, string> = {
+  ".pdf": "application/pdf",
+  ".docx":
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+}
+
+function sanitizeBaseName(fileName: string) {
+  return path
+    .basename(fileName, path.extname(fileName))
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+}
+
+export function getUploadsDirectory() {
+  return UPLOAD_DIR
+}
+
+export async function ensureUploadsDirectory() {
+  await mkdir(UPLOAD_DIR, { recursive: true })
+}
+
+export function validateUploadFile(file: File) {
+  if (file.size === 0) {
+    return "Файл пустой."
+  }
+
+  if (file.size > MAX_FILE_SIZE) {
+    return "Файл слишком большой. Максимальный размер - 30 МБ."
+  }
+
+  if (!allowedMimeTypes.has(file.type)) {
+    return "Неподдерживаемый тип файла. Разрешены: pdf, docx, jpeg, png."
+  }
+
+  return null
+}
+
+export async function saveUploadFile(file: File) {
+  await ensureUploadsDirectory()
+
+  const extension = allowedMimeTypes.get(file.type)
+
+  if (!extension) {
+    throw new Error("Неподдерживаемый тип файла.")
+  }
+
+  const baseName = sanitizeBaseName(file.name) || "document"
+  const filename = `${Date.now()}-${randomUUID()}-${baseName}${extension}`
+  const filePath = path.join(UPLOAD_DIR, filename)
+  const buffer = Buffer.from(await file.arrayBuffer())
+
+  await writeFile(filePath, buffer)
+
+  return {
+    filename,
+    filePath,
+    fileUrl: `/uploads/${filename}`,
+  }
+}
+
+export function resolveUploadPath(filename: string) {
+  const safeFilename = path.basename(filename)
+  return path.join(UPLOAD_DIR, safeFilename)
+}
+
+export async function readStoredFile(filename: string) {
+  const filePath = resolveUploadPath(filename)
+  const fileStats = await stat(filePath)
+  const buffer = await readFile(filePath)
+  const extension = path.extname(filePath).toLowerCase()
+
+  return {
+    filePath,
+    buffer,
+    size: fileStats.size,
+    contentType: extensionContentTypes[extension] || "application/octet-stream",
+  }
+}
