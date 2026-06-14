@@ -7,9 +7,6 @@ const nextConfig = {
     staticGenerationMaxConcurrency: 1,
     staticGenerationMinPagesPerWorker: 1,
   },
-  images: {
-    unoptimized: true,
-  },
   webpack: (config) => config,
   async rewrites() {
     return [

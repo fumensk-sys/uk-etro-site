@@ -31,10 +31,10 @@ import { DocumentSigningDialog } from "@/components/documents/document-signing-d
 import { DocumentVersionHistory } from "@/components/documents/document-version-history"
 
 const contractStatusConfig = {
-  active: { label: "Действует", color: "bg-emerald-100 text-emerald-700" },
-  pending: { label: "На подписании", color: "bg-amber-100 text-amber-700" },
-  expired: { label: "Истек", color: "bg-gray-100 text-gray-700" },
-  terminated: { label: "Расторгнут", color: "bg-red-100 text-red-700" },
+  active: { label: "Действует", color: "bg-success/10 text-success" },
+  pending: { label: "На подписании", color: "bg-warning/10 text-warning" },
+  expired: { label: "Истек", color: "bg-muted text-muted-foreground" },
+  terminated: { label: "Расторгнут", color: "bg-destructive/10 text-destructive" },
 }
 
 type ContractItem = {
@@ -362,7 +362,7 @@ export default function ContractsPage() {
                           <span>{contract.monthlyRent.toLocaleString("ru-RU")} ₽/мес</span>
                           <div className="flex items-center gap-2">
                             {pendingDocs > 0 && (
-                              <Badge variant="secondary" className="bg-amber-100 text-amber-700">
+                              <Badge variant="secondary" className="bg-warning/10 text-warning">
                                 <Pen className="mr-1 h-3 w-3" />
                                 {pendingDocs}
                               </Badge>

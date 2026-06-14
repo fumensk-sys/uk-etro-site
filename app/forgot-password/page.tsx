@@ -2,103 +2,125 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { Building2, ArrowLeft, Mail } from "lucide-react"
+import { ArrowLeft, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Logo } from "@/components/marketing/header"
+import { siteConfig } from "@/lib/site-config"
 
 export default function ForgotPasswordPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
+  const [error, setError] = useState("")
   const [email, setEmail] = useState("")
 
+  // Автоматической отправки писем пока нет: заявка уходит администратору,
+  // который восстанавливает доступ вручную. Пользователю говорим честно.
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-    setIsLoading(false)
-    setIsSubmitted(true)
+    setError("")
+
+    try {
+      const response = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: email,
+          email,
+          subject: "Восстановление доступа к кабинету",
+          message: `Пользователь ${email} запросил восстановление пароля.`,
+          source: "forgot-password",
+        }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        setError(data.error || "Не удалось отправить запрос. Попробуйте позже.")
+        return
+      }
+
+      setIsSubmitted(true)
+    } catch {
+      setError("Не удалось отправить запрос. Проверьте соединение.")
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-muted/30 px-4 py-8">
-      <Link href="/" className="mb-8 flex items-center gap-2">
-        <Building2 className="h-8 w-8" />
-        <span className="text-xl font-semibold">ETRO</span>
-      </Link>
+    <div className="flex min-h-screen flex-col items-center justify-center px-4 py-10">
+      <div className="mb-8">
+        <Logo />
+      </div>
 
-      <Card className="w-full max-w-md">
+      <div className="w-full max-w-md rounded-3xl bg-card p-8 ring-1 ring-border sm:p-10">
         {isSubmitted ? (
-          <>
-            <CardHeader className="text-center">
-              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
-                <Mail className="h-8 w-8 text-primary" />
-              </div>
-              <CardTitle className="text-2xl">Проверьте почту</CardTitle>
-              <CardDescription>
-                Мы отправили инструкции по восстановлению пароля на {email}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-sm text-muted-foreground text-center">
-                Если письмо не пришло, проверьте папку &quot;Спам&quot; или попробуйте отправить запрос ещё раз.
-              </p>
-              <div className="flex gap-3">
-                <Button
-                  variant="outline"
-                  className="flex-1"
-                  onClick={() => setIsSubmitted(false)}
-                >
-                  Отправить повторно
-                </Button>
-                <Button className="flex-1" asChild>
-                  <Link href="/login">Вернуться к входу</Link>
-                </Button>
-              </div>
-            </CardContent>
-          </>
+          <div className="text-center">
+            <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-accent">
+              <CheckCircle2 className="h-8 w-8 text-accent-foreground" />
+            </span>
+            <h1 className="mt-5 font-display text-3xl">Запрос принят</h1>
+            <p className="mt-3 text-muted-foreground">
+              Администратор восстановит доступ и свяжется с вами по адресу{" "}
+              <span className="font-medium text-foreground">{email}</span> в рабочее время.
+            </p>
+            <p className="mt-4 text-sm text-muted-foreground">
+              Срочно? Позвоните нам:{" "}
+              <a href={siteConfig.phoneHref} className="font-medium text-primary">
+                {siteConfig.phone}
+              </a>
+            </p>
+            <Button className="mt-8 w-full" asChild>
+              <Link href="/login">Вернуться к входу</Link>
+            </Button>
+          </div>
         ) : (
           <>
-            <CardHeader className="text-center">
-              <CardTitle className="text-2xl">Восстановление пароля</CardTitle>
-              <CardDescription>
-                Введите email, указанный при регистрации
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="ivan@company.ru"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
+            <h1 className="font-display text-3xl">Восстановление доступа</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Укажите email, с которым вы регистрировались, — администратор восстановит доступ
+              и свяжется с вами.
+            </p>
 
-                <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? "Отправка..." : "Отправить инструкции"}
-                </Button>
-              </form>
-
-              <div className="mt-6 text-center">
-                <Link
-                  href="/login"
-                  className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
-                >
-                  <ArrowLeft className="mr-2 h-4 w-4" />
-                  Вернуться к входу
-                </Link>
+            <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+              <div className="space-y-2">
+                <Label htmlFor="email">Email</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  placeholder="ivan@company.ru"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
               </div>
-            </CardContent>
+
+              {error && (
+                <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+                  {error}
+                </div>
+              )}
+
+              <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
+                {isLoading ? "Отправка…" : "Отправить запрос"}
+              </Button>
+            </form>
+
+            <div className="mt-6 text-center">
+              <Link
+                href="/login"
+                className="inline-flex items-center text-sm text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Вернуться к входу
+              </Link>
+            </div>
           </>
         )}
-      </Card>
+      </div>
     </div>
   )
 }

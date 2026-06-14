@@ -111,8 +111,8 @@ export default function LandlordPropertiesPage() {
                     <Badge
                       className={
                         building.occupancy === 100
-                          ? "bg-green-500/10 text-green-600"
-                          : "bg-yellow-500/10 text-yellow-600"
+                          ? "bg-success/10 text-success"
+                          : "bg-warning/10 text-warning"
                       }
                     >
                       {building.occupancy}%
@@ -186,7 +186,7 @@ export default function LandlordPropertiesPage() {
                             </div>
                             <Badge
                               variant={premise.status === "occupied" ? "default" : "outline"}
-                              className={premise.status === "occupied" ? "bg-green-500/10 text-green-600" : ""}
+                              className={premise.status === "occupied" ? "bg-success/10 text-success" : ""}
                             >
                               {premise.status === "free" && "Свободно"}
                               {premise.status === "occupied" && "Занято"}

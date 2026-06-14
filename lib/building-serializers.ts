@@ -7,29 +7,19 @@ type BuildingWithRelations = Building & {
 
 const buildingImageSets = [
   [
-    "/properties/property-1/1.png",
-    "/properties/property-1/2.png",
-    "/properties/property-1/3.png",
+    "/properties/real/hq-1.webp",
+    "/properties/real/hq-2.webp",
+    "/properties/property-1/1.webp",
   ],
   [
-    "/properties/property-2/1.png",
-    "/properties/property-2/2.png",
-    "/properties/property-2/3.png",
+    "/properties/real/k41-1.webp",
+    "/properties/property-1/1.webp",
+    "/properties/property-1/3.webp",
   ],
   [
-    "/properties/property-3/1.png",
-    "/properties/property-3/2.png",
-    "/properties/property-3/3.png",
-  ],
-  [
-    "/properties/property-4/1.png",
-    "/properties/property-4/2.png",
-    "/properties/property-4/3.png",
-  ],
-  [
-    "/properties/property-5/1.png",
-    "/properties/property-5/2.png",
-    "/properties/property-5/3.png",
+    "/properties/real/saturn-1.webp",
+    "/properties/real/saturn-2.webp",
+    "/properties/property-1/1.webp",
   ],
 ]
 
@@ -43,10 +33,13 @@ export function serializePremise(premise: Premise) {
     id: premise.id,
     buildingId: premise.buildingId,
     number: premise.number,
+    title: premise.title,
     floor: premise.floor,
     area: premise.area,
     status: premise.status.toLowerCase(),
     monthlyRent: premise.monthlyRent,
+    description: premise.description,
+    isArchived: premise.isArchived,
   }
 }
 

@@ -1,4 +1,5 @@
 import { Suspense } from "react"
+import { notFound } from "next/navigation"
 import { OverviewExportClient } from "./overview-export-client"
 
 interface OverviewExportPageProps {
@@ -11,6 +12,12 @@ function firstValue(value: string | string[] | undefined) {
 }
 
 export default async function OverviewExportPage({ searchParams }: OverviewExportPageProps) {
+  // Служебная страница для экспорта скриншотов: автологинится под demo-учётками,
+  // поэтому в продакшен-сборке намеренно отдаёт 404.
+  if (process.env.NODE_ENV === "production") {
+    notFound()
+  }
+
   const params = (await searchParams) ?? {}
   const role = firstValue(params.role) ?? "tenant"
   const nextPath = firstValue(params.next) ?? "/dashboard"

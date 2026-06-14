@@ -1,6 +1,7 @@
 import type {
   Request as PrismaRequest,
   RequestComment,
+  RequestAttachment,
   User,
   Premise,
   Building,
@@ -17,6 +18,7 @@ type RequestWithRelations = PrismaRequest & {
   comments?: (RequestComment & {
     user?: Pick<User, "id" | "firstName" | "lastName" | "email" | "role"> | null
   })[]
+  attachments?: RequestAttachment[]
 }
 
 function toUiPriority(priority: RequestPriority) {
@@ -71,6 +73,13 @@ export function serializeRequest(request: RequestWithRelations) {
             : null,
         }
       : null,
+    attachments:
+      request.attachments?.map((attachment) => ({
+        id: attachment.id,
+        fileUrl: attachment.fileUrl,
+        fileName: attachment.fileName,
+        createdAt: attachment.createdAt.toISOString(),
+      })) ?? [],
     comments:
       request.comments?.map((comment) => ({
         id: comment.id,

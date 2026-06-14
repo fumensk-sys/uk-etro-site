@@ -37,7 +37,9 @@ export function OverviewExportClient({ role, nextPath }: OverviewExportClientPro
         return
       }
 
-      window.location.replace(nextPath)
+      // Разрешаем только внутренние пути, чтобы исключить open redirect
+      const isInternalPath = nextPath.startsWith("/") && !nextPath.startsWith("//")
+      window.location.replace(isInternalPath ? nextPath : "/dashboard")
     }
 
     void signIn()

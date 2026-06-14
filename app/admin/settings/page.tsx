@@ -9,13 +9,14 @@ import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Building2, Mail, Bell, Shield } from "lucide-react"
 import { ProfileSettingsCard } from "@/components/settings/profile-settings-card"
+import { siteConfig } from "@/lib/site-config"
 
 export default function AdminSettingsPage() {
   return (
     <div className="p-8">
       <div className="mb-8">
-        <h1 className="text-2xl font-semibold text-gray-900">Настройки системы</h1>
-        <p className="mt-1 text-gray-500">Конфигурация платформы управления</p>
+        <h1 className="font-display text-3xl text-foreground">Настройки системы</h1>
+        <p className="mt-1 text-muted-foreground">Конфигурация платформы управления</p>
       </div>
 
       <div className="mb-6">
@@ -61,15 +62,15 @@ export default function AdminSettingsPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="inn">ИНН</Label>
-                  <Input id="inn" defaultValue="7712345678" />
+                  <Input id="inn" defaultValue={siteConfig.requisites.inn} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="address">Юридический адрес</Label>
-                  <Input id="address" defaultValue="г. Москва, ул. Примерная, д. 1" />
+                  <Input id="address" defaultValue={siteConfig.addressFull} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="phone">Телефон</Label>
-                  <Input id="phone" defaultValue="+7 (495) 123-45-67" />
+                  <Input id="phone" defaultValue={siteConfig.phone} />
                 </div>
               </div>
               <div className="space-y-2">
@@ -77,7 +78,7 @@ export default function AdminSettingsPage() {
                 <Textarea
                   id="description"
                   rows={4}
-                  defaultValue="Управляющая компания ETRO - профессиональное управление коммерческой недвижимостью в Москве."
+                  defaultValue="Управляющая компания ETRO — профессиональное управление коммерческой недвижимостью в Новосибирске."
                 />
               </div>
               <Button>Сохранить изменения</Button>
@@ -96,8 +97,8 @@ export default function AdminSettingsPage() {
             <CardContent className="space-y-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium text-gray-900">Новые заявки</p>
-                  <p className="text-sm text-gray-500">
+                  <p className="font-medium text-foreground">Новые заявки</p>
+                  <p className="text-sm text-muted-foreground">
                     Уведомления о новых заявках от арендаторов
                   </p>
                 </div>
@@ -105,8 +106,8 @@ export default function AdminSettingsPage() {
               </div>
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium text-gray-900">Истечение договоров</p>
-                  <p className="text-sm text-gray-500">
+                  <p className="font-medium text-foreground">Истечение договоров</p>
+                  <p className="text-sm text-muted-foreground">
                     Напоминания об истекающих договорах
                   </p>
                 </div>
@@ -114,8 +115,8 @@ export default function AdminSettingsPage() {
               </div>
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium text-gray-900">Просроченные платежи</p>
-                  <p className="text-sm text-gray-500">
+                  <p className="font-medium text-foreground">Просроченные платежи</p>
+                  <p className="text-sm text-muted-foreground">
                     Уведомления о задержке платежей
                   </p>
                 </div>
@@ -123,8 +124,8 @@ export default function AdminSettingsPage() {
               </div>
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium text-gray-900">Системные события</p>
-                  <p className="text-sm text-gray-500">
+                  <p className="font-medium text-foreground">Системные события</p>
+                  <p className="text-sm text-muted-foreground">
                     Технические уведомления системы
                   </p>
                 </div>
@@ -185,8 +186,8 @@ export default function AdminSettingsPage() {
             <CardContent className="space-y-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium text-gray-900">Двухфакторная аутентификация</p>
-                  <p className="text-sm text-gray-500">
+                  <p className="font-medium text-foreground">Двухфакторная аутентификация</p>
+                  <p className="text-sm text-muted-foreground">
                     Требовать 2FA для всех администраторов
                   </p>
                 </div>
@@ -194,8 +195,8 @@ export default function AdminSettingsPage() {
               </div>
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium text-gray-900">Ограничение IP</p>
-                  <p className="text-sm text-gray-500">
+                  <p className="font-medium text-foreground">Ограничение IP</p>
+                  <p className="text-sm text-muted-foreground">
                     Разрешить доступ только с определённых IP
                   </p>
                 </div>
@@ -203,8 +204,8 @@ export default function AdminSettingsPage() {
               </div>
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium text-gray-900">Журнал действий</p>
-                  <p className="text-sm text-gray-500">
+                  <p className="font-medium text-foreground">Журнал действий</p>
+                  <p className="text-sm text-muted-foreground">
                     Логирование всех действий пользователей
                   </p>
                 </div>

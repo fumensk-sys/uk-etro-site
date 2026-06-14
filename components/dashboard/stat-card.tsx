@@ -15,8 +15,8 @@ interface StatCardProps {
 
 const variantStyles = {
   default: 'bg-primary/10 text-primary',
-  warning: 'bg-yellow-500/10 text-yellow-600 dark:text-yellow-500',
-  success: 'bg-green-500/10 text-green-600 dark:text-green-500',
+  warning: 'bg-warning/10 text-warning',
+  success: 'bg-success/10 text-success',
   destructive: 'bg-destructive/10 text-destructive',
 }
 
@@ -34,16 +34,16 @@ export function StatCard({
         <div className="flex items-start justify-between">
           <div>
             <p className="text-sm font-medium text-muted-foreground">{title}</p>
-            <p className="mt-2 text-3xl font-bold">{value}</p>
+            <p className="mt-2 font-display text-3xl">{value}</p>
             {description && (
               <p className="mt-1 text-sm text-muted-foreground">{description}</p>
             )}
             {trend && (
               <p className={cn(
                 'mt-2 text-sm font-medium',
-                trend.isPositive ? 'text-green-600' : 'text-red-600'
+                trend.isPositive ? 'text-success' : 'text-destructive'
               )}>
-                {trend.isPositive ? '+' : ''}{trend.value}% vs прошлый месяц
+                {trend.isPositive ? '+' : ''}{trend.value}% к прошлому месяцу
               </p>
             )}
           </div>

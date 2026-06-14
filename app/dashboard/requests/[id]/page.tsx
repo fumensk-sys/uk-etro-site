@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
+import { getRequestCategoryLabel } from '@/lib/labels'
 
 type RequestCommentItem = {
   id: string
@@ -35,20 +36,21 @@ type RequestDetail = {
     address: string
   } | null
   comments: RequestCommentItem[]
+  attachments: { id: string; fileUrl: string; fileName: string }[]
 }
 
 const statusConfig = {
-  new: { label: 'Новая', color: 'bg-blue-500/10 text-blue-600 border-blue-500/20' },
-  in_progress: { label: 'В работе', color: 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20' },
-  done: { label: 'Выполнена', color: 'bg-green-500/10 text-green-600 border-green-500/20' },
-  clarification: { label: 'Уточнение', color: 'bg-orange-500/10 text-orange-600 border-orange-500/20' },
-  rejected: { label: 'Отклонена', color: 'bg-red-500/10 text-red-600 border-red-500/20' },
+  new: { label: 'Новая', color: 'bg-info/10 text-info border-info/20' },
+  in_progress: { label: 'В работе', color: 'bg-warning/10 text-warning border-warning/20' },
+  done: { label: 'Выполнена', color: 'bg-success/10 text-success border-success/20' },
+  clarification: { label: 'Уточнение', color: 'bg-brass/10 text-brass border-brass/20' },
+  rejected: { label: 'Отклонена', color: 'bg-destructive/10 text-destructive border-destructive/20' },
 }
 
 const priorityConfig = {
-  high: { label: 'Высокий', color: 'bg-red-500/10 text-red-600' },
-  medium: { label: 'Средний', color: 'bg-yellow-500/10 text-yellow-600' },
-  low: { label: 'Низкий', color: 'bg-gray-500/10 text-gray-600' },
+  high: { label: 'Высокий', color: 'bg-destructive/10 text-destructive' },
+  medium: { label: 'Средний', color: 'bg-info/10 text-info' },
+  low: { label: 'Низкий', color: 'bg-muted text-muted-foreground' },
 }
 
 export default function RequestDetailPage() {
@@ -166,7 +168,7 @@ export default function RequestDetailPage() {
                 <div>
                   <CardTitle className="text-xl">{request.subject}</CardTitle>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {request.premise?.title} • {request.category}
+                    {request.premise?.title} • {getRequestCategoryLabel(request.category)}
                   </p>
                 </div>
                 <Badge className={`${statusConfig[request.status].color} border`}>
@@ -175,7 +177,38 @@ export default function RequestDetailPage() {
               </div>
             </CardHeader>
             <CardContent>
-              <p className="text-muted-foreground leading-relaxed">{request.description}</p>
+              <p className="whitespace-pre-line text-muted-foreground leading-relaxed">
+                {request.description}
+              </p>
+
+              {request.attachments.length > 0 && (
+                <div className="mt-6">
+                  <p className="mb-3 flex items-center gap-2 text-sm font-medium">
+                    <Paperclip className="h-4 w-4 text-muted-foreground" />
+                    Фотографии ({request.attachments.length})
+                  </p>
+                  <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+                    {request.attachments.map((attachment) => (
+                      <a
+                        key={attachment.id}
+                        href={attachment.fileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="group relative block aspect-square overflow-hidden rounded-xl border bg-muted"
+                        title={attachment.fileName}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={attachment.fileUrl}
+                          alt={attachment.fileName}
+                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                          loading="lazy"
+                        />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 

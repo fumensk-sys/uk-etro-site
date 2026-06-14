@@ -40,17 +40,17 @@ type RequestItem = {
 }
 
 const statusConfig = {
-  new: { label: 'Новая', color: 'bg-blue-500/10 text-blue-600' },
-  in_progress: { label: 'В работе', color: 'bg-yellow-500/10 text-yellow-600' },
-  done: { label: 'Выполнена', color: 'bg-green-500/10 text-green-600' },
-  clarification: { label: 'Уточнение', color: 'bg-orange-500/10 text-orange-600' },
-  rejected: { label: 'Отклонена', color: 'bg-red-500/10 text-red-600' },
+  new: { label: 'Новая', color: 'bg-info/10 text-info' },
+  in_progress: { label: 'В работе', color: 'bg-warning/10 text-warning' },
+  done: { label: 'Выполнена', color: 'bg-success/10 text-success' },
+  clarification: { label: 'Уточнение', color: 'bg-brass/10 text-brass' },
+  rejected: { label: 'Отклонена', color: 'bg-destructive/10 text-destructive' },
 }
 
 const priorityConfig = {
-  high: { label: 'Высокий', color: 'bg-red-500/10 text-red-600' },
-  medium: { label: 'Средний', color: 'bg-yellow-500/10 text-yellow-600' },
-  low: { label: 'Низкий', color: 'bg-gray-500/10 text-gray-600' },
+  high: { label: 'Высокий', color: 'bg-destructive/10 text-destructive' },
+  medium: { label: 'Средний', color: 'bg-info/10 text-info' },
+  low: { label: 'Низкий', color: 'bg-muted text-muted-foreground' },
 }
 
 export default function RequestsPage() {

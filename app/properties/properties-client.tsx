@@ -1,0 +1,347 @@
+"use client"
+
+import { useEffect, useMemo, useState } from "react"
+import { useSearchParams } from "next/navigation"
+import { Search, SlidersHorizontal, LayoutGrid, List, ChevronLeft, ChevronRight } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet"
+import { Badge } from "@/components/ui/badge"
+import { Header } from "@/components/marketing/header"
+import { Footer } from "@/components/marketing/footer"
+import { PropertyCard } from "@/components/marketing/property-card"
+import { FilterPanel, type FilterBounds } from "@/components/marketing/filter-panel"
+import { pluralRu } from "@/lib/plural"
+import type { Property } from "@/lib/types"
+
+type ViewMode = "grid" | "list"
+
+const PAGE_SIZE = 9
+
+interface PropertiesClientProps {
+  properties: Property[]
+}
+
+export function PropertiesClient({ properties }: PropertiesClientProps) {
+  const searchParams = useSearchParams()
+
+  // Границы фильтров выводятся из каталога, чтобы ни один объект не выпадал из выдачи
+  const bounds: FilterBounds = useMemo(() => {
+    const maxArea = Math.max(100, ...properties.map((p) => p.area))
+    const maxPrice = Math.max(10000, ...properties.map((p) => p.price))
+    return {
+      maxArea: Math.ceil(maxArea / 50) * 50,
+      maxPrice: Math.ceil(maxPrice / 10000) * 10000,
+      floors: [...new Set(properties.map((p) => p.floor))].sort((a, b) => a - b),
+    }
+  }, [properties])
+
+  const initialArea = useMemo(() => {
+    const raw = searchParams.get("area")
+    if (!raw) return null
+    const [min, max] = raw.split("-").map((part) => Number.parseInt(part, 10))
+    if (Number.isNaN(min)) return null
+    return [min, Number.isNaN(max) || max === 0 ? bounds.maxArea : Math.min(max, bounds.maxArea)]
+  }, [searchParams, bounds.maxArea])
+
+  const initialPriceMax = Number.parseInt(searchParams.get("priceMax") ?? "", 10)
+
+  const [search, setSearch] = useState(searchParams.get("q") ?? "")
+  const [status, setStatus] = useState<string>(searchParams.get("status") ?? "all")
+  const [floor, setFloor] = useState<string>(searchParams.get("floor") ?? "all")
+  const [areaRange, setAreaRange] = useState<number[]>(initialArea ?? [0, bounds.maxArea])
+  const [priceRange, setPriceRange] = useState<number[]>([
+    0,
+    Number.isNaN(initialPriceMax) ? bounds.maxPrice : Math.min(initialPriceMax, bounds.maxPrice),
+  ])
+  const [viewMode, setViewMode] = useState<ViewMode>("grid")
+  const [sortBy, setSortBy] = useState("price-asc")
+  const [page, setPage] = useState(1)
+
+  const filteredProperties = useMemo(() => {
+    const searchTerm = search.toLowerCase()
+    const result = properties.filter((property) => {
+      const matchesSearch =
+        property.title.toLowerCase().includes(searchTerm) ||
+        property.address.toLowerCase().includes(searchTerm)
+      const matchesStatus = status === "all" || property.status === status
+      const matchesFloor = floor === "all" || property.floor === Number.parseInt(floor, 10)
+      const matchesArea = property.area >= areaRange[0] && property.area <= areaRange[1]
+      const matchesPrice = property.price >= priceRange[0] && property.price <= priceRange[1]
+
+      return matchesSearch && matchesStatus && matchesFloor && matchesArea && matchesPrice
+    })
+
+    switch (sortBy) {
+      case "price-asc":
+        result.sort((a, b) => a.price - b.price)
+        break
+      case "price-desc":
+        result.sort((a, b) => b.price - a.price)
+        break
+      case "area-asc":
+        result.sort((a, b) => a.area - b.area)
+        break
+      case "area-desc":
+        result.sort((a, b) => b.area - a.area)
+        break
+    }
+
+    return result
+  }, [properties, search, status, floor, areaRange, priceRange, sortBy])
+
+  // При изменении фильтров возвращаемся на первую страницу
+  useEffect(() => {
+    setPage(1)
+  }, [search, status, floor, areaRange, priceRange, sortBy])
+
+  const count = filteredProperties.length
+  const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const pageItems = filteredProperties.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  )
+
+  const activeFiltersCount = [
+    status !== "all",
+    floor !== "all",
+    areaRange[0] > 0 || areaRange[1] < bounds.maxArea,
+    priceRange[0] > 0 || priceRange[1] < bounds.maxPrice,
+  ].filter(Boolean).length
+
+  const resetFilters = () => {
+    setStatus("all")
+    setFloor("all")
+    setAreaRange([0, bounds.maxArea])
+    setPriceRange([0, bounds.maxPrice])
+    setSearch("")
+  }
+
+  const goToPage = (next: number) => {
+    setPage(Math.min(Math.max(1, next), totalPages))
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" })
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Header />
+
+      <main className="flex-1">
+        <div className="relative overflow-hidden border-b border-border/70 bg-background-secondary">
+          <div className="aurora opacity-70" aria-hidden="true" />
+          <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+            <p className="eyebrow-rule">Каталог · {properties.length} {pluralRu(properties.length, ["помещение", "помещения", "помещений"])}</p>
+            <h1 className="mt-4 font-display text-4xl tracking-tight sm:text-5xl">
+              Помещения в аренду
+            </h1>
+            <p className="mt-4 max-w-xl text-lg text-muted-foreground">
+              Офисы, склады и торговые площади на Планетной, 30 под управлением УК «ЭТРО».
+            </p>
+          </div>
+        </div>
+
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+          <div className="lg:grid lg:grid-cols-4 lg:gap-8">
+            <aside className="hidden lg:block">
+              <div className="sticky top-24 rounded-3xl bg-card p-6 ring-1 ring-border">
+                <FilterPanel
+                  status={status}
+                  onStatusChange={setStatus}
+                  floor={floor}
+                  onFloorChange={setFloor}
+                  areaRange={areaRange}
+                  onAreaChange={setAreaRange}
+                  priceRange={priceRange}
+                  onPriceChange={setPriceRange}
+                  bounds={bounds}
+                  activeFiltersCount={activeFiltersCount}
+                  onReset={resetFilters}
+                />
+              </div>
+            </aside>
+
+            <div className="lg:col-span-3">
+              <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-1 items-center gap-3">
+                  <div className="relative max-w-md flex-1">
+                    <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      placeholder="Название или адрес…"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      className="pl-10"
+                    />
+                  </div>
+
+                  <Sheet>
+                    <SheetTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="relative lg:hidden"
+                        aria-label="Открыть фильтры"
+                      >
+                        <SlidersHorizontal className="h-4 w-4" />
+                        {activeFiltersCount > 0 && (
+                          <Badge className="absolute -right-2 -top-2 h-5 w-5 rounded-full p-0 text-xs">
+                            {activeFiltersCount}
+                          </Badge>
+                        )}
+                      </Button>
+                    </SheetTrigger>
+                    <SheetContent side="left" className="overflow-y-auto">
+                      <SheetHeader>
+                        <SheetTitle className="sr-only">Фильтры</SheetTitle>
+                      </SheetHeader>
+                      <div className="px-4 pb-6">
+                        <FilterPanel
+                          status={status}
+                          onStatusChange={setStatus}
+                          floor={floor}
+                          onFloorChange={setFloor}
+                          areaRange={areaRange}
+                          onAreaChange={setAreaRange}
+                          priceRange={priceRange}
+                          onPriceChange={setPriceRange}
+                          bounds={bounds}
+                          activeFiltersCount={activeFiltersCount}
+                          onReset={resetFilters}
+                        />
+                      </div>
+                    </SheetContent>
+                  </Sheet>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <Select value={sortBy} onValueChange={setSortBy}>
+                    <SelectTrigger className="w-[180px]">
+                      <SelectValue placeholder="Сортировка" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="price-asc">Сначала дешевле</SelectItem>
+                      <SelectItem value="price-desc">Сначала дороже</SelectItem>
+                      <SelectItem value="area-asc">По площади (возр.)</SelectItem>
+                      <SelectItem value="area-desc">По площади (убыв.)</SelectItem>
+                    </SelectContent>
+                  </Select>
+
+                  <div className="hidden items-center rounded-full border border-border p-1 sm:flex">
+                    <Button
+                      variant={viewMode === "grid" ? "secondary" : "ghost"}
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={() => setViewMode("grid")}
+                      aria-label="Показать сеткой"
+                      aria-pressed={viewMode === "grid"}
+                    >
+                      <LayoutGrid className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant={viewMode === "list" ? "secondary" : "ghost"}
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={() => setViewMode("list")}
+                      aria-label="Показать списком"
+                      aria-pressed={viewMode === "list"}
+                    >
+                      <List className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <p className="mb-5 text-sm text-muted-foreground" aria-live="polite">
+                Найдено {count} {pluralRu(count, ["помещение", "помещения", "помещений"])}
+              </p>
+
+              {count > 0 ? (
+                <>
+                  <div
+                    className={
+                      viewMode === "grid"
+                        ? "grid gap-6 sm:grid-cols-2 xl:grid-cols-3"
+                        : "space-y-5"
+                    }
+                  >
+                    {pageItems.map((property) => (
+                      <PropertyCard key={property.id} property={property} variant={viewMode} />
+                    ))}
+                  </div>
+
+                  {totalPages > 1 && (
+                    <nav
+                      className="mt-10 flex items-center justify-center gap-2"
+                      aria-label="Страницы каталога"
+                    >
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => goToPage(currentPage - 1)}
+                        disabled={currentPage === 1}
+                        aria-label="Предыдущая страница"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </Button>
+                      {Array.from({ length: totalPages }, (_, index) => index + 1).map((number) => (
+                        <Button
+                          key={number}
+                          variant={number === currentPage ? "default" : "ghost"}
+                          size="icon"
+                          onClick={() => goToPage(number)}
+                          aria-label={`Страница ${number}`}
+                          aria-current={number === currentPage ? "page" : undefined}
+                        >
+                          {number}
+                        </Button>
+                      ))}
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => goToPage(currentPage + 1)}
+                        disabled={currentPage === totalPages}
+                        aria-label="Следующая страница"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                    </nav>
+                  )}
+                </>
+              ) : (
+                <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-border py-20 text-center">
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-accent">
+                    <Search className="h-6 w-6 text-accent-foreground" />
+                  </span>
+                  <h3 className="mt-5 font-display text-2xl">Ничего не найдено</h3>
+                  <p className="mt-2 max-w-sm text-sm text-muted-foreground">
+                    Попробуйте изменить параметры поиска или сбросить фильтры
+                  </p>
+                  <Button variant="outline" className="mt-6" onClick={resetFilters}>
+                    Сбросить фильтры
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <Footer />
+    </div>
+  )
+}

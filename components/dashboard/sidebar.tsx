@@ -3,7 +3,6 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
-  Building2,
   LayoutDashboard,
   FileText,
   MessageSquare,
@@ -15,6 +14,7 @@ import {
   Users,
   BarChart3,
   Kanban,
+  ClipboardList,
   Menu,
   X,
 } from "lucide-react"
@@ -42,8 +42,8 @@ interface NavItem {
 const tenantNav: NavItem[] = [
   { name: "Дашборд", href: "/dashboard", icon: LayoutDashboard },
   { name: "Договоры и документы", href: "/dashboard/contracts", icon: FileText },
-  { name: "Заявки", href: "/dashboard/requests", icon: MessageSquare, badge: 2 },
-  { name: "Уведомления", href: "/dashboard/notifications", icon: Bell, badge: 3 },
+  { name: "Заявки", href: "/dashboard/requests", icon: MessageSquare },
+  { name: "Уведомления", href: "/dashboard/notifications", icon: Bell },
   { name: "Настройки", href: "/dashboard/settings", icon: Settings },
 ]
 
@@ -60,7 +60,8 @@ const adminNav: NavItem[] = [
   { name: "Пользователи", href: "/admin/users", icon: Users },
   { name: "Объекты", href: "/admin/properties", icon: Building },
   { name: "Договоры", href: "/admin/contracts", icon: FileText },
-  { name: "Заявки (CRM)", href: "/admin/requests", icon: Kanban, badge: 5 },
+  { name: "Заявки (CRM)", href: "/admin/requests", icon: Kanban },
+  { name: "Шаблоны заявок", href: "/admin/templates", icon: ClipboardList },
   { name: "Отчёты", href: "/admin/reports", icon: BarChart3 },
   { name: "Настройки", href: "/admin/settings", icon: Settings },
 ]
@@ -92,9 +93,11 @@ export function DashboardSidebar({
   const SidebarContent = () => (
     <>
       <div className="flex h-16 items-center border-b border-sidebar-border px-4">
-        <Link href="/" className="flex items-center gap-2">
-          <Building2 className="h-7 w-7" />
-          <span className="text-lg font-semibold">ETRO</span>
+        <Link href="/" className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary font-display text-base leading-none text-primary-foreground">
+            Э
+          </span>
+          <span className="font-display text-lg tracking-wide">УК ETRO</span>
         </Link>
       </div>
 
@@ -173,8 +176,10 @@ export function DashboardSidebar({
           <Menu className="h-6 w-6" />
         </Button>
         <Link href="/" className="flex items-center gap-2">
-          <Building2 className="h-6 w-6" />
-          <span className="font-semibold">ETRO</span>
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary font-display text-sm leading-none text-primary-foreground">
+            Э
+          </span>
+          <span className="font-display tracking-wide">УК ETRO</span>
         </Link>
       </div>
 

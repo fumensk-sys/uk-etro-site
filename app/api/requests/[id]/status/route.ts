@@ -3,6 +3,8 @@ import { RequestStatus } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
+import { sendMailSafe } from "@/lib/mailer"
+import { getRequestStatusLabel } from "@/lib/labels"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -96,8 +98,21 @@ export async function PATCH(
           createdAt: "asc",
         },
       },
+      attachments: true,
     },
   })
+
+  // ТЗ 5.3: e-mail арендатору при изменении статуса заявки
+  if (updatedRequest.author?.email) {
+    void sendMailSafe({
+      to: updatedRequest.author.email,
+      subject: `Заявка «${updatedRequest.subject}» — ${getRequestStatusLabel(nextStatus)}`,
+      text:
+        `Статус вашей заявки изменён на «${getRequestStatusLabel(nextStatus)}».\n` +
+        `Тема: ${updatedRequest.subject}\n` +
+        `Посмотреть детали можно в личном кабинете.`,
+    })
+  }
 
   return NextResponse.json({
     request: serializeRequest(updatedRequest),

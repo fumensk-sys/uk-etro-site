@@ -52,10 +52,13 @@ export async function PUT(
 
     const body = (await request.json()) as {
       number?: string
+      title?: string
       floor?: number | string
       area?: number | string
       status?: string
       monthlyRent?: number | string
+      description?: string
+      isArchived?: boolean
     }
 
     const number = body.number?.trim() ?? ""
@@ -87,6 +90,9 @@ export async function PUT(
         area,
         status: mapStatus(body.status),
         monthlyRent,
+        ...(body.title !== undefined ? { title: body.title.trim() } : {}),
+        ...(body.description !== undefined ? { description: body.description.trim() } : {}),
+        ...(typeof body.isArchived === "boolean" ? { isArchived: body.isArchived } : {}),
       },
     })
 

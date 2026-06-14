@@ -3,6 +3,7 @@ import { RequestPriority, RequestStatus } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
+import { sendMailSafe, getAdminEmails } from "@/lib/mailer"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -83,6 +84,7 @@ export async function GET(request: Request) {
           createdAt: "asc",
         },
       },
+      attachments: true,
     },
   })
 
@@ -188,6 +190,7 @@ export async function POST(request: Request) {
             },
           },
         },
+        attachments: true,
       },
     })
 
@@ -197,6 +200,22 @@ export async function POST(request: Request) {
       premiseId: createdRequest.premiseId,
       status: createdRequest.status,
     })
+
+    // ТЗ 5.3: e-mail администратору при создании новой заявки
+    void getAdminEmails().then((emails) =>
+      Promise.all(
+        emails.map((to) =>
+          sendMailSafe({
+            to,
+            subject: `Новая заявка: ${createdRequest.subject}`,
+            text:
+              `Поступила новая заявка от ${user.firstName} ${user.lastName}.\n` +
+              `Объект: ${premise.building.name}, помещение ${premise.number}.\n` +
+              `Тема: ${createdRequest.subject}\n\n${createdRequest.description}`,
+          }),
+        ),
+      ),
+    )
 
     return NextResponse.json(
       { request: serializeRequest(createdRequest) },

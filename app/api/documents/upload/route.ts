@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeDocument } from "@/lib/contract-serializers"
 import { saveUploadFile, validateUploadFile } from "@/lib/file-storage"
+import { sendMailSafe } from "@/lib/mailer"
 
 export const runtime = "nodejs"
 
@@ -46,7 +47,11 @@ export async function POST(request: Request) {
 
   const contract = await prisma.contract.findUnique({
     where: { id: contractId },
-    select: { id: true },
+    select: {
+      id: true,
+      contractNumber: true,
+      tenant: { select: { email: true, firstName: true } },
+    },
   })
 
   if (!contract) {
@@ -70,6 +75,17 @@ export async function POST(request: Request) {
       sbisStatus: SbisStatus.PENDING,
     },
   })
+
+  // ТЗ 5.3: e-mail арендатору при появлении нового документа
+  if (contract.tenant?.email) {
+    void sendMailSafe({
+      to: contract.tenant.email,
+      subject: `Новый документ по договору ${contract.contractNumber}`,
+      text:
+        `В вашем личном кабинете появился новый документ: «${document.title}».\n` +
+        `Откройте раздел «Договоры и документы», чтобы ознакомиться и скачать PDF.`,
+    })
+  }
 
   return NextResponse.json(
     {

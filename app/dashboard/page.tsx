@@ -5,25 +5,13 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { StatCard } from '@/components/dashboard/stat-card'
 import { EmptyState } from '@/components/EmptyState'
-import { mockNotifications } from '@/lib/mock-data'
 import { getCurrentUserFromCookies } from '@/lib/auth-server'
 import { prisma } from '@/lib/prisma'
-
-const statusColors = {
-  new: 'bg-blue-500/10 text-blue-600',
-  in_progress: 'bg-yellow-500/10 text-yellow-600',
-  done: 'bg-green-500/10 text-green-600',
-  clarification: 'bg-orange-500/10 text-orange-600',
-  rejected: 'bg-red-500/10 text-red-600',
-}
-
-const statusLabels = {
-  new: 'Новая',
-  in_progress: 'В работе',
-  done: 'Выполнена',
-  clarification: 'Уточнение',
-  rejected: 'Отклонена',
-}
+import {
+  getRequestCategoryLabel,
+  getRequestStatusClass,
+  getRequestStatusLabel,
+} from '@/lib/labels'
 
 export default async function TenantDashboard() {
   const currentUser = await getCurrentUserFromCookies()
@@ -64,7 +52,6 @@ export default async function TenantDashboard() {
         },
       })
     : 0
-  const unreadNotifications = mockNotifications.filter((notification) => !notification.isRead).length
   const recentRequests = currentUser
     ? await prisma.request.findMany({
         where: { authorId: currentUser.id },
@@ -72,12 +59,20 @@ export default async function TenantDashboard() {
         take: 3,
       })
     : []
-  const recentNotifications = mockNotifications.slice(0, 4)
+  // Лента событий собирается из реальных заявок пользователя
+  const recentActivity = currentUser
+    ? await prisma.request.findMany({
+        where: { authorId: currentUser.id },
+        orderBy: { createdAt: 'desc' },
+        take: 4,
+        select: { id: true, subject: true, status: true, createdAt: true },
+      })
+    : []
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+        <h1 className="font-display text-3xl tracking-tight">
           {currentUser?.firstName ? `Добро пожаловать, ${currentUser.firstName}!` : "Добро пожаловать!"}
         </h1>
         <p className="mt-1 text-muted-foreground">Обзор вашего личного кабинета арендатора</p>
@@ -104,31 +99,29 @@ export default async function TenantDashboard() {
           <CardContent>
             <div className="space-y-4">
               {recentRequests.length > 0 ? (
-                recentRequests.map((request) => {
-                  const statusKey = request.status.toLowerCase() as keyof typeof statusColors
-                  return (
-                    <Link
-                      key={request.id}
-                      href={`/dashboard/requests/${request.id}`}
-                      className="flex items-start gap-4 rounded-lg border p-4 transition-colors hover:bg-muted/50"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className="font-medium truncate">{request.subject}</p>
-                          <Badge variant="secondary" className={statusColors[statusKey]}>
-                            {statusLabels[statusKey]}
-                          </Badge>
-                        </div>
-                        <p className="mt-1 text-sm text-muted-foreground truncate">
-                          {request.type} • {new Date(request.createdAt).toLocaleDateString('ru-RU')}
-                        </p>
+                recentRequests.map((request) => (
+                  <Link
+                    key={request.id}
+                    href={`/dashboard/requests/${request.id}`}
+                    className="flex items-start gap-4 rounded-lg border p-4 transition-colors hover:bg-muted/50"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="font-medium truncate">{request.subject}</p>
+                        <Badge variant="outline" className={getRequestStatusClass(request.status)}>
+                          {getRequestStatusLabel(request.status)}
+                        </Badge>
                       </div>
-                      {request.priority === 'HIGH' && (
-                        <Badge variant="destructive" className="shrink-0">Срочно</Badge>
-                      )}
-                    </Link>
-                  )
-                })
+                      <p className="mt-1 text-sm text-muted-foreground truncate">
+                        {getRequestCategoryLabel(request.type)} •{' '}
+                        {new Date(request.createdAt).toLocaleDateString('ru-RU')}
+                      </p>
+                    </div>
+                    {request.priority === 'HIGH' && (
+                      <Badge variant="destructive" className="shrink-0">Срочно</Badge>
+                    )}
+                  </Link>
+                ))
               ) : (
                 <EmptyState
                   icon={CheckCircle2}
@@ -142,14 +135,9 @@ export default async function TenantDashboard() {
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-lg">
-              Уведомления
-              {unreadNotifications > 0 && (
-                <Badge className="ml-2" variant="secondary">{unreadNotifications}</Badge>
-              )}
-            </CardTitle>
+            <CardTitle className="text-lg">Последние события</CardTitle>
             <Button variant="ghost" size="sm" asChild>
-              <Link href="/dashboard/notifications">
+              <Link href="/dashboard/requests">
                 Все
                 <ArrowRight className="ml-1 h-4 w-4" />
               </Link>
@@ -157,15 +145,26 @@ export default async function TenantDashboard() {
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {recentNotifications.map((notification) => (
-                <div key={notification.id} className={`flex items-start gap-3 rounded-lg border p-3 ${!notification.isRead ? 'bg-primary/5 border-primary/20' : ''}`}>
-                  <div className={`mt-0.5 h-2 w-2 rounded-full shrink-0 ${!notification.isRead ? 'bg-primary' : 'bg-transparent'}`} />
+              {recentActivity.length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Событий пока нет — они появятся после первой заявки.
+                </p>
+              )}
+              {recentActivity.map((activity) => (
+                <Link
+                  key={activity.id}
+                  href={`/dashboard/requests/${activity.id}`}
+                  className="flex items-start gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/50"
+                >
+                  <div className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
                   <div className="flex-1 min-w-0">
-                    <p className={`text-sm ${!notification.isRead ? 'font-medium' : ''}`}>{notification.title}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground truncate">{notification.body}</p>
+                    <p className="truncate text-sm font-medium">{activity.subject}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Статус: {getRequestStatusLabel(activity.status)}
+                    </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      <Clock className="inline h-3 w-3 mr-1" />
-                      {new Date(notification.createdAt).toLocaleDateString('ru-RU', {
+                      <Clock className="mr-1 inline h-3 w-3" />
+                      {new Date(activity.createdAt).toLocaleDateString('ru-RU', {
                         day: 'numeric',
                         month: 'short',
                         hour: '2-digit',
@@ -173,7 +172,7 @@ export default async function TenantDashboard() {
                       })}
                     </p>
                   </div>
-                </div>
+                </Link>
               ))}
             </div>
           </CardContent>

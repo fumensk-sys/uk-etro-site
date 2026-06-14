@@ -1,128 +1,220 @@
-import { Building2, FileText, MessageSquare, Shield, Clock, CheckCircle2 } from "lucide-react"
-import { Card, CardContent } from "@/components/ui/card"
+import type { Metadata } from "next"
+import Link from "next/link"
+import Image from "next/image"
+import { ArrowUpRight, Building2, FileText, MessageSquare, Phone, Mail, MapPin } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb } from "@/components/Breadcrumb"
+import { getCatalogStats } from "@/lib/catalog"
+import { siteConfig } from "@/lib/site-config"
+import { pluralRu } from "@/lib/plural"
+
+export const revalidate = 120
+
+export const metadata: Metadata = {
+  title: "О компании",
+  description:
+    "УК ETRO — управляющая компания коммерческой недвижимости в Новосибирске: эксплуатация объектов, работа с арендаторами, документы и заявки онлайн.",
+}
 
 const services = [
   {
     icon: Building2,
     title: "Управление объектами",
     description:
-      "Контроль помещений, статусов, арендных ставок и всех связанных операций в единой системе.",
+      "Эксплуатация, клининг и инженерные системы. Помещения, статусы и ставки — под контролем в единой системе.",
   },
   {
     icon: FileText,
     title: "Договоры и документы",
     description:
-      "Подготовка, хранение и обмен юридически значимыми документами без ручной рутины.",
+      "Договоры, акты и счета — в личном кабинете арендатора в PDF. Архитектура готова к подключению ЭДО.",
   },
   {
     icon: MessageSquare,
     title: "Работа с заявками",
     description:
-      "Прозрачная обработка обращений арендаторов с контролем сроков и приоритетов.",
+      "Обращения арендаторов обрабатываются с контролем сроков и приоритетов — прозрачно для всех сторон.",
   },
 ]
 
-const highlights = [
-  { icon: Shield, text: "Безопасное хранение данных" },
-  { icon: Clock, text: "Быстрое обслуживание объектов" },
-  { icon: CheckCircle2, text: "Прозрачная коммуникация" },
+const principles = [
+  {
+    number: "01",
+    title: "Прозрачность",
+    description:
+      "Арендатор видит статус своей заявки и документов, собственник — состояние объекта и доход.",
+  },
+  {
+    number: "02",
+    title: "Скорость",
+    description:
+      "Заявки фиксируются онлайн и получают срок исполнения — ничего не теряется в переписках.",
+  },
+  {
+    number: "03",
+    title: "Забота об объекте",
+    description:
+      "Регулярные осмотры и плановое обслуживание продлевают жизнь зданий и экономят деньги собственника.",
+  },
 ]
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const stats = await getCatalogStats()
+
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
 
       <main className="flex-1">
-        <section className="relative overflow-hidden border-b bg-gradient-to-b from-muted/50 to-background">
-          <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8 lg:py-24">
-            <div className="max-w-3xl">
-              <Breadcrumb
-                className="mb-6"
-                items={[
-                  { label: "Главная", href: "/" },
-                  { label: "О компании" },
-                ]}
-              />
-
-              <p className="text-sm font-medium uppercase tracking-[0.2em] text-muted-foreground">
-                ETRO
-              </p>
-              <h1 className="mt-3 text-4xl font-bold tracking-tight text-balance sm:text-5xl lg:text-6xl">
-                Управление коммерческой недвижимостью
-              </h1>
-              <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-                ETRO - это современная платформа для управления объектами, арендаторами,
-                договорами и заявками. Мы объединяем операционные процессы в одном
-                интерфейсе, чтобы сократить ручную работу и повысить прозрачность.
-              </p>
+        <section className="relative overflow-hidden border-b border-border/70 bg-background-secondary">
+          <div className="aurora opacity-70" aria-hidden="true" />
+          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
+            <Breadcrumb
+              className="mb-6"
+              items={[{ label: "Главная", href: "/" }, { label: "О компании" }]}
+            />
+            <div className="grid items-center gap-12 lg:grid-cols-[1.1fr_1fr]">
+              <div>
+                <p className="eyebrow-rule">УК ETRO · {siteConfig.city}</p>
+                <h1 className="mt-4 font-display text-4xl leading-tight tracking-tight text-balance sm:text-5xl xl:text-6xl">
+                  Управляем недвижимостью — и отношениями вокруг неё
+                </h1>
+                <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
+                  ETRO — управляющая компания коммерческой недвижимости. Мы объединяем
+                  объекты, арендаторов, договоры и заявки в одном интерфейсе, чтобы сократить
+                  ручную работу и сделать аренду предсказуемой.
+                </p>
+                <div className="mt-9 flex flex-wrap gap-x-10 gap-y-6">
+                  <div>
+                    <p className="font-display text-4xl text-primary">{stats.buildings}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {pluralRu(stats.buildings, ["корпус", "корпуса", "корпусов"])} в управлении
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-display text-4xl text-primary">
+                      {stats.totalArea.toLocaleString("ru-RU")}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">м² коммерческих площадей</p>
+                  </div>
+                  <div>
+                    <p className="font-display text-4xl text-primary">{stats.premises}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {pluralRu(stats.premises, ["помещение", "помещения", "помещений"])} в каталоге
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div className="relative aspect-[4/5] overflow-hidden rounded-[2rem] sm:rounded-[2.5rem]">
+                <Image
+                  src="/properties/real/hq-1.webp"
+                  alt="Административный корпус на Планетной, 30 — УК ЭТРО"
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 45vw"
+                  className="object-cover"
+                />
+              </div>
             </div>
           </div>
-          <div className="absolute inset-x-0 top-0 -z-10 h-full w-full bg-[linear-gradient(to_right,#f0f0f0_1px,transparent_1px),linear-gradient(to_bottom,#f0f0f0_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_110%)] dark:bg-[linear-gradient(to_right,#1a1a1a_1px,transparent_1px),linear-gradient(to_bottom,#1a1a1a_1px,transparent_1px)]" />
         </section>
 
         <section className="py-20 sm:py-28">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid gap-8 lg:grid-cols-3">
+            <div className="max-w-2xl">
+              <p className="eyebrow-rule">Что мы делаем</p>
+              <h2 className="mt-3 font-display text-3xl tracking-tight sm:text-5xl">
+                Три направления работы
+              </h2>
+            </div>
+            <div className="mt-12 grid gap-6 lg:grid-cols-3">
               {services.map((service) => (
-                <Card key={service.title} className="overflow-hidden">
-                  <CardContent className="pt-6">
-                    <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
-                      <service.icon className="h-6 w-6 text-primary" />
-                    </div>
-                    <h2 className="text-xl font-semibold">{service.title}</h2>
-                    <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                      {service.description}
-                    </p>
-                  </CardContent>
-                </Card>
+                <div
+                  key={service.title}
+                  className="rounded-3xl bg-card p-8 ring-1 ring-border transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:shadow-primary/5"
+                >
+                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-accent-foreground">
+                    <service.icon className="h-5 w-5" />
+                  </span>
+                  <h3 className="mt-5 text-xl font-semibold">{service.title}</h3>
+                  <p className="mt-3 leading-relaxed text-muted-foreground">{service.description}</p>
+                </div>
               ))}
             </div>
           </div>
         </section>
 
-        <section className="border-y bg-muted/30 py-20 sm:py-28">
+        <section className="border-y border-border/70 bg-background-secondary py-20 sm:py-28">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid gap-12 lg:grid-cols-2 lg:items-center">
-              <div>
-                <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-                  Что делает ETRO
-                </h2>
-                <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
-                  Платформа помогает управляющей компании держать под контролем объекты,
-                  договоры, документы и обращения. Это единая рабочая среда для всех ролей:
-                  администратора, арендатора, арендодателя и сотрудника.
-                </p>
-                <ul className="mt-8 space-y-4">
-                  {highlights.map((item) => (
-                    <li key={item.text} className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
-                        <item.icon className="h-5 w-5 text-primary" />
-                      </div>
-                      <span className="font-medium">{item.text}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            <div className="max-w-2xl">
+              <p className="eyebrow-rule">Принципы</p>
+              <h2 className="mt-3 font-display text-3xl tracking-tight sm:text-5xl">
+                На чём строится сервис
+              </h2>
+            </div>
+            <div className="mt-14 grid gap-10 md:grid-cols-3">
+              {principles.map((principle) => (
+                <div key={principle.number}>
+                  <p className="font-display text-6xl text-brass/40">{principle.number}</p>
+                  <h3 className="mt-4 text-xl font-semibold">{principle.title}</h3>
+                  <p className="mt-3 leading-relaxed text-muted-foreground">
+                    {principle.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
 
-              <div className="rounded-2xl border bg-card p-8 shadow-sm">
-                <h3 className="text-2xl font-semibold">Контакты</h3>
-                <div className="mt-6 grid gap-4">
-                  <div className="rounded-xl bg-muted/50 p-4">
-                    <p className="text-sm text-muted-foreground">Телефон</p>
-                    <p className="mt-1 font-medium">+7 (495) 123-45-67</p>
-                  </div>
-                  <div className="rounded-xl bg-muted/50 p-4">
-                    <p className="text-sm text-muted-foreground">Email</p>
-                    <p className="mt-1 font-medium">info@etro.local</p>
-                  </div>
-                  <div className="rounded-xl bg-muted/50 p-4">
-                    <p className="text-sm text-muted-foreground">Адрес</p>
-                    <p className="mt-1 font-medium">г. Новосибирск, ул. Примерная, д. 1</p>
-                  </div>
+        <section className="py-20 sm:py-28">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="grid items-center gap-12 rounded-[2.5rem] bg-primary p-8 text-primary-foreground sm:p-14 lg:grid-cols-[1.2fr_1fr]">
+              <div>
+                <p className="eyebrow text-primary-foreground/50">Поговорим?</p>
+                <h2 className="mt-4 font-display text-3xl leading-snug tracking-tight text-balance sm:text-4xl">
+                  Подберём помещение или возьмём ваш объект в управление
+                </h2>
+                <div className="mt-9 flex flex-wrap gap-4">
+                  <Button
+                    size="lg"
+                    asChild
+                    className="bg-primary-foreground text-primary hover:bg-primary-foreground/90"
+                  >
+                    <Link href="/contacts">
+                      Связаться с нами
+                      <ArrowUpRight className="h-4 w-4" />
+                    </Link>
+                  </Button>
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    asChild
+                    className="border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                  >
+                    <Link href="/properties">Смотреть помещения</Link>
+                  </Button>
+                </div>
+              </div>
+              <div className="space-y-4 text-sm">
+                <a
+                  href={siteConfig.phoneHref}
+                  className="flex items-center gap-3 rounded-2xl bg-primary-foreground/10 px-5 py-4 transition-colors hover:bg-primary-foreground/15"
+                >
+                  <Phone className="h-4 w-4 text-primary-foreground/60" />
+                  {siteConfig.phone}
+                </a>
+                <a
+                  href={siteConfig.emailHref}
+                  className="flex items-center gap-3 rounded-2xl bg-primary-foreground/10 px-5 py-4 transition-colors hover:bg-primary-foreground/15"
+                >
+                  <Mail className="h-4 w-4 text-primary-foreground/60" />
+                  {siteConfig.email}
+                </a>
+                <div className="flex items-center gap-3 rounded-2xl bg-primary-foreground/10 px-5 py-4">
+                  <MapPin className="h-4 w-4 text-primary-foreground/60" />
+                  {siteConfig.address}
                 </div>
               </div>
             </div>

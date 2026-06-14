@@ -77,8 +77,8 @@ export default function AdminLeadsPage() {
     <div className="p-8">
       <div className="mb-8 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Лиды</h1>
-          <p className="mt-1 text-gray-500">Новые заявки на регистрацию</p>
+          <h1 className="font-display text-3xl text-foreground">Лиды</h1>
+          <p className="mt-1 text-muted-foreground">Новые заявки на регистрацию</p>
         </div>
         <Badge variant="secondary">{leads.length}</Badge>
       </div>
@@ -88,7 +88,7 @@ export default function AdminLeadsPage() {
           <CardTitle>Новые пользователи</CardTitle>
         </CardHeader>
         <CardContent>
-          {errorMessage ? <p className="mb-4 text-sm text-red-600">{errorMessage}</p> : null}
+          {errorMessage ? <p className="mb-4 text-sm text-destructive">{errorMessage}</p> : null}
           <Table>
             <TableHeader>
               <TableRow>
@@ -102,7 +102,7 @@ export default function AdminLeadsPage() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-8 text-center text-sm text-gray-500">
+                  <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
                     Загрузка лидов...
                   </TableCell>
                 </TableRow>

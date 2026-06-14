@@ -41,6 +41,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Search, Plus, MoreHorizontal, FileText, Calendar, Building2 } from "lucide-react"
 import { EmptyState } from "@/components/EmptyState"
+import { getContractStatusLabel } from "@/lib/labels"
 
 type ContractItem = {
   id: string
@@ -214,18 +215,16 @@ export default function AdminContractsPage() {
 
   const getStatusBadge = (status: string) => {
     const styles: Record<string, string> = {
-      active: "bg-emerald-100 text-emerald-700",
-      pending: "bg-amber-100 text-amber-700",
-      expired: "bg-gray-100 text-gray-700",
-      terminated: "bg-red-100 text-red-700",
+      active: "bg-success/10 text-success",
+      pending: "bg-warning/10 text-warning",
+      expired: "bg-muted text-muted-foreground",
+      terminated: "bg-destructive/10 text-destructive",
     }
-    const labels: Record<string, string> = {
-      active: "Активный",
-      pending: "На согласовании",
-      expired: "Истек",
-      terminated: "Расторгнут",
-    }
-    return <Badge className={styles[status]}>{labels[status]}</Badge>
+    return (
+      <Badge className={styles[status] ?? "bg-muted text-muted-foreground"}>
+        {getContractStatusLabel(status)}
+      </Badge>
+    )
   }
 
   const resetForm = () => {
@@ -360,8 +359,8 @@ export default function AdminContractsPage() {
     <div className="p-8">
       <div className="mb-8 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Договоры</h1>
-          <p className="mt-1 text-gray-500">Управление договорами аренды</p>
+          <h1 className="font-display text-3xl text-foreground">Договоры</h1>
+          <p className="mt-1 text-muted-foreground">Управление договорами аренды</p>
         </div>
         <Button onClick={openCreateDialog}>
           <Plus className="mr-2 h-4 w-4" />
@@ -490,7 +489,7 @@ export default function AdminContractsPage() {
         <CardHeader>
           <div className="flex flex-col gap-4 sm:flex-row">
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
               <Input
                 placeholder="Поиск по номеру или арендатору..."
                 value={searchQuery}
@@ -545,27 +544,27 @@ export default function AdminContractsPage() {
                   <TableRow key={contract.id}>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50">
-                          <FileText className="h-5 w-5 text-blue-600" />
+                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent">
+                          <FileText className="h-5 w-5 text-accent-foreground" />
                         </div>
                         <div>
-                          <p className="font-medium text-gray-900">{contract.number}</p>
-                          <p className="text-sm text-gray-500">ID: {contract.id}</p>
+                          <p className="font-medium text-foreground">{contract.number}</p>
+                          <p className="text-sm text-muted-foreground">ID: {contract.id}</p>
                         </div>
                       </div>
                     </TableCell>
                     <TableCell>
-                      <p className="text-gray-900">{contract.tenant.name}</p>
-                      <p className="text-sm text-gray-500">{contract.tenant.email}</p>
+                      <p className="text-foreground">{contract.tenant.name}</p>
+                      <p className="text-sm text-muted-foreground">{contract.tenant.email}</p>
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-2 text-sm text-gray-600">
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Building2 className="h-3.5 w-3.5" />
                         {contract.premise.title}
                       </div>
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-2 text-sm text-gray-600">
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Calendar className="h-3.5 w-3.5" />
                         <span>
                           {new Date(contract.startDate).toLocaleDateString("ru-RU")} -{" "}
@@ -574,7 +573,7 @@ export default function AdminContractsPage() {
                       </div>
                     </TableCell>
                     <TableCell>
-                      <p className="font-medium text-gray-900">
+                      <p className="font-medium text-foreground">
                         {contract.monthlyRent.toLocaleString("ru-RU")} ₽/мес
                       </p>
                     </TableCell>
@@ -601,7 +600,7 @@ export default function AdminContractsPage() {
                           >
                             Скачать PDF
                           </DropdownMenuItem>
-                          <DropdownMenuItem className="text-red-600" onClick={() => setContractToDelete(contract)}>
+                          <DropdownMenuItem className="text-destructive" onClick={() => setContractToDelete(contract)}>
                             Расторгнуть
                           </DropdownMenuItem>
                         </DropdownMenuContent>

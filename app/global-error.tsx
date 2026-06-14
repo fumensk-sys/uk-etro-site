@@ -65,12 +65,16 @@ export default function GlobalError({
               </p>
             </div>
           </div>
-          <div className="error-summary">{error.message || 'Неизвестная ошибка'}</div>
-          {error.stack && (
+          <div className="error-summary">
+            {process.env.NODE_ENV === 'production'
+              ? 'Мы уже знаем о проблеме. Обновите страницу или зайдите позже.'
+              : error.message || 'Неизвестная ошибка'}
+          </div>
+          {process.env.NODE_ENV !== 'production' && error.stack && (
             <div className="error-details-wrapper">
               <details className="error-details">
                 <summary>
-                  <span className="chevron">в–ј</span>
+                  <span className="chevron">▼</span>
                   Показать полный стек ошибки
                 </summary>
               </details>

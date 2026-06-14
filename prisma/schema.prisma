@@ -1,0 +1,200 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  TENANT
+  LANDLORD
+  EMPLOYEE
+  LEAD
+}
+
+enum PremiseStatus {
+  FREE
+  OCCUPIED
+  MAINTENANCE
+}
+
+enum ContractStatus {
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
+enum DocumentType {
+  CONTRACT
+  ACT
+  INVOICE
+  ADD_AGREEMENT
+}
+
+enum SbisStatus {
+  PENDING
+  SENT
+  SIGNED
+  REJECTED
+  ERROR
+}
+
+enum RequestPriority {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum RequestStatus {
+  NEW
+  IN_PROGRESS
+  DONE
+  CLARIFICATION
+  REJECTED
+}
+
+model User {
+  id                String           @id @default(cuid())
+  email             String           @unique
+  password          String
+  firstName         String
+  lastName          String
+  phone             String
+  role              UserRole
+  isActive          Boolean          @default(true)
+  createdAt         DateTime         @default(now())
+  buildings         Building[]       @relation("LandlordBuildings")
+  tenantContracts   Contract[]       @relation("TenantContracts")
+  authoredRequests  Request[]        @relation("RequestAuthor")
+  assignedRequests  Request[]        @relation("RequestAssignee")
+  requestComments   RequestComment[]
+  notifications     Notification[]
+}
+
+model Building {
+  id         String    @id @default(cuid())
+  name       String
+  address    String
+  landlordId String
+  totalArea  Float
+  floors     Int
+  landlord   User      @relation("LandlordBuildings", fields: [landlordId], references: [id], onDelete: Restrict)
+  premises   Premise[]
+}
+
+model Premise {
+  id          String         @id @default(cuid())
+  buildingId  String
+  number      String
+  title       String         @default("")
+  floor       Int
+  area        Float
+  status      PremiseStatus
+  monthlyRent Float
+  description String         @default("")
+  // ТЗ 4.3: «архивирование карточек помещений» — архив скрыт из публичного каталога
+  isArchived  Boolean        @default(false)
+  building    Building       @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  photos      PremisePhoto[]
+  contracts   Contract[]
+  requests    Request[]
+
+  @@unique([buildingId, number])
+}
+
+// ТЗ 3.3/4.3: фотогалерея помещения, управляется администратором (загрузка/сортировка/удаление)
+model PremisePhoto {
+  id        String  @id @default(cuid())
+  premiseId String
+  url       String
+  sortOrder Int     @default(0)
+  premise   Premise @relation(fields: [premiseId], references: [id], onDelete: Cascade)
+}
+
+model Contract {
+  id             String         @id @default(cuid())
+  contractNumber String         @unique
+  premiseId      String
+  tenantId       String
+  startDate      DateTime
+  endDate        DateTime
+  monthlyRent    Float
+  status         ContractStatus
+  premise        Premise        @relation(fields: [premiseId], references: [id], onDelete: Restrict)
+  tenant         User           @relation("TenantContracts", fields: [tenantId], references: [id], onDelete: Restrict)
+  documents      Document[]
+}
+
+model Document {
+  id         String       @id @default(cuid())
+  contractId String
+  type       DocumentType
+  title      String
+  fileUrl    String
+  sbisStatus SbisStatus
+  createdAt  DateTime     @default(now())
+  contract   Contract     @relation(fields: [contractId], references: [id], onDelete: Cascade)
+}
+
+model Request {
+  id           String           @id @default(cuid())
+  premiseId    String
+  authorId     String
+  assignedToId String?
+  type         String
+  priority     RequestPriority
+  subject      String
+  description  String
+  status       RequestStatus
+  slaDeadline  DateTime
+  createdAt    DateTime         @default(now())
+  premise      Premise          @relation(fields: [premiseId], references: [id], onDelete: Restrict)
+  author       User             @relation("RequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  assignedTo   User?            @relation("RequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  comments     RequestComment[]
+  attachments  RequestAttachment[]
+}
+
+model RequestComment {
+  id        String   @id @default(cuid())
+  requestId String
+  userId    String
+  comment   String
+  createdAt DateTime @default(now())
+  request   Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+}
+
+// ТЗ 4.2: до 5 фотографий (JPG/PNG) к заявке арендатора
+model RequestAttachment {
+  id        String   @id @default(cuid())
+  requestId String
+  fileUrl   String
+  fileName  String
+  createdAt DateTime @default(now())
+  request   Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+}
+
+// ТЗ 4.3: редактор шаблонов заявок — настраиваемые поля формы
+// fields: JSON-массив [{ key, label, type: "text"|"textarea"|"select", options?: string[], required }]
+model RequestTemplate {
+  id        String   @id @default(cuid())
+  name      String
+  category  String
+  fields    String   @default("[]")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

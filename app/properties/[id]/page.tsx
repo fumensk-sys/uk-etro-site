@@ -1,191 +1,199 @@
+import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { MapPin, Maximize, Building, Check, Phone, Mail } from "lucide-react"
+import { MapPin, Maximize, Building, Phone, Mail } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb } from "@/components/Breadcrumb"
-import { mockProperties, mockRequests } from "@/lib/mock-data"
+import { PropertyCard } from "@/components/marketing/property-card"
+import { PropertyGallery } from "@/components/marketing/property-gallery"
+import { PropertyRequestDialog } from "@/components/marketing/property-request-dialog"
+import { getCatalogPremise, getSimilarPremises } from "@/lib/catalog"
+import { siteConfig } from "@/lib/site-config"
+import { formatPrice } from "@/lib/plural"
+import { cn } from "@/lib/utils"
+
+export const revalidate = 120
 
 const statusConfig = {
-  free: { label: "Свободно", variant: "default" as const },
-  occupied: { label: "Занято", variant: "secondary" as const },
-  maintenance: { label: "На ремонте", variant: "outline" as const },
+  free: { label: "Свободно", dot: "bg-success" },
+  occupied: { label: "Занято", dot: "bg-muted-foreground" },
+  maintenance: { label: "На ремонте", dot: "bg-warning" },
 }
 
 interface PropertyDetailPageProps {
   params: Promise<{ id: string }>
 }
 
+export async function generateMetadata({ params }: PropertyDetailPageProps): Promise<Metadata> {
+  const { id } = await params
+  const property = await getCatalogPremise(id)
+
+  if (!property) {
+    return { title: "Объект не найден" }
+  }
+
+  const title = `${property.title} — ${property.area} м²`
+  const description = `${property.address}. ${formatPrice(property.price)} ₽/мес. ${property.description}`
+
+  return {
+    title,
+    description,
+    openGraph: {
+      title: `${title} — УК ЭТРО`,
+      description,
+      images: property.images[0] ? [{ url: property.images[0] }] : undefined,
+    },
+  }
+}
+
 export default async function PropertyDetailPage({ params }: PropertyDetailPageProps) {
   const { id } = await params
-  const property = mockProperties.find((item) => item.id === id)
+  const property = await getCatalogPremise(id)
 
   if (!property) {
     notFound()
   }
 
   const status = statusConfig[property.status]
-  const interestCount = mockRequests.filter(
-    (request) => request.propertyId === property.id && request.status !== "done",
-  ).length
+  const similarProperties = await getSimilarPremises(property)
 
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
 
       <main className="flex-1">
-        <div className="border-b">
-          <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-            <Breadcrumb
-              items={[
-                { label: "Главная", href: "/" },
-                { label: "Помещения", href: "/properties" },
-                { label: property.title },
-              ]}
-            />
-          </div>
+        <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
+          <Breadcrumb
+            items={[
+              { label: "Главная", href: "/" },
+              { label: "Помещения", href: "/properties" },
+              { label: property.title },
+            ]}
+          />
         </div>
 
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-          <div className="lg:grid lg:grid-cols-3 lg:items-start lg:gap-8">
+          <div className="lg:grid lg:grid-cols-3 lg:items-start lg:gap-10">
             <div className="lg:col-span-2">
-              <div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-muted">
-                <img
-                  src={property.images[0] || "/placeholder.svg?height=600&width=900"}
-                  alt={property.title}
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute left-4 top-4">
-                  <Badge variant={status.variant} className="text-sm">
-                    {status.label}
-                  </Badge>
-                </div>
-              </div>
+              <PropertyGallery images={property.images} title={property.title} />
 
-              {property.images.length > 1 && (
-                <div className="mt-4 flex gap-3 overflow-x-auto pb-1">
-                  {property.images.map((image, index) => (
-                    <div
-                      key={`${property.id}-${index}-${image}`}
-                      className="relative h-20 w-28 shrink-0 overflow-hidden rounded-lg border bg-muted"
-                    >
-                      <img
-                        src={image}
-                        alt={`${property.title} - фото ${index + 1}`}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
+              <div className="mt-10">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1.5 text-xs font-medium ring-1 ring-border">
+                  <span className={cn("h-1.5 w-1.5 rounded-full", status.dot)} />
+                  {status.label}
+                </span>
+                <h1 className="mt-4 font-display text-3xl tracking-tight sm:text-4xl">
+                  {property.title}
+                </h1>
+                <p className="mt-3 flex items-center gap-2 text-muted-foreground">
+                  <MapPin className="h-5 w-5 text-brass" />
+                  {property.address}
+                </p>
 
-              <div className="mt-8">
-                <h1 className="text-3xl font-bold tracking-tight">{property.title}</h1>
-                <div className="mt-3 flex items-center gap-2 text-muted-foreground">
-                  <MapPin className="h-5 w-5" />
-                  <span>{property.address}</span>
+                <div className="mt-7 flex flex-wrap gap-3">
+                  <span className="inline-flex items-center gap-2 rounded-full bg-card px-4 py-2.5 text-sm ring-1 ring-border">
+                    <Maximize className="h-4 w-4 text-brass" />
+                    <strong className="font-semibold">{property.area} м²</strong>
+                    <span className="text-muted-foreground">площадь</span>
+                  </span>
+                  <span className="inline-flex items-center gap-2 rounded-full bg-card px-4 py-2.5 text-sm ring-1 ring-border">
+                    <Building className="h-4 w-4 text-brass" />
+                    <strong className="font-semibold">{property.floor}</strong>
+                    <span className="text-muted-foreground">этаж</span>
+                  </span>
                 </div>
 
-                <div className="mt-6 flex flex-wrap gap-6">
-                  <div className="flex items-center gap-2">
-                    <Maximize className="h-5 w-5 text-muted-foreground" />
-                    <div>
-                      <span className="font-semibold">{property.area} м²</span>
-                      <span className="ml-1 text-sm text-muted-foreground">площадь</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Building className="h-5 w-5 text-muted-foreground" />
-                    <div>
-                      <span className="font-semibold">{property.floor}</span>
-                      <span className="ml-1 text-sm text-muted-foreground">этаж</span>
-                    </div>
-                  </div>
-                </div>
+                <Separator className="my-9" />
 
-                <Separator className="my-8" />
-
-                <div>
-                  <h2 className="text-xl font-semibold">Описание</h2>
-                  <p className="mt-4 leading-relaxed text-muted-foreground">
-                    {property.description}
-                  </p>
-                </div>
-
-                <div className="mt-8">
-                  <h2 className="text-xl font-semibold">Особенности</h2>
-                  <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-                    {property.features.map((feature) => (
-                      <li key={feature} className="flex items-center gap-2">
-                        <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10">
-                          <Check className="h-4 w-4 text-primary" />
-                        </div>
-                        <span>{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                <h2 className="font-display text-2xl">Описание</h2>
+                <p className="mt-4 max-w-2xl whitespace-pre-line leading-relaxed text-muted-foreground">
+                  {property.description || "Описание уточняется — позвоните нам, расскажем подробности."}
+                </p>
               </div>
             </div>
 
-            <div className="mt-8 lg:mt-0">
-              <div className="sticky top-6">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-baseline gap-2">
-                      <span className="text-3xl font-bold">
-                        {property.price.toLocaleString("ru-RU")} ₽
-                      </span>
-                      <span className="text-base font-normal text-muted-foreground">/ месяц</span>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    {property.status === "free" ? (
-                      <>
-                        <Button className="w-full" size="lg" asChild>
-                          <Link href="/register">Подать заявку на аренду</Link>
-                        </Button>
-                        <Button variant="outline" className="w-full" asChild>
-                          <Link href="/contacts">Задать вопрос</Link>
-                        </Button>
-                        <p className="text-sm text-muted-foreground">
-                          {interestCount > 0
-                            ? `👥 Ещё ${interestCount} заявок на этот объект`
-                            : "Объект активно просматривают"}
-                        </p>
-                      </>
-                    ) : (
-                      <Button className="w-full" size="lg" variant="secondary" disabled>
-                        Помещение недоступно
+            <div className="mt-10 lg:mt-0">
+              <div className="sticky top-24 overflow-hidden rounded-3xl bg-card p-7 shadow-[var(--shadow-md)] ring-1 ring-border">
+                <span className="mb-5 block h-1 w-12 rounded-full bg-brass" />
+                <p className="text-sm text-muted-foreground">Арендная ставка</p>
+                <p className="mt-2 font-display text-4xl">
+                  {formatPrice(property.price)} ₽
+                  <span className="ml-1.5 font-sans text-sm text-muted-foreground">/ месяц</span>
+                </p>
+
+                <div className="mt-7 space-y-3">
+                  {property.status === "free" ? (
+                    <>
+                      <PropertyRequestDialog
+                        propertyTitle={property.title}
+                        propertyAddress={property.address}
+                      />
+                      <Button variant="outline" className="w-full" asChild>
+                        <Link href={`/contacts?property=${encodeURIComponent(property.title)}`}>
+                          Задать вопрос
+                        </Link>
                       </Button>
-                    )}
+                    </>
+                  ) : (
+                    <>
+                      <Button className="w-full" size="lg" variant="secondary" disabled>
+                        Помещение сейчас занято
+                      </Button>
+                      <Button variant="outline" className="w-full" asChild>
+                        <Link href={`/contacts?property=${encodeURIComponent(property.title)}`}>
+                          Узнать о похожих вариантах
+                        </Link>
+                      </Button>
+                    </>
+                  )}
+                </div>
 
-                    <Separator />
+                <Separator className="my-6" />
 
-                    <div className="space-y-3 pt-2">
-                      <p className="text-sm font-medium">Связаться с нами:</p>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Phone className="h-4 w-4" />
-                        <a href="tel:+74951234567" className="hover:text-foreground">
-                          +7 (495) 123-45-67
-                        </a>
-                      </div>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Mail className="h-4 w-4" />
-                        <a href="mailto:info@uk-etro.ru" className="hover:text-foreground">
-                          info@uk-etro.ru
-                        </a>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+                <p className="text-sm font-medium">Связаться с нами</p>
+                <div className="mt-3 space-y-2.5 text-sm text-muted-foreground">
+                  <a
+                    href={siteConfig.phoneHref}
+                    className="flex items-center gap-2.5 transition-colors hover:text-foreground"
+                  >
+                    <Phone className="h-4 w-4 text-brass" />
+                    {siteConfig.phone}
+                  </a>
+                  <a
+                    href={siteConfig.emailHref}
+                    className="flex items-center gap-2.5 transition-colors hover:text-foreground"
+                  >
+                    <Mail className="h-4 w-4 text-brass" />
+                    {siteConfig.email}
+                  </a>
+                </div>
               </div>
             </div>
           </div>
+
+          {similarProperties.length > 0 && (
+            <section className="mt-20">
+              <div className="flex items-end justify-between gap-6">
+                <div>
+                  <p className="eyebrow-rule">Ещё варианты</p>
+                  <h2 className="mt-3 font-display text-3xl tracking-tight sm:text-4xl">
+                    Похожие помещения
+                  </h2>
+                </div>
+                <Button variant="outline" asChild className="hidden sm:inline-flex">
+                  <Link href="/properties">Все помещения</Link>
+                </Button>
+              </div>
+              <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {similarProperties.map((item) => (
+                  <PropertyCard key={item.id} property={item} />
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </main>
 

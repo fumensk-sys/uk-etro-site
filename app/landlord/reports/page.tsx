@@ -35,9 +35,9 @@ export default function LandlordReportsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Отчётность</h1>
+          <h1 className="font-display text-3xl tracking-tight">Отчётность</h1>
           <p className="mt-1 text-muted-foreground">
-            Аналитика по вашим объектам недвижимости
+            Аналитика по вашим объектам недвижимости (демо-данные)
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -66,13 +66,13 @@ export default function LandlordReportsPage() {
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm text-muted-foreground">Общий доход</p>
-                <p className="mt-2 text-3xl font-bold">
-                  {(totalRevenue / 1000000).toFixed(1)}M ₽
+                <p className="mt-2 font-display text-3xl">
+                  {(totalRevenue / 1000000).toFixed(1)} млн ₽
                 </p>
-                <p className="mt-1 text-sm text-green-600">+5.2% vs прошлый период</p>
+                <p className="mt-1 text-sm text-muted-foreground">за последние 6 месяцев</p>
               </div>
-              <div className="rounded-lg bg-green-500/10 p-3">
-                <TrendingUp className="h-5 w-5 text-green-600" />
+              <div className="rounded-lg bg-success/10 p-3">
+                <TrendingUp className="h-5 w-5 text-success" />
               </div>
             </div>
           </CardContent>
@@ -82,11 +82,11 @@ export default function LandlordReportsPage() {
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm text-muted-foreground">Средняя заполняемость</p>
-                <p className="mt-2 text-3xl font-bold">{avgOccupancy}%</p>
-                <p className="mt-1 text-sm text-green-600">+3% vs прошлый период</p>
+                <p className="mt-2 font-display text-3xl">{avgOccupancy}%</p>
+                <p className="mt-1 text-sm text-muted-foreground">в среднем за период</p>
               </div>
-              <div className="rounded-lg bg-blue-500/10 p-3">
-                <Building className="h-5 w-5 text-blue-600" />
+              <div className="rounded-lg bg-info/10 p-3">
+                <Building className="h-5 w-5 text-info" />
               </div>
             </div>
           </CardContent>
@@ -95,12 +95,12 @@ export default function LandlordReportsPage() {
           <CardContent className="pt-6">
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-sm text-muted-foreground">Активных арендаторов</p>
-                <p className="mt-2 text-3xl font-bold">7</p>
-                <p className="mt-1 text-sm text-muted-foreground">+1 новый</p>
+                <p className="text-sm text-muted-foreground">Объектов в отчёте</p>
+                <p className="mt-2 font-display text-3xl">{propertyRevenue.length}</p>
+                <p className="mt-1 text-sm text-muted-foreground">приносят доход</p>
               </div>
-              <div className="rounded-lg bg-purple-500/10 p-3">
-                <PieChart className="h-5 w-5 text-purple-600" />
+              <div className="rounded-lg bg-brass/10 p-3">
+                <PieChart className="h-5 w-5 text-brass" />
               </div>
             </div>
           </CardContent>
@@ -167,7 +167,11 @@ export default function LandlordReportsPage() {
                       className="h-3 w-3 rounded-full"
                       style={{
                         backgroundColor:
-                          property.share > 40 ? "#22c55e" : property.share > 20 ? "#3b82f6" : "#a855f7",
+                          property.share > 40
+                            ? "var(--chart-1)"
+                            : property.share > 20
+                              ? "var(--chart-2)"
+                              : "var(--chart-3)",
                       }}
                     />
                     <span className="text-sm">{property.name}</span>

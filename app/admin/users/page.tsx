@@ -77,11 +77,11 @@ const emptyForm: UserFormState = {
 
 function getRoleBadge(role: UserRole) {
   const styles: Record<UserRole, string> = {
-    ADMIN: "bg-purple-100 text-purple-700",
-    TENANT: "bg-blue-100 text-blue-700",
-    LANDLORD: "bg-emerald-100 text-emerald-700",
-    EMPLOYEE: "bg-amber-100 text-amber-700",
-    LEAD: "bg-slate-100 text-slate-700",
+    ADMIN: "bg-primary/10 text-primary",
+    TENANT: "bg-info/10 text-info",
+    LANDLORD: "bg-success/10 text-success",
+    EMPLOYEE: "bg-warning/10 text-warning",
+    LEAD: "bg-muted text-muted-foreground",
   }
   const labels: Record<UserRole, string> = {
     ADMIN: "Администратор",
@@ -95,7 +95,7 @@ function getRoleBadge(role: UserRole) {
 
 function getStatusBadge(isActive: boolean) {
   return isActive ? (
-    <Badge className="bg-emerald-100 text-emerald-700">Активен</Badge>
+    <Badge className="bg-success/10 text-success">Активен</Badge>
   ) : (
     <Badge variant="secondary">Отключён</Badge>
   )
@@ -249,8 +249,8 @@ export default function AdminUsersPage() {
     <div className="p-8">
       <div className="mb-8 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Пользователи</h1>
-          <p className="mt-1 text-gray-500">Управление пользователями системы</p>
+          <h1 className="font-display text-3xl text-foreground">Пользователи</h1>
+          <p className="mt-1 text-muted-foreground">Управление пользователями системы</p>
         </div>
         <Dialog
           open={isCreateOpen}
@@ -329,8 +329,8 @@ export default function AdminUsersPage() {
               </div>
               <div className="flex items-center justify-between rounded-lg border px-3 py-2">
                 <div>
-                  <p className="font-medium text-gray-900">Активен</p>
-                  <p className="text-sm text-gray-500">Пользователь сможет входить в систему</p>
+                  <p className="font-medium text-foreground">Активен</p>
+                  <p className="text-sm text-muted-foreground">Пользователь сможет входить в систему</p>
                 </div>
                 <Switch
                   checked={createForm.isActive}
@@ -354,7 +354,7 @@ export default function AdminUsersPage() {
         <CardHeader>
           <div className="flex flex-col gap-4 sm:flex-row">
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
               <Input
                 placeholder="Поиск по имени, email или телефону..."
                 value={searchQuery}
@@ -376,7 +376,7 @@ export default function AdminUsersPage() {
               </SelectContent>
             </Select>
           </div>
-          {errorMessage ? <p className="text-sm text-red-600">{errorMessage}</p> : null}
+          {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
         </CardHeader>
         <CardContent>
           <Table>
@@ -392,13 +392,13 @@ export default function AdminUsersPage() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-8 text-center text-sm text-gray-500">
+                  <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
                     Загрузка пользователей...
                   </TableCell>
                 </TableRow>
               ) : filteredUsers.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-8 text-center text-sm text-gray-500">
+                  <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
                     Пользователи не найдены.
                   </TableCell>
                 </TableRow>
@@ -407,8 +407,8 @@ export default function AdminUsersPage() {
                   <TableRow key={user.id}>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100">
-                          <span className="text-sm font-medium text-gray-600">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
+                          <span className="text-sm font-medium text-muted-foreground">
                             {user.name
                               .split(" ")
                               .map((part) => part[0])
@@ -417,18 +417,18 @@ export default function AdminUsersPage() {
                           </span>
                         </div>
                         <div>
-                          <p className="font-medium text-gray-900">{user.name}</p>
-                          <p className="text-sm text-gray-500">ID: {user.id}</p>
+                          <p className="font-medium text-foreground">{user.name}</p>
+                          <p className="text-sm text-muted-foreground">ID: {user.id}</p>
                         </div>
                       </div>
                     </TableCell>
                     <TableCell>
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2 text-sm text-gray-600">
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
                           <Mail className="h-3.5 w-3.5" />
                           {user.email}
                         </div>
-                        <div className="flex items-center gap-2 text-sm text-gray-600">
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
                           <Phone className="h-3.5 w-3.5" />
                           {user.phone}
                         </div>
@@ -447,7 +447,7 @@ export default function AdminUsersPage() {
                           <DropdownMenuItem onClick={() => openEditDialog(user)}>
                             Редактировать
                           </DropdownMenuItem>
-                          <DropdownMenuItem className="text-red-600" onClick={() => openDeleteDialog(user)}>
+                          <DropdownMenuItem className="text-destructive" onClick={() => openDeleteDialog(user)}>
                             Удалить
                           </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -534,8 +534,8 @@ export default function AdminUsersPage() {
             </div>
             <div className="flex items-center justify-between rounded-lg border px-3 py-2">
               <div>
-                <p className="font-medium text-gray-900">Активен</p>
-                <p className="text-sm text-gray-500">Пользователь сможет входить в систему</p>
+                <p className="font-medium text-foreground">Активен</p>
+                <p className="text-sm text-muted-foreground">Пользователь сможет входить в систему</p>
               </div>
               <Switch
                 checked={editForm.isActive}

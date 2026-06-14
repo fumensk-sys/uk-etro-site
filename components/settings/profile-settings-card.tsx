@@ -169,12 +169,12 @@ export function ProfileSettingsCard({
           )}
         </Button>
         {success ? (
-          <p className="flex items-center gap-2 text-sm text-green-600">
+          <p className="flex items-center gap-2 text-sm text-success">
             <CheckCircle2 className="h-4 w-4" />
             {success}
           </p>
         ) : null}
-        {error ? <p className="text-sm text-red-600">{error}</p> : null}
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
       </CardContent>
     </Card>
   )

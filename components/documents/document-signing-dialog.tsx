@@ -91,15 +91,15 @@ export function DocumentSigningDialog({
     switch (status) {
       case 'draft':
       case 'not_sent':
-        return <FileText className="h-5 w-5 text-gray-500" />
+        return <FileText className="h-5 w-5 text-muted-foreground" />
       case 'sent':
-        return <Send className="h-5 w-5 text-blue-500" />
+        return <Send className="h-5 w-5 text-info" />
       case 'pending_signature':
-        return <Clock className="h-5 w-5 text-amber-500" />
+        return <Clock className="h-5 w-5 text-warning" />
       case 'signed':
-        return <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+        return <CheckCircle2 className="h-5 w-5 text-success" />
       case 'rejected':
-        return <XCircle className="h-5 w-5 text-red-500" />
+        return <XCircle className="h-5 w-5 text-destructive" />
       case 'error':
         return <AlertTriangle className="h-5 w-5 text-red-500" />
     }
@@ -228,8 +228,8 @@ export function DocumentSigningDialog({
                   <div
                     className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium ${
                       item.done
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-gray-100 text-gray-500'
+                        ? 'bg-success/10 text-success'
+                        : 'bg-muted text-muted-foreground'
                     }`}
                   >
                     {item.done ? (
@@ -238,7 +238,7 @@ export function DocumentSigningDialog({
                       item.step
                     )}
                   </div>
-                  <span className={item.done ? 'text-emerald-700' : 'text-muted-foreground'}>
+                  <span className={item.done ? 'text-success' : 'text-muted-foreground'}>
                     {item.label}
                   </span>
                 </div>

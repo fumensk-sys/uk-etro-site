@@ -73,10 +73,10 @@ const initialFormState: BuildingFormState = {
 
 function getTypeBadge(type: string) {
   const styles: Record<string, string> = {
-    office: "bg-blue-100 text-blue-700",
-    retail: "bg-purple-100 text-purple-700",
-    warehouse: "bg-amber-100 text-amber-700",
-    mixed: "bg-emerald-100 text-emerald-700",
+    office: "bg-info/10 text-info",
+    retail: "bg-primary/10 text-primary",
+    warehouse: "bg-warning/10 text-warning",
+    mixed: "bg-success/10 text-success",
   }
   const labels: Record<string, string> = {
     office: "Офис",
@@ -255,8 +255,8 @@ export default function AdminPropertiesPage() {
     <div className="p-8">
       <div className="mb-8 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Объекты недвижимости</h1>
-          <p className="mt-1 text-gray-500">Управление объектами в системе</p>
+          <h1 className="font-display text-3xl text-foreground">Объекты недвижимости</h1>
+          <p className="mt-1 text-muted-foreground">Управление объектами в системе</p>
         </div>
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
@@ -363,7 +363,7 @@ export default function AdminPropertiesPage() {
       <Card>
         <CardHeader>
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
             <Input
               placeholder="Поиск по названию или адресу..."
               value={searchQuery}
@@ -371,7 +371,7 @@ export default function AdminPropertiesPage() {
               className="max-w-md pl-10"
             />
           </div>
-          {errorMessage ? <p className="text-sm text-red-600">{errorMessage}</p> : null}
+          {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
         </CardHeader>
         <CardContent>
           <Table>
@@ -388,7 +388,7 @@ export default function AdminPropertiesPage() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-sm text-gray-500">Загрузка объектов...</TableCell>
+                  <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">Загрузка объектов...</TableCell>
                 </TableRow>
               ) : filteredBuildings.length === 0 ? (
                 <TableRow>
@@ -405,31 +405,31 @@ export default function AdminPropertiesPage() {
                   <TableRow key={building.id}>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-gray-100">
-                          <Building2 className="h-6 w-6 text-gray-400" />
+                        <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-accent">
+                          <Building2 className="h-6 w-6 text-accent-foreground" />
                         </div>
                         <div>
-                          <Link href={`/admin/properties/${building.id}`} className="font-medium text-gray-900 hover:text-blue-600">
+                          <Link href={`/admin/properties/${building.id}`} className="font-medium text-foreground hover:text-primary">
                             {building.name ?? ""}
                           </Link>
-                          <p className="text-sm text-gray-500">ID: {building.id}</p>
+                          <p className="text-sm text-muted-foreground">ID: {building.id}</p>
                         </div>
                       </div>
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-2 text-sm text-gray-600">
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <MapPin className="h-3.5 w-3.5 flex-shrink-0" />
                         <span className="line-clamp-1">{building.address ?? ""}</span>
                       </div>
                     </TableCell>
                     <TableCell>{getTypeBadge(building.type ?? "")}</TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-2 text-sm text-gray-600">
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Ruler className="h-3.5 w-3.5" />
                         {building.totalArea?.toLocaleString?.() ?? ""} м²
                       </div>
                     </TableCell>
-                    <TableCell className="text-gray-600">{building.floors ?? ""}</TableCell>
+                    <TableCell className="text-muted-foreground">{building.floors ?? ""}</TableCell>
                     <TableCell>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -442,7 +442,7 @@ export default function AdminPropertiesPage() {
                           <DropdownMenuItem asChild>
                             <Link href={`/admin/properties/${building.id}`}>Просмотр помещений</Link>
                           </DropdownMenuItem>
-                          <DropdownMenuItem className="text-red-600" onClick={() => openDeleteDialog(building)}>
+                          <DropdownMenuItem className="text-destructive" onClick={() => openDeleteDialog(building)}>
                             Удалить
                           </DropdownMenuItem>
                         </DropdownMenuContent>

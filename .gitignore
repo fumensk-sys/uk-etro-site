@@ -15,7 +15,11 @@ next.user-config.*
 node_modules
 .next/
 .DS_Store
+next-env.d.ts
 prisma/dev.db
 prisma/dev.db-journal
 uploads/*
 !uploads/.gitkeep
+
+# Лиды формы обратной связи (ТЗ: точка интеграции с CRM/SMTP)
+/data

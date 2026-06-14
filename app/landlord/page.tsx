@@ -5,16 +5,60 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { StatCard } from '@/components/dashboard/stat-card'
-import { mockProperties } from '@/lib/mock-data'
 import { getCurrentUserFromCookies } from '@/lib/auth-server'
 import { prisma } from '@/lib/prisma'
+import { getRequestCategoryLabel, getRequestStatusLabel } from '@/lib/labels'
 
 export default async function LandlordDashboard() {
   const currentUser = await getCurrentUserFromCookies()
-  const totalProperties = 4
-  const occupiedProperties = mockProperties.filter((property) => property.status === 'occupied').length
-  const occupancyRate = Math.round((occupiedProperties / totalProperties) * 100)
-  const totalRevenue = 680000
+
+  const buildings = currentUser
+    ? await prisma.building.findMany({
+        where: { landlordId: currentUser.id },
+        orderBy: { name: 'asc' },
+        include: {
+          premises: {
+            include: {
+              contracts: {
+                where: { status: 'ACTIVE' },
+                select: { monthlyRent: true, tenantId: true },
+              },
+            },
+          },
+        },
+      })
+    : []
+
+  const propertyStats = buildings.map((building) => {
+    const totalPremises = building.premises.length
+    const occupiedPremises = building.premises.filter((premise) => premise.contracts.length > 0).length
+    const revenue = building.premises.reduce(
+      (sum, premise) => sum + premise.contracts.reduce((acc, contract) => acc + contract.monthlyRent, 0),
+      0,
+    )
+    const tenants = new Set(
+      building.premises.flatMap((premise) => premise.contracts.map((contract) => contract.tenantId)),
+    ).size
+
+    return {
+      id: building.id,
+      name: building.name,
+      occupancy: totalPremises > 0 ? Math.round((occupiedPremises / totalPremises) * 100) : 0,
+      revenue,
+      tenants,
+    }
+  })
+
+  const totalProperties = buildings.length
+  const totalRevenue = propertyStats.reduce((sum, item) => sum + item.revenue, 0)
+  const allPremises = buildings.flatMap((building) => building.premises)
+  const occupancyRate =
+    allPremises.length > 0
+      ? Math.round(
+          (allPremises.filter((premise) => premise.contracts.length > 0).length / allPremises.length) * 100,
+        )
+      : 0
+
   const pendingRequests = currentUser
     ? await prisma.request.count({
         where: {
@@ -49,16 +93,10 @@ export default async function LandlordDashboard() {
       })
     : []
 
-  const propertyStats = [
-    { name: 'БЦ "Сириус"', occupancy: 85, revenue: 320000, tenants: 4 },
-    { name: 'ТЦ "Мира"', occupancy: 100, revenue: 240000, tenants: 2 },
-    { name: 'Склад "Промышленный"', occupancy: 50, revenue: 120000, tenants: 1 },
-  ]
-
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+        <h1 className="font-display text-3xl tracking-tight">
           {currentUser?.firstName ? `Добро пожаловать, ${currentUser.firstName}!` : "Добро пожаловать!"}
         </h1>
         <p className="mt-1 text-muted-foreground">Обзор ваших объектов недвижимости</p>
@@ -67,7 +105,7 @@ export default async function LandlordDashboard() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard title="Всего объектов" value={totalProperties} icon={Building} />
         <StatCard title="Заполняемость" value={`${occupancyRate}%`} icon={Users} variant={occupancyRate >= 80 ? 'success' : occupancyRate >= 50 ? 'warning' : 'destructive'} />
-        <StatCard title="Доход (мес)" value={`${(totalRevenue / 1000).toFixed(0)}K ₽`} icon={TrendingUp} trend={{ value: 5.2, isPositive: true }} />
+        <StatCard title="Доход (мес)" value={`${Math.round(totalRevenue / 1000).toLocaleString('ru-RU')} тыс. ₽`} icon={TrendingUp} description="по активным договорам" />
         <StatCard title="Активные заявки" value={pendingRequests} icon={AlertCircle} variant={pendingRequests > 0 ? 'warning' : 'default'} />
       </div>
 
@@ -84,14 +122,24 @@ export default async function LandlordDashboard() {
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
+              {propertyStats.length === 0 && (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  За вами пока не закреплено ни одного объекта.
+                </p>
+              )}
               {propertyStats.map((property) => (
-                <div key={property.name} className="rounded-lg border p-4">
+                <div key={property.id} className="rounded-xl border p-4">
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="font-medium">{property.name}</p>
-                      <p className="text-sm text-muted-foreground">{property.tenants} арендаторов</p>
+                      <p className="text-sm text-muted-foreground">
+                        {property.tenants > 0 ? `Арендаторов: ${property.tenants}` : 'Арендаторов нет'}
+                      </p>
                     </div>
-                    <Badge variant={property.occupancy === 100 ? 'default' : 'secondary'} className={property.occupancy === 100 ? 'bg-green-500/10 text-green-600' : ''}>
+                    <Badge
+                      variant={property.occupancy === 100 ? 'default' : 'secondary'}
+                      className={property.occupancy === 100 ? 'bg-success/10 text-success' : ''}
+                    >
                       {property.occupancy}% занято
                     </Badge>
                   </div>
@@ -125,11 +173,11 @@ export default async function LandlordDashboard() {
             </Button>
           </CardHeader>
           <CardContent>
-            <div className="flex h-[300px] items-center justify-center rounded-lg border border-dashed">
+            <div className="flex h-[300px] items-center justify-center rounded-xl border border-dashed">
               <div className="text-center">
                 <BarChart3 className="mx-auto h-12 w-12 text-muted-foreground/50" />
-                <p className="mt-4 text-sm text-muted-foreground">График доходов</p>
-                <p className="mt-1 text-xs text-muted-foreground">Данные за последние 6 месяцев</p>
+                <p className="mt-4 text-sm text-muted-foreground">График появится после накопления данных</p>
+                <p className="mt-1 text-xs text-muted-foreground">Доходы считаются по активным договорам</p>
               </div>
             </div>
           </CardContent>
@@ -148,21 +196,21 @@ export default async function LandlordDashboard() {
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
+            {recentRequests.length === 0 && (
+              <p className="py-8 text-center text-sm text-muted-foreground">Заявок пока нет.</p>
+            )}
             {recentRequests.map((request) => (
-              <div key={request.id} className="flex items-start gap-4 rounded-lg border p-4">
+              <div key={request.id} className="flex items-start gap-4 rounded-xl border p-4">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <p className="font-medium truncate">{request.subject}</p>
                     <Badge variant={request.status === 'DONE' ? 'outline' : 'secondary'}>
-                      {request.status === 'NEW' && 'Новая'}
-                      {request.status === 'IN_PROGRESS' && 'В работе'}
-                      {request.status === 'CLARIFICATION' && 'Уточнение'}
-                      {request.status === 'DONE' && 'Выполнена'}
-                      {request.status === 'REJECTED' && 'Отклонена'}
+                      {getRequestStatusLabel(request.status)}
                     </Badge>
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {request.premise.building.name}, помещение {request.premise.number} • {request.type}
+                    {request.premise.building.name}, помещение {request.premise.number} •{' '}
+                    {getRequestCategoryLabel(request.type)}
                   </p>
                 </div>
                 <span className="text-sm text-muted-foreground shrink-0">

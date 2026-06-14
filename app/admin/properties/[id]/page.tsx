@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, Edit, MapPin, Plus, Ruler, Store, Trash2 } from "lucide-react"
+import { ArrowLeft, Archive, ArchiveRestore, Edit, ImageIcon, MapPin, Plus, Ruler, Store, Trash2 } from "lucide-react"
+import { Textarea } from "@/components/ui/textarea"
+import { PremisePhotosDialog } from "@/components/dashboard/premise-photos-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -17,10 +19,13 @@ type PremiseRecord = {
   id: string
   buildingId: string
   number: string
+  title?: string
   floor: number
   area: number
   status: string
   monthlyRent: number
+  description?: string
+  isArchived?: boolean
 }
 
 type BuildingRecord = {
@@ -34,25 +39,29 @@ type BuildingRecord = {
 
 type PremiseFormState = {
   number: string
+  title: string
   floor: string
   area: string
   status: string
   monthlyRent: string
+  description: string
 }
 
 const initialPremiseForm: PremiseFormState = {
   number: "",
+  title: "",
   floor: "",
   area: "",
   status: "free",
   monthlyRent: "",
+  description: "",
 }
 
 function getStatusBadge(status: string) {
   const styles: Record<string, string> = {
-    free: "bg-emerald-100 text-emerald-700",
-    occupied: "bg-blue-100 text-blue-700",
-    maintenance: "bg-amber-100 text-amber-700",
+    free: "bg-success/10 text-success",
+    occupied: "bg-info/10 text-info",
+    maintenance: "bg-warning/10 text-warning",
   }
   const labels: Record<string, string> = {
     free: "Свободно",
@@ -65,10 +74,12 @@ function getStatusBadge(status: string) {
 function mapPremiseToForm(premise: PremiseRecord): PremiseFormState {
   return {
     number: premise.number,
+    title: premise.title ?? "",
     floor: premise.floor.toString(),
     area: premise.area.toString(),
     status: premise.status,
     monthlyRent: premise.monthlyRent.toString(),
+    description: premise.description ?? "",
   }
 }
 
@@ -85,6 +96,7 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
   const [editForm, setEditForm] = useState<PremiseFormState>(initialPremiseForm)
   const [editingPremiseId, setEditingPremiseId] = useState<string | null>(null)
   const [deletingPremise, setDeletingPremise] = useState<PremiseRecord | null>(null)
+  const [photosPremise, setPhotosPremise] = useState<PremiseRecord | null>(null)
 
   useEffect(() => {
     let active = true
@@ -133,10 +145,12 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
         body: JSON.stringify({
           buildingId,
           number: createForm.number,
+          title: createForm.title,
           floor: createForm.floor,
           area: createForm.area,
           status: createForm.status,
           monthlyRent: createForm.monthlyRent,
+          description: createForm.description,
         }),
       })
       const data = (await response.json().catch(() => ({}))) as { error?: string }
@@ -170,10 +184,12 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
         credentials: "include",
         body: JSON.stringify({
           number: editForm.number,
+          title: editForm.title,
           floor: editForm.floor,
           area: editForm.area,
           status: editForm.status,
           monthlyRent: editForm.monthlyRent,
+          description: editForm.description,
         }),
       })
       const data = (await response.json().catch(() => ({}))) as { error?: string }
@@ -194,6 +210,38 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
   function openDeleteDialog(premise: PremiseRecord) {
     setDeletingPremise(premise)
     setIsDeleteOpen(true)
+  }
+
+  // ТЗ 4.3: архивирование вместо удаления — помещение скрывается из каталога
+  async function handleToggleArchive(premise: PremiseRecord) {
+    try {
+      setIsSaving(true)
+      setErrorMessage("")
+      const response = await fetch(`/api/premises/${premise.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          number: premise.number,
+          title: premise.title ?? "",
+          floor: premise.floor,
+          area: premise.area,
+          status: premise.status,
+          monthlyRent: premise.monthlyRent,
+          description: premise.description ?? "",
+          isArchived: !premise.isArchived,
+        }),
+      })
+      const data = (await response.json().catch(() => ({}))) as { error?: string }
+      if (!response.ok) {
+        throw new Error(data.error || "Не удалось изменить архивный статус.")
+      }
+      if (buildingId) await loadBuilding(buildingId)
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Не удалось изменить архивный статус.")
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   async function handleDeletePremise() {
@@ -223,12 +271,12 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
     <div className="space-y-6 p-8">
       <div className="flex items-center justify-between gap-4">
         <div className="space-y-2">
-          <Link href="/admin/properties" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900">
+          <Link href="/admin/properties" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="h-4 w-4" />
             Назад к объектам
           </Link>
-          <h1 className="text-2xl font-semibold text-gray-900">{building?.name ?? "Объект недвижимости"}</h1>
-          <p className="flex items-center gap-2 text-gray-500">
+          <h1 className="font-display text-3xl text-foreground">{building?.name ?? "Объект недвижимости"}</h1>
+          <p className="flex items-center gap-2 text-muted-foreground">
             <MapPin className="h-4 w-4" />
             {building?.address ?? "Загрузка адреса..."}
           </p>
@@ -247,6 +295,10 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
               <DialogDescription>Заполните параметры помещения для выбранного объекта.</DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
+              <div className="grid gap-2">
+                <Label htmlFor="create-title">Название для каталога</Label>
+                <Input id="create-title" placeholder="Например: Офис с видом на проспект" value={createForm.title} onChange={(e) => setCreateForm((c) => ({ ...c, title: e.target.value }))} />
+              </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">
                   <Label htmlFor="create-number">Номер</Label>
@@ -278,6 +330,10 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
                   </SelectContent>
                 </Select>
               </div>
+              <div className="grid gap-2">
+                <Label htmlFor="create-description">Описание для каталога</Label>
+                <Textarea id="create-description" rows={4} placeholder="Состояние, особенности, инфраструктура…" value={createForm.description} onChange={(e) => setCreateForm((c) => ({ ...c, description: e.target.value }))} />
+              </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Отмена</Button>
@@ -291,20 +347,20 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
-          <CardHeader><CardTitle className="text-sm font-medium text-gray-500">Площадь здания</CardTitle></CardHeader>
-          <CardContent className="flex items-center gap-2 text-2xl font-semibold text-gray-900">
-            <Ruler className="h-5 w-5 text-gray-400" />
+          <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground">Площадь здания</CardTitle></CardHeader>
+          <CardContent className="flex items-center gap-2 font-display text-2xl text-foreground">
+            <Ruler className="h-5 w-5 text-muted-foreground/70" />
             {building?.totalArea?.toLocaleString("ru-RU") ?? "0"} м²
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle className="text-sm font-medium text-gray-500">Этажность</CardTitle></CardHeader>
-          <CardContent className="text-2xl font-semibold text-gray-900">{building?.floors ?? "0"}</CardContent>
+          <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground">Этажность</CardTitle></CardHeader>
+          <CardContent className="font-display text-2xl text-foreground">{building?.floors ?? "0"}</CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle className="text-sm font-medium text-gray-500">Помещений</CardTitle></CardHeader>
-          <CardContent className="flex items-center gap-2 text-2xl font-semibold text-gray-900">
-            <Store className="h-5 w-5 text-gray-400" />
+          <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground">Помещений</CardTitle></CardHeader>
+          <CardContent className="flex items-center gap-2 font-display text-2xl text-foreground">
+            <Store className="h-5 w-5 text-muted-foreground/70" />
             {building?.premises.length ?? 0}
           </CardContent>
         </Card>
@@ -313,7 +369,7 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
       <Card>
         <CardHeader>
           <CardTitle>Помещения</CardTitle>
-          {errorMessage ? <p className="mt-2 text-sm text-red-600">{errorMessage}</p> : null}
+          {errorMessage ? <p className="mt-2 text-sm text-destructive">{errorMessage}</p> : null}
         </CardHeader>
         <CardContent>
           <Table>
@@ -329,26 +385,66 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
             </TableHeader>
             <TableBody>
               {isLoading ? (
-                <TableRow><TableCell colSpan={6} className="py-8 text-center text-sm text-gray-500">Загрузка помещений...</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">Загрузка помещений...</TableCell></TableRow>
               ) : !building || building.premises.length === 0 ? (
-                <TableRow><TableCell colSpan={6} className="py-8 text-center text-sm text-gray-500">Для этого объекта ещё нет помещений.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">Для этого объекта ещё нет помещений.</TableCell></TableRow>
               ) : (
                 building.premises.map((premise) => (
-                  <TableRow key={premise.id}>
-                    <TableCell className="font-medium">{premise.number}</TableCell>
+                  <TableRow key={premise.id} className={premise.isArchived ? "opacity-55" : undefined}>
+                    <TableCell>
+                      <p className="font-medium">{premise.number}</p>
+                      {premise.title && (
+                        <p className="max-w-[220px] truncate text-xs text-muted-foreground">{premise.title}</p>
+                      )}
+                    </TableCell>
                     <TableCell>{premise.floor}</TableCell>
                     <TableCell>{premise.area.toLocaleString("ru-RU")} м²</TableCell>
                     <TableCell>{premise.monthlyRent.toLocaleString("ru-RU")} ₽/мес</TableCell>
-                    <TableCell>{getStatusBadge(premise.status)}</TableCell>
                     <TableCell>
-                      <div className="flex items-center justify-end gap-2">
-                        <Button variant="outline" size="sm" onClick={() => openEditDialog(premise)}>
-                          <Edit className="mr-2 h-4 w-4" />
-                          Изменить
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {getStatusBadge(premise.status)}
+                        {premise.isArchived && <Badge variant="secondary">В архиве</Badge>}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setPhotosPremise(premise)}
+                          aria-label="Фотографии помещения"
+                          title="Фотографии"
+                        >
+                          <ImageIcon className="h-4 w-4" />
                         </Button>
-                        <Button variant="outline" size="sm" className="text-red-600" onClick={() => openDeleteDialog(premise)}>
-                          <Trash2 className="mr-2 h-4 w-4" />
-                          Удалить
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => openEditDialog(premise)}
+                          aria-label="Редактировать помещение"
+                          title="Редактировать"
+                        >
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => void handleToggleArchive(premise)}
+                          disabled={isSaving}
+                          aria-label={premise.isArchived ? "Вернуть из архива" : "В архив"}
+                          title={premise.isArchived ? "Вернуть из архива" : "В архив (скрыть из каталога)"}
+                        >
+                          {premise.isArchived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-destructive"
+                          onClick={() => openDeleteDialog(premise)}
+                          aria-label="Удалить помещение"
+                          title="Удалить"
+                        >
+                          <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
                     </TableCell>
@@ -367,6 +463,10 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
             <DialogDescription>Обновите параметры помещения и сохраните изменения.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
+            <div className="grid gap-2">
+              <Label htmlFor="edit-title">Название для каталога</Label>
+              <Input id="edit-title" placeholder="Например: Офис с видом на проспект" value={editForm.title} onChange={(e) => setEditForm((c) => ({ ...c, title: e.target.value }))} />
+            </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="edit-number">Номер</Label>
@@ -398,6 +498,10 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
                 </SelectContent>
               </Select>
             </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-description">Описание для каталога</Label>
+              <Textarea id="edit-description" rows={4} placeholder="Состояние, особенности, инфраструктура…" value={editForm.description} onChange={(e) => setEditForm((c) => ({ ...c, description: e.target.value }))} />
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsEditOpen(false)}>Отмена</Button>
@@ -407,6 +511,12 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <PremisePhotosDialog
+        premiseId={photosPremise?.id ?? null}
+        premiseLabel={photosPremise ? `№${photosPremise.number}` : ""}
+        onClose={() => setPhotosPremise(null)}
+      />
 
       <AlertDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
         <AlertDialogContent>

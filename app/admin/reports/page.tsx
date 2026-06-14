@@ -7,13 +7,24 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { mockProperties, mockContracts } from "@/lib/mock-data"
-import { Download, TrendingUp, TrendingDown, Building2, FileText, AlertCircle, Users } from "lucide-react"
+import { Download, TrendingUp, Building2, FileText, AlertCircle, CheckCircle2 } from "lucide-react"
 import { prisma } from "@/lib/prisma"
+import { getRequestCategoryLabel } from "@/lib/labels"
 
 export default async function AdminReportsPage() {
-  const totalRevenue = mockContracts.filter((contract) => contract.status === "active").reduce((sum, contract) => sum + contract.monthlyRent, 0)
-  const activeContracts = mockContracts.filter((contract) => contract.status === "active").length
+  const activeContractList = await prisma.contract.findMany({
+    where: { status: "ACTIVE" },
+    select: {
+      monthlyRent: true,
+      premise: {
+        select: { building: { select: { id: true, name: true } } },
+      },
+    },
+  })
+
+  const totalRevenue = activeContractList.reduce((sum, contract) => sum + contract.monthlyRent, 0)
+  const activeContracts = activeContractList.length
+
   const pendingRequests = await prisma.request.count({
     where: { status: { in: ["NEW", "IN_PROGRESS", "CLARIFICATION"] } },
   })
@@ -21,14 +32,23 @@ export default async function AdminReportsPage() {
     where: { status: "DONE" },
   })
 
-  const occupancyData = mockProperties.map((property) => {
-    const propertyContracts = mockContracts.filter((contract) => contract.propertyId === property.id && contract.status === "active")
-    return {
-      name: property.title,
-      occupancy: Math.round((propertyContracts.length / 10) * 100),
-      revenue: propertyContracts.reduce((sum, contract) => sum + contract.monthlyRent, 0),
-    }
+  const buildings = await prisma.building.findMany({
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
   })
+
+  const revenueData = buildings
+    .map((building) => {
+      const revenue = activeContractList
+        .filter((contract) => contract.premise.building.id === building.id)
+        .reduce((sum, contract) => sum + contract.monthlyRent, 0)
+      return {
+        name: building.name,
+        isOccupied: revenue > 0,
+        revenue,
+      }
+    })
+    .sort((a, b) => b.revenue - a.revenue)
 
   const requestGroups = await prisma.request.groupBy({
     by: ["type"],
@@ -37,12 +57,43 @@ export default async function AdminReportsPage() {
   const requestsByCategory = Object.fromEntries(requestGroups.map((group) => [group.type, group._count.type]))
   const totalRequests = Object.values(requestsByCategory).reduce((sum, count) => sum + count, 0)
 
+  const summary = [
+    {
+      title: "Доход в месяц",
+      value: `${(totalRevenue / 1_000_000).toFixed(1)} млн ₽`,
+      note: "по активным договорам",
+      icon: TrendingUp,
+      chip: "bg-success/10 text-success",
+    },
+    {
+      title: "Активные договоры",
+      value: String(activeContracts),
+      note: "действуют сейчас",
+      icon: FileText,
+      chip: "bg-info/10 text-info",
+    },
+    {
+      title: "Открытые заявки",
+      value: String(pendingRequests),
+      note: "в работе и на уточнении",
+      icon: AlertCircle,
+      chip: "bg-warning/10 text-warning",
+    },
+    {
+      title: "Закрыто заявок",
+      value: String(completedRequests),
+      note: "за всё время",
+      icon: CheckCircle2,
+      chip: "bg-accent text-accent-foreground",
+    },
+  ]
+
   return (
     <div className="p-8">
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Отчёты и аналитика</h1>
-          <p className="text-gray-500 mt-1">Статистика и показатели эффективности</p>
+          <h1 className="font-display text-3xl text-foreground">Отчёты и аналитика</h1>
+          <p className="text-muted-foreground mt-1">Статистика и показатели эффективности</p>
         </div>
         <div className="flex items-center gap-3">
           <Select defaultValue="month">
@@ -64,101 +115,53 @@ export default async function AdminReportsPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-500">Общий доход</p>
-                <p className="text-2xl font-semibold text-gray-900 mt-1">{(totalRevenue / 1000000).toFixed(1)} млн ₽</p>
+        {summary.map((item) => (
+          <Card key={item.title}>
+            <CardContent className="pt-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">{item.title}</p>
+                  <p className="font-display text-2xl text-foreground mt-1">{item.value}</p>
+                </div>
+                <div className={`h-12 w-12 rounded-full flex items-center justify-center ${item.chip}`}>
+                  <item.icon className="h-6 w-6" />
+                </div>
               </div>
-              <div className="h-12 w-12 rounded-full bg-emerald-100 flex items-center justify-center">
-                <TrendingUp className="h-6 w-6 text-emerald-600" />
-              </div>
-            </div>
-            <p className="text-sm text-emerald-600 mt-2 flex items-center gap-1">
-              <TrendingUp className="h-3.5 w-3.5" />
-              +12% к прошлому месяцу
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-500">Активные договоры</p>
-                <p className="text-2xl font-semibold text-gray-900 mt-1">{activeContracts}</p>
-              </div>
-              <div className="h-12 w-12 rounded-full bg-blue-100 flex items-center justify-center">
-                <FileText className="h-6 w-6 text-blue-600" />
-              </div>
-            </div>
-            <p className="text-sm text-emerald-600 mt-2 flex items-center gap-1">
-              <TrendingUp className="h-3.5 w-3.5" />
-              +5% к прошлому месяцу
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-500">Открытые заявки</p>
-                <p className="text-2xl font-semibold text-gray-900 mt-1">{pendingRequests}</p>
-              </div>
-              <div className="h-12 w-12 rounded-full bg-amber-100 flex items-center justify-center">
-                <AlertCircle className="h-6 w-6 text-amber-600" />
-              </div>
-            </div>
-            <p className="text-sm text-red-600 mt-2 flex items-center gap-1">
-              <TrendingDown className="h-3.5 w-3.5" />
-              +3 за сегодня
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-500">Закрыто заявок</p>
-                <p className="text-2xl font-semibold text-gray-900 mt-1">{completedRequests}</p>
-              </div>
-              <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center">
-                <Users className="h-6 w-6 text-purple-600" />
-              </div>
-            </div>
-            <p className="text-sm text-emerald-600 mt-2 flex items-center gap-1">
-              <TrendingUp className="h-3.5 w-3.5" />
-              92% удовлетворённость
-            </p>
-          </CardContent>
-        </Card>
+              <p className="text-sm text-muted-foreground mt-2">{item.note}</p>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Заполняемость объектов</CardTitle>
+            <CardTitle className="text-lg">Доход по объектам</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-6">
-              {occupancyData.map((item) => (
-                <div key={item.name}>
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <Building2 className="h-4 w-4 text-gray-400" />
-                      <span className="font-medium text-gray-900">{item.name}</span>
+              {revenueData.map((item) => {
+                const share = totalRevenue > 0 ? Math.round((item.revenue / totalRevenue) * 100) : 0
+                return (
+                  <div key={item.name}>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <Building2 className="h-4 w-4 text-muted-foreground/70" />
+                        <span className="font-medium text-foreground">{item.name}</span>
+                      </div>
+                      <span className="text-sm text-muted-foreground">
+                        {item.isOccupied ? `${share}% дохода` : "свободно"}
+                      </span>
                     </div>
-                    <span className="text-sm text-gray-500">{item.occupancy}%</span>
+                    <div className="w-full bg-muted rounded-full h-2.5">
+                      <div className="bg-primary h-2.5 rounded-full transition-all" style={{ width: `${share}%` }} />
+                    </div>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      {item.revenue > 0 ? `Доход: ${(item.revenue / 1000).toFixed(0)} тыс. ₽/мес` : "Договор не заключён"}
+                    </p>
                   </div>
-                  <div className="w-full bg-gray-100 rounded-full h-2.5">
-                    <div className="bg-blue-600 h-2.5 rounded-full transition-all" style={{ width: `${item.occupancy}%` }} />
-                  </div>
-                  <p className="text-sm text-gray-500 mt-1">Доход: {(item.revenue / 1000).toFixed(0)} тыс. ₽/мес</p>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </CardContent>
         </Card>
@@ -174,11 +177,11 @@ export default async function AdminReportsPage() {
                 return (
                   <div key={category}>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-gray-900">{category}</span>
-                      <span className="text-sm text-gray-500">{count} ({percentage}%)</span>
+                      <span className="text-foreground">{getRequestCategoryLabel(category)}</span>
+                      <span className="text-sm text-muted-foreground">{count} ({percentage}%)</span>
                     </div>
-                    <div className="w-full bg-gray-100 rounded-full h-2">
-                      <div className="bg-emerald-500 h-2 rounded-full" style={{ width: `${percentage}%` }} />
+                    <div className="w-full bg-muted rounded-full h-2">
+                      <div className="bg-brass h-2 rounded-full" style={{ width: `${percentage}%` }} />
                     </div>
                   </div>
                 )
@@ -194,17 +197,19 @@ export default async function AdminReportsPage() {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-4 bg-gray-50 rounded-lg">
-              <p className="text-sm text-gray-500">Плановый доход (год)</p>
-              <p className="text-2xl font-semibold text-gray-900 mt-1">{((totalRevenue * 12) / 1000000).toFixed(1)} млн ₽</p>
+            <div className="p-4 bg-muted/40 rounded-xl">
+              <p className="text-sm text-muted-foreground">Плановый доход (год)</p>
+              <p className="font-display text-2xl text-foreground mt-1">{((totalRevenue * 12) / 1_000_000).toFixed(1)} млн ₽</p>
             </div>
-            <div className="p-4 bg-gray-50 rounded-lg">
-              <p className="text-sm text-gray-500">Средняя ставка</p>
-              <p className="text-2xl font-semibold text-gray-900 mt-1">{Math.round(totalRevenue / activeContracts).toLocaleString()} ₽/мес</p>
+            <div className="p-4 bg-muted/40 rounded-xl">
+              <p className="text-sm text-muted-foreground">Средняя ставка</p>
+              <p className="font-display text-2xl text-foreground mt-1">
+                {activeContracts > 0 ? `${Math.round(totalRevenue / activeContracts).toLocaleString("ru-RU")} ₽/мес` : "—"}
+              </p>
             </div>
-            <div className="p-4 bg-gray-50 rounded-lg">
-              <p className="text-sm text-gray-500">Просроченная задолженность</p>
-              <p className="text-2xl font-semibold text-gray-900 mt-1">0 ₽</p>
+            <div className="p-4 bg-muted/40 rounded-xl">
+              <p className="text-sm text-muted-foreground">Просроченная задолженность</p>
+              <p className="font-display text-2xl text-foreground mt-1">0 ₽</p>
             </div>
           </div>
         </CardContent>

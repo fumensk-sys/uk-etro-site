@@ -34,10 +34,12 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       buildingId?: string
       number?: string
+      title?: string
       floor?: number | string
       area?: number | string
       status?: string
       monthlyRent?: number | string
+      description?: string
     }
 
     const buildingId = body.buildingId?.trim() ?? ""
@@ -77,10 +79,12 @@ export async function POST(request: Request) {
       data: {
         buildingId,
         number,
+        title: body.title?.trim() ?? "",
         floor: Math.trunc(floor),
         area,
         status: mapStatus(body.status),
         monthlyRent,
+        description: body.description?.trim() ?? "",
       },
     })
 

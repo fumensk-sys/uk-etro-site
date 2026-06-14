@@ -24,7 +24,23 @@ import {
 import { KanbanBoard } from "@/components/dashboard/kanban-board"
 import { EmptyState } from "@/components/EmptyState"
 import { StatusLegend } from "@/components/StatusLegend"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
 import { Search, LayoutGrid, List, MoreHorizontal } from "lucide-react"
+import {
+  getPriorityClass,
+  getPriorityLabel,
+  getRequestCategoryLabel,
+  getRequestStatusClass,
+  getRequestStatusLabel,
+} from "@/lib/labels"
 
 type RequestItem = {
   id: string
@@ -34,8 +50,25 @@ type RequestItem = {
   priority: "high" | "medium" | "low"
   status: "new" | "in_progress" | "done" | "clarification" | "rejected"
   createdAt: string
+  slaDeadline?: string
   authorName: string | null
+  assignedToId?: string | null
+  assignedToName?: string | null
   premise: { title: string } | null
+}
+
+type EmployeeOption = {
+  id: string
+  name: string
+  role: string
+}
+
+function toDatetimeLocal(value?: string) {
+  if (!value) return ""
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
+  const offset = date.getTimezoneOffset()
+  return new Date(date.getTime() - offset * 60_000).toISOString().slice(0, 16)
 }
 
 export default function AdminRequestsPage() {
@@ -47,6 +80,14 @@ export default function AdminRequestsPage() {
   const [viewMode, setViewMode] = useState<"kanban" | "table">("kanban")
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState("")
+
+  // Диалог назначения исполнителя и SLA (ТЗ 4.3)
+  const [assignRequestId, setAssignRequestId] = useState<string | null>(null)
+  const [employees, setEmployees] = useState<EmployeeOption[]>([])
+  const [assigneeId, setAssigneeId] = useState<string>("none")
+  const [deadline, setDeadline] = useState("")
+  const [isAssignSaving, setIsAssignSaving] = useState(false)
+  const [assignError, setAssignError] = useState("")
 
   useEffect(() => {
     const loadRequests = async () => {
@@ -109,40 +150,84 @@ export default function AdminRequestsPage() {
 
   const categories = useMemo(() => [...new Set(requests.map((request) => request.category))], [requests])
 
-  const getStatusBadge = (status: string) => {
-    const styles: Record<string, string> = {
-      new: "bg-blue-100 text-blue-700",
-      in_progress: "bg-amber-100 text-amber-700",
-      done: "bg-emerald-100 text-emerald-700",
-      clarification: "bg-orange-100 text-orange-700",
-      rejected: "bg-red-100 text-red-700",
-    }
-    const labels: Record<string, string> = {
-      new: "Новая",
-      in_progress: "В работе",
-      done: "Завершена",
-      clarification: "Уточнение",
-      rejected: "Отклонена",
-    }
-    return <Badge className={styles[status]}>{labels[status]}</Badge>
-  }
+  const getStatusBadge = (status: string) => (
+    <Badge variant="outline" className={getRequestStatusClass(status)}>
+      {getRequestStatusLabel(status)}
+    </Badge>
+  )
 
-  const getPriorityBadge = (priority: string) => {
-    const styles: Record<string, string> = {
-      low: "bg-gray-100 text-gray-600",
-      medium: "bg-blue-100 text-blue-600",
-      high: "bg-orange-100 text-orange-600",
-    }
-    const labels: Record<string, string> = {
-      low: "Низкий",
-      medium: "Средний",
-      high: "Высокий",
-    }
-    return <Badge variant="outline" className={styles[priority]}>{labels[priority]}</Badge>
-  }
+  const getPriorityBadge = (priority: string) => (
+    <Badge variant="outline" className={getPriorityClass(priority)}>
+      {getPriorityLabel(priority)}
+    </Badge>
+  )
 
   const openRequest = (requestId: string) => {
     router.push(`/dashboard/requests/${requestId}`)
+  }
+
+  const openAssignDialog = async (requestId: string) => {
+    const target = requests.find((item) => item.id === requestId)
+    setAssignRequestId(requestId)
+    setAssigneeId(target?.assignedToId ?? "none")
+    setDeadline(toDatetimeLocal(target?.slaDeadline))
+    setAssignError("")
+
+    if (employees.length === 0) {
+      try {
+        const response = await fetch("/api/users", { credentials: "include", cache: "no-store" })
+        const data = await response.json().catch(() => ({}))
+        const staff = ((data.users ?? []) as { id: string; name: string; role: string; isActive?: boolean }[])
+          .filter((item) => (item.role === "ADMIN" || item.role === "EMPLOYEE") && item.isActive !== false)
+          .map((item) => ({ id: item.id, name: item.name, role: item.role }))
+        setEmployees(staff)
+      } catch {
+        setAssignError("Не удалось загрузить список сотрудников")
+      }
+    }
+  }
+
+  const handleAssignSave = async () => {
+    if (!assignRequestId) return
+
+    try {
+      setIsAssignSaving(true)
+      setAssignError("")
+
+      const payload: { assignedToId: string | null; slaDeadline?: string } = {
+        assignedToId: assigneeId === "none" ? null : assigneeId,
+      }
+
+      if (deadline) {
+        payload.slaDeadline = new Date(deadline).toISOString()
+      }
+
+      const response = await fetch(`/api/requests/${assignRequestId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      })
+
+      const data = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        setAssignError(data.error || "Не удалось сохранить назначение")
+        return
+      }
+
+      if (data.request) {
+        setRequests((prev) =>
+          prev.map((item) => (item.id === assignRequestId ? data.request : item)),
+        )
+      }
+
+      setAssignRequestId(null)
+    } catch {
+      setAssignError("Не удалось сохранить назначение")
+    } finally {
+      setIsAssignSaving(false)
+    }
   }
 
   const advanceStatus = (request: RequestItem) => {
@@ -164,8 +249,8 @@ export default function AdminRequestsPage() {
     <div className="p-8">
       <div className="mb-8 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Заявки CRM</h1>
-          <p className="mt-1 text-gray-500">Управление заявками арендаторов</p>
+          <h1 className="font-display text-3xl text-foreground">Заявки CRM</h1>
+          <p className="mt-1 text-muted-foreground">Управление заявками арендаторов</p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant={viewMode === "kanban" ? "default" : "outline"} size="icon" onClick={() => setViewMode("kanban")}>
@@ -179,7 +264,7 @@ export default function AdminRequestsPage() {
 
       <div className="mb-6 flex flex-col gap-4 sm:flex-row">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
           <Input placeholder="Поиск заявок..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10" />
         </div>
         <Select value={priorityFilter} onValueChange={setPriorityFilter}>
@@ -201,7 +286,7 @@ export default function AdminRequestsPage() {
             <SelectItem value="all">Все категории</SelectItem>
             {categories.map((category) => (
               <SelectItem key={category} value={category}>
-                {category}
+                {getRequestCategoryLabel(category)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -225,7 +310,11 @@ export default function AdminRequestsPage() {
           description="Попробуйте изменить фильтры или дождитесь новых обращений."
         />
       ) : viewMode === "kanban" ? (
-        <KanbanBoard requests={filteredRequests} onStatusChange={handleStatusChange} />
+        <KanbanBoard
+          requests={filteredRequests}
+          onStatusChange={handleStatusChange}
+          onAssign={(requestId) => void openAssignDialog(requestId)}
+        />
       ) : (
         <Card>
           <CardContent className="p-0">
@@ -246,15 +335,20 @@ export default function AdminRequestsPage() {
                   <TableRow key={request.id}>
                     <TableCell>
                       <div>
-                        <p className="font-medium text-gray-900">{request.subject}</p>
-                        <p className="text-sm text-gray-500 line-clamp-1">{request.description}</p>
+                        <p className="font-medium text-foreground">{request.subject}</p>
+                        <p className="text-sm text-muted-foreground line-clamp-1">{request.description}</p>
                       </div>
                     </TableCell>
-                    <TableCell className="text-gray-600">{request.category}</TableCell>
+                    <TableCell className="text-muted-foreground">{getRequestCategoryLabel(request.category)}</TableCell>
                     <TableCell>{getPriorityBadge(request.priority)}</TableCell>
                     <TableCell>{getStatusBadge(request.status)}</TableCell>
-                    <TableCell className="text-gray-600">{request.authorName || "—"}</TableCell>
-                    <TableCell className="text-gray-500">{new Date(request.createdAt).toLocaleDateString("ru-RU")}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      <p>{request.authorName || "—"}</p>
+                      {request.assignedToName && (
+                        <p className="text-xs">Исп.: {request.assignedToName}</p>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{new Date(request.createdAt).toLocaleDateString("ru-RU")}</TableCell>
                     <TableCell>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -265,7 +359,9 @@ export default function AdminRequestsPage() {
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onClick={() => openRequest(request.id)}>Просмотр</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => advanceStatus(request)}>Изменить статус</DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => openRequest(request.id)}>Назначить</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => void openAssignDialog(request.id)}>
+                            Назначить / дедлайн
+                          </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>
@@ -276,6 +372,68 @@ export default function AdminRequestsPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* ТЗ 4.3: назначение исполнителя из списка сотрудников + установка SLA */}
+      <Dialog
+        open={assignRequestId !== null}
+        onOpenChange={(open) => {
+          if (!open) setAssignRequestId(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Назначение и срок исполнения</DialogTitle>
+            <DialogDescription>
+              Выберите ответственного сотрудника и установите дедлайн (SLA)
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            {assignError && (
+              <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                {assignError}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <Label>Исполнитель</Label>
+              <Select value={assigneeId} onValueChange={setAssigneeId}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Выберите сотрудника" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Не назначен</SelectItem>
+                  {employees.map((employee) => (
+                    <SelectItem key={employee.id} value={employee.id}>
+                      {employee.name}
+                      {employee.role === "ADMIN" ? " (админ)" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="sla-deadline">Дедлайн (SLA)</Label>
+              <Input
+                id="sla-deadline"
+                type="datetime-local"
+                value={deadline}
+                onChange={(e) => setDeadline(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAssignRequestId(null)}>
+              Отмена
+            </Button>
+            <Button onClick={() => void handleAssignSave()} disabled={isAssignSaving}>
+              {isAssignSaving ? "Сохранение…" : "Сохранить"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

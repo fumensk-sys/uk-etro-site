@@ -1,3 +1,4 @@
+import { Fragment } from "react"
 import Link from "next/link"
 import {
   Breadcrumb as BreadcrumbRoot,
@@ -25,17 +26,21 @@ export function Breadcrumb({ items, className }: AppBreadcrumbProps) {
         {items.map((item, index) => {
           const isLast = index === items.length - 1
 
+          // Разделитель должен быть СОСЕДОМ элемента в <ol>, а не вложенным в <li>
+          // (иначе <li> внутри <li> → ошибка гидратации React #418).
           return (
-            <BreadcrumbItem key={`${item.label}-${index}`}>
-              {item.href && !isLast ? (
-                <BreadcrumbLink asChild>
-                  <Link href={item.href}>{item.label}</Link>
-                </BreadcrumbLink>
-              ) : (
-                <BreadcrumbPage>{item.label}</BreadcrumbPage>
-              )}
+            <Fragment key={`${item.label}-${index}`}>
+              <BreadcrumbItem>
+                {item.href && !isLast ? (
+                  <BreadcrumbLink asChild>
+                    <Link href={item.href}>{item.label}</Link>
+                  </BreadcrumbLink>
+                ) : (
+                  <BreadcrumbPage>{item.label}</BreadcrumbPage>
+                )}
+              </BreadcrumbItem>
               {!isLast && <BreadcrumbSeparator />}
-            </BreadcrumbItem>
+            </Fragment>
           )
         })}
       </BreadcrumbList>

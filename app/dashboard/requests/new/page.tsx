@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Upload, X, CheckCircle2 } from 'lucide-react'
+import { ArrowLeft, Upload, X, CheckCircle2, ImageIcon } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,7 +16,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { requestCategories } from '@/lib/mock-data'
+import { getRequestCategoryLabel } from '@/lib/labels'
+import type { SerializedTemplate, TemplateField } from '@/lib/request-templates'
 
 type PremiseOption = {
   id: string
@@ -34,6 +35,9 @@ type ContractOption = {
   premise: PremiseOption | null
 }
 
+const MAX_FILES = 5
+const MAX_FILE_SIZE = 10 * 1024 * 1024
+
 export default function NewRequestPage() {
   const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
@@ -41,52 +45,70 @@ export default function NewRequestPage() {
   const [files, setFiles] = useState<File[]>([])
   const [selectedPremiseId, setSelectedPremiseId] = useState('')
   const [priority, setPriority] = useState('medium')
-  const [category, setCategory] = useState(requestCategories[0] ?? 'GENERAL')
   const [subject, setSubject] = useState('')
-  const [description, setDescription] = useState('')
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
+  const [uploadNote, setUploadNote] = useState('')
   const [contracts, setContracts] = useState<ContractOption[]>([])
   const [isLoadingContracts, setIsLoadingContracts] = useState(true)
+  const [templates, setTemplates] = useState<SerializedTemplate[]>([])
+  const [templateId, setTemplateId] = useState('')
 
   useEffect(() => {
     let cancelled = false
 
-    const loadContracts = async () => {
+    const load = async () => {
       try {
         setIsLoadingContracts(true)
         setError('')
 
-        const response = await fetch('/api/contracts', { cache: 'no-store' })
-        const data = await response.json()
+        const [contractsResponse, templatesResponse] = await Promise.all([
+          fetch('/api/contracts', { cache: 'no-store' }),
+          fetch('/api/request-templates', { cache: 'no-store' }),
+        ])
 
-        if (!response.ok) {
-          setError(data.error || 'Не удалось загрузить договоры')
+        const contractsData = await contractsResponse.json().catch(() => ({}))
+        const templatesData = await templatesResponse.json().catch(() => ({}))
+
+        if (!contractsResponse.ok) {
+          setError(contractsData.error || 'Не удалось загрузить договоры')
           return
         }
 
-        const nextContracts = (data.contracts || []) as ContractOption[]
+        if (cancelled) return
 
-        if (!cancelled) {
-          setContracts(nextContracts)
-          setSelectedPremiseId((current) => current || nextContracts[0]?.premise?.id || '')
-        }
+        const nextContracts = (contractsData.contracts || []) as ContractOption[]
+        setContracts(nextContracts)
+        setSelectedPremiseId((current) => current || nextContracts[0]?.premise?.id || '')
+
+        const nextTemplates = (templatesData.templates || []) as SerializedTemplate[]
+        setTemplates(nextTemplates)
+        setTemplateId((current) => current || nextTemplates[0]?.id || '')
       } catch {
-        if (!cancelled) {
-          setError('Не удалось загрузить договоры')
-        }
+        if (!cancelled) setError('Не удалось загрузить данные формы')
       } finally {
-        if (!cancelled) {
-          setIsLoadingContracts(false)
-        }
+        if (!cancelled) setIsLoadingContracts(false)
       }
     }
 
-    loadContracts()
+    void load()
 
     return () => {
       cancelled = true
     }
   }, [])
+
+  const activeTemplate = useMemo(
+    () => templates.find((template) => template.id === templateId),
+    [templates, templateId],
+  )
+
+  const templateFields: TemplateField[] = activeTemplate?.fields ?? []
+
+  useEffect(() => {
+    // При смене шаблона очищаем значения его полей
+    setFieldValues({})
+  }, [templateId])
 
   useEffect(() => {
     if (!isSubmitted) return
@@ -94,19 +116,43 @@ export default function NewRequestPage() {
     const timer = window.setTimeout(() => {
       router.push('/dashboard/requests')
       router.refresh()
-    }, 300)
+    }, 1200)
 
     return () => window.clearTimeout(timer)
   }, [isSubmitted, router])
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      setFiles((prev) => [...prev, ...Array.from(e.target.files || [])])
-    }
+    const incoming = Array.from(e.target.files ?? [])
+    e.target.value = ''
+
+    const valid = incoming.filter((file) => {
+      if (!['image/jpeg', 'image/png'].includes(file.type)) {
+        setError(`«${file.name}»: допустимы только JPG и PNG`)
+        return false
+      }
+      if (file.size > MAX_FILE_SIZE) {
+        setError(`«${file.name}»: файл больше 10 МБ`)
+        return false
+      }
+      return true
+    })
+
+    setFiles((prev) => [...prev, ...valid].slice(0, MAX_FILES))
   }
 
   const removeFile = (index: number) => {
     setFiles((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const buildDescription = () => {
+    const lines = templateFields
+      .map((field) => {
+        const value = fieldValues[field.key]?.trim()
+        return value ? `${field.label}: ${value}` : null
+      })
+      .filter(Boolean)
+
+    return lines.join('\n')
   }
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -120,17 +166,31 @@ export default function NewRequestPage() {
         return
       }
 
+      const missingField = templateFields.find(
+        (field) => field.required && !fieldValues[field.key]?.trim(),
+      )
+
+      if (missingField) {
+        setError(`Заполните поле «${missingField.label}»`)
+        return
+      }
+
+      const description = buildDescription()
+
+      if (!description) {
+        setError('Заполните поля заявки')
+        return
+      }
+
       const response = await fetch('/api/requests', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           premiseId: selectedPremiseId,
-          type: category,
+          type: activeTemplate?.category ?? 'GENERAL',
           priority,
           subject: subject.trim(),
-          description: description.trim(),
+          description,
         }),
       })
 
@@ -141,12 +201,35 @@ export default function NewRequestPage() {
         return
       }
 
-      console.log('[dashboard/requests/new] created request', data.request)
+      // ТЗ 4.2: прикрепление до 5 фотографий — грузим после создания заявки
+      const requestId = data.request?.id as string | undefined
+
+      if (requestId && files.length > 0) {
+        setUploadNote(`Загрузка фотографий: 0 из ${files.length}…`)
+
+        let uploaded = 0
+        for (const file of files) {
+          const formData = new FormData()
+          formData.append('file', file)
+
+          const uploadResponse = await fetch(`/api/requests/${requestId}/attachments`, {
+            method: 'POST',
+            body: formData,
+          })
+
+          if (uploadResponse.ok) {
+            uploaded += 1
+            setUploadNote(`Загрузка фотографий: ${uploaded} из ${files.length}…`)
+          }
+        }
+      }
+
       setIsSubmitted(true)
     } catch {
       setError('Не удалось создать заявку')
     } finally {
       setIsLoading(false)
+      setUploadNote('')
     }
   }
 
@@ -163,8 +246,8 @@ export default function NewRequestPage() {
 
         <Card className="max-w-2xl mx-auto">
           <CardContent className="flex flex-col items-center justify-center pt-12 pb-12 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-green-500/10">
-              <CheckCircle2 className="h-8 w-8 text-green-600" />
+            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-success/10">
+              <CheckCircle2 className="h-8 w-8 text-success" />
             </div>
             <h2 className="mt-4 text-xl font-semibold">Заявка создана</h2>
             <p className="mt-2 max-w-sm text-muted-foreground">
@@ -195,7 +278,7 @@ export default function NewRequestPage() {
           <ArrowLeft className="mr-2 h-4 w-4" />
           Вернуться к заявкам
         </Link>
-        <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">Новая заявка</h1>
+        <h1 className="mt-4 font-display text-3xl tracking-tight">Новая заявка</h1>
         <p className="mt-1 text-muted-foreground">Опишите вашу проблему или запрос</p>
       </div>
 
@@ -203,7 +286,7 @@ export default function NewRequestPage() {
         <CardHeader>
           <CardTitle>Создание заявки</CardTitle>
           <CardDescription>
-            Заполните форму для создания заявки на обслуживание
+            Выберите тип обращения — форма подстроится под выбранный шаблон
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -222,7 +305,7 @@ export default function NewRequestPage() {
                   onValueChange={setSelectedPremiseId}
                   disabled={isLoadingContracts}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full">
                     <SelectValue placeholder="Выберите объект" />
                   </SelectTrigger>
                   <SelectContent>
@@ -248,26 +331,31 @@ export default function NewRequestPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="category">Категория *</Label>
-                <Select value={category} onValueChange={setCategory}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Выберите категорию" />
+                <Label htmlFor="template">Тип обращения *</Label>
+                <Select value={templateId} onValueChange={setTemplateId}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Выберите тип" />
                   </SelectTrigger>
                   <SelectContent>
-                    {requestCategories.map((item) => (
-                      <SelectItem key={item} value={item}>
-                        {item}
+                    {templates.map((template) => (
+                      <SelectItem key={template.id} value={template.id}>
+                        {template.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                {activeTemplate && (
+                  <p className="text-xs text-muted-foreground">
+                    Категория: {getRequestCategoryLabel(activeTemplate.category)}
+                  </p>
+                )}
               </div>
             </div>
 
             <div className="space-y-2">
               <Label htmlFor="priority">Приоритет</Label>
               <Select value={priority} onValueChange={setPriority}>
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -276,11 +364,6 @@ export default function NewRequestPage() {
                   <SelectItem value="low">Низкий</SelectItem>
                 </SelectContent>
               </Select>
-              {!isLoadingContracts && !selectedPremiseId && (
-                <p className="text-xs text-destructive">
-                  В выбранном объекте нет доступных помещений
-                </p>
-              )}
             </div>
 
             <div className="space-y-2">
@@ -294,25 +377,60 @@ export default function NewRequestPage() {
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="description">Описание *</Label>
-              <Textarea
-                id="description"
-                placeholder="Подробно опишите проблему или запрос..."
-                rows={5}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                required
-              />
-            </div>
+            {/* Поля из шаблона заявки (ТЗ 4.3: редактор шаблонов) */}
+            {templateFields.map((field) => (
+              <div key={field.key} className="space-y-2">
+                <Label htmlFor={`field-${field.key}`}>
+                  {field.label} {field.required ? '*' : ''}
+                </Label>
+                {field.type === 'textarea' ? (
+                  <Textarea
+                    id={`field-${field.key}`}
+                    rows={4}
+                    required={field.required}
+                    value={fieldValues[field.key] ?? ''}
+                    onChange={(e) =>
+                      setFieldValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                  />
+                ) : field.type === 'select' ? (
+                  <Select
+                    value={fieldValues[field.key] ?? ''}
+                    onValueChange={(value) =>
+                      setFieldValues((prev) => ({ ...prev, [field.key]: value }))
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Выберите вариант" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(field.options ?? []).map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {option}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id={`field-${field.key}`}
+                    required={field.required}
+                    value={fieldValues[field.key] ?? ''}
+                    onChange={(e) =>
+                      setFieldValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                  />
+                )}
+              </div>
+            ))}
 
             <div className="space-y-2">
-              <Label>Вложения</Label>
+              <Label>Фотографии ({files.length} из {MAX_FILES})</Label>
               <div className="rounded-lg border border-dashed p-6">
                 <div className="flex flex-col items-center text-center">
                   <Upload className="h-8 w-8 text-muted-foreground" />
                   <p className="mt-2 text-sm text-muted-foreground">
-                    Перетащите файлы сюда или
+                    До {MAX_FILES} фотографий проблемы
                   </p>
                   <label className="mt-2">
                     <input
@@ -320,15 +438,14 @@ export default function NewRequestPage() {
                       multiple
                       className="sr-only"
                       onChange={handleFileChange}
-                      accept="image/*,.pdf,.doc,.docx"
+                      accept="image/jpeg,image/png"
+                      disabled={files.length >= MAX_FILES}
                     />
                     <span className="cursor-pointer text-sm font-medium text-primary hover:underline">
                       выберите файлы
                     </span>
                   </label>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    PNG, JPG, PDF до 32MB
-                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">JPG или PNG, до 10 МБ каждый</p>
                 </div>
               </div>
 
@@ -336,16 +453,20 @@ export default function NewRequestPage() {
                 <div className="mt-3 space-y-2">
                   {files.map((file, index) => (
                     <div
-                      key={index}
+                      key={`${file.name}-${index}`}
                       className="flex items-center justify-between rounded-lg border px-3 py-2"
                     >
-                      <span className="truncate text-sm">{file.name}</span>
+                      <span className="flex min-w-0 items-center gap-2 text-sm">
+                        <ImageIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{file.name}</span>
+                      </span>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8"
                         onClick={() => removeFile(index)}
+                        aria-label={`Убрать файл ${file.name}`}
                       >
                         <X className="h-4 w-4" />
                       </Button>
@@ -353,11 +474,13 @@ export default function NewRequestPage() {
                   ))}
                 </div>
               )}
+
+              {uploadNote && <p className="text-xs text-muted-foreground">{uploadNote}</p>}
             </div>
 
             <div className="flex gap-3 pt-4">
               <Button type="submit" disabled={isLoading || !selectedPremiseId}>
-                {isLoading ? 'Отправка...' : 'Создать заявку'}
+                {isLoading ? 'Отправка…' : 'Создать заявку'}
               </Button>
               <Button type="button" variant="outline" asChild>
                 <Link href="/dashboard/requests">Отмена</Link>
