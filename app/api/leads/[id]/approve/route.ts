@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
-import { serializeUser } from "@/lib/user-serializers"
+import { serializeUser, userRequisiteSelect } from "@/lib/user-serializers"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -24,16 +24,7 @@ export async function PATCH(
 
   const lead = await prisma.user.findUnique({
     where: { id },
-    select: {
-      id: true,
-      email: true,
-      firstName: true,
-      lastName: true,
-      phone: true,
-      role: true,
-      isActive: true,
-      createdAt: true,
-    },
+    select: userRequisiteSelect,
   })
 
   if (!lead) {
@@ -49,16 +40,7 @@ export async function PATCH(
     data: {
       role: "TENANT",
     },
-    select: {
-      id: true,
-      email: true,
-      firstName: true,
-      lastName: true,
-      phone: true,
-      role: true,
-      isActive: true,
-      createdAt: true,
-    },
+    select: userRequisiteSelect,
   })
 
   return NextResponse.json({

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { UserRole } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { hashPassword } from "@/lib/auth"
+import { isValidInn } from "@/lib/user-serializers"
 
 type RegisterBody = {
   email?: string
@@ -10,6 +11,8 @@ type RegisterBody = {
   name?: string
   firstName?: string
   lastName?: string
+  company?: string
+  inn?: string
 }
 
 function splitName(name?: string) {
@@ -51,6 +54,14 @@ export async function POST(request: Request) {
       )
     }
 
+    const inn = body.inn?.trim() ?? ""
+    if (!isValidInn(inn)) {
+      return NextResponse.json(
+        { error: "ИНН должен содержать 10 или 12 цифр." },
+        { status: 400 }
+      )
+    }
+
     const existingUser = await prisma.user.findUnique({
       where: { email },
       select: { id: true },
@@ -75,6 +86,8 @@ export async function POST(request: Request) {
         firstName,
         lastName,
         phone,
+        companyName: body.company?.trim() ?? "",
+        inn,
         role: UserRole.LEAD,
         isActive: true,
       },

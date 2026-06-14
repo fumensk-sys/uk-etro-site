@@ -3,7 +3,7 @@ import { UserRole } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { hashPassword } from "@/lib/auth"
-import { serializeUser, splitFullName } from "@/lib/user-serializers"
+import { serializeUser, splitFullName, isValidInn, userRequisiteSelect } from "@/lib/user-serializers"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -25,16 +25,7 @@ export async function GET(request: Request) {
 
   const users = await prisma.user.findMany({
     orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      email: true,
-      firstName: true,
-      lastName: true,
-      phone: true,
-      role: true,
-      isActive: true,
-      createdAt: true,
-    },
+    select: userRequisiteSelect,
   })
 
   return NextResponse.json({
@@ -56,6 +47,11 @@ export async function POST(request: Request) {
       role?: string
       password?: string
       isActive?: boolean
+      companyName?: string
+      company?: string
+      inn?: string
+      kpp?: string
+      legalAddress?: string
     }
 
     const name = body.name?.trim() ?? ""
@@ -63,10 +59,18 @@ export async function POST(request: Request) {
     const phone = body.phone?.trim() ?? ""
     const password = body.password?.trim() ?? ""
     const role = body.role?.trim()
+    const inn = (body.inn ?? "").trim()
 
     if (!name || !email || !phone || !password || !isValidRole(role)) {
       return NextResponse.json(
         { error: "Требуются name, email, phone, role и password." },
+        { status: 400 }
+      )
+    }
+
+    if (!isValidInn(inn)) {
+      return NextResponse.json(
+        { error: "ИНН должен содержать 10 или 12 цифр." },
         { status: 400 }
       )
     }
@@ -95,17 +99,12 @@ export async function POST(request: Request) {
         role,
         password: passwordHash,
         isActive: body.isActive ?? true,
+        companyName: (body.companyName ?? body.company ?? "").trim(),
+        inn,
+        kpp: (body.kpp ?? "").trim(),
+        legalAddress: (body.legalAddress ?? "").trim(),
       },
-      select: {
-        id: true,
-        email: true,
-        firstName: true,
-        lastName: true,
-        phone: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-      },
+      select: userRequisiteSelect,
     })
 
     return NextResponse.json(

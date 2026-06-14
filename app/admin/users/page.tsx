@@ -53,6 +53,8 @@ type UserRecord = {
   name: string
   phone: string
   role: UserRole
+  companyName?: string
+  inn?: string
   isActive: boolean
   createdAt: string
 }
@@ -63,6 +65,8 @@ type UserFormState = {
   phone: string
   role: UserRole
   password: string
+  companyName: string
+  inn: string
   isActive: boolean
 }
 
@@ -72,6 +76,8 @@ const emptyForm: UserFormState = {
   phone: "",
   role: "TENANT",
   password: "",
+  companyName: "",
+  inn: "",
   isActive: true,
 }
 
@@ -160,6 +166,8 @@ export default function AdminUsersPage() {
       phone: user.phone ?? "",
       role: user.role,
       password: "",
+      companyName: user.companyName ?? "",
+      inn: user.inn ?? "",
       isActive: user.isActive,
     })
     setIsEditOpen(true)
@@ -300,6 +308,26 @@ export default function AdminUsersPage() {
                 />
               </div>
               <div className="grid gap-2">
+                <Label htmlFor="create-company">Организация</Label>
+                <Input
+                  id="create-company"
+                  value={createForm.companyName}
+                  onChange={(event) => setCreateForm((current) => ({ ...current, companyName: event.target.value }))}
+                  placeholder="ООО «Компания»"
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="create-inn">ИНН</Label>
+                <Input
+                  id="create-inn"
+                  inputMode="numeric"
+                  value={createForm.inn}
+                  onChange={(event) => setCreateForm((current) => ({ ...current, inn: event.target.value }))}
+                  placeholder="10 или 12 цифр"
+                />
+                <p className="text-xs text-muted-foreground">Нужен для биллинга (1С) и ЭДО (СБИС).</p>
+              </div>
+              <div className="grid gap-2">
                 <Label htmlFor="create-role">Роль</Label>
                 <Select
                   value={createForm.role}
@@ -418,7 +446,15 @@ export default function AdminUsersPage() {
                         </div>
                         <div>
                           <p className="font-medium text-foreground">{user.name}</p>
-                          <p className="text-sm text-muted-foreground">ID: {user.id}</p>
+                          {user.companyName || user.inn ? (
+                            <p className="text-sm text-muted-foreground">
+                              {[user.companyName, user.inn ? `ИНН ${user.inn}` : ""]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          ) : (
+                            <p className="text-sm text-muted-foreground/70">реквизиты не указаны</p>
+                          )}
                         </div>
                       </div>
                     </TableCell>
@@ -500,6 +536,25 @@ export default function AdminUsersPage() {
                 id="edit-phone"
                 value={editForm.phone}
                 onChange={(event) => setEditForm((current) => ({ ...current, phone: event.target.value }))}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-company">Организация</Label>
+              <Input
+                id="edit-company"
+                value={editForm.companyName}
+                onChange={(event) => setEditForm((current) => ({ ...current, companyName: event.target.value }))}
+                placeholder="ООО «Компания»"
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-inn">ИНН</Label>
+              <Input
+                id="edit-inn"
+                inputMode="numeric"
+                value={editForm.inn}
+                onChange={(event) => setEditForm((current) => ({ ...current, inn: event.target.value }))}
+                placeholder="10 или 12 цифр"
               />
             </div>
             <div className="grid gap-2">

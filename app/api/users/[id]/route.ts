@@ -3,7 +3,7 @@ import { UserRole } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { hashPassword } from "@/lib/auth"
-import { serializeUser, splitFullName } from "@/lib/user-serializers"
+import { serializeUser, splitFullName, isValidInn, userRequisiteSelect } from "@/lib/user-serializers"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -35,20 +35,16 @@ export async function PUT(
       role?: string
       password?: string
       isActive?: boolean
+      companyName?: string
+      company?: string
+      inn?: string
+      kpp?: string
+      legalAddress?: string
     }
 
     const existingUser = await prisma.user.findUnique({
       where: { id },
-      select: {
-        id: true,
-        email: true,
-        firstName: true,
-        lastName: true,
-        phone: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-      },
+      select: userRequisiteSelect,
     })
 
     if (!existingUser) {
@@ -73,6 +69,23 @@ export async function PUT(
     }
 
     const resolvedRole = (nextRole as UserRole | undefined) ?? existingUser.role
+
+    const nextInn = body.inn !== undefined ? body.inn.trim() : existingUser.inn
+    if (!isValidInn(nextInn)) {
+      return NextResponse.json(
+        { error: "ИНН должен содержать 10 или 12 цифр." },
+        { status: 400 }
+      )
+    }
+    const nextCompanyName =
+      body.companyName !== undefined
+        ? body.companyName.trim()
+        : body.company !== undefined
+          ? body.company.trim()
+          : existingUser.companyName
+    const nextKpp = body.kpp !== undefined ? body.kpp.trim() : existingUser.kpp
+    const nextLegalAddress =
+      body.legalAddress !== undefined ? body.legalAddress.trim() : existingUser.legalAddress
 
     const emailConflict = await prisma.user.findFirst({
       where: {
@@ -105,18 +118,13 @@ export async function PUT(
         phone: nextPhone,
         role: resolvedRole,
         isActive: nextIsActive,
+        companyName: nextCompanyName,
+        inn: nextInn,
+        kpp: nextKpp,
+        legalAddress: nextLegalAddress,
         ...(passwordHash ? { password: await hashPassword(passwordHash) } : {}),
       },
-      select: {
-        id: true,
-        email: true,
-        firstName: true,
-        lastName: true,
-        phone: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-      },
+      select: userRequisiteSelect,
     })
 
     return NextResponse.json({

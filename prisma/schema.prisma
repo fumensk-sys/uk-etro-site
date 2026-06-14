@@ -80,6 +80,11 @@ model User {
   lastName          String
   phone             String
   role              UserRole
+  // Реквизиты контрагента — ключ связи для биллинга 1С и ЭДО СБИС
+  companyName       String           @default("")
+  inn               String           @default("")
+  kpp               String           @default("")
+  legalAddress      String           @default("")
   isActive          Boolean          @default(true)
   createdAt         DateTime         @default(now())
   buildings         Building[]       @relation("LandlordBuildings")
@@ -164,14 +169,18 @@ model Contract {
 }
 
 model Document {
-  id         String       @id @default(cuid())
-  contractId String
-  type       DocumentType
-  title      String
-  fileUrl    String
-  sbisStatus SbisStatus
-  createdAt  DateTime     @default(now())
-  contract   Contract     @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  id            String       @id @default(cuid())
+  contractId    String
+  type          DocumentType
+  title         String
+  fileUrl       String
+  sbisStatus    SbisStatus
+  // Поля ЭДО СБИС — заполняются при отправке/подписании (Этап 2)
+  sbisDocumentId String?
+  signedPdfUrl  String?
+  signedAt      DateTime?
+  createdAt     DateTime     @default(now())
+  contract      Contract     @relation(fields: [contractId], references: [id], onDelete: Cascade)
 }
 
 model Request {

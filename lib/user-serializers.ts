@@ -8,8 +8,18 @@ export type SerializedUser = {
   name: string
   phone: string
   role: UserRole
+  companyName: string
+  inn: string
+  kpp: string
+  legalAddress: string
   isActive: boolean
   createdAt: string
+}
+
+// ИНН: 10 цифр (юрлицо) или 12 (ИП/физлицо). Пустая строка допустима (необязательно).
+export function isValidInn(inn: string): boolean {
+  const trimmed = inn.trim()
+  return trimmed === "" || /^(\d{10}|\d{12})$/.test(trimmed)
 }
 
 export function splitFullName(name: string) {
@@ -29,7 +39,23 @@ export function splitFullName(name: string) {
   }
 }
 
-export function serializeUser(user: Pick<User, "id" | "email" | "firstName" | "lastName" | "phone" | "role" | "isActive" | "createdAt">): SerializedUser {
+export function serializeUser(
+  user: Pick<
+    User,
+    | "id"
+    | "email"
+    | "firstName"
+    | "lastName"
+    | "phone"
+    | "role"
+    | "companyName"
+    | "inn"
+    | "kpp"
+    | "legalAddress"
+    | "isActive"
+    | "createdAt"
+  >,
+): SerializedUser {
   return {
     id: user.id,
     email: user.email,
@@ -38,7 +64,27 @@ export function serializeUser(user: Pick<User, "id" | "email" | "firstName" | "l
     name: `${user.firstName} ${user.lastName}`.trim(),
     phone: user.phone,
     role: user.role,
+    companyName: user.companyName,
+    inn: user.inn,
+    kpp: user.kpp,
+    legalAddress: user.legalAddress,
     isActive: user.isActive,
     createdAt: user.createdAt.toISOString(),
   }
 }
+
+/** Поля реквизитов для select в запросах Prisma (DRY). */
+export const userRequisiteSelect = {
+  id: true,
+  email: true,
+  firstName: true,
+  lastName: true,
+  phone: true,
+  role: true,
+  companyName: true,
+  inn: true,
+  kpp: true,
+  legalAddress: true,
+  isActive: true,
+  createdAt: true,
+} as const
