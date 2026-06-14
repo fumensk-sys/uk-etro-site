@@ -12,7 +12,22 @@ const requestCategoryLabels: Record<string, string> = {
   VENTILATION: "Вентиляция",
   GENERAL: "Общие вопросы",
   DOCUMENTS: "Документы",
+  // Категории плановых (служебных) задач
+  INSPECTION: "Обход объекта",
+  MAINTENANCE: "Регламентное ТО",
 }
+
+// Категории, доступные администратору при создании плановой задачи
+export const plannedTaskCategories = [
+  "INSPECTION",
+  "MAINTENANCE",
+  "PLUMBING",
+  "ELECTRICAL",
+  "CLEANING",
+  "SECURITY",
+  "VENTILATION",
+  "GENERAL",
+] as const
 
 const requestStatusLabels: Record<string, string> = {
   NEW: "Новая",
@@ -88,3 +103,36 @@ export const getRequestStatusClass = (v?: string | null) =>
 
 export const getPriorityClass = (v?: string | null) =>
   priorityClasses[norm(v)] ?? priorityClasses.MEDIUM
+
+// --- Приборы учёта ---
+
+const meterTypeLabels: Record<string, string> = {
+  COLD_WATER: "Холодная вода (ХВС)",
+  HOT_WATER: "Горячая вода (ГВС)",
+  ELECTRICITY: "Электроэнергия",
+  HEATING: "Отопление",
+  GAS: "Газ",
+}
+
+const meterUnits: Record<string, string> = {
+  COLD_WATER: "м³",
+  HOT_WATER: "м³",
+  ELECTRICITY: "кВт·ч",
+  HEATING: "Гкал",
+  GAS: "м³",
+}
+
+export const meterTypes = ["COLD_WATER", "HOT_WATER", "ELECTRICITY", "HEATING", "GAS"] as const
+
+export const getMeterTypeLabel = (v?: string | null) => fromMap(meterTypeLabels, v)
+export const getMeterUnit = (v?: string | null) => meterUnits[norm(v)] ?? ""
+
+// --- Повторяемость плановых задач ---
+
+const recurrenceLabels: Record<string, string> = {
+  NONE: "Разовая",
+  WEEKLY: "Еженедельно",
+  MONTHLY: "Ежемесячно",
+}
+
+export const getRecurrenceLabel = (v?: string | null) => fromMap(recurrenceLabels, v)

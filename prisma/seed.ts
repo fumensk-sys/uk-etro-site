@@ -1,4 +1,4 @@
-import { PrismaClient, ContractStatus, DocumentType, PremiseStatus, RequestPriority, RequestStatus, SbisStatus, UserRole } from "@prisma/client"
+import { PrismaClient, ContractStatus, DocumentType, MeterType, PremiseStatus, RequestPriority, RequestRecurrence, RequestStatus, SbisStatus, UserRole } from "@prisma/client"
 import { hashPassword } from "../lib/auth"
 
 process.env.DATABASE_URL ??= "file:./dev.db"
@@ -30,6 +30,7 @@ const retailPhotos = [real.saturn1, real.saturn2, real.k41, renders.exteriorDay,
 async function main() {
   await prisma.requestComment.deleteMany()
   await prisma.requestAttachment.deleteMany()
+  await prisma.meterReading.deleteMany()
   await prisma.notification.deleteMany()
   await prisma.document.deleteMany()
   await prisma.request.deleteMany()
@@ -467,12 +468,55 @@ async function main() {
     ],
   })
 
+  // Плановая повторяющаяся задача (обход объектов) — создаёт администратор
+  await prisma.request.create({
+    data: {
+      premiseId: office305.id,
+      authorId: admin.id,
+      assignedToId: employee.id,
+      type: "INSPECTION",
+      priority: RequestPriority.MEDIUM,
+      subject: "Еженедельный обход административного корпуса",
+      description:
+        "Проверить инженерные системы, освещение мест общего пользования, состояние санузлов и пожарных выходов. Зафиксировать замечания комментарием.",
+      status: RequestStatus.NEW,
+      slaDeadline: new Date("2026-06-19T17:00:00.000Z"),
+      isPlanned: true,
+      recurrence: RequestRecurrence.WEEKLY,
+    },
+  })
+
+  // Журнал показаний счётчиков для помещения арендатора (openspace 201)
+  const meterData: { type: MeterType; base: number; step: number }[] = [
+    { type: MeterType.COLD_WATER, base: 412, step: 9 },
+    { type: MeterType.HOT_WATER, base: 188, step: 5 },
+    { type: MeterType.ELECTRICITY, base: 14250, step: 640 },
+  ]
+  const meterMonths = [
+    new Date("2026-04-01T09:00:00.000Z"),
+    new Date("2026-05-01T09:00:00.000Z"),
+    new Date("2026-06-01T09:00:00.000Z"),
+  ]
+  await prisma.meterReading.createMany({
+    data: meterData.flatMap((meter) =>
+      meterMonths.map((date, index) => ({
+        premiseId: openspace201.id,
+        type: meter.type,
+        value: meter.base + meter.step * index,
+        readingDate: date,
+        recordedById: employee.id,
+        note: "",
+      })),
+    ),
+  })
+
   console.log("Seed complete:", {
     users: 5,
     buildings: 3,
     premises: 10,
     templates: 4,
-    requests: 2,
+    requests: 3,
+    meterReadings: 9,
   })
 }
 

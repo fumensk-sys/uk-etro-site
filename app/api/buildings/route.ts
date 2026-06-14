@@ -44,6 +44,9 @@ export async function GET(request: Request) {
           email: true,
         },
       },
+      premises: {
+        orderBy: { number: "asc" },
+      },
     },
   })
 

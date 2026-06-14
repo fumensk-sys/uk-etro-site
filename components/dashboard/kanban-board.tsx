@@ -13,10 +13,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { MoreHorizontal, Clock, AlertCircle, ArrowRight, UserPlus, AlarmClock } from "lucide-react"
+import { MoreHorizontal, Clock, AlertCircle, ArrowRight, UserPlus, AlarmClock, CalendarClock, Repeat } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { EmptyState } from "@/components/EmptyState"
-import { getPriorityClass, getPriorityLabel, getRequestCategoryLabel } from "@/lib/labels"
+import {
+  getPriorityClass,
+  getPriorityLabel,
+  getRequestCategoryLabel,
+  getRecurrenceLabel,
+} from "@/lib/labels"
 
 interface KanbanRequest {
   id: string
@@ -27,6 +32,8 @@ interface KanbanRequest {
   status: "new" | "in_progress" | "done" | "clarification" | "rejected"
   createdAt: string
   slaDeadline?: string
+  isPlanned?: boolean
+  recurrence?: "NONE" | "WEEKLY" | "MONTHLY"
   authorName: string | null
   assignedToName?: string | null
 }
@@ -118,6 +125,18 @@ export function KanbanBoard({ requests, onStatusChange, onAssign }: KanbanBoardP
                           <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/20">
                             <AlarmClock className="h-3 w-3" />
                             Просрочена
+                          </Badge>
+                        )}
+                        {request.isPlanned && (
+                          <Badge variant="outline" className="border-brass/30 bg-brass/10 text-brass">
+                            {request.recurrence && request.recurrence !== "NONE" ? (
+                              <Repeat className="h-3 w-3" />
+                            ) : (
+                              <CalendarClock className="h-3 w-3" />
+                            )}
+                            {request.recurrence && request.recurrence !== "NONE"
+                              ? getRecurrenceLabel(request.recurrence)
+                              : "Плановая"}
                           </Badge>
                         )}
                       </div>

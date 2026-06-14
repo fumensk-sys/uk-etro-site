@@ -56,6 +56,22 @@ enum RequestStatus {
   REJECTED
 }
 
+// Повторяемость плановых задач (обходы, регламентное ТО)
+enum RequestRecurrence {
+  NONE
+  WEEKLY
+  MONTHLY
+}
+
+// Типы приборов учёта для журнала показаний
+enum MeterType {
+  COLD_WATER
+  HOT_WATER
+  ELECTRICITY
+  HEATING
+  GAS
+}
+
 model User {
   id                String           @id @default(cuid())
   email             String           @unique
@@ -72,6 +88,7 @@ model User {
   assignedRequests  Request[]        @relation("RequestAssignee")
   requestComments   RequestComment[]
   notifications     Notification[]
+  recordedReadings  MeterReading[]   @relation("MeterRecorder")
 }
 
 model Building {
@@ -97,12 +114,30 @@ model Premise {
   description String         @default("")
   // ТЗ 4.3: «архивирование карточек помещений» — архив скрыт из публичного каталога
   isArchived  Boolean        @default(false)
-  building    Building       @relation(fields: [buildingId], references: [id], onDelete: Cascade)
-  photos      PremisePhoto[]
-  contracts   Contract[]
-  requests    Request[]
+  building      Building       @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  photos        PremisePhoto[]
+  contracts     Contract[]
+  requests      Request[]
+  meterReadings MeterReading[]
 
   @@unique([buildingId, number])
+}
+
+// ТЗ-расширение: журнал показаний приборов учёта (ГВС/ХВС/электро/тепло/газ)
+// для прозрачности перед арендатором и основы расчётов с контрагентом
+model MeterReading {
+  id           String    @id @default(cuid())
+  premiseId    String
+  type         MeterType
+  value        Float
+  readingDate  DateTime
+  note         String    @default("")
+  recordedById String?
+  createdAt    DateTime  @default(now())
+  premise      Premise   @relation(fields: [premiseId], references: [id], onDelete: Cascade)
+  recordedBy   User?     @relation("MeterRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([premiseId, type, readingDate])
 }
 
 // ТЗ 3.3/4.3: фотогалерея помещения, управляется администратором (загрузка/сортировка/удаление)
@@ -150,6 +185,9 @@ model Request {
   description  String
   status       RequestStatus
   slaDeadline  DateTime
+  // Плановая (служебная) задача — создаётся администратором, а не арендатором
+  isPlanned    Boolean          @default(false)
+  recurrence   RequestRecurrence @default(NONE)
   createdAt    DateTime         @default(now())
   premise      Premise          @relation(fields: [premiseId], references: [id], onDelete: Restrict)
   author       User             @relation("RequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)

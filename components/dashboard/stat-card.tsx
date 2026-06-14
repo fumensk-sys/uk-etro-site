@@ -29,12 +29,12 @@ export function StatCard({
   variant = 'default' 
 }: StatCardProps) {
   return (
-    <Card>
+    <Card className="group transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[var(--shadow-md)]">
       <CardContent className="pt-6">
         <div className="flex items-start justify-between">
           <div>
             <p className="text-sm font-medium text-muted-foreground">{title}</p>
-            <p className="mt-2 font-display text-3xl">{value}</p>
+            <p className="mt-2 font-display text-3xl tabular-nums">{value}</p>
             {description && (
               <p className="mt-1 text-sm text-muted-foreground">{description}</p>
             )}
@@ -47,7 +47,12 @@ export function StatCard({
               </p>
             )}
           </div>
-          <div className={cn('rounded-lg p-3', variantStyles[variant])}>
+          <div
+            className={cn(
+              'rounded-xl p-3 transition-transform duration-300 group-hover:scale-105',
+              variantStyles[variant],
+            )}
+          >
             <Icon className="h-5 w-5" />
           </div>
         </div>

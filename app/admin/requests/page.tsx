@@ -1,10 +1,11 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
@@ -33,13 +34,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { Search, LayoutGrid, List, MoreHorizontal } from "lucide-react"
+import { Search, LayoutGrid, List, MoreHorizontal, Plus } from "lucide-react"
 import {
   getPriorityClass,
   getPriorityLabel,
   getRequestCategoryLabel,
   getRequestStatusClass,
   getRequestStatusLabel,
+  plannedTaskCategories,
 } from "@/lib/labels"
 
 type RequestItem = {
@@ -51,6 +53,8 @@ type RequestItem = {
   status: "new" | "in_progress" | "done" | "clarification" | "rejected"
   createdAt: string
   slaDeadline?: string
+  isPlanned?: boolean
+  recurrence?: "NONE" | "WEEKLY" | "MONTHLY"
   authorName: string | null
   assignedToId?: string | null
   assignedToName?: string | null
@@ -61,6 +65,22 @@ type EmployeeOption = {
   id: string
   name: string
   role: string
+}
+
+type PremiseOption = {
+  id: string
+  label: string
+}
+
+const emptyCreateForm = {
+  premiseId: "",
+  category: "INSPECTION",
+  priority: "medium",
+  subject: "",
+  description: "",
+  assigneeId: "none",
+  slaDeadline: "",
+  recurrence: "NONE",
 }
 
 function toDatetimeLocal(value?: string) {
@@ -84,34 +104,79 @@ export default function AdminRequestsPage() {
   // Диалог назначения исполнителя и SLA (ТЗ 4.3)
   const [assignRequestId, setAssignRequestId] = useState<string | null>(null)
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
+  const [premiseOptions, setPremiseOptions] = useState<PremiseOption[]>([])
   const [assigneeId, setAssigneeId] = useState<string>("none")
   const [deadline, setDeadline] = useState("")
   const [isAssignSaving, setIsAssignSaving] = useState(false)
   const [assignError, setAssignError] = useState("")
 
-  useEffect(() => {
-    const loadRequests = async () => {
-      try {
-        setIsLoading(true)
-        setError("")
-        const response = await fetch("/api/requests", { cache: "no-store" })
-        const data = await response.json()
+  // Диалог создания плановой/служебной задачи
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [createForm, setCreateForm] = useState(emptyCreateForm)
+  const [isCreateSaving, setIsCreateSaving] = useState(false)
+  const [createError, setCreateError] = useState("")
 
-        if (!response.ok) {
-          setError(data.error || "Не удалось загрузить заявки")
-          return
-        }
+  const loadRequests = useCallback(async () => {
+    try {
+      setIsLoading(true)
+      setError("")
+      const response = await fetch("/api/requests", { cache: "no-store" })
+      const data = await response.json()
 
-        setRequests(data.requests || [])
-      } catch {
-        setError("Не удалось загрузить заявки")
-      } finally {
-        setIsLoading(false)
+      if (!response.ok) {
+        setError(data.error || "Не удалось загрузить заявки")
+        return
       }
-    }
 
-    void loadRequests()
+      setRequests(data.requests || [])
+    } catch {
+      setError("Не удалось загрузить заявки")
+    } finally {
+      setIsLoading(false)
+    }
   }, [])
+
+  // Сотрудники (исполнители) и помещения — для диалогов назначения и создания задач
+  const loadReferenceData = useCallback(async () => {
+    try {
+      const [usersResponse, buildingsResponse] = await Promise.all([
+        fetch("/api/users", { credentials: "include", cache: "no-store" }),
+        fetch("/api/buildings", { credentials: "include", cache: "no-store" }),
+      ])
+      const usersData = await usersResponse.json().catch(() => ({}))
+      const buildingsData = await buildingsResponse.json().catch(() => ({}))
+
+      if (usersResponse.ok) {
+        const staff = ((usersData.users ?? []) as { id: string; name: string; role: string; isActive?: boolean }[])
+          .filter((item) => (item.role === "ADMIN" || item.role === "EMPLOYEE") && item.isActive !== false)
+          .map((item) => ({ id: item.id, name: item.name, role: item.role }))
+        setEmployees(staff)
+      }
+
+      if (buildingsResponse.ok) {
+        const options: PremiseOption[] = []
+        for (const building of (buildingsData.buildings ?? []) as {
+          name: string
+          premises?: { id: string; number: string; title?: string }[]
+        }[]) {
+          for (const premise of building.premises ?? []) {
+            options.push({
+              id: premise.id,
+              label: `${building.name} · №${premise.number}${premise.title ? ` — ${premise.title}` : ""}`,
+            })
+          }
+        }
+        setPremiseOptions(options)
+      }
+    } catch {
+      /* справочники не критичны для просмотра доски */
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadRequests()
+    void loadReferenceData()
+  }, [loadRequests, loadReferenceData])
 
   const handleStatusChange = async (requestId: string, newStatus: RequestItem["status"]) => {
     const previousRequests = requests
@@ -230,6 +295,59 @@ export default function AdminRequestsPage() {
     }
   }
 
+  const openCreateDialog = () => {
+    setCreateForm({ ...emptyCreateForm, premiseId: premiseOptions[0]?.id ?? "" })
+    setCreateError("")
+    setIsCreateOpen(true)
+  }
+
+  const handleCreateTask = async () => {
+    if (!createForm.premiseId) {
+      setCreateError("Выберите помещение или объект.")
+      return
+    }
+    if (!createForm.subject.trim() || !createForm.description.trim()) {
+      setCreateError("Заполните тему и описание задачи.")
+      return
+    }
+
+    try {
+      setIsCreateSaving(true)
+      setCreateError("")
+
+      const response = await fetch("/api/requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          premiseId: createForm.premiseId,
+          type: createForm.category,
+          priority: createForm.priority,
+          subject: createForm.subject.trim(),
+          description: createForm.description.trim(),
+          isPlanned: true,
+          recurrence: createForm.recurrence,
+          assignedToId: createForm.assigneeId === "none" ? undefined : createForm.assigneeId,
+          slaDeadline: createForm.slaDeadline ? new Date(createForm.slaDeadline).toISOString() : undefined,
+        }),
+      })
+
+      const data = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        setCreateError(data.error || "Не удалось создать задачу")
+        return
+      }
+
+      setIsCreateOpen(false)
+      await loadRequests()
+    } catch {
+      setCreateError("Не удалось создать задачу")
+    } finally {
+      setIsCreateSaving(false)
+    }
+  }
+
   const advanceStatus = (request: RequestItem) => {
     const nextStatus: RequestItem["status"] =
       request.status === "new"
@@ -253,12 +371,30 @@ export default function AdminRequestsPage() {
           <p className="mt-1 text-muted-foreground">Управление заявками арендаторов</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant={viewMode === "kanban" ? "default" : "outline"} size="icon" onClick={() => setViewMode("kanban")}>
-            <LayoutGrid className="h-4 w-4" />
+          <Button onClick={openCreateDialog}>
+            <Plus className="h-4 w-4" />
+            Создать задачу
           </Button>
-          <Button variant={viewMode === "table" ? "default" : "outline"} size="icon" onClick={() => setViewMode("table")}>
-            <List className="h-4 w-4" />
-          </Button>
+          <div className="flex items-center rounded-full border border-border p-1">
+            <Button
+              variant={viewMode === "kanban" ? "secondary" : "ghost"}
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => setViewMode("kanban")}
+              aria-label="Канбан"
+            >
+              <LayoutGrid className="h-4 w-4" />
+            </Button>
+            <Button
+              variant={viewMode === "table" ? "secondary" : "ghost"}
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => setViewMode("table")}
+              aria-label="Таблица"
+            >
+              <List className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -430,6 +566,164 @@ export default function AdminRequestsPage() {
             </Button>
             <Button onClick={() => void handleAssignSave()} disabled={isAssignSaving}>
               {isAssignSaving ? "Сохранение…" : "Сохранить"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Создание плановой/служебной задачи (обход объектов, регламентное ТО) */}
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Новая задача</DialogTitle>
+            <DialogDescription>
+              Плановая или служебная задача для сотрудников — обход объекта, ТО, разовое поручение
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            {createError && (
+              <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                {createError}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <Label>Помещение / объект *</Label>
+              <Select
+                value={createForm.premiseId}
+                onValueChange={(value) => setCreateForm((c) => ({ ...c, premiseId: value }))}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Выберите помещение" />
+                </SelectTrigger>
+                <SelectContent>
+                  {premiseOptions.map((option) => (
+                    <SelectItem key={option.id} value={option.id}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label>Категория</Label>
+                <Select
+                  value={createForm.category}
+                  onValueChange={(value) => setCreateForm((c) => ({ ...c, category: value }))}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {plannedTaskCategories.map((category) => (
+                      <SelectItem key={category} value={category}>
+                        {getRequestCategoryLabel(category)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Приоритет</Label>
+                <Select
+                  value={createForm.priority}
+                  onValueChange={(value) => setCreateForm((c) => ({ ...c, priority: value }))}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="high">Высокий</SelectItem>
+                    <SelectItem value="medium">Средний</SelectItem>
+                    <SelectItem value="low">Низкий</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="task-subject">Тема *</Label>
+              <Input
+                id="task-subject"
+                placeholder="Например: Еженедельный обход корпуса"
+                value={createForm.subject}
+                onChange={(e) => setCreateForm((c) => ({ ...c, subject: e.target.value }))}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="task-description">Описание *</Label>
+              <Textarea
+                id="task-description"
+                rows={3}
+                placeholder="Что нужно сделать, на что обратить внимание…"
+                value={createForm.description}
+                onChange={(e) => setCreateForm((c) => ({ ...c, description: e.target.value }))}
+              />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label>Исполнитель</Label>
+                <Select
+                  value={createForm.assigneeId}
+                  onValueChange={(value) => setCreateForm((c) => ({ ...c, assigneeId: value }))}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Не назначен" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Не назначен</SelectItem>
+                    {employees.map((employee) => (
+                      <SelectItem key={employee.id} value={employee.id}>
+                        {employee.name}
+                        {employee.role === "ADMIN" ? " (админ)" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Повторение</Label>
+                <Select
+                  value={createForm.recurrence}
+                  onValueChange={(value) => setCreateForm((c) => ({ ...c, recurrence: value }))}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">Разовая</SelectItem>
+                    <SelectItem value="WEEKLY">Еженедельно</SelectItem>
+                    <SelectItem value="MONTHLY">Ежемесячно</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="task-sla">Срок исполнения (SLA)</Label>
+              <Input
+                id="task-sla"
+                type="datetime-local"
+                value={createForm.slaDeadline}
+                onChange={(e) => setCreateForm((c) => ({ ...c, slaDeadline: e.target.value }))}
+              />
+              <p className="text-xs text-muted-foreground">
+                Для повторяющихся задач следующая итерация создаётся автоматически при завершении.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsCreateOpen(false)}>
+              Отмена
+            </Button>
+            <Button onClick={() => void handleCreateTask()} disabled={isCreateSaving}>
+              {isCreateSaving ? "Создание…" : "Создать задачу"}
             </Button>
           </DialogFooter>
         </DialogContent>

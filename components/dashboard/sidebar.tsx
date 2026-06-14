@@ -15,6 +15,7 @@ import {
   BarChart3,
   Kanban,
   ClipboardList,
+  Gauge,
   Menu,
   X,
 } from "lucide-react"
@@ -43,6 +44,7 @@ const tenantNav: NavItem[] = [
   { name: "Дашборд", href: "/dashboard", icon: LayoutDashboard },
   { name: "Договоры и документы", href: "/dashboard/contracts", icon: FileText },
   { name: "Заявки", href: "/dashboard/requests", icon: MessageSquare },
+  { name: "Показания счётчиков", href: "/dashboard/meters", icon: Gauge },
   { name: "Уведомления", href: "/dashboard/notifications", icon: Bell },
   { name: "Настройки", href: "/dashboard/settings", icon: Settings },
 ]

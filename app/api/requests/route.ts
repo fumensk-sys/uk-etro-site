@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server"
-import { RequestPriority, RequestStatus } from "@prisma/client"
+import { RequestPriority, RequestStatus, RequestRecurrence } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
 import { sendMailSafe, getAdminEmails } from "@/lib/mailer"
+
+const recurrenceValues = new Set<string>(Object.values(RequestRecurrence))
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -112,6 +114,11 @@ export async function POST(request: Request) {
       priority?: string
       subject?: string
       description?: string
+      // Поля плановых задач — только для администратора/сотрудника
+      assignedToId?: string
+      slaDeadline?: string
+      isPlanned?: boolean
+      recurrence?: string
     }
 
     if (!body.premiseId || !body.subject?.trim() || !body.description?.trim()) {
@@ -136,16 +143,49 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })
     }
 
+    const isStaff = user.role === "ADMIN" || user.role === "EMPLOYEE"
+
+    // SLA: по умолчанию 48 часов; администратор может задать явный дедлайн
+    let slaDeadline = new Date(Date.now() + 48 * 60 * 60 * 1000)
+    if (isStaff && body.slaDeadline) {
+      const parsed = new Date(body.slaDeadline)
+      if (!Number.isNaN(parsed.getTime())) slaDeadline = parsed
+    }
+
+    // Назначение исполнителя — только сотрудник из штата
+    let assignedToId: string | undefined
+    if (isStaff && body.assignedToId) {
+      const assignee = await prisma.user.findFirst({
+        where: { id: body.assignedToId, isActive: true, role: { in: ["ADMIN", "EMPLOYEE"] } },
+        select: { id: true },
+      })
+      if (!assignee) {
+        return NextResponse.json(
+          { error: "Исполнитель не найден среди сотрудников." },
+          { status: 400 },
+        )
+      }
+      assignedToId = assignee.id
+    }
+
+    const recurrence =
+      isStaff && body.recurrence && recurrenceValues.has(body.recurrence.toUpperCase())
+        ? (body.recurrence.toUpperCase() as RequestRecurrence)
+        : RequestRecurrence.NONE
+
     const createdRequest = await prisma.request.create({
       data: {
         premiseId: premise.id,
         authorId: user.id,
+        assignedToId,
         type: body.type?.trim() || body.category?.trim() || "GENERAL",
         priority: mapPriority(body.priority),
         subject: body.subject.trim(),
         description: body.description.trim(),
         status: RequestStatus.NEW,
-        slaDeadline: new Date(Date.now() + 48 * 60 * 60 * 1000),
+        slaDeadline,
+        isPlanned: isStaff ? Boolean(body.isPlanned) : false,
+        recurrence,
       },
       include: {
         author: {

@@ -114,6 +114,33 @@ export async function PATCH(
     })
   }
 
+  // Повторяющиеся плановые задачи: при завершении создаём следующую итерацию
+  if (
+    nextStatus === RequestStatus.DONE &&
+    updatedRequest.isPlanned &&
+    updatedRequest.recurrence !== "NONE"
+  ) {
+    const next = new Date(updatedRequest.slaDeadline)
+    if (updatedRequest.recurrence === "WEEKLY") next.setDate(next.getDate() + 7)
+    else if (updatedRequest.recurrence === "MONTHLY") next.setMonth(next.getMonth() + 1)
+
+    await prisma.request.create({
+      data: {
+        premiseId: updatedRequest.premiseId,
+        authorId: updatedRequest.authorId,
+        assignedToId: updatedRequest.assignedToId,
+        type: updatedRequest.type,
+        priority: updatedRequest.priority,
+        subject: updatedRequest.subject,
+        description: updatedRequest.description,
+        status: RequestStatus.NEW,
+        slaDeadline: next,
+        isPlanned: true,
+        recurrence: updatedRequest.recurrence,
+      },
+    })
+  }
+
   return NextResponse.json({
     request: serializeRequest(updatedRequest),
   })

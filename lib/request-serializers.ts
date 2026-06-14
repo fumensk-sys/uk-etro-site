@@ -44,6 +44,8 @@ export function serializeRequest(request: RequestWithRelations) {
     category: request.type,
     priority: toUiPriority(request.priority),
     status: toUiStatus(request.status),
+    isPlanned: request.isPlanned,
+    recurrence: request.recurrence,
     createdAt: request.createdAt.toISOString(),
     slaDeadline: request.slaDeadline.toISOString(),
     authorId: request.authorId,

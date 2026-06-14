@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, Archive, ArchiveRestore, Edit, ImageIcon, MapPin, Plus, Ruler, Store, Trash2 } from "lucide-react"
+import { ArrowLeft, Archive, ArchiveRestore, Edit, Gauge, ImageIcon, MapPin, Plus, Ruler, Store, Trash2 } from "lucide-react"
 import { Textarea } from "@/components/ui/textarea"
 import { PremisePhotosDialog } from "@/components/dashboard/premise-photos-dialog"
+import { MeterReadingsDialog } from "@/components/dashboard/meter-readings-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -97,6 +98,7 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
   const [editingPremiseId, setEditingPremiseId] = useState<string | null>(null)
   const [deletingPremise, setDeletingPremise] = useState<PremiseRecord | null>(null)
   const [photosPremise, setPhotosPremise] = useState<PremiseRecord | null>(null)
+  const [metersPremise, setMetersPremise] = useState<PremiseRecord | null>(null)
 
   useEffect(() => {
     let active = true
@@ -420,6 +422,15 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
                         <Button
                           variant="ghost"
                           size="icon"
+                          onClick={() => setMetersPremise(premise)}
+                          aria-label="Показания счётчиков"
+                          title="Счётчики"
+                        >
+                          <Gauge className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           onClick={() => openEditDialog(premise)}
                           aria-label="Редактировать помещение"
                           title="Редактировать"
@@ -516,6 +527,12 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
         premiseId={photosPremise?.id ?? null}
         premiseLabel={photosPremise ? `№${photosPremise.number}` : ""}
         onClose={() => setPhotosPremise(null)}
+      />
+
+      <MeterReadingsDialog
+        premiseId={metersPremise?.id ?? null}
+        premiseLabel={metersPremise ? `№${metersPremise.number}` : ""}
+        onClose={() => setMetersPremise(null)}
       />
 
       <AlertDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
