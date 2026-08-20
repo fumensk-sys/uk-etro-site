@@ -2,7 +2,6 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 
-const UPLOAD_DIR = path.join(process.cwd(), "uploads")
 const MAX_FILE_SIZE = 30 * 1024 * 1024
 
 const allowedMimeTypes = new Map<string, string>([
@@ -32,11 +31,11 @@ function sanitizeBaseName(fileName: string) {
 }
 
 export function getUploadsDirectory() {
-  return UPLOAD_DIR
+  return process.env.UPLOAD_DIR?.trim() || path.join(process.cwd(), "uploads")
 }
 
 export async function ensureUploadsDirectory() {
-  await mkdir(UPLOAD_DIR, { recursive: true })
+  await mkdir(getUploadsDirectory(), { recursive: true })
 }
 
 export function validateUploadFile(file: File) {
@@ -66,7 +65,7 @@ export async function saveUploadFile(file: File) {
 
   const baseName = sanitizeBaseName(file.name) || "document"
   const filename = `${Date.now()}-${randomUUID()}-${baseName}${extension}`
-  const filePath = path.join(UPLOAD_DIR, filename)
+  const filePath = path.join(getUploadsDirectory(), filename)
   const buffer = Buffer.from(await file.arrayBuffer())
 
   await writeFile(filePath, buffer)
@@ -80,7 +79,7 @@ export async function saveUploadFile(file: File) {
 
 export function resolveUploadPath(filename: string) {
   const safeFilename = path.basename(filename)
-  return path.join(UPLOAD_DIR, safeFilename)
+  return path.join(getUploadsDirectory(), safeFilename)
 }
 
 export async function readStoredFile(filename: string) {

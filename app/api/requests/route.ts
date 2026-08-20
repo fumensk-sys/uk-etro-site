@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { RequestPriority, RequestStatus, RequestRecurrence } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
-import { requireCurrentUser } from "@/lib/auth-server"
+import { canAuthorCreateRequestOnPremise, requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
 import { sendMailSafe, getAdminEmails } from "@/lib/mailer"
 
@@ -139,7 +139,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Помещение не найдено." }, { status: 404 })
     }
 
-    if (user.role === "LANDLORD" && premise.building.landlordId !== user.id) {
+    const canCreate = await canAuthorCreateRequestOnPremise(prisma, user, {
+      id: premise.id,
+      landlordId: premise.building.landlordId,
+    })
+
+    if (!canCreate) {
       return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })
     }
 

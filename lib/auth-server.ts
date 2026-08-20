@@ -2,6 +2,15 @@ import { cookies } from "next/headers"
 import { prisma } from "@/lib/prisma"
 import { getTokenFromHeaders, verifyToken } from "@/lib/auth"
 
+export type ContractLookup = {
+  contract: {
+    findFirst: (args: {
+      where: { premiseId: string; tenantId: string; status: "ACTIVE" }
+      select: { id: true }
+    }) => Promise<{ id: string } | null>
+  }
+}
+
 export async function getCurrentUserFromRequest(request: Request) {
   const token = getTokenFromHeaders(request.headers)
 
@@ -32,6 +41,19 @@ export async function requireCurrentUser(request: Request) {
   }
 
   return user
+}
+
+export async function canAuthorCreateRequestOnPremise(
+  db: ContractLookup,
+  author: { id: string; role: string },
+  premise: { id: string; landlordId: string },
+): Promise<boolean> {
+  if (author.role === "ADMIN" || author.role === "EMPLOYEE") return true
+  if (author.role === "LANDLORD") return premise.landlordId === author.id
+  return Boolean(await db.contract.findFirst({
+    where: { premiseId: premise.id, tenantId: author.id, status: "ACTIVE" },
+    select: { id: true },
+  }))
 }
 
 export async function getCurrentUserFromCookies() {

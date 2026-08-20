@@ -4,7 +4,7 @@ import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 
 const command = process.argv[2]
-const host = "0.0.0.0"
+const host = command === "start" ? process.env.HOST || "127.0.0.1" : "0.0.0.0"
 const port = process.env.PORT || "3000"
 const cwd = process.cwd()
 
