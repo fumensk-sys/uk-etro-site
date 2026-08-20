@@ -8,6 +8,8 @@
     "prestart": "node scripts/check-build.mjs",
     "start": "node scripts/run-next.mjs start",
     "lint": "eslint .",
+    "test": "tsx --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit --incremental false --pretty false",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
     "prisma:seed": "tsx prisma/seed.ts"

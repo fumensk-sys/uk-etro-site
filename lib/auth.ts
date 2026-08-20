@@ -4,14 +4,23 @@ import jwt from "jsonwebtoken"
 
 export const AUTH_COOKIE_NAME = "auth_token"
 const ACCESS_TOKEN_TTL = "7d"
+const DEV_JWT_SECRET_FALLBACK = "dev-jwt-secret-change-me"
 
 export type AuthTokenPayload = {
   userId: string
   role: UserRole
 }
 
-function getJwtSecret() {
-  return process.env.JWT_SECRET || "dev-jwt-secret-change-me"
+export function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET?.trim()
+
+  if (secret) return secret
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("JWT_SECRET is not set. Refusing to start in production without an explicit secret.")
+  }
+
+  return DEV_JWT_SECRET_FALLBACK
 }
 
 export async function hashPassword(password: string) {

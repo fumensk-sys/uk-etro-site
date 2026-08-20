@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server"
 import { getPublicOrigin } from "@/lib/public-url"
 
 const AUTH_COOKIE_NAME = "auth_token"
-const JWT_SECRET = process.env.JWT_SECRET || "dev-jwt-secret-change-me"
+const DEV_JWT_SECRET_FALLBACK = "dev-jwt-secret-change-me"
 
 type MiddlewareTokenPayload = {
   userId: string
@@ -25,6 +25,18 @@ function getTokenFromRequest(request: NextRequest) {
   return null
 }
 
+function getJwtSecret() {
+  const secret = process.env.JWT_SECRET?.trim()
+
+  if (secret) return secret
+
+  if (process.env.NODE_ENV === "production") {
+    return null
+  }
+
+  return DEV_JWT_SECRET_FALLBACK
+}
+
 function decodeBase64Url(value: string) {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/")
   const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=")
@@ -32,7 +44,10 @@ function decodeBase64Url(value: string) {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0))
 }
 
-async function verifyTokenInMiddleware(token: string): Promise<MiddlewareTokenPayload | null> {
+async function verifyTokenInMiddleware(
+  token: string,
+  jwtSecret: string
+): Promise<MiddlewareTokenPayload | null> {
   try {
     const [encodedHeader, encodedPayload, encodedSignature] = token.split(".")
 
@@ -50,7 +65,7 @@ async function verifyTokenInMiddleware(token: string): Promise<MiddlewareTokenPa
 
     const key = await crypto.subtle.importKey(
       "raw",
-      new TextEncoder().encode(JWT_SECRET),
+      new TextEncoder().encode(jwtSecret),
       { name: "HMAC", hash: "SHA-256" },
       false,
       ["verify"]
@@ -95,23 +110,12 @@ function hasRouteAccess(pathname: string, role: MiddlewareTokenPayload["role"]) 
   return false
 }
 
-function redirectToLogin(request: NextRequest) {
+function redirectToLogin(request: NextRequest, clearAuthCookie = false) {
   const loginUrl = new URL("/login", getPublicOrigin(request))
   loginUrl.searchParams.set("next", request.nextUrl.pathname)
-  return NextResponse.redirect(loginUrl)
-}
+  const response = NextResponse.redirect(loginUrl)
 
-export default async function middleware(request: NextRequest) {
-  const token = getTokenFromRequest(request)
-
-  if (!token) {
-    return redirectToLogin(request)
-  }
-
-  const payload = await verifyTokenInMiddleware(token)
-
-  if (!payload || !hasRouteAccess(request.nextUrl.pathname, payload.role)) {
-    const response = redirectToLogin(request)
+  if (clearAuthCookie) {
     response.cookies.set({
       name: AUTH_COOKIE_NAME,
       value: "",
@@ -121,7 +125,28 @@ export default async function middleware(request: NextRequest) {
       path: "/",
       maxAge: 0,
     })
-    return response
+  }
+
+  return response
+}
+
+export default async function middleware(request: NextRequest) {
+  const jwtSecret = getJwtSecret()
+
+  if (!jwtSecret) {
+    return redirectToLogin(request, true)
+  }
+
+  const token = getTokenFromRequest(request)
+
+  if (!token) {
+    return redirectToLogin(request)
+  }
+
+  const payload = await verifyTokenInMiddleware(token, jwtSecret)
+
+  if (!payload || !hasRouteAccess(request.nextUrl.pathname, payload.role)) {
+    return redirectToLogin(request, true)
   }
 
   const requestHeaders = new Headers(request.headers)
