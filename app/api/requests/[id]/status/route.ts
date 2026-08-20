@@ -5,6 +5,7 @@ import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
 import { sendMailSafe } from "@/lib/mailer"
 import { getRequestStatusLabel } from "@/lib/labels"
+import { createRatingToken } from "@/lib/request-rating"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -42,16 +43,30 @@ export async function PATCH(
   const { id } = await params
   const existingRequest = await prisma.request.findUnique({
     where: { id },
-    select: { id: true },
+    select: { id: true, completedAt: true },
   })
 
   if (!existingRequest) {
     return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
   }
 
+  const now = new Date()
+  const issuedRatingToken =
+    nextStatus === RequestStatus.DONE ? createRatingToken(now) : null
+
   const updatedRequest = await prisma.request.update({
     where: { id },
-    data: { status: nextStatus },
+    data: {
+      status: nextStatus,
+      ...(issuedRatingToken
+        ? {
+            completedAt: existingRequest.completedAt ?? now,
+            ratingTokenHash: issuedRatingToken.tokenHash,
+            ratingTokenExpiresAt: issuedRatingToken.expiresAt,
+            ratingTokenUsedAt: null,
+          }
+        : {}),
+    },
     include: {
       author: {
         select: {
@@ -102,6 +117,12 @@ export async function PATCH(
     },
   })
 
+  const appBaseUrl = process.env.APP_BASE_URL?.trim()
+  const ratingUrl =
+    appBaseUrl && issuedRatingToken
+      ? `${appBaseUrl.replace(/\/+$/, "")}/rate-request?id=${encodeURIComponent(updatedRequest.id)}&token=${encodeURIComponent(issuedRatingToken.plainToken)}`
+      : null
+
   // ТЗ 5.3: e-mail арендатору при изменении статуса заявки
   if (updatedRequest.author?.email) {
     void sendMailSafe({
@@ -110,7 +131,10 @@ export async function PATCH(
       text:
         `Статус вашей заявки изменён на «${getRequestStatusLabel(nextStatus)}».\n` +
         `Тема: ${updatedRequest.subject}\n` +
-        `Посмотреть детали можно в личном кабинете.`,
+        `Посмотреть детали можно в личном кабинете.` +
+        (ratingUrl
+          ? `\n\nОцените качество выполнения заявки: ${ratingUrl}`
+          : ""),
     })
   }
 

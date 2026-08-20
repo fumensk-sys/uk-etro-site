@@ -84,7 +84,10 @@ export interface Request {
   slaDeadline: string
   createdAt: string
   updatedAt: string
-  completedAt?: string
+  completedAt?: string | null
+  rating?: number | null
+  ratingComment?: string | null
+  ratedAt?: string | null
 }
 
 export interface RequestComment {
