@@ -13,8 +13,12 @@ interface MailMessage {
   text: string
 }
 
+export type MailDeliveryResult =
+  | { delivered: true }
+  | { delivered: false; reason: "not-configured" | "failed" }
+
 function isSmtpConfigured() {
-  return Boolean(process.env.SMTP_HOST && process.env.SMTP_FROM)
+  return Boolean(process.env.SMTP_HOST?.trim() && process.env.SMTP_FROM?.trim())
 }
 
 async function createTransport() {
@@ -30,16 +34,24 @@ async function createTransport() {
   })
 }
 
-/** Отправка письма; ошибки логируются, но не пробрасываются. */
-export async function sendMailSafe(message: MailMessage): Promise<void> {
-  if (!message.to) return
+/**
+ * Отправляет письмо, не прерывая основную бизнес-операцию.
+ *
+ * Результат обязателен для наблюдаемости: отсутствие SMTP не выдается за
+ * доставку, а ошибка транспорта не теряется за логом.
+ */
+export async function sendMailSafe(message: MailMessage): Promise<MailDeliveryResult> {
+  if (!message.to.trim()) {
+    console.error("[mailer] send failed: recipient is empty")
+    return { delivered: false, reason: "failed" }
+  }
 
   if (!isSmtpConfigured()) {
     console.info("[mailer] SMTP не настроен, письмо не отправлено:", {
       to: message.to,
       subject: message.subject,
     })
-    return
+    return { delivered: false, reason: "not-configured" }
   }
 
   try {
@@ -51,8 +63,10 @@ export async function sendMailSafe(message: MailMessage): Promise<void> {
       text: message.text,
     })
     console.info("[mailer] sent", { to: message.to, subject: message.subject })
+    return { delivered: true }
   } catch (error) {
     console.error("[mailer] send failed", error)
+    return { delivered: false, reason: "failed" }
   }
 }
 

@@ -3,6 +3,10 @@
 Инструкция по развёртыванию на инфраструктуре заказчика (ТЗ §2: Ubuntu 22.04+,
 Node.js 22+, Nginx reverse proxy, PostgreSQL).
 
+Это процедура, а не свидетельство уже выполненного деплоя. До фактического
+выполнения команд не отмечайте сервер, DNS/TLS, SMTP или первый аккаунт как
+сданные; проверяемые внешние действия перечислены в `ACCEPTANCE-CHECKLIST.md`.
+
 ## 1. Подготовка сервера
 
 ```bash
@@ -38,14 +42,14 @@ cd /opt/uk-etro
 # распакуйте архив исходников или git clone
 sudo install -d -m 700 /etc/uk-etro
 sudo install -m 600 -o root -g root .env.example /etc/uk-etro/app.env
-sudoedit /etc/uk-etro/app.env # заполните DATABASE_URL, JWT_SECRET, SMTP_*
+sudoedit /etc/uk-etro/app.env # заполните DATABASE_URL, JWT_SECRET, UPLOAD_DIR и APP_BASE_URL
 sudo -i
 
 # Канонический helper: используйте его и при первом деплое, и при обновлениях.
 # Его первый аргумент — только comma-separated имена переменных, не их значения.
 ETRO_APP_DIR=/opt/uk-etro
 ETRO_DATABASE_ENV='DATABASE_URL'
-ETRO_BUILD_ENV='NODE_ENV,NEXT_PUBLIC_SBIS_API_URL'
+ETRO_BUILD_ENV='NODE_ENV'
 ETRO_BOOTSTRAP_ENV='DATABASE_URL,BOOTSTRAP_ADMIN_EMAIL,BOOTSTRAP_ADMIN_PASSWORD,BOOTSTRAP_ADMIN_FIRST_NAME,BOOTSTRAP_ADMIN_LAST_NAME,BOOTSTRAP_ADMIN_PHONE'
 etro_run() (
   environment_names=$1
@@ -88,6 +92,11 @@ bootstrap выполняется после `prisma:migrate:deploy` и до пе
 может их переопределить. Поэтому первый `etro_run '' npm ci` штатно создаёт или
 использует `/home/etro/.npm`, принадлежащий `etro`. Не запускайте npm от root и
 не используйте npm-кэш пользователя root.
+
+SMTP остаётся необязательным для запуска. Без `SMTP_HOST` и `SMTP_FROM` приложение
+не отправляет письмо и возвращает результат `not-configured`; это не является
+доставкой. СБИС/ЭДО в этой поставке отключён и не должен получать credentials
+или вебхуки до отдельного этапа интеграции.
 
 Проверка: `npm run start` → http://localhost:3000
 
@@ -145,7 +154,14 @@ sudo nginx -t && sudo systemctl reload nginx
 ## 6. Файловое хранилище
 
 Загружаемые файлы (фото помещений, вложения заявок, PDF-документы) лежат в
-`/opt/uk-etro/uploads/` и отдаются через `/uploads/*` (rewrite на API-роут).
+`/var/lib/uk-etro/uploads/` при значении `UPLOAD_DIR` из `.env.example` и
+отдаются через `/uploads/*` (rewrite на API-роут). До запуска создайте каталог
+и выдайте его владельцу приложения:
+
+```bash
+sudo install -d -o etro -g etro -m 750 /var/lib/uk-etro/uploads
+```
+
 Каталог должен переживать деплой — включите его в бэкап вместе с дампом БД.
 
 ## 7. Обновление версии
@@ -167,5 +183,5 @@ exit
 
 ```bash
 pg_dump -U etro etro | gzip > /backup/etro-$(date +%F).sql.gz
-tar -czf /backup/uploads-$(date +%F).tar.gz /opt/uk-etro/uploads
+tar -czf /backup/uploads-$(date +%F).tar.gz /var/lib/uk-etro/uploads
 ```

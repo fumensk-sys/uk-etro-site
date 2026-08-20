@@ -176,17 +176,6 @@ export function LoginClient() {
               </div>
             </div>
 
-            {process.env.NODE_ENV === "development" && (
-              <div className="rounded-xl border border-border bg-muted/60 p-3 text-xs text-muted-foreground">
-                Демо-доступы (только в dev-сборке):
-                <div className="mt-1.5 space-y-0.5 font-mono">
-                  <div>admin@etro.local / admin</div>
-                  <div>tenant@etro.local / tenant</div>
-                  <div>landlord@etro.local / owner</div>
-                </div>
-              </div>
-            )}
-
             {error && (
               <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
                 {error}

@@ -1,22 +1,12 @@
-import { SbisStatus } from "@prisma/client"
-import { prisma } from "@/lib/prisma"
-import { serializeDocument } from "@/lib/contract-serializers"
+import { SBIS_INTEGRATION_NOT_CONFIGURED } from "@/lib/edo-service"
 
-export async function sendDocumentToSbis(documentId: string) {
-  const existingDocument = await prisma.document.findUnique({
-    where: { id: documentId },
-  })
-
-  if (!existingDocument) {
-    return null
+/**
+ * Delivery through СБИС is deliberately unavailable until the real adapter is
+ * delivered. In particular, this must not mark a local document as sent.
+ */
+export async function sendDocumentToSbis(_documentId: string) {
+  return {
+    success: false as const,
+    error: SBIS_INTEGRATION_NOT_CONFIGURED,
   }
-
-  const updatedDocument = await prisma.document.update({
-    where: { id: documentId },
-    data: {
-      sbisStatus: SbisStatus.SENT,
-    },
-  })
-
-  return serializeDocument(updatedDocument)
 }

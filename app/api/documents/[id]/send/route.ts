@@ -20,11 +20,7 @@ export async function POST(
   if (user.role !== "ADMIN" && user.role !== "EMPLOYEE") return forbidden()
 
   const { id } = await params
-  const document = await sendDocumentToSbis(id)
+  const result = await sendDocumentToSbis(id)
 
-  if (!document) {
-    return NextResponse.json({ error: "Документ не найден." }, { status: 404 })
-  }
-
-  return NextResponse.json({ document })
+  return NextResponse.json({ error: result.error }, { status: 503 })
 }
