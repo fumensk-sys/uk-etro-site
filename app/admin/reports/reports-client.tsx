@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { utils, writeFileXLSX } from "xlsx"
 import {
   Area,
@@ -22,7 +22,9 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
+  createReportRequestKey,
   defaultReportFilters,
+  formatReportDateTime,
   reportCategoryValues,
   reportStatusValues,
   toReportExportRows,
@@ -41,6 +43,16 @@ type ReportResponse = {
   rows: ReportRow[]
   datasets: ReportDatasets
   selectOptions: ReportSelectOptions
+}
+
+type ReportError = {
+  requestKey: string
+  message: string
+}
+
+type StoredReport = {
+  requestKey: string
+  value: ReportResponse
 }
 
 const initialOptions: ReportSelectOptions = {
@@ -84,13 +96,7 @@ function toQueryString(filters: ReportFilters) {
 }
 
 function formatDateTime(value: string | null) {
-  if (!value) return "—"
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "—"
-  return new Intl.DateTimeFormat("ru-RU", {
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(date)
+  return formatReportDateTime(value) || "—"
 }
 
 function MetricTile({ label, value, note }: { label: string; value: string; note: string }) {
@@ -111,19 +117,23 @@ function EmptyChart({ message }: { message: string }) {
 
 export function ReportsClient() {
   const [filters, setFilters] = useState<ReportFilters>(defaultReportFilters)
-  const [report, setReport] = useState<ReportResponse | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const [report, setReport] = useState<StoredReport | null>(null)
+  const [error, setError] = useState<ReportError | null>(null)
+  const [requestGeneration, setRequestGeneration] = useState(0)
+  const latestRequestId = useRef(0)
   const queryString = useMemo(() => toQueryString(filters), [filters])
-  const options = report?.selectOptions ?? initialOptions
+  const requestKey = createReportRequestKey(queryString, requestGeneration)
+  const currentReport = report?.requestKey === requestKey ? report.value : null
+  const currentError = error?.requestKey === requestKey ? error.message : null
+  const isLoading = !currentReport && !currentError
+  const options = currentReport?.selectOptions ?? initialOptions
 
   useEffect(() => {
+    const requestId = latestRequestId.current + 1
+    latestRequestId.current = requestId
     const controller = new AbortController()
 
     async function loadReport() {
-      setIsLoading(true)
-      setError(null)
-
       try {
         const response = await fetch(`/api/admin/reports?${queryString}`, {
           signal: controller.signal,
@@ -138,25 +148,33 @@ export function ReportsClient() {
           throw new Error(payload && "error" in payload ? payload.error : "Не удалось загрузить отчёт.")
         }
 
-        setReport(payload as ReportResponse)
+        if (controller.signal.aborted || latestRequestId.current !== requestId) return
+
+        const nextReport = payload as ReportResponse
+        if (toQueryString(nextReport.filters) !== queryString) {
+          throw new Error("Сервер вернул данные для другого набора фильтров.")
+        }
+
+        setReport({ requestKey, value: nextReport })
       } catch (loadError) {
-        if (controller.signal.aborted) return
-        setReport(null)
-        setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить отчёт.")
-      } finally {
-        if (!controller.signal.aborted) setIsLoading(false)
+        if (controller.signal.aborted || latestRequestId.current !== requestId) return
+        setError({
+          requestKey,
+          message: loadError instanceof Error ? loadError.message : "Не удалось загрузить отчёт.",
+        })
       }
     }
 
     void loadReport()
     return () => controller.abort()
-  }, [queryString])
+  }, [queryString, requestKey])
 
   function updateOptionalFilter(
     key: "dateFrom" | "dateTo" | "category" | "status" | "assigneeId" | "tenantId",
     value: string,
   ) {
     setFilters((current) => ({ ...current, [key]: value || null }) as ReportFilters)
+    setRequestGeneration((current) => current + 1)
   }
 
   function changeSort(sortBy: ReportSortBy) {
@@ -165,25 +183,36 @@ export function ReportsClient() {
       sortBy,
       sortOrder: current.sortBy === sortBy && current.sortOrder === "desc" ? "asc" : "desc",
     }))
+    setRequestGeneration((current) => current + 1)
+  }
+
+  function updateRatingFilter(value: string) {
+    setFilters((current) => ({ ...current, rating: value as ReportFilters["rating"] }))
+    setRequestGeneration((current) => current + 1)
+  }
+
+  function resetFilters() {
+    setFilters(defaultReportFilters)
+    setRequestGeneration((current) => current + 1)
   }
 
   function downloadExport() {
-    if (!report || report.rows.length === 0) return
-    const worksheet = utils.json_to_sheet(toReportExportRows(report.rows))
+    if (!currentReport || currentReport.rows.length === 0) return
+    const worksheet = utils.json_to_sheet(toReportExportRows(currentReport.rows))
     const workbook = utils.book_new()
     utils.book_append_sheet(workbook, worksheet, "Заявки")
     writeFileXLSX(workbook, "uk-etro-helpdesk-report.xlsx")
   }
 
-  const metricTiles = report
+  const metricTiles = currentReport
     ? [
-        { label: "Принято", value: String(report.metrics.accepted), note: "заявок по фильтру" },
-        { label: "Закрыто", value: String(report.metrics.closed), note: "со статусом «Завершена»" },
-        { label: "Отклонено", value: String(report.metrics.rejected), note: "по фильтру" },
-        { label: "SLA выполнен", value: `${report.metrics.slaCompliancePercent}%`, note: "среди закрытых с датой" },
-        { label: "Среднее закрытие", value: `${report.metrics.averageCloseHours} ч`, note: "от создания до завершения" },
-        { label: "Средняя оценка", value: report.metrics.averageRating ? String(report.metrics.averageRating) : "—", note: "по оценённым заявкам" },
-        { label: "Просрочено", value: String(report.metrics.overdue), note: "незавершённые заявки" },
+        { label: "Принято", value: String(currentReport.metrics.accepted), note: "заявок по фильтру" },
+        { label: "Закрыто", value: String(currentReport.metrics.closed), note: "со статусом «Завершена»" },
+        { label: "Отклонено", value: String(currentReport.metrics.rejected), note: "по фильтру" },
+        { label: "SLA выполнен", value: `${currentReport.metrics.slaCompliancePercent}%`, note: "среди всех закрытых" },
+        { label: "Среднее закрытие", value: `${currentReport.metrics.averageCloseHours} ч`, note: "от создания до завершения" },
+        { label: "Средняя оценка", value: currentReport.metrics.averageRating ? String(currentReport.metrics.averageRating) : "—", note: "по оценённым заявкам" },
+        { label: "Просрочено", value: String(currentReport.metrics.overdue), note: "незавершённые заявки" },
       ]
     : []
 
@@ -194,7 +223,7 @@ export function ReportsClient() {
           <h1 className="font-display text-3xl tracking-tight text-foreground">Отчёты по заявкам</h1>
           <p className="mt-1 text-muted-foreground">SLA, сроки исполнения и оценки арендаторов</p>
         </div>
-        <Button variant="outline" onClick={downloadExport} disabled={!report || report.rows.length === 0}>
+        <Button variant="outline" onClick={downloadExport} disabled={!currentReport || currentReport.rows.length === 0}>
           <Download className="h-4 w-4" />
           Скачать XLSX
         </Button>
@@ -206,7 +235,7 @@ export function ReportsClient() {
             <SlidersHorizontal className="h-4 w-4" />
             Фильтры
           </CardTitle>
-          <CardDescription>Отчёт и экспорт всегда используют один и тот же набор отфильтрованных заявок.</CardDescription>
+          <CardDescription>Отчёт и экспорт используют один набор отфильтрованных заявок в часовом поясе Новосибирска.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <label className="space-y-1 text-sm">
@@ -284,7 +313,7 @@ export function ReportsClient() {
             <select
               className="border-input bg-background h-10 w-full rounded-lg border px-3 text-sm"
               value={filters.rating}
-              onChange={(event) => setFilters((current) => ({ ...current, rating: event.target.value as ReportFilters["rating"] }))}
+              onChange={(event) => updateRatingFilter(event.target.value)}
             >
               <option value="all">Все заявки</option>
               <option value="rated">Только с оценкой</option>
@@ -292,7 +321,7 @@ export function ReportsClient() {
             </select>
           </label>
           <div className="flex items-end">
-            <Button variant="ghost" onClick={() => setFilters(defaultReportFilters)}>
+            <Button variant="ghost" onClick={resetFilters}>
               <RefreshCw className="h-4 w-4" />
               Сбросить
             </Button>
@@ -300,17 +329,23 @@ export function ReportsClient() {
         </CardContent>
       </Card>
 
-      {error ? (
+      {currentError ? (
         <Card className="border-destructive/40">
-          <CardContent className="pt-6 text-destructive">{error}</CardContent>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-6 text-destructive">
+            <span>{currentError}</span>
+            <Button variant="outline" onClick={() => setRequestGeneration((current) => current + 1)}>
+              <RefreshCw className="h-4 w-4" />
+              Повторить загрузку
+            </Button>
+          </CardContent>
         </Card>
       ) : null}
 
-      {isLoading && !report ? (
+      {isLoading && !currentReport ? (
         <Card><CardContent className="pt-6 text-sm text-muted-foreground">Загружаем отчёт…</CardContent></Card>
       ) : null}
 
-      {report ? (
+      {currentReport ? (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {metricTiles.map((tile) => <MetricTile key={tile.label} {...tile} />)}
@@ -322,9 +357,9 @@ export function ReportsClient() {
                 <CardTitle className="text-lg">По категориям</CardTitle>
               </CardHeader>
               <CardContent>
-                {report.datasets.byCategory.length === 0 ? <EmptyChart message="Нет данных по выбранным фильтрам." /> : (
+                {currentReport.datasets.byCategory.length === 0 ? <EmptyChart message="Нет данных по выбранным фильтрам." /> : (
                   <ResponsiveContainer width="100%" height={260}>
-                    <BarChart data={report.datasets.byCategory} margin={{ left: -20 }}>
+                    <BarChart data={currentReport.datasets.byCategory} margin={{ left: -20 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} />
                       <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
                       <YAxis allowDecimals={false} />
@@ -340,9 +375,9 @@ export function ReportsClient() {
                 <CardTitle className="text-lg">Динамика по дням</CardTitle>
               </CardHeader>
               <CardContent>
-                {report.datasets.byDay.length === 0 ? <EmptyChart message="Нет данных по выбранным фильтрам." /> : (
+                {currentReport.datasets.byDay.length === 0 ? <EmptyChart message="Нет данных по выбранным фильтрам." /> : (
                   <ResponsiveContainer width="100%" height={260}>
-                    <AreaChart data={report.datasets.byDay} margin={{ left: -20 }}>
+                    <AreaChart data={currentReport.datasets.byDay} margin={{ left: -20 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} />
                       <XAxis dataKey="day" tick={{ fontSize: 11 }} />
                       <YAxis allowDecimals={false} />
@@ -358,11 +393,11 @@ export function ReportsClient() {
                 <CardTitle className="text-lg">По статусам</CardTitle>
               </CardHeader>
               <CardContent>
-                {report.datasets.byStatus.length === 0 ? <EmptyChart message="Нет данных по выбранным фильтрам." /> : (
+                {currentReport.datasets.byStatus.length === 0 ? <EmptyChart message="Нет данных по выбранным фильтрам." /> : (
                   <ResponsiveContainer width="100%" height={260}>
                     <PieChart>
-                      <Pie data={report.datasets.byStatus} dataKey="count" nameKey="name" outerRadius={85} label>
-                        {report.datasets.byStatus.map((entry, index) => <Cell key={entry.name} fill={chartColors[index % chartColors.length]} />)}
+                      <Pie data={currentReport.datasets.byStatus} dataKey="count" nameKey="name" outerRadius={85} label>
+                        {currentReport.datasets.byStatus.map((entry, index) => <Cell key={entry.name} fill={chartColors[index % chartColors.length]} />)}
                       </Pie>
                       <Tooltip />
                       <Legend />
@@ -375,7 +410,7 @@ export function ReportsClient() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-lg">Заявки ({report.rows.length})</CardTitle>
+              <CardTitle className="text-lg">Заявки ({currentReport.rows.length})</CardTitle>
               <CardDescription>Нажмите на заголовок столбца, чтобы изменить серверную сортировку.</CardDescription>
             </CardHeader>
             <CardContent>
@@ -396,7 +431,7 @@ export function ReportsClient() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.rows.map((row) => (
+                    {currentReport.rows.map((row) => (
                       <tr key={row.id} className="border-b last:border-0">
                         <td className="max-w-56 p-2 font-medium whitespace-normal">{row.subject}</td>
                         <td className="p-2">{getRequestCategoryLabel(row.category)}</td>
@@ -413,7 +448,7 @@ export function ReportsClient() {
                   </tbody>
                 </table>
               </div>
-              {report.rows.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Заявки по выбранным фильтрам не найдены.</p> : null}
+              {currentReport.rows.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Заявки по выбранным фильтрам не найдены.</p> : null}
             </CardContent>
           </Card>
         </>

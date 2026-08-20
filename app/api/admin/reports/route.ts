@@ -5,7 +5,10 @@ import {
   buildReportDatasets,
   buildReportMetrics,
   buildReportSelectOptions,
+  getReportDayRange,
+  isReportResultTooLarge,
   parseReportFilters,
+  REPORT_MAX_ROWS,
   type ReportRow,
 } from "@/lib/admin-reporting"
 import { prisma } from "@/lib/prisma"
@@ -16,14 +19,6 @@ function unauthorized() {
 
 function forbidden() {
   return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })
-}
-
-function startOfUtcDay(value: string) {
-  return new Date(`${value}T00:00:00.000Z`)
-}
-
-function endOfUtcDay(value: string) {
-  return new Date(`${value}T23:59:59.999Z`)
 }
 
 export async function GET(request: Request) {
@@ -44,9 +39,11 @@ export async function GET(request: Request) {
 
   const where: Prisma.RequestWhereInput = {}
   if (filters.dateFrom || filters.dateTo) {
+    const dateFrom = filters.dateFrom ? getReportDayRange(filters.dateFrom) : null
+    const dateTo = filters.dateTo ? getReportDayRange(filters.dateTo) : null
     where.createdAt = {
-      ...(filters.dateFrom ? { gte: startOfUtcDay(filters.dateFrom) } : {}),
-      ...(filters.dateTo ? { lte: endOfUtcDay(filters.dateTo) } : {}),
+      ...(dateFrom ? { gte: dateFrom.start } : {}),
+      ...(dateTo ? { lte: dateTo.end } : {}),
     }
   }
   if (filters.category) where.type = filters.category
@@ -64,6 +61,7 @@ export async function GET(request: Request) {
     const requests = await prisma.request.findMany({
       where,
       orderBy,
+      take: REPORT_MAX_ROWS + 1,
       select: {
         id: true,
         subject: true,
@@ -88,6 +86,17 @@ export async function GET(request: Request) {
         },
       },
     })
+
+    if (isReportResultTooLarge(requests.length)) {
+      return NextResponse.json(
+        {
+          error: `Отчёт содержит более ${REPORT_MAX_ROWS} заявок. Сузьте период или другие фильтры и повторите попытку.`,
+          code: "REPORT_TOO_LARGE",
+          maxRows: REPORT_MAX_ROWS,
+        },
+        { status: 413 },
+      )
+    }
 
     const rows: ReportRow[] = requests.map((item) => ({
       id: item.id,

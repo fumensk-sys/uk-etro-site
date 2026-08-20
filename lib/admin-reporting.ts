@@ -1,4 +1,10 @@
 import { getRequestCategoryLabel, getRequestStatusLabel } from "@/lib/labels"
+import { TZDate } from "@date-fns/tz"
+
+export const REPORT_TIME_ZONE = "Asia/Novosibirsk"
+// Full reports are intentionally bounded. The API reads one extra sentinel row and
+// rejects an oversized result instead of returning a partial table or XLSX file.
+export const REPORT_MAX_ROWS = 1_000
 
 export const reportCategoryValues = [
   "PLUMBING",
@@ -107,6 +113,21 @@ export type ReportSelectOptions = {
 
 const terminalStatuses = new Set(["DONE", "REJECTED"])
 const identifierPattern = /^[A-Za-z0-9_-]{1,191}$/
+const reportDayFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: REPORT_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+})
+const reportDateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: REPORT_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+})
 
 function isOneOf<T extends readonly string[]>(value: string | null, allowed: T): value is T[number] {
   return value !== null && allowed.includes(value)
@@ -117,16 +138,69 @@ function getOptionalParam(params: URLSearchParams, name: string) {
   return value || null
 }
 
+function getDateTimeParts(formatter: Intl.DateTimeFormat, date: Date) {
+  const parts = Object.fromEntries(
+    formatter
+      .formatToParts(date)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  )
+
+  if (!parts.year || !parts.month || !parts.day) {
+    throw new Error("Не удалось определить календарную дату отчёта.")
+  }
+
+  return parts
+}
+
+function parseReportDay(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error("Недопустимая дата отчёта.")
+  }
+
+  const [year, month, day] = value.split("-").map(Number)
+  const instant = new Date(TZDate.tz(REPORT_TIME_ZONE, year, month - 1, day).getTime())
+
+  if (getReportDayKey(instant) !== value) {
+    throw new Error("Недопустимая дата отчёта.")
+  }
+
+  return { year, month, day }
+}
+
+export function getReportDayKey(value: Date | string) {
+  const date = typeof value === "string" ? new Date(value) : value
+  if (Number.isNaN(date.getTime())) return ""
+
+  const parts = getDateTimeParts(reportDayFormatter, date)
+  return `${parts.year}-${parts.month}-${parts.day}`
+}
+
+export function getReportDayRange(value: string) {
+  const { year, month, day } = parseReportDay(value)
+  const start = new Date(TZDate.tz(REPORT_TIME_ZONE, year, month - 1, day, 0, 0, 0, 0).getTime())
+  const end = new Date(TZDate.tz(REPORT_TIME_ZONE, year, month - 1, day, 23, 59, 59, 999).getTime())
+
+  return { start, end }
+}
+
+export function formatReportDateTime(value: Date | string | null) {
+  if (!value) return ""
+
+  const date = typeof value === "string" ? new Date(value) : value
+  if (Number.isNaN(date.getTime())) return ""
+
+  const parts = getDateTimeParts(reportDateTimeFormatter, date)
+  return `${parts.day}.${parts.month}.${parts.year} ${parts.hour ?? "00"}:${parts.minute ?? "00"}`
+}
+
 function parseDateParam(params: URLSearchParams, name: "dateFrom" | "dateTo") {
   const value = getOptionalParam(params, name)
 
   if (!value) return null
-  const parsed = new Date(`${value}T00:00:00.000Z`)
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-    Number.isNaN(parsed.getTime()) ||
-    parsed.toISOString().slice(0, 10) !== value
-  ) {
+  try {
+    getReportDayRange(value)
+  } catch {
     throw new Error(`Недопустимый фильтр ${name}.`)
   }
 
@@ -218,7 +292,7 @@ export function buildReportMetrics(rows: ReportMetricSource[], now: Date): Repor
     closed: closedRows.length,
     rejected: rows.filter((row) => row.status === "REJECTED").length,
     slaCompliancePercent:
-      completedRows.length === 0 ? 0 : Math.round((compliantRows.length / completedRows.length) * 100),
+      closedRows.length === 0 ? 0 : Math.round((compliantRows.length / closedRows.length) * 100),
     averageCloseHours:
       closeHours.length === 0 ? 0 : roundMetric(closeHours.reduce((sum, hours) => sum + hours, 0) / closeHours.length),
     averageRating:
@@ -229,6 +303,14 @@ export function buildReportMetrics(rows: ReportMetricSource[], now: Date): Repor
       (row) => !terminalStatuses.has(row.status) && row.slaDeadline.getTime() < now.getTime(),
     ).length,
   }
+}
+
+export function isReportResultTooLarge(count: number) {
+  return count > REPORT_MAX_ROWS
+}
+
+export function createReportRequestKey(queryString: string, generation: number) {
+  return `${generation}:${queryString}`
 }
 
 function buildCountDataset<T>(
@@ -252,7 +334,7 @@ export function buildReportDatasets(rows: ReportRow[]): ReportDatasets {
   const byDay = new Map<string, number>()
 
   for (const row of rows) {
-    const day = row.createdAt.slice(0, 10)
+    const day = getReportDayKey(row.createdAt)
     byDay.set(day, (byDay.get(day) ?? 0) + 1)
   }
 
@@ -290,9 +372,9 @@ export function toReportExportRows(rows: ReportRow[]) {
     Объект: row.property.label,
     Автор: row.author.name,
     Исполнитель: row.assignee?.name ?? "Не назначен",
-    Создана: row.createdAt,
-    "Срок SLA": row.slaDeadline,
-    Завершена: row.completedAt ?? "",
+    Создана: formatReportDateTime(row.createdAt),
+    "Срок SLA": formatReportDateTime(row.slaDeadline),
+    Завершена: formatReportDateTime(row.completedAt),
     Оценка: row.rating ?? "",
   }))
 }
