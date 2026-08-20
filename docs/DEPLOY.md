@@ -14,9 +14,9 @@ Node.js 22+, Nginx reverse proxy, PostgreSQL).
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs nginx postgresql
 
-# Пользователь и каталог приложения
+# Пользователь и каталоги неизменяемых релизов
 sudo useradd -m -s /bin/bash etro
-sudo mkdir -p /opt/uk-etro && sudo chown etro:etro /opt/uk-etro
+sudo install -d -o etro -g etro -m 0755 /opt/uk-etro/releases
 ```
 
 ## 2. База данных PostgreSQL
@@ -38,16 +38,22 @@ datasource db {
 ## 3. Приложение
 
 ```bash
-cd /opt/uk-etro
-# распакуйте архив исходников или git clone
+# Распакуйте проверенный архив в новый неизменяемый каталог релиза, затем
+# переключите только символьную ссылку current на этот релиз.
+release=20260821120000
+sudo install -d -o etro -g etro -m 0755 "/opt/uk-etro/releases/${release}"
+sudo tar -xf /root/uk-etro-release.tar -C "/opt/uk-etro/releases/${release}"
+sudo chown -R etro:etro "/opt/uk-etro/releases/${release}"
+sudo ln -sfn "/opt/uk-etro/releases/${release}" /opt/uk-etro/current
+cd /opt/uk-etro/current
 sudo install -d -m 700 /etc/uk-etro
 sudo install -m 600 -o root -g root .env.example /etc/uk-etro/app.env
-sudoedit /etc/uk-etro/app.env # заполните DATABASE_URL, JWT_SECRET, UPLOAD_DIR и APP_BASE_URL
+sudoedit /etc/uk-etro/app.env # заполните DATABASE_URL, JWT_SECRET, UPLOAD_DIR, APP_BASE_URL, HOST=127.0.0.1 и PORT=3001
 sudo -i
 
 # Канонический helper: используйте его и при первом деплое, и при обновлениях.
 # Его первый аргумент — только comma-separated имена переменных, не их значения.
-ETRO_APP_DIR=/opt/uk-etro
+ETRO_APP_DIR=/opt/uk-etro/current
 ETRO_DATABASE_ENV='DATABASE_URL'
 ETRO_BUILD_ENV='NODE_ENV'
 ETRO_BOOTSTRAP_ENV='DATABASE_URL,BOOTSTRAP_ADMIN_EMAIL,BOOTSTRAP_ADMIN_PASSWORD,BOOTSTRAP_ADMIN_FIRST_NAME,BOOTSTRAP_ADMIN_LAST_NAME,BOOTSTRAP_ADMIN_PHONE'
@@ -98,7 +104,7 @@ SMTP остаётся необязательным для запуска. Без
 доставкой. СБИС/ЭДО в этой поставке отключён и не должен получать credentials
 или вебхуки до отдельного этапа интеграции.
 
-Проверка: `npm run start` → http://localhost:3000
+Проверка: `HOST=127.0.0.1 PORT=3001 npm run start` → http://127.0.0.1:3001
 
 ## 4. Systemd-сервис
 
@@ -111,10 +117,12 @@ After=network.target postgresql.service
 
 [Service]
 User=etro
-WorkingDirectory=/opt/uk-etro
+WorkingDirectory=/opt/uk-etro/current
 ExecStart=/usr/bin/npm run start
 Restart=always
 Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3001
 EnvironmentFile=/etc/uk-etro/app.env
 
 [Install]
@@ -136,7 +144,7 @@ server {
     client_max_body_size 32m;   # загрузка фото и PDF
 
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        proxy_pass http://127.0.0.1:3001;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -167,10 +175,12 @@ sudo install -d -o etro -g etro -m 750 /var/lib/uk-etro/uploads
 ## 7. Обновление версии
 
 ```bash
-cd /opt/uk-etro
-git pull               # или распаковка нового архива
+# Сначала подготовьте и проверьте новую версию отдельно от работающего релиза:
+# /opt/uk-etro/releases/<new-release>
+# После этого переключите current. Не выполняйте git pull в current.
 sudo -i
 # В новом root shell вставьте канонический etro_run и ETRO_*_ENV из раздела 3.
+ln -sfn /opt/uk-etro/releases/<new-release> /opt/uk-etro/current
 etro_run '' npm ci
 etro_run "$ETRO_DATABASE_ENV" npm run prisma:generate
 etro_run "$ETRO_DATABASE_ENV" npm run prisma:migrate:deploy

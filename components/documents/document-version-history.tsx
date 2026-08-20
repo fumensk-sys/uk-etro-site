@@ -13,7 +13,7 @@ import {
   CheckCircle2,
   History,
 } from 'lucide-react'
-import { DocumentVersion, sbisStatusConfig } from '@/lib/edo-types'
+import { DocumentVersion } from '@/lib/edo-types'
 
 interface DocumentVersionHistoryProps {
   versions: DocumentVersion[]
@@ -43,8 +43,6 @@ export function DocumentVersionHistory({
           <div className="space-y-4">
             {sortedVersions.map((version, index) => {
               const isCurrentVersion = version.version === currentVersion
-              const statusConfig = sbisStatusConfig[version.status]
-
               return (
                 <div
                   key={version.id}
@@ -104,12 +102,6 @@ export function DocumentVersionHistory({
                             {version.comment}
                           </p>
                         )}
-
-                        <div className="mt-2">
-                          <Badge className={statusConfig.color}>
-                            {statusConfig.label}
-                          </Badge>
-                        </div>
                       </div>
                     </div>
 

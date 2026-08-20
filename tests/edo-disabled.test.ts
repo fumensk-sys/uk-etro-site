@@ -48,3 +48,24 @@ test("SBIS webhook is unavailable when its secret is absent", async () => {
     error: "SBIS integration is not configured",
   })
 })
+
+test("SBIS webhook rejects an invalid signature when its secret is configured", async () => {
+  const previous = process.env.SBIS_WEBHOOK_SECRET
+  process.env.SBIS_WEBHOOK_SECRET = "test-webhook-secret"
+
+  try {
+    const response = await sbisWebhookPost(
+      new NextRequest("http://localhost/api/webhooks/sbis", {
+        method: "POST",
+        headers: { "X-Sbis-Signature": "invalid" },
+        body: JSON.stringify({ document_id: "document-1", status: "signed" }),
+      }),
+    )
+
+    assert.equal(response.status, 401)
+    assert.deepEqual(await response.json(), { error: "Недействительная подпись." })
+  } finally {
+    if (previous === undefined) delete process.env.SBIS_WEBHOOK_SECRET
+    else process.env.SBIS_WEBHOOK_SECRET = previous
+  }
+})

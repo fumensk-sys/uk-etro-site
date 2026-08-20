@@ -355,7 +355,7 @@ export default function AdminUsersPage() {
                   onChange={(event) => setCreateForm((current) => ({ ...current, inn: event.target.value }))}
                   placeholder="10 или 12 цифр"
                 />
-                <p className="text-xs text-muted-foreground">Нужен для биллинга (1С) и ЭДО (СБИС).</p>
+                <p className="text-xs text-muted-foreground">Задел для будущих интеграций; в текущей поставке не используется.</p>
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="create-role">Роль</Label>

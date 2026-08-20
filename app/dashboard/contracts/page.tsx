@@ -3,12 +3,9 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
 import {
   Download,
-  Eye,
-  Pen,
+  FileText,
   Search,
   Filter,
-  Shield,
-  RefreshCw,
   Upload,
 } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -25,9 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
-import { EdoDocument, SbisDocumentStatus, sbisStatusConfig, DocumentVersion } from "@/lib/edo-types"
-import { DocumentSigningDialog } from "@/components/documents/document-signing-dialog"
+import { EdoDocument, DocumentVersion } from "@/lib/edo-types"
 import { DocumentVersionHistory } from "@/components/documents/document-version-history"
 
 const contractStatusConfig = {
@@ -53,8 +48,6 @@ export default function ContractsPage() {
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState("all")
   const [selectedContract, setSelectedContract] = useState<string | null>(null)
-  const [selectedDocument, setSelectedDocument] = useState<EdoDocument | null>(null)
-  const [showSigningDialog, setShowSigningDialog] = useState(false)
   const [activeTab, setActiveTab] = useState("documents")
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState("")
@@ -101,12 +94,6 @@ export default function ContractsPage() {
 
   const selectedContractData = contracts.find((contract) => contract.id === selectedContract) || null
   const contractDocuments = useMemo(() => selectedContractData?.documents || [], [selectedContractData])
-
-  const statusCounts = {
-    pending: contractDocuments.filter((doc) => doc.sbisStatus === "sent").length,
-    signed: contractDocuments.filter((doc) => doc.sbisStatus === "signed").length,
-    total: contractDocuments.length,
-  }
 
   const versionHistory = useMemo<DocumentVersion[]>(
     () =>
@@ -171,54 +158,6 @@ export default function ContractsPage() {
     }
   }
 
-  const handleSendToSign = async (documentId: string): Promise<boolean> => {
-    try {
-      setError("")
-      const response = await fetch(`/api/documents/${documentId}/send`, { method: "POST" })
-      const data = await response.json()
-      if (!response.ok) {
-        setError(data.error || "Не удалось отправить документ")
-        return false
-      }
-      setContracts((prev) =>
-        prev.map((contract) => ({
-          ...contract,
-          documents: contract.documents.map((document) =>
-            document.id === documentId ? data.document : document
-          ),
-        }))
-      )
-      setSelectedDocument(data.document)
-      return true
-    } catch {
-      setError("Не удалось отправить документ")
-      return false
-    }
-  }
-
-  const handleRefreshStatus = async (documentId: string): Promise<void> => {
-    if (!selectedContract) return
-
-    try {
-      setError("")
-      const response = await fetch(`/api/contracts/${selectedContract}/documents`, { cache: "no-store" })
-      const data = await response.json()
-      if (!response.ok) {
-        setError(data.error || "Не удалось обновить документы")
-        return
-      }
-      setContracts((prev) =>
-        prev.map((contract) =>
-          contract.id === selectedContract ? { ...contract, documents: data.documents || [] } : contract
-        )
-      )
-      const refreshedDocument = (data.documents || []).find((document: EdoDocument) => document.id === documentId)
-      if (refreshedDocument) setSelectedDocument(refreshedDocument)
-    } catch {
-      setError("Не удалось обновить документы")
-    }
-  }
-
   const handleOpenDocument = (fileUrl?: string | null) => {
     if (!fileUrl) {
       setError("Файл не загружен")
@@ -254,33 +193,12 @@ export default function ContractsPage() {
     window.open(version.fileUrl, "_blank", "noopener,noreferrer")
   }
 
-  const openSigningDialog = (document: EdoDocument) => {
-    setSelectedDocument(document)
-    setShowSigningDialog(true)
-  }
-
-  const getStatusIcon = (status: SbisDocumentStatus) => {
-    const config = sbisStatusConfig[status]
-    return (
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Badge className={config.color}>{config.label}</Badge>
-          </TooltipTrigger>
-          <TooltipContent>
-            <p>{config.description}</p>
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    )
-  }
-
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Договоры и документы</h1>
         <p className="mt-1 text-muted-foreground">
-          Управление договорами аренды и электронное подписание через СБИС
+          Управление договорами аренды и документами
         </p>
       </div>
 
@@ -341,8 +259,6 @@ export default function ContractsPage() {
                     const status = contractStatusConfig[contract.status]
                     const isSelected = contract.id === selectedContract
                     const docsCount = contract.documents.length
-                    const pendingDocs = contract.documents.filter((document) => document.sbisStatus === "sent").length
-
                     return (
                       <button
                         key={contract.id}
@@ -360,15 +276,7 @@ export default function ContractsPage() {
                         </div>
                         <div className="mt-2 flex items-center justify-between text-sm text-muted-foreground">
                           <span>{contract.monthlyRent.toLocaleString("ru-RU")} ₽/мес</span>
-                          <div className="flex items-center gap-2">
-                            {pendingDocs > 0 && (
-                              <Badge variant="secondary" className="bg-warning/10 text-warning">
-                                <Pen className="mr-1 h-3 w-3" />
-                                {pendingDocs}
-                              </Badge>
-                            )}
-                            <span>{docsCount} док.</span>
-                          </div>
+                          <span>{docsCount} док.</span>
                         </div>
                       </button>
                     )
@@ -418,12 +326,11 @@ export default function ContractsPage() {
                   </div>
 
                   <div className="mt-6 flex items-center gap-4 rounded-lg bg-muted/50 p-4">
-                    <Shield className="h-5 w-5 text-primary" />
+                    <FileText className="h-5 w-5 text-primary" />
                     <div className="flex-1">
-                      <p className="text-sm font-medium">Статус документов (ЭДО)</p>
+                      <p className="text-sm font-medium">Документы по договору</p>
                       <p className="text-sm text-muted-foreground">
-                        {statusCounts.signed} из {statusCounts.total} подписано
-                        {statusCounts.pending > 0 && `, ${statusCounts.pending} ожидает подписи`}
+                        {contractDocuments.length} доступно для просмотра и скачивания. Электронный документооборот пока не подключён.
                       </p>
                     </div>
                   </div>
@@ -446,7 +353,6 @@ export default function ContractsPage() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>Файл</TableHead>
-                          <TableHead>Статус</TableHead>
                           <TableHead className="text-right">Действия</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -463,7 +369,6 @@ export default function ContractsPage() {
                               </button>
                               <p className="text-xs text-muted-foreground">{document.fileUrl || "Файл не загружен"}</p>
                             </TableCell>
-                            <TableCell>{getStatusIcon(document.sbisStatus)}</TableCell>
                             <TableCell className="text-right">
                               <div className="flex justify-end gap-2">
                                 <Button
@@ -483,12 +388,6 @@ export default function ContractsPage() {
                                   }
                                 >
                                   Скачать
-                                </Button>
-                                <Button variant="outline" size="icon" onClick={() => openSigningDialog(document)}>
-                                  <Eye className="h-4 w-4" />
-                                </Button>
-                                <Button variant="outline" size="icon" onClick={() => void handleRefreshStatus(document.id)}>
-                                  <RefreshCw className="h-4 w-4" />
                                 </Button>
                               </div>
                             </TableCell>
@@ -516,18 +415,6 @@ export default function ContractsPage() {
           )}
         </div>
       </div>
-
-      {selectedDocument && (
-        <DocumentSigningDialog
-          open={showSigningDialog}
-          onOpenChange={setShowSigningDialog}
-          document={selectedDocument}
-          onSendToSign={handleSendToSign}
-          onRefreshStatus={handleRefreshStatus}
-          onDownload={handleDownload}
-          userRole="tenant"
-        />
-      )}
     </div>
   )
 }

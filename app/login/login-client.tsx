@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { Eye, EyeOff, KeyRound, MessageSquare, FileSignature } from "lucide-react"
+import { Eye, EyeOff, KeyRound, MessageSquare, FileText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -22,9 +22,9 @@ const benefits = [
     text: "Создавайте обращения и следите за статусом — без звонков и переписок.",
   },
   {
-    icon: FileSignature,
-    title: "Документы и ЭДО",
-    text: "Договоры, акты и счета подписываются электронно через СБИС.",
+    icon: FileText,
+    title: "Документы в кабинете",
+    text: "Договоры, акты и счета доступны для просмотра и скачивания.",
   },
 ]
 
