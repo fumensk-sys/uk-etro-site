@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { Search, SlidersHorizontal, LayoutGrid, List, ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -103,11 +103,6 @@ export function PropertiesClient({ properties }: PropertiesClientProps) {
     return result
   }, [properties, search, status, floor, areaRange, priceRange, sortBy])
 
-  // При изменении фильтров возвращаемся на первую страницу
-  useEffect(() => {
-    setPage(1)
-  }, [search, status, floor, areaRange, priceRange, sortBy])
-
   const count = filteredProperties.length
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE))
   const currentPage = Math.min(page, totalPages)
@@ -129,6 +124,32 @@ export function PropertiesClient({ properties }: PropertiesClientProps) {
     setAreaRange([0, bounds.maxArea])
     setPriceRange([0, bounds.maxPrice])
     setSearch("")
+    setPage(1)
+  }
+
+  const handleStatusChange = (value: string) => {
+    setStatus(value)
+    setPage(1)
+  }
+
+  const handleFloorChange = (value: string) => {
+    setFloor(value)
+    setPage(1)
+  }
+
+  const handleAreaChange = (value: number[]) => {
+    setAreaRange(value)
+    setPage(1)
+  }
+
+  const handlePriceChange = (value: number[]) => {
+    setPriceRange(value)
+    setPage(1)
+  }
+
+  const handleSortChange = (value: string) => {
+    setSortBy(value)
+    setPage(1)
   }
 
   const goToPage = (next: number) => {
@@ -162,13 +183,13 @@ export function PropertiesClient({ properties }: PropertiesClientProps) {
               <div className="sticky top-24 rounded-3xl bg-card p-6 ring-1 ring-border">
                 <FilterPanel
                   status={status}
-                  onStatusChange={setStatus}
+                  onStatusChange={handleStatusChange}
                   floor={floor}
-                  onFloorChange={setFloor}
+                  onFloorChange={handleFloorChange}
                   areaRange={areaRange}
-                  onAreaChange={setAreaRange}
+                  onAreaChange={handleAreaChange}
                   priceRange={priceRange}
-                  onPriceChange={setPriceRange}
+                  onPriceChange={handlePriceChange}
                   bounds={bounds}
                   activeFiltersCount={activeFiltersCount}
                   onReset={resetFilters}
@@ -184,7 +205,10 @@ export function PropertiesClient({ properties }: PropertiesClientProps) {
                     <Input
                       placeholder="Название или адрес…"
                       value={search}
-                      onChange={(e) => setSearch(e.target.value)}
+                      onChange={(e) => {
+                        setSearch(e.target.value)
+                        setPage(1)
+                      }}
                       className="pl-10"
                     />
                   </div>
@@ -212,13 +236,13 @@ export function PropertiesClient({ properties }: PropertiesClientProps) {
                       <div className="px-4 pb-6">
                         <FilterPanel
                           status={status}
-                          onStatusChange={setStatus}
+                          onStatusChange={handleStatusChange}
                           floor={floor}
-                          onFloorChange={setFloor}
+                          onFloorChange={handleFloorChange}
                           areaRange={areaRange}
-                          onAreaChange={setAreaRange}
+                          onAreaChange={handleAreaChange}
                           priceRange={priceRange}
-                          onPriceChange={setPriceRange}
+                          onPriceChange={handlePriceChange}
                           bounds={bounds}
                           activeFiltersCount={activeFiltersCount}
                           onReset={resetFilters}
@@ -229,7 +253,7 @@ export function PropertiesClient({ properties }: PropertiesClientProps) {
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <Select value={sortBy} onValueChange={setSortBy}>
+                  <Select value={sortBy} onValueChange={handleSortChange}>
                     <SelectTrigger className="w-[180px]">
                       <SelectValue placeholder="Сортировка" />
                     </SelectTrigger>

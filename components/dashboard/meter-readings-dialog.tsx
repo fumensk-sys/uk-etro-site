@@ -53,8 +53,19 @@ function todayInput() {
 
 /** ТЗ-расширение: журнал показаний счётчиков помещения (ввод/просмотр/удаление). */
 export function MeterReadingsDialog({ premiseId, premiseLabel, onClose }: MeterReadingsDialogProps) {
+  return (
+    <MeterReadingsDialogContent
+      key={premiseId ?? "closed"}
+      premiseId={premiseId}
+      premiseLabel={premiseLabel}
+      onClose={onClose}
+    />
+  )
+}
+
+function MeterReadingsDialogContent({ premiseId, premiseLabel, onClose }: MeterReadingsDialogProps) {
   const [readings, setReadings] = useState<Reading[]>([])
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(Boolean(premiseId))
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState("")
   const [type, setType] = useState<string>("COLD_WATER")
@@ -82,14 +93,38 @@ export function MeterReadingsDialog({ premiseId, premiseLabel, onClose }: MeterR
   }, [premiseId])
 
   useEffect(() => {
-    if (premiseId) {
-      setType("COLD_WATER")
-      setValue("")
-      setNote("")
-      setReadingDate(todayInput())
-      void load()
+    if (!premiseId) return
+
+    let cancelled = false
+
+    async function loadInitialReadings() {
+      try {
+        const response = await fetch(`/api/premises/${premiseId}/meters`, {
+          credentials: "include",
+          cache: "no-store",
+        })
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(data.error || "Не удалось загрузить показания.")
+        if (!cancelled) {
+          setReadings((data.readings ?? []) as Reading[])
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить показания.")
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false)
+        }
+      }
     }
-  }, [premiseId, load])
+
+    void loadInitialReadings()
+
+    return () => {
+      cancelled = true
+    }
+  }, [premiseId])
 
   const handleAdd = async () => {
     if (!premiseId) return

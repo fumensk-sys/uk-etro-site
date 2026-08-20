@@ -75,24 +75,26 @@ interface DashboardSidebarProps {
   leadCount?: number
 }
 
-export function DashboardSidebar({
+interface SidebarContentProps {
+  navItems: NavItem[]
+  pathname: string
+  userName: string
+  userEmail: string
+  role: UserRole
+  roleLabel: string
+  onNavigate: () => void
+}
+
+function SidebarContent({
+  navItems,
+  pathname,
+  userName,
+  userEmail,
   role,
-  userName = "Иван Петров",
-  userEmail = "ivan@company.ru",
-  leadCount = 0,
-}: DashboardSidebarProps) {
-  const pathname = usePathname()
-  const [isMobileOpen, setIsMobileOpen] = useState(false)
-
-  const adminNavWithLeads = [
-    adminNav[0],
-    { name: "Лиды", href: "/admin/leads", icon: Users, badge: leadCount > 0 ? leadCount : undefined },
-    ...adminNav.slice(1),
-  ]
-  const navItems = role === "admin" ? adminNavWithLeads : role === "landlord" ? landlordNav : tenantNav
-  const roleLabel = role === "admin" ? "Администратор" : role === "landlord" ? "Арендодатель" : "Арендатор"
-
-  const SidebarContent = () => (
+  roleLabel,
+  onNavigate,
+}: SidebarContentProps) {
+  return (
     <>
       <div className="flex h-16 items-center border-b border-sidebar-border px-4">
         <Link href="/" className="flex items-center gap-2.5">
@@ -110,7 +112,7 @@ export function DashboardSidebar({
             <Link
               key={item.href}
               href={item.href}
-              onClick={() => setIsMobileOpen(false)}
+              onClick={onNavigate}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                 isActive
@@ -170,6 +172,24 @@ export function DashboardSidebar({
       </div>
     </>
   )
+}
+
+export function DashboardSidebar({
+  role,
+  userName = "Иван Петров",
+  userEmail = "ivan@company.ru",
+  leadCount = 0,
+}: DashboardSidebarProps) {
+  const pathname = usePathname()
+  const [isMobileOpen, setIsMobileOpen] = useState(false)
+
+  const adminNavWithLeads = [
+    adminNav[0],
+    { name: "Лиды", href: "/admin/leads", icon: Users, badge: leadCount > 0 ? leadCount : undefined },
+    ...adminNav.slice(1),
+  ]
+  const navItems = role === "admin" ? adminNavWithLeads : role === "landlord" ? landlordNav : tenantNav
+  const roleLabel = role === "admin" ? "Администратор" : role === "landlord" ? "Арендодатель" : "Арендатор"
 
   return (
     <>
@@ -194,13 +214,29 @@ export function DashboardSidebar({
                 <X className="h-5 w-5" />
               </Button>
             </div>
-            <SidebarContent />
+            <SidebarContent
+              navItems={navItems}
+              pathname={pathname}
+              userName={userName}
+              userEmail={userEmail}
+              role={role}
+              roleLabel={roleLabel}
+              onNavigate={() => setIsMobileOpen(false)}
+            />
           </div>
         </div>
       )}
 
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar">
-        <SidebarContent />
+        <SidebarContent
+          navItems={navItems}
+          pathname={pathname}
+          userName={userName}
+          userEmail={userEmail}
+          role={role}
+          roleLabel={roleLabel}
+          onNavigate={() => setIsMobileOpen(false)}
+        />
       </aside>
     </>
   )

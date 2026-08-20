@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { Mail, Phone, MapPin, Clock, Send, CheckCircle2, ExternalLink } from "lucide-react"
 import Link from "next/link"
@@ -27,6 +27,7 @@ export function ContactsClient() {
   const [isLoading, setIsLoading] = useState(false)
   const [consent, setConsent] = useState(false)
   const [error, setError] = useState("")
+  const [subjectOverride, setSubjectOverride] = useState<string | null>(null)
   const [form, setForm] = useState({
     name: "",
     company: "",
@@ -36,20 +37,22 @@ export function ContactsClient() {
     message: "",
   })
 
-  useEffect(() => {
-    const topic = searchParams.get("topic")
-    const property = searchParams.get("property")
-
-    if (topic === "demo") {
-      setForm((prev) => ({ ...prev, subject: "Запрос на демо личного кабинета" }))
-    } else if (property) {
-      setForm((prev) => ({ ...prev, subject: `Вопрос по объекту: ${property}` }))
-    }
-  }, [searchParams])
+  const topic = searchParams.get("topic")
+  const property = searchParams.get("property")
+  const subjectFromSearchParams =
+    topic === "demo"
+      ? "Запрос на демо личного кабинета"
+      : property
+        ? `Вопрос по объекту: ${property}`
+        : ""
+  const subject = subjectOverride ?? subjectFromSearchParams
 
   const setField = (field: keyof typeof form) => (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
+    if (field === "subject") {
+      setSubjectOverride(e.target.value)
+    }
     setForm((prev) => ({ ...prev, [field]: e.target.value }))
   }
 
@@ -62,7 +65,7 @@ export function ContactsClient() {
       const response = await fetch("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, consent: true, source: "contacts" }),
+        body: JSON.stringify({ ...form, subject, consent: true, source: "contacts" }),
       })
 
       const data = await response.json().catch(() => ({}))
@@ -74,6 +77,7 @@ export function ContactsClient() {
 
       setIsSubmitted(true)
       setForm({ name: "", company: "", email: "", phone: "", subject: "", message: "" })
+      setSubjectOverride(null)
     } catch {
       setError("Не удалось отправить сообщение. Проверьте соединение и попробуйте ещё раз.")
     } finally {
@@ -167,7 +171,7 @@ export function ContactsClient() {
                     <Input
                       id="subject"
                       placeholder="Чем мы можем помочь?"
-                      value={form.subject}
+                      value={subject}
                       onChange={setField("subject")}
                     />
                   </div>

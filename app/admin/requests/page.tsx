@@ -136,47 +136,82 @@ export default function AdminRequestsPage() {
     }
   }, [])
 
-  // Сотрудники (исполнители) и помещения — для диалогов назначения и создания задач
-  const loadReferenceData = useCallback(async () => {
-    try {
-      const [usersResponse, buildingsResponse] = await Promise.all([
-        fetch("/api/users", { credentials: "include", cache: "no-store" }),
-        fetch("/api/buildings", { credentials: "include", cache: "no-store" }),
-      ])
-      const usersData = await usersResponse.json().catch(() => ({}))
-      const buildingsData = await buildingsResponse.json().catch(() => ({}))
+  useEffect(() => {
+    let cancelled = false
 
-      if (usersResponse.ok) {
-        const staff = ((usersData.users ?? []) as { id: string; name: string; role: string; isActive?: boolean }[])
-          .filter((item) => (item.role === "ADMIN" || item.role === "EMPLOYEE") && item.isActive !== false)
-          .map((item) => ({ id: item.id, name: item.name, role: item.role }))
-        setEmployees(staff)
-      }
+    async function loadInitialRequests() {
+      try {
+        const response = await fetch("/api/requests", { cache: "no-store" })
+        const data = await response.json()
 
-      if (buildingsResponse.ok) {
-        const options: PremiseOption[] = []
-        for (const building of (buildingsData.buildings ?? []) as {
-          name: string
-          premises?: { id: string; number: string; title?: string }[]
-        }[]) {
-          for (const premise of building.premises ?? []) {
-            options.push({
-              id: premise.id,
-              label: `${building.name} · №${premise.number}${premise.title ? ` — ${premise.title}` : ""}`,
-            })
+        if (!response.ok) {
+          if (!cancelled) {
+            setError(data.error || "Не удалось загрузить заявки")
           }
+          return
         }
-        setPremiseOptions(options)
+
+        if (!cancelled) {
+          setRequests(data.requests || [])
+        }
+      } catch {
+        if (!cancelled) {
+          setError("Не удалось загрузить заявки")
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false)
+        }
       }
-    } catch {
-      /* справочники не критичны для просмотра доски */
+    }
+
+    async function loadInitialReferenceData() {
+      try {
+        const [usersResponse, buildingsResponse] = await Promise.all([
+          fetch("/api/users", { credentials: "include", cache: "no-store" }),
+          fetch("/api/buildings", { credentials: "include", cache: "no-store" }),
+        ])
+        const usersData = await usersResponse.json().catch(() => ({}))
+        const buildingsData = await buildingsResponse.json().catch(() => ({}))
+
+        if (cancelled) {
+          return
+        }
+
+        if (usersResponse.ok) {
+          const staff = ((usersData.users ?? []) as { id: string; name: string; role: string; isActive?: boolean }[])
+            .filter((item) => (item.role === "ADMIN" || item.role === "EMPLOYEE") && item.isActive !== false)
+            .map((item) => ({ id: item.id, name: item.name, role: item.role }))
+          setEmployees(staff)
+        }
+
+        if (buildingsResponse.ok) {
+          const options: PremiseOption[] = []
+          for (const building of (buildingsData.buildings ?? []) as {
+            name: string
+            premises?: { id: string; number: string; title?: string }[]
+          }[]) {
+            for (const premise of building.premises ?? []) {
+              options.push({
+                id: premise.id,
+                label: `${building.name} · №${premise.number}${premise.title ? ` — ${premise.title}` : ""}`,
+              })
+            }
+          }
+          setPremiseOptions(options)
+        }
+      } catch {
+        /* справочники не критичны для просмотра доски */
+      }
+    }
+
+    void loadInitialRequests()
+    void loadInitialReferenceData()
+
+    return () => {
+      cancelled = true
     }
   }, [])
-
-  useEffect(() => {
-    void loadRequests()
-    void loadReferenceData()
-  }, [loadRequests, loadReferenceData])
 
   const handleStatusChange = async (requestId: string, newStatus: RequestItem["status"]) => {
     const previousRequests = requests

@@ -132,7 +132,42 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
 
   useEffect(() => {
     if (!buildingId) return
-    void loadBuilding(buildingId)
+
+    let cancelled = false
+
+    async function loadInitialBuilding() {
+      try {
+        const response = await fetch(`/api/buildings/${buildingId}`, {
+          credentials: "include",
+          cache: "no-store",
+        })
+        const data = (await response.json().catch(() => ({}))) as {
+          building?: BuildingRecord
+          error?: string
+        }
+
+        if (cancelled) return
+
+        if (!response.ok) {
+          throw new Error(data.error || "Не удалось загрузить объект.")
+        }
+
+        setBuilding(data.building ?? null)
+      } catch (error) {
+        if (cancelled) return
+
+        setErrorMessage(error instanceof Error ? error.message : "Не удалось загрузить объект.")
+        setBuilding(null)
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+
+    void loadInitialBuilding()
+
+    return () => {
+      cancelled = true
+    }
   }, [buildingId])
 
   async function handleCreatePremise() {
@@ -540,7 +575,7 @@ export default function AdminBuildingDetailsPage({ params }: { params: Promise<{
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить помещение?</AlertDialogTitle>
             <AlertDialogDescription>
-              Помещение "{deletingPremise?.number ?? ""}" будет удалено вместе со связанными договорами, документами и заявками.
+              Помещение &quot;{deletingPremise?.number ?? ""}&quot; будет удалено вместе со связанными договорами, документами и заявками.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

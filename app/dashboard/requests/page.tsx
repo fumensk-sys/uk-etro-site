@@ -206,7 +206,7 @@ export default function RequestsPage() {
               description="Создайте первую заявку, чтобы начать обработку обращения."
               actionLabel="Создать заявку"
               onAction={() => {
-                window.location.href = "/dashboard/requests/new"
+                window.location.href = new URL("/dashboard/requests/new", window.location.origin).toString()
               }}
             />
           ) : (

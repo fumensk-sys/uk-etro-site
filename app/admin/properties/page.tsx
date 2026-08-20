@@ -146,7 +146,38 @@ export default function AdminPropertiesPage() {
   }
 
   useEffect(() => {
-    void loadBuildings()
+    let cancelled = false
+
+    async function loadInitialBuildings() {
+      try {
+        const response = await fetch("/api/buildings", { credentials: "include", cache: "no-store" })
+        const data = (await response.json().catch(() => ({}))) as {
+          buildings?: BuildingRecord[]
+          error?: string
+        }
+        if (!response.ok) {
+          throw new Error(data.error || "Не удалось загрузить объекты.")
+        }
+        if (!cancelled) {
+          setBuildings(data.buildings ?? [])
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setErrorMessage(error instanceof Error ? error.message : "Не удалось загрузить объекты.")
+          setBuildings([])
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    void loadInitialBuildings()
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   function updateCreateForm(field: keyof BuildingFormState, value: string) {
@@ -348,7 +379,7 @@ export default function AdminPropertiesPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить объект?</AlertDialogTitle>
             <AlertDialogDescription>
-              Объект "{deletingBuilding?.name ?? ""}" будет удалён вместе со связанными помещениями, договорами, документами и заявками.
+              Объект &quot;{deletingBuilding?.name ?? ""}&quot; будет удалён вместе со связанными помещениями, договорами, документами и заявками.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -48,7 +48,41 @@ export default function AdminLeadsPage() {
   }
 
   useEffect(() => {
-    void loadLeads()
+    let cancelled = false
+
+    async function loadInitialLeads() {
+      try {
+        const response = await fetch("/api/leads", {
+          credentials: "include",
+          cache: "no-store",
+        })
+        const data = (await response.json().catch(() => ({}))) as {
+          leads?: LeadRecord[]
+          error?: string
+        }
+
+        if (cancelled) return
+
+        if (!response.ok) {
+          throw new Error(data.error || "Не удалось загрузить лиды.")
+        }
+
+        setLeads(data.leads ?? [])
+      } catch (error) {
+        if (cancelled) return
+
+        setErrorMessage(error instanceof Error ? error.message : "Не удалось загрузить лиды.")
+        setLeads([])
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+
+    void loadInitialLeads()
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   async function approveLead(id: string) {

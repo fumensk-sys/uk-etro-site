@@ -106,7 +106,39 @@ export default function AdminTemplatesPage() {
   }
 
   useEffect(() => {
-    void loadTemplates()
+    let cancelled = false
+
+    async function loadInitialTemplates() {
+      try {
+        const response = await fetch("/api/request-templates", {
+          credentials: "include",
+          cache: "no-store",
+        })
+        const data = await response.json().catch(() => ({}))
+
+        if (!response.ok) {
+          throw new Error(data.error || "Не удалось загрузить шаблоны.")
+        }
+
+        if (!cancelled) {
+          setTemplates((data.templates ?? []) as SerializedTemplate[])
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить шаблоны.")
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    void loadInitialTemplates()
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   function openCreate() {

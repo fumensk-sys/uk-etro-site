@@ -143,7 +143,37 @@ export default function AdminUsersPage() {
   }
 
   useEffect(() => {
-    void loadUsers()
+    let cancelled = false
+
+    async function loadInitialUsers() {
+      try {
+        const response = await fetch("/api/users", { credentials: "include", cache: "no-store" })
+        const data = (await response.json().catch(() => ({}))) as { users?: UserRecord[]; error?: string }
+
+        if (!response.ok) {
+          throw new Error(data.error || "Не удалось загрузить пользователей.")
+        }
+
+        if (!cancelled) {
+          setUsers(data.users ?? [])
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setErrorMessage(error instanceof Error ? error.message : "Не удалось загрузить пользователей.")
+          setUsers([])
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    void loadInitialUsers()
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const filteredUsers = useMemo(() => {
@@ -614,7 +644,7 @@ export default function AdminUsersPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить пользователя?</AlertDialogTitle>
             <AlertDialogDescription>
-              Пользователь "{deletingUser?.name ?? ""}" будет отключён от системы.
+              Пользователь &quot;{deletingUser?.name ?? ""}&quot; будет отключён от системы.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

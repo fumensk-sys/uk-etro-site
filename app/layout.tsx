@@ -3,6 +3,8 @@ import { Onest, Prata } from "next/font/google"
 import { siteConfig } from "@/lib/site-config"
 import "./globals.css"
 
+export const dynamic = "force-dynamic"
+
 const onest = Onest({
   subsets: ["cyrillic", "latin"],
   variable: "--font-onest",

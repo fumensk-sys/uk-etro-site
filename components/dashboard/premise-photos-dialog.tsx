@@ -28,8 +28,19 @@ interface PremisePhotosDialogProps {
  * Первая фотография — обложка карточки в публичном каталоге.
  */
 export function PremisePhotosDialog({ premiseId, premiseLabel, onClose }: PremisePhotosDialogProps) {
+  return (
+    <PremisePhotosDialogContent
+      key={premiseId ?? "closed"}
+      premiseId={premiseId}
+      premiseLabel={premiseLabel}
+      onClose={onClose}
+    />
+  )
+}
+
+function PremisePhotosDialogContent({ premiseId, premiseLabel, onClose }: PremisePhotosDialogProps) {
   const [photos, setPhotos] = useState<PremisePhoto[]>([])
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(Boolean(premiseId))
   const [isUploading, setIsUploading] = useState(false)
   const [error, setError] = useState("")
 
@@ -58,8 +69,42 @@ export function PremisePhotosDialog({ premiseId, premiseLabel, onClose }: Premis
   }, [premiseId])
 
   useEffect(() => {
-    if (premiseId) void loadPhotos()
-  }, [premiseId, loadPhotos])
+    if (!premiseId) return
+
+    let cancelled = false
+
+    async function loadInitialPhotos() {
+      try {
+        const response = await fetch(`/api/premises/${premiseId}/photos`, {
+          credentials: "include",
+          cache: "no-store",
+        })
+        const data = await response.json().catch(() => ({}))
+
+        if (!response.ok) {
+          throw new Error(data.error || "Не удалось загрузить фотографии.")
+        }
+
+        if (!cancelled) {
+          setPhotos((data.photos ?? []) as PremisePhoto[])
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить фотографии.")
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    void loadInitialPhotos()
+
+    return () => {
+      cancelled = true
+    }
+  }, [premiseId])
 
   const handleUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     if (!premiseId) return

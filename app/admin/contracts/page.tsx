@@ -152,36 +152,72 @@ export default function AdminContractsPage() {
     }
   }
 
-  const loadReferenceData = async () => {
-    try {
-      const [usersResponse, buildingsResponse] = await Promise.all([
-        fetch("/api/users", { cache: "no-store" }),
-        fetch("/api/buildings", { cache: "no-store" }),
-      ])
-
-      const usersData = await usersResponse.json()
-      const buildingsData = await buildingsResponse.json()
-
-      if (usersResponse.ok) {
-        const nextTenants = (usersData.users || []).filter(
-          (user: { id: string; name: string; email: string; role?: string; isActive?: boolean }) =>
-            user.role === "TENANT" && user.isActive !== false
-        ) as TenantOption[]
-        setTenants(nextTenants)
-      }
-
-      if (buildingsResponse.ok) {
-        const nextBuildings = (buildingsData.buildings || []) as BuildingOption[]
-        setBuildings(nextBuildings)
-      }
-    } catch (referenceError) {
-      console.error("[admin/contracts] failed to load reference data", referenceError)
-    }
-  }
-
   useEffect(() => {
-    void loadContracts()
-    void loadReferenceData()
+    let cancelled = false
+
+    async function loadInitialContracts() {
+      try {
+        const response = await fetch("/api/contracts", { cache: "no-store" })
+        const data = await response.json()
+
+        if (cancelled) return
+
+        if (!response.ok) {
+          setError(data.error || "Не удалось загрузить договоры")
+          return
+        }
+
+        const nextContracts = (data.contracts || []) as ContractItem[]
+        setContracts(nextContracts)
+        setSelectedContract((current) =>
+          nextContracts.some((contract) => contract.id === current)
+            ? current
+            : nextContracts[0]?.id || null
+        )
+      } catch {
+        if (!cancelled) setError("Не удалось загрузить договоры")
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+
+    async function loadInitialReferenceData() {
+      try {
+        const [usersResponse, buildingsResponse] = await Promise.all([
+          fetch("/api/users", { cache: "no-store" }),
+          fetch("/api/buildings", { cache: "no-store" }),
+        ])
+
+        const usersData = await usersResponse.json()
+        const buildingsData = await buildingsResponse.json()
+
+        if (cancelled) return
+
+        if (usersResponse.ok) {
+          const nextTenants = (usersData.users || []).filter(
+            (user: { id: string; name: string; email: string; role?: string; isActive?: boolean }) =>
+              user.role === "TENANT" && user.isActive !== false
+          ) as TenantOption[]
+          setTenants(nextTenants)
+        }
+
+        if (buildingsResponse.ok) {
+          const nextBuildings = (buildingsData.buildings || []) as BuildingOption[]
+          setBuildings(nextBuildings)
+        }
+      } catch (referenceError) {
+        if (!cancelled) {
+          console.error("[admin/contracts] failed to load reference data", referenceError)
+        }
+      }
+    }
+
+    void loadInitialContracts()
+    void loadInitialReferenceData()
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const filteredContracts = useMemo(

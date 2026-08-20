@@ -100,7 +100,7 @@ export default function ContractsPage() {
   )
 
   const selectedContractData = contracts.find((contract) => contract.id === selectedContract) || null
-  const contractDocuments = selectedContractData?.documents || []
+  const contractDocuments = useMemo(() => selectedContractData?.documents || [], [selectedContractData])
 
   const statusCounts = {
     pending: contractDocuments.filter((doc) => doc.sbisStatus === "sent").length,

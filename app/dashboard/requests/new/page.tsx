@@ -105,10 +105,10 @@ export default function NewRequestPage() {
 
   const templateFields: TemplateField[] = activeTemplate?.fields ?? []
 
-  useEffect(() => {
-    // При смене шаблона очищаем значения его полей
+  const handleTemplateChange = (value: string) => {
+    setTemplateId(value)
     setFieldValues({})
-  }, [templateId])
+  }
 
   useEffect(() => {
     if (!isSubmitted) return
@@ -332,7 +332,7 @@ export default function NewRequestPage() {
 
               <div className="space-y-2">
                 <Label htmlFor="template">Тип обращения *</Label>
-                <Select value={templateId} onValueChange={setTemplateId}>
+                <Select value={templateId} onValueChange={handleTemplateChange}>
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Выберите тип" />
                   </SelectTrigger>
