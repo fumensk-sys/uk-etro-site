@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { FileText, MessageSquare, AlertCircle, Clock, ArrowRight, CheckCircle2, FileSignature } from 'lucide-react'
+import { FileText, MessageSquare, AlertCircle, Clock, ArrowRight, CheckCircle2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -40,14 +40,11 @@ export default async function TenantDashboard() {
         },
       })
     : 0
-  const pendingDocs = currentUser
+  const documentsCount = currentUser
     ? await prisma.document.count({
         where: {
           contract: {
             tenantId: currentUser.id,
-          },
-          sbisStatus: {
-            in: ['PENDING', 'SENT'],
           },
         },
       })
@@ -82,7 +79,7 @@ export default async function TenantDashboard() {
         <StatCard title="Активные договоры" value={activeContracts} icon={FileText} />
         <StatCard title="Открытые заявки" value={openRequests} icon={MessageSquare} variant={openRequests > 0 ? 'warning' : 'default'} />
         <StatCard title="Просроченные заявки" value={overdueRequests} icon={AlertCircle} variant={overdueRequests > 0 ? 'destructive' : 'success'} />
-        <StatCard title="На подписании" value={pendingDocs} icon={FileSignature} variant={pendingDocs > 0 ? 'warning' : 'default'} />
+        <StatCard title="Документы" value={documentsCount} icon={FileText} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

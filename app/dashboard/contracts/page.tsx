@@ -27,7 +27,6 @@ import { DocumentVersionHistory } from "@/components/documents/document-version-
 
 const contractStatusConfig = {
   active: { label: "Действует", color: "bg-success/10 text-success" },
-  pending: { label: "На подписании", color: "bg-warning/10 text-warning" },
   expired: { label: "Истек", color: "bg-muted text-muted-foreground" },
   terminated: { label: "Расторгнут", color: "bg-destructive/10 text-destructive" },
 }
@@ -239,7 +238,6 @@ export default function ContractsPage() {
                   <SelectContent>
                     <SelectItem value="all">Все</SelectItem>
                     <SelectItem value="active">Действующие</SelectItem>
-                    <SelectItem value="pending">На подписании</SelectItem>
                     <SelectItem value="expired">Истекшие</SelectItem>
                   </SelectContent>
                 </Select>
@@ -330,7 +328,7 @@ export default function ContractsPage() {
                     <div className="flex-1">
                       <p className="text-sm font-medium">Документы по договору</p>
                       <p className="text-sm text-muted-foreground">
-                        {contractDocuments.length} доступно для просмотра и скачивания. Электронный документооборот пока не подключён.
+                        {contractDocuments.length} доступно для просмотра и скачивания.
                       </p>
                     </div>
                   </div>

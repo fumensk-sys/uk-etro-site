@@ -33,17 +33,7 @@ function toApiDocumentStatus(status: SbisStatus) {
   return status
 }
 
-function toUiContractStatus(
-  status: ContractStatus,
-  documents: PrismaDocument[] = []
-) {
-  if (
-    status === "ACTIVE" &&
-    documents.some((document) => document.sbisStatus === "PENDING")
-  ) {
-    return "pending"
-  }
-
+function toUiContractStatus(status: ContractStatus) {
   return status.toLowerCase()
 }
 
@@ -80,7 +70,7 @@ export function serializeContract(contract: ContractWithRelations) {
     startDate: contract.startDate.toISOString(),
     endDate: contract.endDate.toISOString(),
     monthlyRent: contract.monthlyRent,
-    status: toUiContractStatus(contract.status, documents),
+    status: toUiContractStatus(contract.status),
     contractStatus: contract.status,
     createdAt: contract.startDate.toISOString(),
     tenant: {
