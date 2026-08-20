@@ -11,7 +11,7 @@
     "test": "tsx --test \"tests/**/*.test.ts\"",
     "typecheck": "tsc --noEmit --incremental false --pretty false",
     "prisma:generate": "prisma generate",
-    "prisma:push": "prisma db push",
+    "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:seed": "tsx prisma/seed.ts",
     "prisma:bootstrap-admin": "tsx prisma/bootstrap-admin.ts"
   },

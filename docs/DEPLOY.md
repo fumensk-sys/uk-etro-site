@@ -38,9 +38,9 @@ cd /opt/uk-etro
 # распакуйте архив исходников или git clone
 cp .env.example .env          # заполните DATABASE_URL, JWT_SECRET, SMTP_*
 npm ci
-npx prisma generate
-npx prisma db push            # создаст схему в PostgreSQL
-npm run prisma:seed           # демо-данные (опционально для прода)
+npm run prisma:generate
+npm run prisma:migrate:deploy # применит зафиксированные миграции PostgreSQL
+# Не запускайте prisma:seed в production: demo seed запрещён и очищает данные.
 npm run build
 ```
 
@@ -108,7 +108,7 @@ sudo nginx -t && sudo systemctl reload nginx
 cd /opt/uk-etro
 git pull               # или распаковка нового архива
 npm ci
-npx prisma db push     # применит изменения схемы
+npm run prisma:migrate:deploy # применит зафиксированные миграции PostgreSQL
 npm run build
 sudo systemctl restart uk-etro
 ```

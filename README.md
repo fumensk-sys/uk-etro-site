@@ -7,7 +7,7 @@
 
 - **Next.js 16** (App Router) + React 19, TypeScript
 - **Tailwind CSS 4** + shadcn/ui (Radix)
-- **Prisma 6** + SQLite (демо-база)
+- **Prisma 6** + PostgreSQL (зафиксированные миграции)
 - Типографика: **Prata** (display, кириллица) + **Onest** (текст), `next/font`
 
 ## Запуск
@@ -15,10 +15,10 @@
 ```bash
 npm install
 
-# база данных (SQLite, файл prisma/dev.db)
+# укажите PostgreSQL DATABASE_URL в закрытом .env или EnvironmentFile
 npm run prisma:generate
-npm run prisma:push
-npm run prisma:seed
+npm run prisma:migrate:deploy
+# npm run prisma:seed  # только для отдельной non-production базы с демо-данными
 
 npm run dev        # http://localhost:3000
 ```
@@ -26,7 +26,7 @@ npm run dev        # http://localhost:3000
 Переменные окружения — в `.env`:
 
 ```
-DATABASE_URL="file:./dev.db"
+DATABASE_URL="postgresql://etro_app:<password>@127.0.0.1:5432/uk_etro?schema=public"
 ```
 
 ## Демо-доступы (создаются сидом)
