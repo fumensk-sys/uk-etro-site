@@ -36,13 +36,29 @@ datasource db {
 ```bash
 cd /opt/uk-etro
 # распакуйте архив исходников или git clone
-cp .env.example .env          # заполните DATABASE_URL, JWT_SECRET, SMTP_*
-npm ci
-npm run prisma:generate
-npm run prisma:migrate:deploy # применит зафиксированные миграции PostgreSQL
+sudo install -d -m 700 /etc/uk-etro
+sudo install -m 600 -o root -g root .env.example /etc/uk-etro/app.env
+sudoedit /etc/uk-etro/app.env # заполните DATABASE_URL, JWT_SECRET, SMTP_*
+sudo -i
+cd /opt/uk-etro
+set -a && . /etc/uk-etro/app.env && set +a
+runuser -u etro --preserve-environment -- bash -lc 'cd /opt/uk-etro && npm ci && npm run prisma:generate && npm run prisma:migrate:deploy'
+# Только для первого запуска: временно добавьте все BOOTSTRAP_ADMIN_* в /etc/uk-etro/app.env.
+set -a && . /etc/uk-etro/app.env && set +a
+runuser -u etro --preserve-environment -- bash -lc 'cd /opt/uk-etro && npm run prisma:bootstrap-admin'
+# Сразу удалите все BOOTSTRAP_ADMIN_* из /etc/uk-etro/app.env до активации приложения.
+sudoedit /etc/uk-etro/app.env
+unset BOOTSTRAP_ADMIN_EMAIL BOOTSTRAP_ADMIN_PASSWORD BOOTSTRAP_ADMIN_FIRST_NAME BOOTSTRAP_ADMIN_LAST_NAME BOOTSTRAP_ADMIN_PHONE
 # Не запускайте prisma:seed в production: demo seed запрещён и очищает данные.
-npm run build
+runuser -u etro --preserve-environment -- bash -lc 'cd /opt/uk-etro && npm run build'
+exit
 ```
+
+`/etc/uk-etro/app.env` хранится с владельцем `root:root` и режимом `0600`; не
+добавляйте bootstrap-значения в Git, `.env` релиза или историю shell. Одноразовый
+bootstrap выполняется после `prisma:migrate:deploy` и до первого запуска сервиса.
+После удаления `BOOTSTRAP_ADMIN_*` выполните `sudo systemctl restart uk-etro`,
+если сервис уже был активен, чтобы эти значения не оставались в процессе.
 
 Проверка: `npm run start` → http://localhost:3000
 
@@ -61,6 +77,7 @@ WorkingDirectory=/opt/uk-etro
 ExecStart=/usr/bin/npm run start
 Restart=always
 Environment=NODE_ENV=production
+EnvironmentFile=/etc/uk-etro/app.env
 
 [Install]
 WantedBy=multi-user.target
