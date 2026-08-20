@@ -16,6 +16,21 @@ export function createRatingToken(now: Date) {
   }
 }
 
+export function createFirstCompletionTransition(now: Date) {
+  const ratingToken = createRatingToken(now)
+
+  return {
+    ratingToken,
+    where: { completedAt: null },
+    data: {
+      completedAt: now,
+      ratingTokenHash: ratingToken.tokenHash,
+      ratingTokenExpiresAt: ratingToken.expiresAt,
+      ratingTokenUsedAt: null,
+    },
+  }
+}
+
 export function verifyRatingInput(input: unknown) {
   if (!input || typeof input !== "object") {
     throw new Error("Передайте данные для оценки.")

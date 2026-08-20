@@ -5,7 +5,7 @@ import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
 import { sendMailSafe } from "@/lib/mailer"
 import { getRequestStatusLabel } from "@/lib/labels"
-import { createRatingToken } from "@/lib/request-rating"
+import { createFirstCompletionTransition } from "@/lib/request-rating"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -22,6 +22,55 @@ const statusMap: Record<string, RequestStatus> = {
   clarification: RequestStatus.CLARIFICATION,
   rejected: RequestStatus.REJECTED,
 }
+
+const requestInclude = {
+  author: {
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      role: true,
+    },
+  },
+  assignedTo: {
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      role: true,
+    },
+  },
+  premise: {
+    include: {
+      building: {
+        select: {
+          id: true,
+          name: true,
+          address: true,
+        },
+      },
+    },
+  },
+  comments: {
+    include: {
+      user: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          role: true,
+        },
+      },
+    },
+    orderBy: {
+      createdAt: "asc",
+    },
+  },
+  attachments: true,
+} as const
 
 export async function PATCH(
   request: Request,
@@ -43,88 +92,51 @@ export async function PATCH(
   const { id } = await params
   const existingRequest = await prisma.request.findUnique({
     where: { id },
-    select: { id: true, completedAt: true },
+    select: { id: true },
   })
 
   if (!existingRequest) {
     return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
   }
 
-  const now = new Date()
-  const issuedRatingToken =
-    nextStatus === RequestStatus.DONE ? createRatingToken(now) : null
+  const firstCompletion =
+    nextStatus === RequestStatus.DONE
+      ? createFirstCompletionTransition(new Date())
+      : null
+  const firstCompletionResult = firstCompletion
+    ? await prisma.request.updateMany({
+        where: { id, ...firstCompletion.where },
+        data: { status: nextStatus, ...firstCompletion.data },
+      })
+    : null
+  const completedForFirstTime = firstCompletionResult?.count === 1
 
-  const updatedRequest = await prisma.request.update({
-    where: { id },
-    data: {
-      status: nextStatus,
-      ...(issuedRatingToken
-        ? {
-            completedAt: existingRequest.completedAt ?? now,
-            ratingTokenHash: issuedRatingToken.tokenHash,
-            ratingTokenExpiresAt: issuedRatingToken.expiresAt,
-            ratingTokenUsedAt: null,
-          }
-        : {}),
-    },
-    include: {
-      author: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          role: true,
-        },
-      },
-      assignedTo: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          role: true,
-        },
-      },
-      premise: {
-        include: {
-          building: {
-            select: {
-              id: true,
-              name: true,
-              address: true,
-            },
-          },
-        },
-      },
-      comments: {
-        include: {
-          user: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              role: true,
-            },
-          },
-        },
-        orderBy: {
-          createdAt: "asc",
-        },
-      },
-      attachments: true,
-    },
-  })
+  const updatedRequest = completedForFirstTime
+    ? await prisma.request.findUnique({
+        where: { id },
+        include: requestInclude,
+      })
+    : await prisma.request.update({
+        where: { id },
+        data: { status: nextStatus },
+        include: requestInclude,
+      })
+
+  if (!updatedRequest) {
+    return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
+  }
 
   const appBaseUrl = process.env.APP_BASE_URL?.trim()
   const ratingUrl =
-    appBaseUrl && issuedRatingToken
-      ? `${appBaseUrl.replace(/\/+$/, "")}/rate-request?id=${encodeURIComponent(updatedRequest.id)}&token=${encodeURIComponent(issuedRatingToken.plainToken)}`
+    appBaseUrl && completedForFirstTime && firstCompletion
+      ? `${appBaseUrl.replace(/\/+$/, "")}/rate-request?id=${encodeURIComponent(updatedRequest.id)}&token=${encodeURIComponent(firstCompletion.ratingToken.plainToken)}`
       : null
 
   // ТЗ 5.3: e-mail арендатору при изменении статуса заявки
-  if (updatedRequest.author?.email) {
+  if (
+    updatedRequest.author?.email &&
+    (nextStatus !== RequestStatus.DONE || completedForFirstTime)
+  ) {
     void sendMailSafe({
       to: updatedRequest.author.email,
       subject: `Заявка «${updatedRequest.subject}» — ${getRequestStatusLabel(nextStatus)}`,
@@ -140,7 +152,7 @@ export async function PATCH(
 
   // Повторяющиеся плановые задачи: при завершении создаём следующую итерацию
   if (
-    nextStatus === RequestStatus.DONE &&
+    completedForFirstTime &&
     updatedRequest.isPlanned &&
     updatedRequest.recurrence !== "NONE"
   ) {
