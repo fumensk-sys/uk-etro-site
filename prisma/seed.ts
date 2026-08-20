@@ -1,8 +1,6 @@
 import { PrismaClient, ContractStatus, DocumentType, MeterType, PremiseStatus, RequestPriority, RequestRecurrence, RequestStatus, SbisStatus, UserRole } from "@prisma/client"
 import { hashPassword } from "../lib/auth"
 
-process.env.DATABASE_URL ??= "file:./dev.db"
-
 const prisma = new PrismaClient()
 
 // Фото: рендеры (property-1/*) + реальные фотографии корпусов заказчика (real/*),
@@ -28,6 +26,10 @@ const industrialPhotos = [real.k41, renders.exteriorDay, renders.exteriorCorner,
 const retailPhotos = [real.saturn1, real.saturn2, real.k41, renders.exteriorDay, renders.exteriorCorner]
 
 async function main() {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Demo seed is disabled in production")
+  }
+
   await prisma.requestComment.deleteMany()
   await prisma.requestAttachment.deleteMany()
   await prisma.meterReading.deleteMany()

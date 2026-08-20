@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit --incremental false --pretty false",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
-    "prisma:seed": "tsx prisma/seed.ts"
+    "prisma:seed": "tsx prisma/seed.ts",
+    "prisma:bootstrap-admin": "tsx prisma/bootstrap-admin.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",

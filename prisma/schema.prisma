@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -184,25 +184,32 @@ model Document {
 }
 
 model Request {
-  id           String           @id @default(cuid())
-  premiseId    String
-  authorId     String
-  assignedToId String?
-  type         String
-  priority     RequestPriority
-  subject      String
-  description  String
-  status       RequestStatus
-  slaDeadline  DateTime
+  id                    String           @id @default(cuid())
+  premiseId             String
+  authorId              String
+  assignedToId          String?
+  type                  String
+  priority              RequestPriority
+  subject               String
+  description           String
+  status                RequestStatus
+  slaDeadline           DateTime
+  completedAt           DateTime?
+  rating                Int?
+  ratingComment         String?
+  ratedAt               DateTime?
+  ratingTokenHash       String?
+  ratingTokenExpiresAt  DateTime?
+  ratingTokenUsedAt     DateTime?
   // Плановая (служебная) задача — создаётся администратором, а не арендатором
-  isPlanned    Boolean          @default(false)
-  recurrence   RequestRecurrence @default(NONE)
-  createdAt    DateTime         @default(now())
-  premise      Premise          @relation(fields: [premiseId], references: [id], onDelete: Restrict)
-  author       User             @relation("RequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)
-  assignedTo   User?            @relation("RequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  comments     RequestComment[]
-  attachments  RequestAttachment[]
+  isPlanned             Boolean          @default(false)
+  recurrence            RequestRecurrence @default(NONE)
+  createdAt             DateTime         @default(now())
+  premise               Premise          @relation(fields: [premiseId], references: [id], onDelete: Restrict)
+  author                User             @relation("RequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  assignedTo            User?            @relation("RequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  comments              RequestComment[]
+  attachments           RequestAttachment[]
 }
 
 model RequestComment {
