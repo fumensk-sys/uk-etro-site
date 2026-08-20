@@ -44,3 +44,10 @@ test("report filters reject unallowlisted status and sort values", () => {
     /Недопустимый фильтр sortBy/,
   )
 })
+
+test("report filters reject a calendar date that JavaScript would normalize", () => {
+  assert.throws(
+    () => parseReportFilters(new URLSearchParams("dateFrom=2026-02-31")),
+    /Недопустимый фильтр dateFrom/,
+  )
+})
