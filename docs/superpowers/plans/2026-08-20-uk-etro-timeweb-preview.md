@@ -154,7 +154,7 @@ Expected: Node reports major version 22.
 Run:
 
 ```bash
-useradd --system --create-home --home-dir /var/lib/uk-etro --shell /usr/sbin/nologin etro
+useradd --system --create-home --home-dir /home/etro --shell /usr/sbin/nologin etro
 install -d -o etro -g etro -m 0750 /opt/uk-etro/releases /var/lib/uk-etro/uploads
 install -d -o root -g root -m 0700 /etc/uk-etro /var/backups/uk-etro
 ```
@@ -276,10 +276,15 @@ ln -sfn "/opt/uk-etro/releases/${release}" /opt/uk-etro/current
 Run remotely:
 
 ```bash
-set -a
-. /etc/uk-etro/app.env
-set +a
-runuser -u etro --preserve-environment -- bash -lc 'cd /opt/uk-etro/current && npm ci && npx prisma generate && npx prisma migrate deploy && npm run prisma:bootstrap-admin && npm run build'
+# In a root shell, define the canonical etro_run helper and ETRO_*_ENV name
+# lists from docs/DEPLOY.md §3. The helper sources /etc/uk-etro/app.env as root
+# and starts a clean etro login session; only this non-secret release path differs.
+ETRO_APP_DIR=/opt/uk-etro/current
+etro_run '' npm ci
+etro_run "$ETRO_DATABASE_ENV" npx prisma generate
+etro_run "$ETRO_DATABASE_ENV" npx prisma migrate deploy
+etro_run "$ETRO_BOOTSTRAP_ENV" npm run prisma:bootstrap-admin
+etro_run "$ETRO_BUILD_ENV" npm run build
 ```
 
 Expected: no production `seed` command runs.

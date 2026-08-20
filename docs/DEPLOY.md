@@ -40,17 +40,39 @@ sudo install -d -m 700 /etc/uk-etro
 sudo install -m 600 -o root -g root .env.example /etc/uk-etro/app.env
 sudoedit /etc/uk-etro/app.env # заполните DATABASE_URL, JWT_SECRET, SMTP_*
 sudo -i
-cd /opt/uk-etro
-set -a && . /etc/uk-etro/app.env && set +a
-runuser -u etro --preserve-environment -- bash -lc 'cd /opt/uk-etro && npm ci && npm run prisma:generate && npm run prisma:migrate:deploy'
+
+# Канонический helper: используйте его и при первом деплое, и при обновлениях.
+# Его первый аргумент — только comma-separated имена переменных, не их значения.
+ETRO_APP_DIR=/opt/uk-etro
+ETRO_DATABASE_ENV='DATABASE_URL'
+ETRO_BUILD_ENV='NODE_ENV,NEXT_PUBLIC_SBIS_API_URL'
+ETRO_BOOTSTRAP_ENV='DATABASE_URL,BOOTSTRAP_ADMIN_EMAIL,BOOTSTRAP_ADMIN_PASSWORD,BOOTSTRAP_ADMIN_FIRST_NAME,BOOTSTRAP_ADMIN_LAST_NAME,BOOTSTRAP_ADMIN_PHONE'
+etro_run() (
+  environment_names=$1
+  shift
+  set -a
+  . /etc/uk-etro/app.env
+  set +a
+  if [ -n "$environment_names" ]; then
+    exec runuser --login -u etro \
+      --whitelist-environment="$environment_names" \
+      -- /bin/bash -lc 'cd "$1" && shift && exec "$@"' etro-run "$ETRO_APP_DIR" "$@"
+  fi
+  exec runuser --login -u etro \
+    -- /bin/bash -lc 'cd "$1" && shift && exec "$@"' etro-run "$ETRO_APP_DIR" "$@"
+)
+
+# Нулевой whitelist: npm не получает секреты приложения.
+etro_run '' npm ci
+etro_run "$ETRO_DATABASE_ENV" npm run prisma:generate
+etro_run "$ETRO_DATABASE_ENV" npm run prisma:migrate:deploy
 # Только для первого запуска: временно добавьте все BOOTSTRAP_ADMIN_* в /etc/uk-etro/app.env.
-set -a && . /etc/uk-etro/app.env && set +a
-runuser -u etro --preserve-environment -- bash -lc 'cd /opt/uk-etro && npm run prisma:bootstrap-admin'
+etro_run "$ETRO_BOOTSTRAP_ENV" npm run prisma:bootstrap-admin
 # Сразу удалите все BOOTSTRAP_ADMIN_* из /etc/uk-etro/app.env до активации приложения.
 sudoedit /etc/uk-etro/app.env
 unset BOOTSTRAP_ADMIN_EMAIL BOOTSTRAP_ADMIN_PASSWORD BOOTSTRAP_ADMIN_FIRST_NAME BOOTSTRAP_ADMIN_LAST_NAME BOOTSTRAP_ADMIN_PHONE
 # Не запускайте prisma:seed в production: demo seed запрещён и очищает данные.
-runuser -u etro --preserve-environment -- bash -lc 'cd /opt/uk-etro && npm run build'
+etro_run "$ETRO_BUILD_ENV" npm run build
 exit
 ```
 
@@ -59,6 +81,13 @@ exit
 bootstrap выполняется после `prisma:migrate:deploy` и до первого запуска сервиса.
 После удаления `BOOTSTRAP_ADMIN_*` выполните `sudo systemctl restart uk-etro`,
 если сервис уже был активен, чтобы эти значения не оставались в процессе.
+
+Каждый вызов `etro_run` читает защищённый файл только из root-подпроцесса, а
+в `etro` передаёт только указанные имена переменных. `runuser --login` заново
+устанавливает `HOME=/home/etro`, `USER=etro` и `LOGNAME=etro`; whitelist не
+может их переопределить. Поэтому первый `etro_run '' npm ci` штатно создаёт или
+использует `/home/etro/.npm`, принадлежащий `etro`. Не запускайте npm от root и
+не используйте npm-кэш пользователя root.
 
 Проверка: `npm run start` → http://localhost:3000
 
@@ -124,10 +153,14 @@ sudo nginx -t && sudo systemctl reload nginx
 ```bash
 cd /opt/uk-etro
 git pull               # или распаковка нового архива
-npm ci
-npm run prisma:migrate:deploy # применит зафиксированные миграции PostgreSQL
-npm run build
-sudo systemctl restart uk-etro
+sudo -i
+# В новом root shell вставьте канонический etro_run и ETRO_*_ENV из раздела 3.
+etro_run '' npm ci
+etro_run "$ETRO_DATABASE_ENV" npm run prisma:generate
+etro_run "$ETRO_DATABASE_ENV" npm run prisma:migrate:deploy
+etro_run "$ETRO_BUILD_ENV" npm run build
+systemctl restart uk-etro
+exit
 ```
 
 ## 8. Бэкапы
