@@ -12,11 +12,11 @@ The ignored `.superpowers/sdd/**` ledger is local controller detail only.
 
 ## Last safe state
 
-- Gate: P0 planning complete; Tasks 1–2 accepted
+- Gate: P1 security core complete; Tasks 1–3 accepted
 - Accepted planning commit:
   `ad49453cfeaf8fdc7bff21c02e7f2ac498ac483a`
-- Completed application tasks: 2
-- Next task in a new execution cycle: Task 3
+- Completed application tasks: 3
+- Next task in a new execution cycle: Task 4
 - Production mutations: none
 - Local PostgreSQL/Docker/listeners touched: none
 - Static `https://uketro.ru` remains the rollback authority
@@ -28,7 +28,7 @@ The ignored `.superpowers/sdd/**` ledger is local controller detail only.
 
 ## Baseline evidence
 
-- `npm test`: 56/56 pass
+- `npm test`: 74/74 pass
 - `npm run typecheck`: exit 0
 - `npm run lint`: exit 0
 - Worktree was created from the exact base above
@@ -39,7 +39,8 @@ The ignored `.superpowers/sdd/**` ledger is local controller detail only.
 |---|---|---|
 | 1 | accepted | `53f94a5bf9490b32527e753125371c05335f8ea1` |
 | 2 | accepted | `6b1a1e71109ca33279716fb7801af648b10851df` |
-| 3–10 | pending | — |
+| 3 | accepted | `1cc54392d9a2391863157ebf83f9c9302fb6cbfb` |
+| 4–10 | pending | — |
 
 Update this file and `HANDOVER.md` at every stop gate or early safe stop. Do
 not infer task completion from conversational memory.

@@ -75,12 +75,12 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## Stop point
 
-Current safe step: Task 2 accepted. Revocable cookie sessions and bcrypt-only
-login are committed as `6b1a1e71109ca33279716fb7801af648b10851df`. Application
-tasks completed: 2. Next authorized implementation step: Task 3. Production
-mutations: none. Local PostgreSQL/Docker/ports touched: none. Static
-`https://uketro.ru` remains the live rollback. Same-origin, durable rate limits
-and security audit remain Task 3.
+Current safe step: Task 3 accepted; P1 security core is complete. Request
+security, durable rate limits and login/logout audit are committed as
+`1cc54392d9a2391863157ebf83f9c9302fb6cbfb`. Application tasks completed: 3.
+Next authorized implementation step: Task 4. Production mutations: none.
+Local PostgreSQL/Docker/ports touched: none. Static `https://uketro.ru` remains
+the live rollback.
 
 ## Recovery protocol
 
