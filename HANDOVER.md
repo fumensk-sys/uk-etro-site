@@ -75,11 +75,12 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## Stop point
 
-Current safe step: Task 1 accepted. Fail-closed capability seam is committed as
-`53f94a5bf9490b32527e753125371c05335f8ea1`. Application tasks completed: 1.
-Next authorized implementation step: Task 2. Production mutations: none.
-Local PostgreSQL/Docker/ports touched: none. Static `https://uketro.ru` remains
-the live rollback. Proxy still does not consume the seam; that is Task 2.
+Current safe step: Task 2 accepted. Revocable cookie sessions and bcrypt-only
+login are committed as `6b1a1e71109ca33279716fb7801af648b10851df`. Application
+tasks completed: 2. Next authorized implementation step: Task 3. Production
+mutations: none. Local PostgreSQL/Docker/ports touched: none. Static
+`https://uketro.ru` remains the live rollback. Same-origin, durable rate limits
+and security audit remain Task 3.
 
 ## Recovery protocol
 
