@@ -12,9 +12,11 @@ The ignored `.superpowers/sdd/**` ledger is local controller detail only.
 
 ## Last safe state
 
-- Gate: P0 planning in progress
+- Gate: P0 planning complete
+- Accepted planning commit:
+  `ad49453cfeaf8fdc7bff21c02e7f2ac498ac483a`
 - Completed application tasks: none
-- Next task after the verified P0 commit: Task 1
+- Next task in a new execution cycle: Task 1
 - Production mutations: none
 - Local PostgreSQL/Docker/listeners touched: none
 - Static `https://uketro.ru` remains the rollback authority

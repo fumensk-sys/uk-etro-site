@@ -55,6 +55,10 @@ the local SDD ledger is supporting controller state, not the sole authority.
 - TЗ §7 transfer requirements were rechecked: ADMIN-GUIDE.pdf, a ZIP containing
   source plus verified Git history, restored test-data dump, `.env.example` and
   Deploy Guide are mandatory.
+- P0 design/plan artifacts committed as
+  `ad49453cfeaf8fdc7bff21c02e7f2ac498ac483a`; final bounded review reported no
+  remaining Critical finding, and its two Important findings (execute bits and
+  `.env.example` packaging exception) were corrected before this handover.
 - No application implementation, local DB, port, Docker or remote mutation
   had occurred when this handover was created.
 
@@ -71,10 +75,10 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## Stop point
 
-Current safe step: planning artifacts are being committed before Task 1.
-Resume at the first unchecked task in the implementation plan and the first
-task without a `complete` status in the exact ledger below. At this handover,
-resume Task 1 after the P0 planning commit is verified.
+Current safe step: P0 planning is complete. No application implementation has
+started. The next authorized implementation step is Task 1, using the
+subagent-driven task brief/review cycle in the plan. Per the owner's stop
+request, do not start it in the P0 closeout cycle.
 
 ## Recovery protocol
 
