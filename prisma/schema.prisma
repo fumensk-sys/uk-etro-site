@@ -86,6 +86,7 @@ model User {
   kpp               String           @default("")
   legalAddress      String           @default("")
   isActive          Boolean          @default(true)
+  sessionVersion    Int              @default(1)
   createdAt         DateTime         @default(now())
   buildings         Building[]       @relation("LandlordBuildings")
   tenantContracts   Contract[]       @relation("TenantContracts")
@@ -94,16 +95,19 @@ model User {
   requestComments   RequestComment[]
   notifications     Notification[]
   recordedReadings  MeterReading[]   @relation("MeterRecorder")
+  sessions          AuthSession[]
+  passwordResets    PasswordResetToken[]
+  securityEvents    SecurityAuditEvent[]
 }
 
 model Building {
   id         String    @id @default(cuid())
   name       String
   address    String
-  landlordId String
+  landlordId String?
   totalArea  Float
   floors     Int
-  landlord   User      @relation("LandlordBuildings", fields: [landlordId], references: [id], onDelete: Restrict)
+  landlord   User?     @relation("LandlordBuildings", fields: [landlordId], references: [id], onDelete: Restrict)
   premises   Premise[]
 }
 
@@ -251,4 +255,65 @@ model Notification {
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuthSession {
+  id             String    @id @default(cuid())
+  tokenHash      String    @unique
+  userId         String
+  sessionVersion Int
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime  @default(now())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+}
+
+model SecurityAuditEvent {
+  id              String   @id @default(cuid())
+  type            String
+  success         Boolean
+  userId          String?
+  normalizedEmail String?
+  ipAddress       String?
+  userAgent       String?
+  metadata        String?
+  createdAt       DateTime @default(now())
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([type, createdAt])
+}
+
+model RateLimitBucket {
+  id          String   @id @default(cuid())
+  scope       String
+  keyHash     String
+  windowStart DateTime
+  count       Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([scope, keyHash, windowStart])
+}
+
+model CatalogRevision {
+  id             String   @id @default(cuid())
+  catalogVersion String
+  manifestSha256 String   @unique
+  appliedAt      DateTime @default(now())
 }

@@ -1,73 +1,61 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import {
-  AUTH_COOKIE_NAME,
-  comparePassword,
-  generateAccessToken,
+  authenticate,
   getDefaultRouteForRole,
+  getSessionCookieOptions,
+  type AuthLookupUser,
 } from "@/lib/auth"
+import { createUserSession } from "@/lib/auth/session-service"
 
 type LoginBody = {
   email?: string
   password?: string
 }
 
-function shouldUseSecureCookies(request: Request) {
-  const forwardedProto = request.headers.get("x-forwarded-proto")
-  if (forwardedProto) {
-    return forwardedProto.split(",")[0]?.trim() === "https"
-  }
-
-  return new URL(request.url).protocol === "https:"
+type LoginUser = AuthLookupUser & {
+  email: string
+  firstName: string
+  lastName: string
 }
 
-export async function POST(request: Request) {
-  try {
-    const body = (await request.json()) as LoginBody
-    const email = body.email?.trim().toLowerCase()
-    const password = body.password?.trim()
+const UNAUTHORIZED_BODY = { error: "Неверный email или пароль." }
 
-    if (!email || !password) {
-      return NextResponse.json(
-        { error: "Требуются email и пароль." },
-        { status: 400 }
-      )
+export function createLoginHandler(deps: {
+  findUserByEmail: (email: string) => Promise<LoginUser | null>
+  createUserSession: typeof createUserSession
+}) {
+  return async function POST(request: Request) {
+    let body: LoginBody
+    try {
+      body = (await request.json()) as LoginBody
+    } catch {
+      return NextResponse.json({ error: "Требуются email и пароль." }, { status: 400 })
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email },
-    })
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : ""
+    const password = typeof body.password === "string" ? body.password : ""
 
-    if (!user || !user.isActive) {
-      return NextResponse.json(
-        { error: "Неверный email или пароль." },
-        { status: 401 }
-      )
+    if (!email || password.length === 0) {
+      return NextResponse.json({ error: "Требуются email и пароль." }, { status: 400 })
     }
 
-    const passwordIsValid = await comparePassword(password, user.password)
+    const user = await deps.findUserByEmail(email)
+    const authenticated = await authenticate({ user }, password)
 
-    if (!passwordIsValid) {
-      return NextResponse.json(
-        { error: "Неверный email или пароль." },
-        { status: 401 }
-      )
+    if (!authenticated || !user) {
+      return NextResponse.json(UNAUTHORIZED_BODY, { status: 401 })
     }
 
-    if (user.role === "LEAD") {
-      return NextResponse.json(
-        { error: "Заявка на доступ ожидает подтверждения администратора." },
-        { status: 403 }
-      )
-    }
-
-    const token = generateAccessToken({
+    const session = await deps.createUserSession({
       userId: user.id,
-      role: user.role,
+      role: authenticated.role as "TENANT" | "ADMIN" | "EMPLOYEE",
+      sessionVersion: user.sessionVersion,
+      ipAddress: request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
+      userAgent: request.headers.get("user-agent"),
     })
 
     const response = NextResponse.json({
-      token,
       user: {
         id: user.id,
         email: user.email,
@@ -79,22 +67,29 @@ export async function POST(request: Request) {
     })
 
     response.cookies.set({
-      name: AUTH_COOKIE_NAME,
-      value: token,
-      httpOnly: true,
-      secure: shouldUseSecureCookies(request),
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7,
+      ...getSessionCookieOptions(),
+      value: session.cookieValue,
     })
 
     return response
-  } catch (error) {
-    console.error("[auth/login]", error)
-
-    return NextResponse.json(
-      { error: "Не удалось выполнить вход." },
-      { status: 500 }
-    )
   }
 }
+
+export const POST = createLoginHandler({
+  async findUserByEmail(email) {
+    return prisma.user.findUnique({
+      where: { email },
+      select: {
+        id: true,
+        email: true,
+        password: true,
+        firstName: true,
+        lastName: true,
+        role: true,
+        isActive: true,
+        sessionVersion: true,
+      },
+    })
+  },
+  createUserSession,
+})

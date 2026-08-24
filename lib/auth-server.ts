@@ -1,6 +1,7 @@
 import { cookies } from "next/headers"
 import { prisma } from "@/lib/prisma"
-import { getTokenFromHeaders, verifyToken } from "@/lib/auth"
+import { SESSION_COOKIE_NAME } from "@/lib/auth"
+import { readSessionFromCookieValue, readSessionFromRequest } from "@/lib/auth/session-service"
 
 export type ContractLookup = {
   contract: {
@@ -11,42 +12,39 @@ export type ContractLookup = {
   }
 }
 
-export async function getCurrentUserFromRequest(request: Request) {
-  const token = getTokenFromHeaders(request.headers)
+const userSelect = {
+  id: true,
+  email: true,
+  firstName: true,
+  lastName: true,
+  role: true,
+  isActive: true,
+} as const
 
-  if (!token) return null
-
-  const payload = verifyToken(token)
-
-  if (!payload) return null
-
-  return prisma.user.findUnique({
-    where: { id: payload.userId },
-    select: {
-      id: true,
-      email: true,
-      firstName: true,
-      lastName: true,
-      role: true,
-      isActive: true,
-    },
+async function loadActiveUser(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: userSelect,
   })
+
+  if (!user || !user.isActive) return null
+  return user
+}
+
+export async function getCurrentUserFromRequest(request: Request) {
+  const principal = await readSessionFromRequest(request)
+  if (!principal) return null
+  return loadActiveUser(principal.userId)
 }
 
 export async function requireCurrentUser(request: Request) {
-  const user = await getCurrentUserFromRequest(request)
-
-  if (!user || !user.isActive) {
-    return null
-  }
-
-  return user
+  return getCurrentUserFromRequest(request)
 }
 
 export async function canAuthorCreateRequestOnPremise(
   db: ContractLookup,
   author: { id: string; role: string },
-  premise: { id: string; landlordId: string },
+  premise: { id: string; landlordId: string | null },
 ): Promise<boolean> {
   if (author.role === "ADMIN" || author.role === "EMPLOYEE") return true
   if (author.role === "LANDLORD") return premise.landlordId === author.id
@@ -58,27 +56,8 @@ export async function canAuthorCreateRequestOnPremise(
 
 export async function getCurrentUserFromCookies() {
   const cookieStore = await cookies()
-  const token = cookieStore.get("auth_token")?.value
-
-  if (!token) return null
-
-  const payload = verifyToken(token)
-
-  if (!payload) return null
-
-  const user = await prisma.user.findUnique({
-    where: { id: payload.userId },
-    select: {
-      id: true,
-      email: true,
-      firstName: true,
-      lastName: true,
-      role: true,
-      isActive: true,
-    },
-  })
-
-  if (!user || !user.isActive) return null
-
-  return user
+  const cookieValue = cookieStore.get(SESSION_COOKIE_NAME)?.value
+  const principal = await readSessionFromCookieValue(cookieValue)
+  if (!principal) return null
+  return loadActiveUser(principal.userId)
 }

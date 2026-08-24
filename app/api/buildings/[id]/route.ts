@@ -113,6 +113,10 @@ export async function PUT(
       )
     }
 
+    if (!nextLandlordId) {
+      return NextResponse.json({ error: "Арендодатель не найден." }, { status: 404 })
+    }
+
     const landlord = await prisma.user.findFirst({
       where: {
         id: nextLandlordId,

@@ -162,10 +162,12 @@ function SidebarContent({
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild className="text-destructive focus:text-destructive">
-              <Link href="/logout">
-                <LogOut className="mr-2 h-4 w-4" />
-                Выйти
-              </Link>
+              <form action="/api/auth/logout" method="post">
+                <button type="submit" className="flex w-full items-center">
+                  <LogOut className="mr-2 h-4 w-4" />
+                  Выйти
+                </button>
+              </form>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -1,7 +1,7 @@
 import type { Building, Premise, User } from "@prisma/client"
 
 type BuildingWithRelations = Building & {
-  landlord?: Pick<User, "id" | "firstName" | "lastName" | "email">
+  landlord?: Pick<User, "id" | "firstName" | "lastName" | "email"> | null
   premises?: Premise[]
 }
 
