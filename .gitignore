@@ -9,7 +9,14 @@ next.user-config.*
 
 # Environment variables
 .env
+.env.*
 .env*.local
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+TEST_USERS_LOCAL.txt
+**/TEST_USERS_LOCAL.txt
 
 # Common ignores
 node_modules
