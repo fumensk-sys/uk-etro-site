@@ -75,10 +75,11 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## Stop point
 
-Current safe step: P0 planning is complete. No application implementation has
-started. The next authorized implementation step is Task 1, using the
-subagent-driven task brief/review cycle in the plan. Per the owner's stop
-request, do not start it in the P0 closeout cycle.
+Current safe step: Task 1 accepted. Fail-closed capability seam is committed as
+`53f94a5bf9490b32527e753125371c05335f8ea1`. Application tasks completed: 1.
+Next authorized implementation step: Task 2. Production mutations: none.
+Local PostgreSQL/Docker/ports touched: none. Static `https://uketro.ru` remains
+the live rollback. Proxy still does not consume the seam; that is Task 2.
 
 ## Recovery protocol
 
