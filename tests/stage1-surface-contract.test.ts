@@ -1,0 +1,229 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { FeaturePlaceholder } from "../components/stage1/feature-placeholder"
+import {
+  canRenderStage1Surface,
+  getStage1Surface,
+} from "../lib/stage1-surface"
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+
+const FEATURE_FLAGS = [
+  "UKETRO_FEATURE_DOCUMENTS",
+  "UKETRO_FEATURE_HELPDESK",
+  "UKETRO_FEATURE_ADMIN_PROPERTIES",
+  "UKETRO_FEATURE_ADMIN_DOCUMENTS",
+  "UKETRO_FEATURE_REPORTS",
+  "UKETRO_FEATURE_RATINGS",
+  "UKETRO_FEATURE_EXCEL_EXPORT",
+  "UKETRO_FEATURE_LANDLORD",
+  "UKETRO_FEATURE_ONE_C",
+  "UKETRO_FEATURE_SBIS",
+  "UKETRO_FEATURE_WEBHOOKS",
+  "UKETRO_FEATURE_DRAG_AND_DROP",
+  "UKETRO_FEATURE_COMPLEX_EMAIL_TEMPLATES",
+  "UKETRO_FEATURE_METERS",
+  "UKETRO_FEATURE_TENANT_NOTIFICATIONS",
+  "UKETRO_FEATURE_TENANT_SETTINGS",
+  "UKETRO_FEATURE_ADMIN_SETTINGS",
+] as const
+
+function decision(pathname: string, method = "GET") {
+  return getStage1Surface(pathname, method)
+}
+
+test("public marketing and auth pages are allow without roles", () => {
+  for (const path of [
+    "/",
+    "/about",
+    "/about/",
+    "/contacts",
+    "/privacy",
+    "/login",
+    "/login?next=/dashboard",
+    "/forgot-password",
+    "/reset-password",
+    "/properties",
+    "/properties/cms-object-1",
+  ]) {
+    const result = decision(path)
+    assert.equal(result.kind, "allow", path)
+    assert.deepEqual(result.requiredRoles ?? [], [])
+  }
+})
+
+test("stage-1 cabinet pages keep their role policy", () => {
+  assert.deepEqual(decision("/dashboard"), {
+    kind: "allow",
+    requiredRoles: ["TENANT"],
+  })
+  assert.deepEqual(decision("/admin"), {
+    kind: "allow",
+    requiredRoles: ["ADMIN", "EMPLOYEE"],
+  })
+  assert.deepEqual(decision("/admin/users"), {
+    kind: "allow",
+    requiredRoles: ["ADMIN"],
+  })
+})
+
+function requireAllow(pathname: string, method: string) {
+  const result = decision(pathname, method)
+  assert.equal(result.kind, "allow", `${method} ${pathname}`)
+  if (result.kind !== "allow") {
+    throw new Error(`expected allow for ${method} ${pathname}`)
+  }
+  return result
+}
+
+test("approved auth users and feedback APIs stay allow", () => {
+  requireAllow("/api/auth/login", "POST")
+  requireAllow("/api/auth/logout", "POST")
+  requireAllow("/api/auth/password-reset/request", "POST")
+  requireAllow("/api/auth/password-reset/confirm", "POST")
+  requireAllow("/api/feedback", "POST")
+  assert.deepEqual(requireAllow("/api/users", "GET").requiredRoles, ["ADMIN"])
+  assert.deepEqual(requireAllow("/api/users", "POST").requiredRoles, ["ADMIN"])
+  assert.deepEqual(requireAllow("/api/users/user-1", "PUT").requiredRoles, ["ADMIN"])
+  assert.deepEqual(requireAllow("/api/users/me", "GET").requiredRoles, ["TENANT", "ADMIN", "EMPLOYEE"])
+})
+
+test("known next-stage UI pages are placeholders with required roles", () => {
+  assert.deepEqual(decision("/dashboard/contracts"), {
+    kind: "placeholder",
+    requiredRoles: ["TENANT"],
+    capability: "documents",
+  })
+  assert.deepEqual(decision("/dashboard/requests"), {
+    kind: "placeholder",
+    requiredRoles: ["TENANT"],
+    capability: "helpdesk",
+  })
+  assert.deepEqual(decision("/dashboard/requests/new"), {
+    kind: "placeholder",
+    requiredRoles: ["TENANT"],
+    capability: "helpdesk",
+  })
+  assert.deepEqual(decision("/dashboard/meters"), {
+    kind: "placeholder",
+    requiredRoles: ["TENANT"],
+    capability: "meters",
+  })
+  assert.deepEqual(decision("/dashboard/notifications"), {
+    kind: "placeholder",
+    requiredRoles: ["TENANT"],
+    capability: "tenantNotifications",
+  })
+  assert.deepEqual(decision("/dashboard/settings"), {
+    kind: "placeholder",
+    requiredRoles: ["TENANT"],
+    capability: "tenantSettings",
+  })
+  assert.deepEqual(decision("/admin/properties"), {
+    kind: "placeholder",
+    requiredRoles: ["ADMIN"],
+    capability: "adminProperties",
+  })
+  assert.deepEqual(decision("/admin/contracts"), {
+    kind: "placeholder",
+    requiredRoles: ["ADMIN"],
+    capability: "adminDocuments",
+  })
+  assert.deepEqual(decision("/admin/requests"), {
+    kind: "placeholder",
+    requiredRoles: ["ADMIN", "EMPLOYEE"],
+    capability: "helpdesk",
+  })
+  assert.deepEqual(decision("/admin/reports"), {
+    kind: "placeholder",
+    requiredRoles: ["ADMIN"],
+    capability: "reports",
+  })
+  assert.deepEqual(decision("/admin/settings"), {
+    kind: "placeholder",
+    requiredRoles: ["ADMIN"],
+    capability: "adminSettings",
+  })
+  assert.deepEqual(decision("/admin/leads"), {
+    kind: "placeholder",
+    requiredRoles: ["ADMIN"],
+    capability: "helpdesk",
+  })
+  assert.deepEqual(decision("/rate-request"), {
+    kind: "placeholder",
+    requiredRoles: [],
+    capability: "ratings",
+  })
+})
+
+test("landlord is a public noindex placeholder and performs no lookup", () => {
+  const result = decision("/landlord/properties")
+  assert.equal(result.kind, "placeholder")
+  assert.equal(result.capability, "landlord")
+  assert.deepEqual(result.requiredRoles ?? [], [])
+  assert.equal(canRenderStage1Surface(result, null), true)
+})
+
+test("wrong or missing session cannot render tenant or admin placeholders", () => {
+  const tenant = decision("/dashboard/contracts")
+  const admin = decision("/admin/properties")
+  assert.equal(canRenderStage1Surface(tenant, null), false)
+  assert.equal(canRenderStage1Surface(tenant, "ADMIN"), false)
+  assert.equal(canRenderStage1Surface(tenant, "EMPLOYEE"), false)
+  assert.equal(canRenderStage1Surface(tenant, "TENANT"), true)
+  assert.equal(canRenderStage1Surface(admin, null), false)
+  assert.equal(canRenderStage1Surface(admin, "TENANT"), false)
+  assert.equal(canRenderStage1Surface(admin, "EMPLOYEE"), false)
+  assert.equal(canRenderStage1Surface(admin, "ADMIN"), true)
+})
+
+test("disabled APIs and unknown protected paths are notFound", () => {
+  const closed = [
+    ["/api/documents/upload", "POST"],
+    ["/api/requests", "GET"],
+    ["/api/buildings", "GET"],
+    ["/api/webhooks/sbis", "POST"],
+    ["/api/auth/register", "POST"],
+    ["/api/leads", "GET"],
+    ["/api/users/me", "PUT"],
+    ["/api/unknown", "GET"],
+    ["/dashboard/unknown-next-stage", "GET"],
+    ["/admin/unknown-next-stage", "GET"],
+    ["/register", "GET"],
+  ] as const
+
+  for (const [path, method] of closed) {
+    const result = decision(path, method)
+    assert.equal(result.kind, "notFound", `${method} ${path}`)
+    assert.equal(canRenderStage1Surface(result, "ADMIN"), false)
+  }
+})
+
+test("FeaturePlaceholder is a static next-stage notice without controls", () => {
+  const html = renderToStaticMarkup(
+    createElement(FeaturePlaceholder, {
+      title: "Документы",
+      description: "Раздел следующего этапа.",
+    }),
+  )
+  assert.match(html, /Документы/)
+  assert.match(html, /Раздел следующего этапа/)
+  assert.match(html, /noindex/)
+  assert.doesNotMatch(html, /<button/i)
+  assert.doesNotMatch(html, /<form/i)
+  assert.doesNotMatch(html, /href=/)
+})
+
+test("env example lists every stage-2 flag as false", () => {
+  const envExample = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "..", ".env.example"),
+    "utf8",
+  )
+  for (const flag of FEATURE_FLAGS) {
+    assert.match(envExample, new RegExp(`^${flag}=false$`, "m"), flag)
+    assert.doesNotMatch(envExample, new RegExp(`^${flag}=true$`, "m"))
+  }
+})
