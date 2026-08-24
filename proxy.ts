@@ -6,9 +6,17 @@ import {
   readSessionFromRequest,
   type SessionPrincipal,
 } from "@/lib/auth/session-service"
+import {
+  RATE_LIMITS,
+  SameOriginError,
+  consumeRateLimit as consumeProductionRateLimit,
+  getClientAddress,
+  requireSameOrigin,
+  type RateLimitScope,
+} from "@/lib/security/request-security"
 
-function redirectToLogin(request: NextRequest) {
-  const loginUrl = new URL("/login", getPublicOrigin(request))
+function redirectToLogin(request: NextRequest, env: NodeJS.ProcessEnv) {
+  const loginUrl = new URL("/login", getPublicOrigin(request, env))
   loginUrl.searchParams.set("next", request.nextUrl.pathname)
   return NextResponse.redirect(loginUrl)
 }
@@ -23,14 +31,74 @@ function featureDisabled(feature: string) {
   )
 }
 
+function isApiMutation(method: string, pathname: string) {
+  return pathname.startsWith("/api/") && ["POST", "PUT", "PATCH", "DELETE"].includes(method)
+}
+
+function mutationPolicy(pathname: string): { scope: RateLimitScope; limit: number; windowSeconds: number } | null {
+  if (pathname === "/api/auth/login" || pathname.startsWith("/api/auth/password-reset/")) {
+    return null
+  }
+  if (pathname === "/api/feedback") {
+    return RATE_LIMITS.feedbackIp
+  }
+  return RATE_LIMITS.mutation
+}
+
 export function createProxy(deps: {
   readSession: (request: Request) => Promise<SessionPrincipal | null>
+  consumeRateLimit?: typeof consumeProductionRateLimit
+  env?: NodeJS.ProcessEnv
 }) {
+  const consume = deps.consumeRateLimit ?? consumeProductionRateLimit
+
   return async function proxy(request: NextRequest) {
-    const decision = getStage1Surface(request.nextUrl.pathname, request.method)
+    const env = deps.env ?? process.env
+    const pathname = request.nextUrl.pathname
+    const method = request.method.toUpperCase()
+    const decision = getStage1Surface(pathname, method)
 
     if (decision.kind === "notFound") {
       return featureDisabled("unknown")
+    }
+
+    if (isApiMutation(method, pathname)) {
+      try {
+        requireSameOrigin(request, env)
+      } catch (error) {
+        if (error instanceof SameOriginError) {
+          return NextResponse.json(
+            { error: "ORIGIN_DENIED" },
+            { status: 403, headers: { "Cache-Control": "no-store" } },
+          )
+        }
+        throw error
+      }
+
+      const policy = mutationPolicy(pathname)
+      if (policy) {
+        const session = decision.requiredRoles?.length ? await deps.readSession(request) : null
+        const ip = getClientAddress(request, env) ?? "unknown"
+        const key = policy.scope === "feedback-ip" ? ip : `${session?.userId ?? "anon"}|${ip}`
+        const limited = await consume({
+          scope: policy.scope,
+          key,
+          limit: policy.limit,
+          windowSeconds: policy.windowSeconds,
+        })
+        if (!limited.allowed) {
+          return NextResponse.json(
+            { error: "RATE_LIMITED" },
+            {
+              status: 429,
+              headers: {
+                "Cache-Control": "no-store",
+                "Retry-After": String(limited.retryAfterSeconds),
+              },
+            },
+          )
+        }
+      }
     }
 
     const requiredRoles = decision.requiredRoles ?? []
@@ -40,13 +108,13 @@ export function createProxy(deps: {
 
     const session = await deps.readSession(request)
     if (!session) {
-      if (request.nextUrl.pathname.startsWith("/api/")) {
+      if (pathname.startsWith("/api/")) {
         return NextResponse.json(
           { error: "UNAUTHORIZED" },
           { status: 401, headers: { "Cache-Control": "no-store" } },
         )
       }
-      return redirectToLogin(request)
+      return redirectToLogin(request, env)
     }
 
     if (!requiredRoles.includes(session.role)) {

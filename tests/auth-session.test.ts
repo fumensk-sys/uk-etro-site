@@ -11,6 +11,8 @@ import {
   type SessionUser,
 } from "../lib/auth/session-service"
 import { createLoginHandler } from "../app/api/auth/login/route"
+import { createMemoryRateLimitRepository } from "../lib/security/rate-limit-repository"
+import { makeRateLimiter } from "../lib/security/request-security"
 
 class MemorySessionRepository implements SessionRepository {
   rows: SessionRecord[] = []
@@ -182,18 +184,30 @@ test("login response never exposes a token", async () => {
   })
   repository.users.set(user.id, user)
 
+  const limiter = makeRateLimiter({
+    repository: createMemoryRateLimitRepository(),
+  })
   const POST = createLoginHandler({
     findUserByEmail: async (email) => (email === user.email ? user : null),
     createUserSession: (input) => service.createUserSession(input),
+    consumeRateLimit: (input) => limiter.consumeRateLimit(input),
+    async writeSecurityAudit() {},
   })
 
+  const previousBase = process.env.APP_BASE_URL
+  process.env.APP_BASE_URL = "https://uketro.ru"
   const response = await POST(
-    new NextRequest("http://localhost/api/auth/login", {
+    new NextRequest("https://uketro.ru/api/auth/login", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        origin: "https://uketro.ru",
+      },
       body: JSON.stringify({ email: user.email, password: "uketro-dummy-password" }),
     }),
   )
+  if (previousBase === undefined) delete process.env.APP_BASE_URL
+  else process.env.APP_BASE_URL = previousBase
 
   const body = await response.json()
   assert.equal(response.status, 200)

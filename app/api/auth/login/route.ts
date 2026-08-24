@@ -7,6 +7,14 @@ import {
   type AuthLookupUser,
 } from "@/lib/auth"
 import { createUserSession } from "@/lib/auth/session-service"
+import { writeSecurityAudit } from "@/lib/security/audit-log"
+import {
+  RATE_LIMITS,
+  SameOriginError,
+  consumeRateLimit,
+  getClientAddress,
+  requireSameOrigin,
+} from "@/lib/security/request-security"
 
 type LoginBody = {
   email?: string
@@ -21,11 +29,41 @@ type LoginUser = AuthLookupUser & {
 
 const UNAUTHORIZED_BODY = { error: "Неверный email или пароль." }
 
+async function recordLoginAudit(
+  write: typeof writeSecurityAudit,
+  event: Parameters<typeof writeSecurityAudit>[0],
+) {
+  try {
+    await write(event)
+  } catch (error) {
+    console.error("[security-audit] persist failed")
+    if (error instanceof Error) {
+      console.error("[security-audit]", error.name)
+    }
+  }
+}
+
 export function createLoginHandler(deps: {
   findUserByEmail: (email: string) => Promise<LoginUser | null>
   createUserSession: typeof createUserSession
+  consumeRateLimit?: typeof consumeRateLimit
+  writeSecurityAudit?: typeof writeSecurityAudit
+  env?: NodeJS.ProcessEnv
 }) {
+  const consume = deps.consumeRateLimit ?? consumeRateLimit
+  const writeAudit = deps.writeSecurityAudit ?? writeSecurityAudit
+
   return async function POST(request: Request) {
+    const env = deps.env ?? process.env
+    try {
+      requireSameOrigin(request, env)
+    } catch (error) {
+      if (error instanceof SameOriginError) {
+        return NextResponse.json({ error: "ORIGIN_DENIED" }, { status: 403 })
+      }
+      throw error
+    }
+
     let body: LoginBody
     try {
       body = (await request.json()) as LoginBody
@@ -40,10 +78,48 @@ export function createLoginHandler(deps: {
       return NextResponse.json({ error: "Требуются email и пароль." }, { status: 400 })
     }
 
+    const ipAddress = getClientAddress(request, env) ?? "unknown"
+    const userAgent = request.headers.get("user-agent")
+    const emailLimit = await consume({
+      scope: RATE_LIMITS.loginEmail.scope,
+      key: `${email}|${ipAddress}`,
+      limit: RATE_LIMITS.loginEmail.limit,
+      windowSeconds: RATE_LIMITS.loginEmail.windowSeconds,
+    })
+    const ipLimit = await consume({
+      scope: RATE_LIMITS.loginIp.scope,
+      key: ipAddress,
+      limit: RATE_LIMITS.loginIp.limit,
+      windowSeconds: RATE_LIMITS.loginIp.windowSeconds,
+    })
+
+    if (!emailLimit.allowed || !ipLimit.allowed) {
+      return NextResponse.json(
+        { error: "RATE_LIMITED" },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(
+              Math.max(emailLimit.retryAfterSeconds, ipLimit.retryAfterSeconds),
+            ),
+          },
+        },
+      )
+    }
+
     const user = await deps.findUserByEmail(email)
     const authenticated = await authenticate({ user }, password)
 
     if (!authenticated || !user) {
+      await recordLoginAudit(writeAudit, {
+        type: "LOGIN_FAILURE",
+        success: false,
+        userId: user?.id ?? null,
+        normalizedEmail: email,
+        ipAddress,
+        userAgent,
+        metadata: { reason: "invalid-credentials" },
+      })
       return NextResponse.json(UNAUTHORIZED_BODY, { status: 401 })
     }
 
@@ -51,8 +127,17 @@ export function createLoginHandler(deps: {
       userId: user.id,
       role: authenticated.role as "TENANT" | "ADMIN" | "EMPLOYEE",
       sessionVersion: user.sessionVersion,
-      ipAddress: request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
-      userAgent: request.headers.get("user-agent"),
+      ipAddress,
+      userAgent,
+    })
+
+    await recordLoginAudit(writeAudit, {
+      type: "LOGIN_SUCCESS",
+      success: true,
+      userId: user.id,
+      normalizedEmail: email,
+      ipAddress,
+      userAgent,
     })
 
     const response = NextResponse.json({

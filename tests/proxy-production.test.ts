@@ -19,6 +19,8 @@ test("notFound APIs return FEATURE_DISABLED before session lookup", async () => 
 })
 
 test("authorization bearer cannot open a protected page", async () => {
+  const previousBase = process.env.APP_BASE_URL
+  process.env.APP_BASE_URL = "https://uketro.ru"
   const proxy = createProxy({
     async readSession() {
       return null
@@ -29,6 +31,8 @@ test("authorization bearer cannot open a protected page", async () => {
       headers: { authorization: "Bearer totally-a-jwt" },
     }),
   )
+  if (previousBase === undefined) delete process.env.APP_BASE_URL
+  else process.env.APP_BASE_URL = previousBase
   assert.notEqual(response.status, 200)
   const location = response.headers.get("location")
   assert.ok(location)
