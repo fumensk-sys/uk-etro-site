@@ -36,6 +36,17 @@ export default function AdminDocumentsPage() {
     void load()
   }, [])
 
+  async function replacePdf(id: string, file: File) {
+    const body = new FormData()
+    body.set("file", file)
+    const response = await fetch(`/api/admin/documents/${id}/replace`, { method: "POST", credentials: "include", body })
+    if (!response.ok) {
+      setErrorMessage("Не удалось заменить PDF.")
+      return
+    }
+    await load()
+  }
+
   async function handleUpload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const file = (event.currentTarget.elements.namedItem("file") as HTMLInputElement).files?.[0]
@@ -103,6 +114,14 @@ export default function AdminDocumentsPage() {
             </div>
             <div className="flex gap-2">
               <Button asChild variant="outline"><a href={doc.downloadUrl}>Скачать</a></Button>
+              <Button type="button" variant="outline" onClick={() => {
+                const input = document.getElementById(`replace-${doc.id}`) as HTMLInputElement | null
+                input?.click()
+              }}>Заменить</Button>
+              <input id={`replace-${doc.id}`} type="file" accept="application/pdf" className="hidden" onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) void replacePdf(doc.id, file)
+              }} />
               <Button type="button" variant="outline" onClick={() => void remove(doc.id)}>Удалить</Button>
             </div>
           </li>
