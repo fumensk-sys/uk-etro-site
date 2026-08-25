@@ -8,6 +8,7 @@ const requestCategoryLabels: Record<string, string> = {
   PLUMBING: "Сантехника",
   ELECTRICAL: "Электрика",
   CLEANING: "Клининг",
+  OTHER: "Прочее",
   SECURITY: "Охрана",
   VENTILATION: "Вентиляция",
   GENERAL: "Общие вопросы",
@@ -18,6 +19,8 @@ const requestCategoryLabels: Record<string, string> = {
 }
 
 // Категории, доступные администратору при создании плановой задачи
+export const tenantHelpdeskCategories = ["ELECTRICAL", "PLUMBING", "CLEANING", "OTHER"] as const
+
 export const plannedTaskCategories = [
   "INSPECTION",
   "MAINTENANCE",
