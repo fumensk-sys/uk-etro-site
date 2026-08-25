@@ -1,7 +1,7 @@
 # Production release evidence — 20260830-stage6
 
 - sourceCommit: `e3c44b9b4bdedca5fc7e3140d6a3b52827ae136b`
-- evidenceCommit: (pin after this file is committed)
+- evidenceCommit: `aa766b170d3c50dd2ae07af032bc1a0801ade076`
 - live: `20260830-stage6` blue:3001; rollback: `20260829-stage5` green:3002
 - nginx: `/etc/nginx/sites-available/uketro-20260830-stage6.conf`
   SHA-256 `e400a07cfc06adde5b526be88a1063cca96de69d486f2f405681c5160c99b809`
