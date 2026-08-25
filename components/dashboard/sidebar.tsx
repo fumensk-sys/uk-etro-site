@@ -32,6 +32,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { useState } from "react"
 import type { UserRole } from "@/lib/types"
+import { getStage1NavItems, normalizeUiRole } from "@/lib/role-policy"
 
 interface NavItem {
   name: string
@@ -40,33 +41,20 @@ interface NavItem {
   badge?: number
 }
 
-const tenantNav: NavItem[] = [
-  { name: "Дашборд", href: "/dashboard", icon: LayoutDashboard },
-  { name: "Договоры и документы", href: "/dashboard/contracts", icon: FileText },
-  { name: "Заявки", href: "/dashboard/requests", icon: MessageSquare },
-  { name: "Показания счётчиков", href: "/dashboard/meters", icon: Gauge },
-  { name: "Уведомления", href: "/dashboard/notifications", icon: Bell },
-  { name: "Настройки", href: "/dashboard/settings", icon: Settings },
-]
+const iconsByHref: Record<string, React.ElementType> = {
+  "/admin": LayoutDashboard,
+  "/admin/users": Users,
+  "/dashboard": LayoutDashboard,
+}
 
-const landlordNav: NavItem[] = [
-  { name: "Дашборд", href: "/landlord", icon: LayoutDashboard },
-  { name: "Мои объекты", href: "/landlord/properties", icon: Building },
-  { name: "Заявки", href: "/landlord/requests", icon: MessageSquare },
-  { name: "Отчётность", href: "/landlord/reports", icon: BarChart3 },
-  { name: "Настройки", href: "/landlord/settings", icon: Settings },
-]
-
-const adminNav: NavItem[] = [
-  { name: "Дашборд", href: "/admin", icon: LayoutDashboard },
-  { name: "Пользователи", href: "/admin/users", icon: Users },
-  { name: "Объекты", href: "/admin/properties", icon: Building },
-  { name: "Договоры", href: "/admin/contracts", icon: FileText },
-  { name: "Заявки (CRM)", href: "/admin/requests", icon: Kanban },
-  { name: "Шаблоны заявок", href: "/admin/templates", icon: ClipboardList },
-  { name: "Отчёты", href: "/admin/reports", icon: BarChart3 },
-  { name: "Настройки", href: "/admin/settings", icon: Settings },
-]
+function navItemsForRole(role: UserRole): NavItem[] {
+  const productionRole = normalizeUiRole(role)
+  if (!productionRole) return []
+  return getStage1NavItems(productionRole).map((item) => ({
+    ...item,
+    icon: iconsByHref[item.href] ?? LayoutDashboard,
+  }))
+}
 
 interface DashboardSidebarProps {
   role: UserRole
@@ -154,13 +142,6 @@ function SidebarContent({
               <p className="text-xs text-muted-foreground">{userEmail}</p>
             </div>
             <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link href={`/${role === "admin" ? "admin" : role === "landlord" ? "landlord" : "dashboard"}/settings`}>
-                <Settings className="mr-2 h-4 w-4" />
-                Настройки
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
             <DropdownMenuItem asChild className="text-destructive focus:text-destructive">
               <form action="/api/auth/logout" method="post">
                 <button type="submit" className="flex w-full items-center">
@@ -185,13 +166,8 @@ export function DashboardSidebar({
   const pathname = usePathname()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
-  const adminNavWithLeads = [
-    adminNav[0],
-    { name: "Лиды", href: "/admin/leads", icon: Users, badge: leadCount > 0 ? leadCount : undefined },
-    ...adminNav.slice(1),
-  ]
-  const navItems = role === "admin" ? adminNavWithLeads : role === "landlord" ? landlordNav : tenantNav
-  const roleLabel = role === "admin" ? "Администратор" : role === "landlord" ? "Арендодатель" : "Арендатор"
+  const navItems = navItemsForRole(role)
+  const roleLabel = role === "admin" ? "Администратор" : role === "employee" ? "Сотрудник" : "Арендатор"
 
   return (
     <>

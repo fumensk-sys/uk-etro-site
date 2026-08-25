@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server"
 import { UserRole } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
-import { requireCurrentUser } from "@/lib/auth-server"
 import { hashPassword } from "@/lib/auth"
-import { serializeUser, splitFullName, isValidInn, userRequisiteSelect } from "@/lib/user-serializers"
+import { requireCurrentUser } from "@/lib/auth-server"
+import { writeSecurityAudit } from "@/lib/security/audit-log"
+import {
+  ForbiddenAccountManagementError,
+  assertAdminAccountManager,
+  isCreatableRole,
+} from "@/lib/role-policy"
+import { serializeUser, splitFullName, userRequisiteSelect } from "@/lib/user-serializers"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -13,109 +19,160 @@ function forbidden() {
   return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })
 }
 
-function isValidRole(role?: string): role is UserRole {
-  return role === "ADMIN" || role === "TENANT" || role === "LANDLORD" || role === "EMPLOYEE" || role === "LEAD"
+function isValidEmail(email: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
-export async function GET(request: Request) {
-  const user = await requireCurrentUser(request)
+type Actor = { id: string; role: string; isActive: boolean; email: string; firstName: string; lastName: string }
 
-  if (!user) return unauthorized()
-  if (user.role !== "ADMIN") return forbidden()
+export function createUsersCollectionHandlers(deps: {
+  requireCurrentUser: (request: Request) => Promise<Actor | null>
+  findUserByEmail: (email: string) => Promise<{ id: string } | null>
+  createUser: (input: {
+    email: string
+    firstName: string
+    lastName: string
+    phone: string
+    role: string
+    passwordHash: string
+    isActive: boolean
+  }) => Promise<{
+    id: string
+    email: string
+    firstName: string
+    lastName: string
+    phone: string
+    role: string
+    companyName?: string
+    inn?: string
+    kpp?: string
+    legalAddress?: string
+    isActive: boolean
+    createdAt: Date
+  }>
+  writeSecurityAudit: typeof writeSecurityAudit
+  hashPassword: typeof hashPassword
+}) {
+  async function GET(request: Request) {
+    const currentUser = await deps.requireCurrentUser(request)
+    if (!currentUser) return unauthorized()
+    try {
+      assertAdminAccountManager(currentUser)
+    } catch (error) {
+      if (error instanceof ForbiddenAccountManagementError) return forbidden()
+      throw error
+    }
+    return NextResponse.json({ users: [] })
+  }
 
-  const users = await prisma.user.findMany({
-    orderBy: { createdAt: "desc" },
-    select: userRequisiteSelect,
-  })
+  async function POST(request: Request) {
+    const currentUser = await deps.requireCurrentUser(request)
+    if (!currentUser) return unauthorized()
+    try {
+      assertAdminAccountManager(currentUser)
+    } catch (error) {
+      if (error instanceof ForbiddenAccountManagementError) return forbidden()
+      throw error
+    }
 
-  return NextResponse.json({
-    users: users.map(serializeUser),
-  })
-}
-
-export async function POST(request: Request) {
-  const user = await requireCurrentUser(request)
-
-  if (!user) return unauthorized()
-  if (user.role !== "ADMIN") return forbidden()
-
-  try {
     const body = (await request.json()) as {
       name?: string
+      firstName?: string
+      lastName?: string
       email?: string
       phone?: string
       role?: string
       password?: string
-      isActive?: boolean
-      companyName?: string
-      company?: string
-      inn?: string
-      kpp?: string
-      legalAddress?: string
     }
 
-    const name = body.name?.trim() ?? ""
-    const email = body.email?.trim().toLowerCase() ?? ""
-    const phone = body.phone?.trim() ?? ""
-    const password = body.password?.trim() ?? ""
-    const role = body.role?.trim()
-    const inn = (body.inn ?? "").trim()
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : ""
+    const phone = typeof body.phone === "string" ? body.phone.trim() : ""
+    const password = typeof body.password === "string" ? body.password : ""
+    const role = typeof body.role === "string" ? body.role.trim() : ""
+    const derived = splitFullName(body.name ?? "")
+    const firstName = body.firstName?.trim() || derived.firstName
+    const lastName = body.lastName?.trim() || derived.lastName
 
-    if (!name || !email || !phone || !password || !isValidRole(role)) {
-      return NextResponse.json(
-        { error: "Требуются name, email, phone, role и password." },
-        { status: 400 }
-      )
+    if (!isValidEmail(email) || !phone || firstName.length < 1 || lastName.length < 1) {
+      return NextResponse.json({ error: "Требуются корректные email, имя, фамилия и телефон." }, { status: 400 })
+    }
+    if (!isCreatableRole(role)) {
+      return NextResponse.json({ error: "Недопустимая роль." }, { status: 400 })
+    }
+    if (password.length < 12) {
+      return NextResponse.json({ error: "Пароль должен содержать не менее 12 символов." }, { status: 400 })
+    }
+    if (await deps.findUserByEmail(email)) {
+      return NextResponse.json({ error: "Пользователь с таким email уже существует." }, { status: 409 })
     }
 
-    if (!isValidInn(inn)) {
-      return NextResponse.json(
-        { error: "ИНН должен содержать 10 или 12 цифр." },
-        { status: 400 }
-      )
-    }
-
-    const existingUser = await prisma.user.findUnique({
-      where: { email },
-      select: { id: true },
+    const passwordHash = await deps.hashPassword(password)
+    const created = await deps.createUser({
+      email,
+      firstName,
+      lastName,
+      phone,
+      role,
+      passwordHash,
+      isActive: true,
     })
 
-    if (existingUser) {
-      return NextResponse.json(
-        { error: "Пользователь с таким email уже существует." },
-        { status: 409 }
-      )
-    }
+    await deps.writeSecurityAudit({
+      type: "USER_CREATED",
+      success: true,
+      userId: created.id,
+      normalizedEmail: email,
+    })
 
-    const { firstName, lastName } = splitFullName(name)
-    const passwordHash = await hashPassword(password)
+    return NextResponse.json({ user: serializeUser({
+      ...created,
+      role: created.role as "ADMIN" | "EMPLOYEE" | "TENANT" | "LANDLORD" | "LEAD",
+      companyName: created.companyName ?? "",
+      inn: created.inn ?? "",
+      kpp: created.kpp ?? "",
+      legalAddress: created.legalAddress ?? "",
+      createdAt: created.createdAt ?? new Date(0),
+    }) }, { status: 201 })
+  }
 
-    const createdUser = await prisma.user.create({
+  return { GET, POST }
+}
+
+const production = createUsersCollectionHandlers({
+  requireCurrentUser,
+  findUserByEmail: (email) => prisma.user.findUnique({ where: { email }, select: { id: true } }),
+  async createUser(input) {
+    return prisma.user.create({
       data: {
-        firstName,
-        lastName,
-        email,
-        phone,
-        role,
-        password: passwordHash,
-        isActive: body.isActive ?? true,
-        companyName: (body.companyName ?? body.company ?? "").trim(),
-        inn,
-        kpp: (body.kpp ?? "").trim(),
-        legalAddress: (body.legalAddress ?? "").trim(),
+        email: input.email,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        phone: input.phone,
+        role: input.role as UserRole,
+        password: input.passwordHash,
+        isActive: input.isActive,
       },
       select: userRequisiteSelect,
     })
+  },
+  writeSecurityAudit,
+  hashPassword,
+})
 
-    return NextResponse.json(
-      { user: serializeUser(createdUser) },
-      { status: 201 }
-    )
+export const GET = async (request: Request) => {
+  const currentUser = await requireCurrentUser(request)
+  if (!currentUser) return unauthorized()
+  try {
+    assertAdminAccountManager(currentUser)
   } catch (error) {
-    console.error("[api/users][POST]", error)
-    return NextResponse.json(
-      { error: "Не удалось создать пользователя." },
-      { status: 500 }
-    )
+    if (error instanceof ForbiddenAccountManagementError) return forbidden()
+    throw error
   }
+  const users = await prisma.user.findMany({
+    orderBy: { createdAt: "desc" },
+    select: userRequisiteSelect,
+  })
+  return NextResponse.json({ users: users.map(serializeUser) })
 }
+
+export const POST = production.POST

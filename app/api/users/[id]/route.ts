@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server"
-import { UserRole } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
-import { hashPassword } from "@/lib/auth"
-import { serializeUser, splitFullName, isValidInn, userRequisiteSelect } from "@/lib/user-serializers"
+import { revokeAllUserSessions } from "@/lib/auth/session-service"
+import { writeSecurityAudit } from "@/lib/security/audit-log"
+import {
+  ForbiddenAccountManagementError,
+  assertAdminAccountManager,
+} from "@/lib/role-policy"
+import { serializeUser, userRequisiteSelect } from "@/lib/user-serializers"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -13,176 +17,105 @@ function forbidden() {
   return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })
 }
 
-function isValidRole(role?: string): role is UserRole {
-  return role === "ADMIN" || role === "TENANT" || role === "LANDLORD" || role === "EMPLOYEE" || role === "LEAD"
-}
+type Actor = { id: string; role: string; isActive: boolean; email: string; firstName: string; lastName: string }
 
-export async function PUT(
-  request: Request,
-  context: { params: Promise<{ id: string }> }
-) {
-  const currentUser = await requireCurrentUser(request)
-
-  if (!currentUser) return unauthorized()
-  if (currentUser.role !== "ADMIN") return forbidden()
-
-  try {
-    const { id } = await context.params
-    const body = (await request.json()) as {
-      name?: string
-      email?: string
-      phone?: string
-      role?: string
-      password?: string
-      isActive?: boolean
-      companyName?: string
-      company?: string
-      inn?: string
-      kpp?: string
-      legalAddress?: string
+export function createUserItemHandlers(deps: {
+  requireCurrentUser: (request: Request) => Promise<Actor | null>
+  findUserById: (id: string) => Promise<{
+    id: string
+    email: string
+    firstName: string
+    lastName: string
+    phone: string
+    role: string
+    companyName?: string
+    inn?: string
+    kpp?: string
+    legalAddress?: string
+    isActive: boolean
+    createdAt?: Date
+    sessionVersion?: number
+  } | null>
+  setUserActive: (id: string, isActive: boolean) => Promise<{
+    id: string
+    email: string
+    firstName: string
+    lastName: string
+    phone: string
+    role: string
+    companyName?: string
+    inn?: string
+    kpp?: string
+    legalAddress?: string
+    isActive: boolean
+    createdAt?: Date
+  } | null>
+  revokeAllUserSessions: typeof revokeAllUserSessions
+  writeSecurityAudit: typeof writeSecurityAudit
+}) {
+  async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
+    const currentUser = await deps.requireCurrentUser(request)
+    if (!currentUser) return unauthorized()
+    try {
+      assertAdminAccountManager(currentUser)
+    } catch (error) {
+      if (error instanceof ForbiddenAccountManagementError) return forbidden()
+      throw error
     }
 
-    const existingUser = await prisma.user.findUnique({
-      where: { id },
-      select: userRequisiteSelect,
-    })
+    const { id } = await context.params
+    const body = (await request.json()) as Record<string, unknown>
+    const keys = Object.keys(body)
+    if (keys.length !== 1 || keys[0] !== "isActive" || typeof body.isActive !== "boolean") {
+      return NextResponse.json({ error: "Допускается только { isActive: boolean }." }, { status: 400 })
+    }
 
-    if (!existingUser) {
+    const existing = await deps.findUserById(id)
+    if (!existing) {
       return NextResponse.json({ error: "Пользователь не найден." }, { status: 404 })
     }
 
-    const nextName = body.name?.trim() ?? `${existingUser.firstName} ${existingUser.lastName}`.trim()
-    const nextEmail = body.email?.trim().toLowerCase() ?? existingUser.email
-    const nextPhone = body.phone?.trim() ?? existingUser.phone
-    const nextRole = body.role?.trim()
-    const nextIsActive = body.isActive ?? existingUser.isActive
-
-    if (!nextName || !nextEmail || !nextPhone) {
-      return NextResponse.json(
-        { error: "Требуются name, email и phone." },
-        { status: 400 }
-      )
+    const updated = await deps.setUserActive(id, body.isActive)
+    if (!updated) {
+      return NextResponse.json({ error: "Пользователь не найден." }, { status: 404 })
     }
 
-    if (nextRole && !isValidRole(nextRole)) {
-      return NextResponse.json({ error: "Недопустимая роль." }, { status: 400 })
+    if (body.isActive === false) {
+      await deps.revokeAllUserSessions(id)
+      await deps.writeSecurityAudit({ type: "USER_DEACTIVATED", success: true, userId: id })
+      await deps.writeSecurityAudit({ type: "SESSION_REVOKED", success: true, userId: id })
     }
-
-    const resolvedRole = (nextRole as UserRole | undefined) ?? existingUser.role
-
-    const nextInn = body.inn !== undefined ? body.inn.trim() : existingUser.inn
-    if (!isValidInn(nextInn)) {
-      return NextResponse.json(
-        { error: "ИНН должен содержать 10 или 12 цифр." },
-        { status: 400 }
-      )
-    }
-    const nextCompanyName =
-      body.companyName !== undefined
-        ? body.companyName.trim()
-        : body.company !== undefined
-          ? body.company.trim()
-          : existingUser.companyName
-    const nextKpp = body.kpp !== undefined ? body.kpp.trim() : existingUser.kpp
-    const nextLegalAddress =
-      body.legalAddress !== undefined ? body.legalAddress.trim() : existingUser.legalAddress
-
-    const emailConflict = await prisma.user.findFirst({
-      where: {
-        email: nextEmail,
-        NOT: {
-          id,
-        },
-      },
-      select: {
-        id: true,
-      },
-    })
-
-    if (emailConflict) {
-      return NextResponse.json(
-        { error: "Пользователь с таким email уже существует." },
-        { status: 409 }
-      )
-    }
-
-    const { firstName, lastName } = splitFullName(nextName)
-    const passwordHash = body.password?.trim()
-
-    const updatedUser = await prisma.user.update({
-      where: { id },
-      data: {
-        firstName,
-        lastName,
-        email: nextEmail,
-        phone: nextPhone,
-        role: resolvedRole,
-        isActive: nextIsActive,
-        companyName: nextCompanyName,
-        inn: nextInn,
-        kpp: nextKpp,
-        legalAddress: nextLegalAddress,
-        ...(passwordHash ? { password: await hashPassword(passwordHash) } : {}),
-      },
-      select: userRequisiteSelect,
-    })
 
     return NextResponse.json({
-      user: serializeUser(updatedUser),
+      user: serializeUser({
+        ...updated,
+        role: updated.role as "ADMIN" | "EMPLOYEE" | "TENANT" | "LANDLORD" | "LEAD",
+        companyName: updated.companyName ?? "",
+        inn: updated.inn ?? "",
+        kpp: updated.kpp ?? "",
+        legalAddress: updated.legalAddress ?? "",
+        createdAt: updated.createdAt ?? new Date(0),
+      }),
     })
-  } catch (error) {
-    console.error("[api/users][PUT]", error)
-    return NextResponse.json(
-      { error: "Не удалось обновить пользователя." },
-      { status: 500 }
-    )
   }
+
+  return { PUT }
 }
 
-export async function DELETE(
-  request: Request,
-  context: { params: Promise<{ id: string }> }
-) {
-  const currentUser = await requireCurrentUser(request)
-
-  if (!currentUser) return unauthorized()
-  if (currentUser.role !== "ADMIN") return forbidden()
-
-  try {
-    const { id } = await context.params
-
-    if (id === currentUser.id) {
-      return NextResponse.json(
-        { error: "Вы не можете удалить свой аккаунт." },
-        { status: 400 }
-      )
-    }
-
-    const existingUser = await prisma.user.findUnique({
+const production = createUserItemHandlers({
+  requireCurrentUser,
+  findUserById: (id) => prisma.user.findUnique({ where: { id }, select: userRequisiteSelect }),
+  async setUserActive(id, isActive) {
+    return prisma.user.update({
       where: { id },
-      select: {
-        id: true,
-        isActive: true,
-      },
+      data: isActive
+        ? { isActive: true }
+        : { isActive: false, sessionVersion: { increment: 1 } },
+      select: userRequisiteSelect,
     })
+  },
+  revokeAllUserSessions,
+  writeSecurityAudit,
+})
 
-    if (!existingUser) {
-      return NextResponse.json({ error: "Пользователь не найден." }, { status: 404 })
-    }
-
-    await prisma.user.update({
-      where: { id },
-      data: {
-        isActive: false,
-      },
-    })
-
-    return NextResponse.json({ success: true })
-  } catch (error) {
-    console.error("[api/users][DELETE]", error)
-    return NextResponse.json(
-      { error: "Не удалось удалить пользователя." },
-      { status: 500 }
-    )
-  }
-}
+export const PUT = production.PUT

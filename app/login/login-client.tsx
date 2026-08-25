@@ -14,7 +14,7 @@ const benefits = [
   {
     icon: KeyRound,
     title: "Один кабинет для всего",
-    text: "Арендатор, арендодатель и управляющая компания работают в общей системе.",
+    text: "Доступ выдаёт администратор. В кабинете доступны только функции текущего этапа.",
   },
   {
     icon: MessageSquare,
@@ -136,7 +136,7 @@ export function LoginClient() {
               <Input
                 id="email"
                 type="email"
-                placeholder="ivan@company.ru"
+                placeholder="Электронная почта"
                 required
                 autoComplete="email"
                 value={email}
@@ -186,15 +186,6 @@ export function LoginClient() {
               {isLoading ? "Вход…" : "Войти"}
             </Button>
 
-            <p className="text-center text-sm text-muted-foreground">
-              Нет аккаунта?{" "}
-              <Link
-                href="/register"
-                className="font-medium text-primary underline-offset-4 hover:underline"
-              >
-                Оставить заявку
-              </Link>
-            </p>
           </form>
         </div>
 

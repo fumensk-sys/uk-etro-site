@@ -1,0 +1,242 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { NextRequest } from "next/server"
+import { createUsersCollectionHandlers } from "../app/api/users/route"
+import { createUserItemHandlers } from "../app/api/users/[id]/route"
+import { hashPassword } from "../lib/auth"
+
+type StoredUser = {
+  id: string
+  email: string
+  firstName: string
+  lastName: string
+  phone: string
+  role: string
+  password: string
+  isActive: boolean
+  sessionVersion: number
+  createdAt: Date
+}
+
+function memoryUsers() {
+  const users = new Map<string, StoredUser>()
+  const revoked: string[] = []
+  const audits: Array<Record<string, unknown>> = []
+  let seq = 1
+
+  const collection = createUsersCollectionHandlers({
+    requireCurrentUser: async (request) => {
+      const role = request.headers.get("x-test-role")
+      if (!role) return null
+      return { id: "actor-1", role, isActive: true, email: "actor@uketro.ru", firstName: "A", lastName: "B" }
+    },
+    findUserByEmail: async (email) => [...users.values()].find((user) => user.email === email) ?? null,
+    createUser: async (input) => {
+      const user: StoredUser = {
+        id: `user-${seq++}`,
+        email: input.email,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        phone: input.phone,
+        role: input.role,
+        password: input.passwordHash,
+        isActive: input.isActive,
+        sessionVersion: 1,
+        createdAt: new Date("2026-08-24T00:00:00.000Z"),
+      }
+      users.set(user.id, user)
+      return user
+    },
+    writeSecurityAudit: async (event) => {
+      audits.push(event as unknown as Record<string, unknown>)
+    },
+    hashPassword,
+  })
+
+  const item = createUserItemHandlers({
+    requireCurrentUser: async (request) => {
+      const role = request.headers.get("x-test-role")
+      if (!role) return null
+      return { id: "actor-1", role, isActive: true, email: "actor@uketro.ru", firstName: "A", lastName: "B" }
+    },
+    findUserById: async (id) => users.get(id) ?? null,
+    setUserActive: async (id, isActive) => {
+      const user = users.get(id)
+      if (!user) return null
+      user.isActive = isActive
+      if (!isActive) user.sessionVersion += 1
+      return user
+    },
+    revokeAllUserSessions: async (userId) => {
+      revoked.push(userId)
+    },
+    writeSecurityAudit: async (event) => {
+      audits.push(event as unknown as Record<string, unknown>)
+    },
+  })
+
+  return { users, revoked, audits, collection, item }
+}
+
+function request(path: string, init: { method?: string; role?: string; headers?: HeadersInit; body?: string } = {}) {
+  const headers = new Headers(init.headers)
+  if (init.role) headers.set("x-test-role", init.role)
+  return new NextRequest(`https://uketro.ru${path}`, {
+    method: init.method,
+    headers,
+    body: init.body,
+  })
+}
+
+test("EMPLOYEE receives 403 from account-management routes", async () => {
+  const { collection, item } = memoryUsers()
+  const list = await collection.GET(request("/api/users", { role: "EMPLOYEE" }))
+  const create = await collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "EMPLOYEE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Иван",
+        lastName: "Петров",
+        email: "ivan@company.ru",
+        phone: "+70000000000",
+        role: "TENANT",
+        password: "temporary-pass",
+      }),
+    }),
+  )
+  const update = await item.PUT(
+    request("/api/users/user-1", {
+      method: "PUT",
+      role: "EMPLOYEE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ isActive: false }),
+    }),
+    { params: Promise.resolve({ id: "user-1" }) },
+  )
+  assert.equal(list.status, 403)
+  assert.equal(create.status, 403)
+  assert.equal(update.status, 403)
+})
+
+test("ADMIN can create only TENANT EMPLOYEE or ADMIN and hashes the password", async () => {
+  const { collection, users, audits } = memoryUsers()
+  const created = await collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Анна",
+        lastName: "Смирнова",
+        email: "anna@company.ru",
+        phone: "+70000000001",
+        role: "TENANT",
+        password: "temporary-pass",
+      }),
+    }),
+  )
+  assert.equal(created.status, 201)
+  const body = await created.json()
+  assert.equal("password" in body.user, false)
+  const stored = [...users.values()][0]
+  assert.ok(stored.password.startsWith("$2"))
+  assert.notEqual(stored.password, "temporary-pass")
+  assert.equal(audits.some((event) => event.type === "USER_CREATED"), true)
+  assert.doesNotMatch(JSON.stringify(audits), /temporary-pass/)
+  assert.doesNotMatch(JSON.stringify(audits), /\$2/)
+
+  const landlord = await collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Лев",
+        lastName: "Арендодатель",
+        email: "landlord@company.ru",
+        phone: "+70000000002",
+        role: "LANDLORD",
+        password: "temporary-pass",
+      }),
+    }),
+  )
+  assert.equal(landlord.status, 400)
+})
+
+test("deactivation revokes sessions and writes the required audit events", async () => {
+  const api = memoryUsers()
+  const created = await api.collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Олег",
+        lastName: "Киселев",
+        email: "oleg@company.ru",
+        phone: "+70000000003",
+        role: "EMPLOYEE",
+        password: "temporary-pass",
+      }),
+    }),
+  )
+  const createdBody = await created.json()
+  const id = createdBody.user.id as string
+  api.audits.length = 0
+  const updated = await api.item.PUT(
+    request(`/api/users/${id}`, {
+      method: "PUT",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ isActive: false }),
+    }),
+    { params: Promise.resolve({ id }) },
+  )
+  assert.equal(updated.status, 200)
+  assert.deepEqual(api.revoked, [id])
+  assert.equal(api.users.get(id)?.isActive, false)
+  assert.equal(api.users.get(id)?.sessionVersion, 2)
+  const types = api.audits.map((event) => event.type)
+  assert.ok(types.includes("USER_DEACTIVATED"))
+  assert.ok(types.includes("SESSION_REVOKED"))
+})
+
+test("PUT accepts only isActive and rejects password role email name and unknown fields", async () => {
+  const api = memoryUsers()
+  const created = await api.collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Ника",
+        lastName: "Орлова",
+        email: "nika@company.ru",
+        phone: "+70000000004",
+        role: "ADMIN",
+        password: "temporary-pass",
+      }),
+    }),
+  )
+  const id = ((await created.json()) as { user: { id: string } }).user.id
+  for (const body of [
+    { password: "new-password-12" },
+    { role: "TENANT" },
+    { email: "other@company.ru" },
+    { name: "Другое Имя" },
+    { isActive: false, extra: true },
+  ]) {
+    const response = await api.item.PUT(
+      request(`/api/users/${id}`, {
+        method: "PUT",
+        role: "ADMIN",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+    assert.equal(response.status, 400, JSON.stringify(body))
+  }
+})
