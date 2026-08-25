@@ -44,7 +44,10 @@ interface NavItem {
 const iconsByHref: Record<string, React.ElementType> = {
   "/admin": LayoutDashboard,
   "/admin/users": Users,
+  "/admin/requests": Kanban,
+  "/admin/templates": ClipboardList,
   "/dashboard": LayoutDashboard,
+  "/dashboard/requests": MessageSquare,
 }
 
 function navItemsForRole(role: UserRole): NavItem[] {
@@ -143,7 +146,7 @@ function SidebarContent({
             </div>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild className="text-destructive focus:text-destructive">
-              <form action="/api/auth/logout" method="post">
+              <form action="/logout" method="get">
                 <button type="submit" className="flex w-full items-center">
                   <LogOut className="mr-2 h-4 w-4" />
                   Выйти

@@ -88,7 +88,7 @@ function placeholder(
 
 function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (pathname === "/api/auth/login" && method === "POST") return allow()
-  if (pathname === "/api/auth/logout" && method === "POST") return allow()
+  if (pathname === "/api/auth/logout" && (method === "POST" || method === "GET")) return allow()
   if (pathname === "/api/auth/password-reset/request" && method === "POST") return allow()
   if (pathname === "/api/auth/password-reset/confirm" && method === "POST") return allow()
   if (pathname === "/api/feedback" && method === "POST") return allow()
@@ -103,6 +103,21 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   }
   if (/^\/api\/users\/[^/]+$/.test(pathname) && (method === "GET" || method === "PUT")) {
     return allow(["ADMIN"])
+  }
+  if (pathname === "/api/requests" && (method === "GET" || method === "POST")) {
+    return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+  }
+  if (/^\/api\/requests\/[^/]+$/.test(pathname) && (method === "GET" || method === "PUT" || method === "PATCH")) {
+    return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+  }
+  if (/^\/api\/requests\/[^/]+\/(comments|attachments|status|rating)$/.test(pathname)) {
+    return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+  }
+  if (pathname === "/api/request-templates" && (method === "GET" || method === "POST")) {
+    return allow(["ADMIN", "EMPLOYEE"])
+  }
+  if (/^\/api\/request-templates\/[^/]+$/.test(pathname)) {
+    return allow(["ADMIN", "EMPLOYEE"])
   }
   return { kind: "notFound" }
 }

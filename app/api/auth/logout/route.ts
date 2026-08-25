@@ -1,16 +1,15 @@
 import { NextResponse } from "next/server"
-import { getSessionCookieOptions } from "@/lib/auth"
-import { readSessionFromRequest, revokeSession } from "@/lib/auth/session-service"
-import { writeSecurityAudit } from "@/lib/security/audit-log"
 import { SameOriginError, requireSameOrigin } from "@/lib/security/request-security"
+import {
+  logoutJson,
+  logoutRedirect,
+  revokeCurrentSession,
+  wantsBrowserLogout,
+} from "@/lib/auth/logout-response"
 
-async function recordLogoutAudit(userId: string) {
-  try {
-    await writeSecurityAudit({ type: "LOGOUT", success: true, userId })
-    await writeSecurityAudit({ type: "SESSION_REVOKED", success: true, userId })
-  } catch {
-    console.error("[security-audit] persist failed")
-  }
+export async function GET(request: Request) {
+  await revokeCurrentSession(request)
+  return logoutRedirect(request)
 }
 
 export async function POST(request: Request) {
@@ -23,17 +22,9 @@ export async function POST(request: Request) {
     throw error
   }
 
-  const principal = await readSessionFromRequest(request)
-  if (principal) {
-    await revokeSession(principal.sessionId)
-    await recordLogoutAudit(principal.userId)
+  await revokeCurrentSession(request)
+  if (wantsBrowserLogout(request)) {
+    return logoutRedirect(request)
   }
-
-  const response = NextResponse.json({ ok: true })
-  response.cookies.set({
-    ...getSessionCookieOptions(),
-    value: "",
-    maxAge: 0,
-  })
-  return response
+  return logoutJson()
 }
