@@ -216,12 +216,12 @@ test("FeaturePlaceholder is a static next-stage notice without controls", () => 
   assert.doesNotMatch(html, /href=/)
 })
 
-test("env example lists every stage-2 flag as false", () => {
+test("env example lists stage3 flags true and the rest false", () => {
   const envExample = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), "..", ".env.example"),
     "utf8",
   )
-  const enabledInStage2 = new Set(["UKETRO_FEATURE_HELPDESK"])
+  const enabledInStage2 = new Set(["UKETRO_FEATURE_HELPDESK", "UKETRO_FEATURE_ADMIN_PROPERTIES", "UKETRO_FEATURE_DOCUMENTS", "UKETRO_FEATURE_REPORTS", "UKETRO_FEATURE_RATINGS", "UKETRO_FEATURE_EXCEL_EXPORT"])
   for (const flag of FEATURE_FLAGS) {
     if (enabledInStage2.has(flag)) {
       assert.match(envExample, new RegExp(`^${flag}=true$`, "m"), flag)

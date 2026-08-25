@@ -1,6 +1,7 @@
 # Интеграции
 
-SBIS, webhooks и 1С в Stage 1 отключены. Маршруты возвращают безусловный
-`404 FEATURE_DISABLED` до отдельного следующего этапа.
+SBIS, webhooks, 1С, landlord, drag-and-drop — отключены,
+`404 FEATURE_DISABLED`.
 
-SMTP необязателен. Отсутствие почты не валит readiness и не имитирует доставку.
+SMTP необязателен. Нет SMTP_HOST+SMTP_FROM — честный skip в журнал,
+readiness не падает, доставка не имитируется.

@@ -1,25 +1,23 @@
-# Развёртывание — УК ЭТРО
+# Развёртывание — УК ЭТРО Stage 3
 
-Этот файл — шаблон. Он не публикует production и не выбирает занятый порт.
+Запрещено: prisma db push, migrate dev, demo seed, печать секретов,
+Windows-сборка как Linux runtime, force-push.
 
-## Запрещено
+## Слоты
+- blue:3001 и green:3002 на 127.0.0.1
+- текущий production (на момент G1–G3): release 20260826-stage2, blue:3001
+- кандидат stage3 собирается в свободном слоте (green, если blue живой)
+- откат: прежний слот остаётся тёплым
 
-- изменять схему Prisma без committed migrate deploy
-- локальные dev-миграции
-- демонстрационные наполнители данных
-- секреты подписи cookie-сессий в примере окружения
-- загрузка Windows-сборки как Linux runtime
-
-## Разрешённый контур после Task 10
-
-1. Собрать standalone на Linux/Node 22 из checksummed source bundle.
-2. Положить runtime в неактивный слот `/var/www/uketro-app/slots/{blue,green}`.
-3. Проверить `scripts/verify-runtime.mjs` и `/api/health/live`.
-4. Переключить Nginx include на выбранный loopback-порт.
-5. Статический сайт остаётся rollback.
+## Порядок
+1. Linux/Node 22, `etro-build`, checksummed source.
+2. `prisma migrate deploy` на acceptance и production (additive:
+   20260826000200 TenantDocument, 20260826000300 Premise.tenantId).
+3. Slot env: HELPDESK, ADMIN_PROPERTIES, DOCUMENTS, REPORTS, RATINGS,
+   EXCEL_EXPORT = true. Landlord/1C/SBIS/webhooks/drag/meters/settings = false.
+4. Acceptance smoke, затем production DB env, smoke, `nginx -t`, symlink, reload.
+5. current → новый слот. Прежний — откат.
 
 ## Переменные
-
-См. `.env.example`. Production требует PostgreSQL, абсолютные
-`UPLOAD_DIR` / `FEEDBACK_DIR` / `CACHE_DIR` / `CATALOG_ASSET_DIR`,
-`HOSTNAME=127.0.0.1` и `RELEASE_ID`.
+См. `.env.example`. HOSTNAME=127.0.0.1, абсолютные UPLOAD_DIR / FEEDBACK_DIR /
+CACHE_DIR / CATALOG_ASSET_DIR, RELEASE_ID.

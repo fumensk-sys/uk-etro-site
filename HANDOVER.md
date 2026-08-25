@@ -1,112 +1,36 @@
-# UK ETRO Stage 1 Production Handover
+# UK ETRO Stage 3 Handover
 
-**Trigger:** read this file before resuming personal-cabinet, authentication,
-database, deployment, Nginx, or production work for `uketro.ru`.
+**Trigger:** read this file before cabinet, DB, Nginx or production work.
 
 ## Authoritative state
+- Worktree: `D:\Терре\САЙТ УК ЭТРО\work\github-main\.worktrees\uketro-stage1-prod-20260824`
+- Branch: `release/uketro-stage2-full`
+- Code commits: G1 `1f3a942`, G2 `305902a`, G3 `b3ebaad`, B2 `c3639ad`, B4 `29a6a74`, B5 `49b35d4`
+- Production at G1–G3 start: `20260826-stage2` on blue:3001; green:3002 warm rollback
+- Do not infer completion from chat memory
 
-- Base: `release/uk-etro-acceptance` at
-  `18d7e1a4552b1dbc83a040fa0ee2897dc46ea7a1`.
-- Working branch: `release/uketro-stage1-prod-20260824`.
-- Worktree:
-  `D:\Терре\САЙТ УК ЭТРО\work\github-main\.worktrees\uketro-stage1-prod-20260824`.
-- Approved design:
-  `docs/superpowers/specs/2026-08-24-uketro-stage1-production-design.md`.
-- Execution plan:
-  `docs/superpowers/plans/2026-08-24-uketro-stage1-production.md`.
+## Safety
+- No local PostgreSQL/Docker/foreign ports
+- Production: committed migrations + `prisma migrate deploy` only
+- `TEST_USERS_LOCAL.txt` never in Git/build/transfer
+- Never print secrets, cookies, tokens, connection strings
 
-The design is binding. The plan is its implementation argument. If they
-conflict, follow the design and record a ruling in committed handover evidence;
-the local SDD ledger is supporting controller state, not the sole authority.
+## In this delivery
+- G1 helpdesk premises reference
+- G2 user edit + premise binding (`Premise.tenantId`)
+- G3 admin properties + private photos
+- B2 tenant PDF documents
+- B4 reports / Excel / ratings UI
+- B5 mail events with honest SMTP skip
+- Flags for slot env: HELPDESK, ADMIN_PROPERTIES, DOCUMENTS, REPORTS, RATINGS, EXCEL_EXPORT
+- Closed: landlord, 1C, SBIS, webhooks, drag-and-drop, meters, tenant/admin settings
 
-## Safety invariants
+## Migrations to deploy
+- `20260826000200_stage2_documents`
+- `20260826000300_premise_tenant_binding`
 
-- Leave every local PostgreSQL, Docker workload, process and occupied port
-  untouched.
-- Do not run local migrations or connect to an unverified local database.
-- Inventory the remote server before creating a remote role/database or
-  selecting a loopback port.
-- Keep the current static site live until the candidate passes every gate.
-- Production uses committed migrations plus `prisma migrate deploy`; never
-  `prisma db push` or demo seed.
-- Keep `D:\Терре\САЙТ УК ЭТРО\TEST_USERS_LOCAL.txt` outside Git, build and
-  deployment artifacts.
-- Never print secrets, passwords, cookie values, reset tokens or the earlier
-  server password into logs, commits, reports or chat.
+## Rollback
+Keep previous slot warm. Nginx symlink back. Do not delete catalog 7/7/85.
 
-## Completed before application implementation
-
-- Contract/TЗ visually audited on all 13 pages; source SHA-256:
-  `F6F497E9AD2C925B3FEAD0FFE0D9B807E3EE0EB276917601366358DE7E901082`.
-- Stage-1 scope explicitly approved by the owner.
-- Dynamic candidates audited; `18d7e1a` selected, `afd12e5` rejected as
-  production base.
-- Live public check: `/`, `/login/`, `/dashboard/` are currently static;
-  `/api/auth/login` is absent.
-- Isolated worktree created from exact base.
-- `npm ci` and `npm run prisma:generate` completed in the worktree only.
-- Baseline: `npm test` 30/30 pass; `npm run typecheck` pass;
-  `npm run lint` pass. Baseline test output includes one expected SMTP
-  not-configured informational line.
-- Real-catalog provenance fixed at Jhon SQLite SHA-256
-  `2F021F557A4CC07B5B36C1EB25B76BD6FBD946831600624A57D9DEAEB639639F`;
-  the production candidate is exactly 7 buildings/7 premises/85 photos, not
-  the current 10 demo + 7 real static cards. The importer/manifest is Task 7.
-- TЗ §7 transfer requirements were rechecked: ADMIN-GUIDE.pdf, a ZIP containing
-  source plus verified Git history, restored test-data dump, `.env.example` and
-  Deploy Guide are mandatory.
-- P0 design/plan artifacts committed as
-  `ad49453cfeaf8fdc7bff21c02e7f2ac498ac483a`; final bounded review reported no
-  remaining Critical finding, and its two Important findings (execute bits and
-  `.env.example` packaging exception) were corrected before this handover.
-- No application implementation, local DB, port, Docker or remote mutation
-  had occurred when this handover was created.
-
-## External approvals and contractual limitation
-
-- Catalog 17→7 and manifest SHA-256
-  `645A2FC9C6A221D2852DF4935839BDB3C205F09205515A265CDD4AFD7BF7E81B` are
-  approved. P2 is closed. See `docs/CATALOG-OWNER-APPROVAL-20260824.md`.
-- Variant A authorizes the intermediate technical publication. The final Act
-  remains `BLOCKED_EXTERNAL` until a written Stage-1 / limited-EMPLOYEE-without-
-  Helpdesk protocol exists. That protocol does not block Task 9 packaging.
-- Publication, SSH, Nginx switching and remote migrate deploy remain stopped
-  until a separate Task 10 command.
-
-## Stop point
-
-Current safe step: release-2 hotfix prepared in worktree. Login redirect and
-deploy templates are committed. Deploy of release-2 is NOT_RUN. Production
-is live on stage1/blue; do not touch blue until the green slot is verified.
-Static `https://uketro.ru` rollback tree remains at /var/www/uketro.
-Production mutations for this commit: none.
-
-
-## Recovery protocol
-
-1. Run `git status --short --branch` and `git log -5 --oneline` in the
-   worktree.
-2. Read design, plan and this handover.
-3. Read committed `HANDOVER.md` and, once created,
-   `docs/SDD-PROGRESS-SNAPSHOT.md`. If this working tree still has it, also read
-   `.superpowers/sdd/2026-08-24-uketro-stage1-production/progress.md` as local
-   execution detail only; it is intentionally excluded from Git/artifacts.
-4. Trust committed state and the portable progress snapshot over conversational
-   memory. Never infer completion solely from the ignored ledger.
-5. If resources are insufficient, commit only a coherent safe state, keep
-   dynamic routes disabled, update this file with evidence and stop.
-
-## Production publication gate
-
-Publication is authorized by the owner, but switch Nginx only after:
-
-1. remote read-only inventory;
-2. backups;
-3. isolated production and non-production acceptance PostgreSQL roles/databases;
-4. owner-approved seven-record catalog manifest and verified asset bundle;
-5. exact-source/history artifact checksums and strict quality gate;
-6. `prisma migrate deploy` plus catalog import/reconciliation;
-7. inactive-slot `live`/`ready`, role/security and remote visual smoke;
-8. `nginx -t`;
-9. external smoke;
-10. documented rollback and re-promotion check.
+## Next
+Quality gate then one stage3 deploy cycle on explicit GO (this command includes it).
