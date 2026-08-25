@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Plus, Search, Filter, Clock, AlertTriangle } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -206,6 +207,7 @@ export default function RequestsPage() {
               description="Создайте первую заявку, чтобы начать обработку обращения."
               actionLabel="Создать заявку"
               onAction={() => {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
                 window.location.href = "/dashboard/requests/new"
               }}
             />

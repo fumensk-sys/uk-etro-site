@@ -174,6 +174,7 @@ export default function AdminRequestsPage() {
   }, [])
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
     void loadRequests()
     void loadReferenceData()
   }, [loadRequests, loadReferenceData])
