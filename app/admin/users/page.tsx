@@ -41,6 +41,8 @@ export default function AdminUsersPage() {
     premiseId: "",
     isActive: true,
   })
+  const [contractForm, setContractForm] = useState({ number: "", dateStart: "", dateEnd: "" })
+  const [contracts, setContracts] = useState<Array<{ id: string; tenantId: string; number: string; dateStart: string; dateEnd: string | null; status: string; premiseId: string }>>([])
 
   async function loadUsers() {
     const response = await fetch("/api/users", { credentials: "include", cache: "no-store" })
@@ -101,7 +103,10 @@ export default function AdminUsersPage() {
       premiseId: user.premiseId ?? "",
       isActive: user.isActive,
     })
-    if (user.role === "TENANT") void loadPremises()
+    if (user.role === "TENANT") {
+      void loadPremises()
+      void loadContracts()
+    }
   }
 
   async function saveEdit(user: UserRecord) {
@@ -128,6 +133,44 @@ export default function AdminUsersPage() {
     }
     setEditingId(null)
     await loadUsers()
+  }
+
+  async function loadContracts() {
+    const response = await fetch("/api/admin/contracts", { credentials: "include", cache: "no-store" })
+    const data = (await response.json().catch(() => ({}))) as { contracts?: typeof contracts }
+    if (response.ok) setContracts(data.contracts ?? [])
+  }
+
+  async function createContract(userId: string, premiseId: string) {
+    setErrorMessage("")
+    const response = await fetch("/api/admin/contracts", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tenantId: userId,
+        premiseId,
+        number: contractForm.number,
+        dateStart: contractForm.dateStart,
+        dateEnd: contractForm.dateEnd || null,
+      }),
+    })
+    if (!response.ok) {
+      setErrorMessage("Не удалось сохранить договор.")
+      return
+    }
+    setContractForm({ number: "", dateStart: "", dateEnd: "" })
+    await loadContracts()
+  }
+
+  async function archiveContract(id: string) {
+    await fetch(`/api/admin/contracts/${id}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "ARCHIVED" }),
+    })
+    await loadContracts()
   }
 
   async function setActive(id: string, isActive: boolean) {
@@ -242,6 +285,21 @@ export default function AdminUsersPage() {
                         <option key={premise.id} value={premise.id}>{premise.title}</option>
                       ))}
                     </select>
+                    <Label>Договор</Label>
+                    <Input placeholder="Номер" value={contractForm.number} onChange={(e) => setContractForm({ ...contractForm, number: e.target.value })} />
+                    <Input type="date" value={contractForm.dateStart} onChange={(e) => setContractForm({ ...contractForm, dateStart: e.target.value })} />
+                    <Input type="date" value={contractForm.dateEnd} onChange={(e) => setContractForm({ ...contractForm, dateEnd: e.target.value })} />
+                    <Button type="button" variant="outline" onClick={() => void createContract(user.id, editForm.premiseId)}>Сохранить договор</Button>
+                    <ul className="text-sm text-muted-foreground">
+                      {contracts.filter((row) => row.tenantId === user.id).map((row) => (
+                        <li key={row.id} className="flex justify-between gap-2">
+                          <span>{row.number} · {row.status}</span>
+                          {row.status !== "ARCHIVED" ? (
+                            <Button type="button" variant="outline" onClick={() => void archiveContract(row.id)}>В архив</Button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 ) : null}
                 <div className="flex gap-2">

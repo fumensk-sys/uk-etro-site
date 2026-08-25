@@ -25,6 +25,7 @@ enum ContractStatus {
   ACTIVE
   EXPIRED
   TERMINATED
+  ARCHIVED
 }
 
 enum DocumentType {
@@ -169,9 +170,10 @@ model Contract {
   premiseId      String
   tenantId       String
   startDate      DateTime
-  endDate        DateTime
+  endDate        DateTime?
   monthlyRent    Float
   status         ContractStatus
+  createdAt      DateTime       @default(now())
   premise        Premise        @relation(fields: [premiseId], references: [id], onDelete: Restrict)
   tenant         User           @relation("TenantContracts", fields: [tenantId], references: [id], onDelete: Restrict)
   documents      Document[]
@@ -331,6 +333,7 @@ model TenantDocument {
   fileName   String
   storageKey String       @unique
   createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @default(now()) @updatedAt
   tenant     User         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])

@@ -1,4 +1,6 @@
 export type TenantDashboardModel = {
+  contractNumber?: string | null
+  contractDates?: string | null
   cards: Array<{
     id: "contracts" | "documents" | "requests"
     label: string
@@ -14,8 +16,12 @@ export function buildTenantDashboardModel(input: {
   openRequests: number
   documentsEnabled: boolean
   helpdeskEnabled: boolean
+  contractNumber?: string | null
+  contractDates?: string | null
 }): TenantDashboardModel {
   return {
+    contractNumber: input.contractNumber ?? null,
+    contractDates: input.contractDates ?? null,
     cards: [
       {
         id: "contracts",
@@ -56,6 +62,9 @@ export function TenantDashboardView({
           {firstName ? `Добро пожаловать, ${firstName}!` : "Добро пожаловать!"}
         </h1>
         <p className="mt-1 text-muted-foreground">Кабинет арендатора первого этапа.</p>
+        {model.contractNumber ? (
+          <p className="mt-2 text-sm">Договор {model.contractNumber}{model.contractDates ? ` · ${model.contractDates}` : ""}</p>
+        ) : null}
       </div>
       <div className="grid gap-4 sm:grid-cols-3">
         {model.cards.map((card) => (

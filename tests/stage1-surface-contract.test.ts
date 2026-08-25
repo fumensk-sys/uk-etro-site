@@ -221,7 +221,7 @@ test("env example lists stage3 flags true and the rest false", () => {
     join(dirname(fileURLToPath(import.meta.url)), "..", ".env.example"),
     "utf8",
   )
-  const enabledInStage2 = new Set(["UKETRO_FEATURE_HELPDESK", "UKETRO_FEATURE_ADMIN_PROPERTIES", "UKETRO_FEATURE_DOCUMENTS", "UKETRO_FEATURE_REPORTS", "UKETRO_FEATURE_RATINGS", "UKETRO_FEATURE_EXCEL_EXPORT"])
+  const enabledInStage2 = new Set(["UKETRO_FEATURE_HELPDESK", "UKETRO_FEATURE_ADMIN_PROPERTIES", "UKETRO_FEATURE_ADMIN_DOCUMENTS", "UKETRO_FEATURE_DOCUMENTS", "UKETRO_FEATURE_REPORTS", "UKETRO_FEATURE_RATINGS", "UKETRO_FEATURE_EXCEL_EXPORT"])
   for (const flag of FEATURE_FLAGS) {
     if (enabledInStage2.has(flag)) {
       assert.match(envExample, new RegExp(`^${flag}=true$`, "m"), flag)
@@ -254,4 +254,12 @@ test("tenant document APIs are allow for cabinet roles", () => {
 
 test("admin reports API is allow for ADMIN", () => {
   assert.equal(decision("/api/admin/reports", "GET").kind, "allow")
+})
+
+test("contract and document-replace APIs are allow", () => {
+  assert.equal(decision("/api/admin/contracts", "GET").kind, "allow")
+  assert.equal(decision("/api/admin/contracts", "POST").kind, "allow")
+  assert.equal(decision("/api/admin/contracts/c1", "PATCH").kind, "allow")
+  assert.equal(decision("/api/tenant-contracts", "GET").kind, "allow")
+  assert.equal(decision("/api/admin/documents/d1/replace", "POST").kind, "allow")
 })

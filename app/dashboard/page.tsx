@@ -8,12 +8,14 @@ export default async function TenantDashboard() {
   const documentsEnabled = getCapability("documents").enabled
   const helpdeskEnabled = getCapability("helpdesk").enabled
 
-  const activeContracts =
+  const contractRow =
     documentsEnabled && currentUser
-      ? await prisma.contract.count({
-          where: { tenantId: currentUser.id, status: "ACTIVE" },
+      ? await prisma.contract.findFirst({
+          where: { tenantId: currentUser.id, status: { not: "ARCHIVED" } },
+          orderBy: { startDate: "desc" },
         })
-      : 0
+      : null
+  const activeContracts = contractRow ? 1 : 0
   const documentsCount =
     documentsEnabled && currentUser
       ? await prisma.document.count({
@@ -38,6 +40,10 @@ export default async function TenantDashboard() {
         openRequests,
         documentsEnabled,
         helpdeskEnabled,
+        contractNumber: contractRow?.contractNumber ?? null,
+        contractDates: contractRow
+          ? `${contractRow.startDate.toLocaleDateString("ru-RU")}${contractRow.endDate ? `–${contractRow.endDate.toLocaleDateString("ru-RU")}` : ""}`
+          : null,
       })}
       firstName={currentUser?.firstName}
     />

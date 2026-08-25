@@ -68,7 +68,7 @@ export function serializeContract(contract: ContractWithRelations) {
     premiseId: contract.premiseId,
     tenantId: contract.tenantId,
     startDate: contract.startDate.toISOString(),
-    endDate: contract.endDate.toISOString(),
+    endDate: contract.endDate ? contract.endDate.toISOString() : null,
     monthlyRent: contract.monthlyRent,
     status: toUiContractStatus(contract.status),
     contractStatus: contract.status,
