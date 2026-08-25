@@ -75,12 +75,12 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## Stop point
 
-Current safe step: Task 3 accepted; P1 security core is complete. Request
-security, durable rate limits and login/logout audit are committed as
-`1cc54392d9a2391863157ebf83f9c9302fb6cbfb`. Application tasks completed: 3.
-Next authorized implementation step: Task 4. Production mutations: none.
+Current safe step: Task 4 accepted. Approved roles and administrator-created
+accounts are committed as `438ce56e66e1b3ad714e06174ffd21f27b41d70e`.
+Application tasks completed: 4. Gate: P2 Stage-1 behavior in progress.
+Next authorized implementation step: Task 5. Production mutations: none.
 Local PostgreSQL/Docker/ports touched: none. Static `https://uketro.ru` remains
-the live rollback.
+the live rollback. Dynamic release was not published.
 
 ## Recovery protocol
 
