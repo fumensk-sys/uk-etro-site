@@ -16,6 +16,8 @@ if (existsSync(join(process.cwd(), ".next", "static"))) {
   cpSync(join(process.cwd(), ".next", "static"), join(dest, ".next", "static"), { recursive: true })
 }
 mkdirSync(join(dest, "scripts"), { recursive: true })
+mkdirSync(join(dest, "lib"), { recursive: true })
 for (const script of ["start-standalone.mjs", "verify-runtime.mjs", "verify-standalone.mjs"]) {
   cpSync(join(process.cwd(), "scripts", script), join(dest, "scripts", script))
 }
+cpSync(join(process.cwd(), "lib", "runtime-config.mjs"), join(dest, "lib", "runtime-config.mjs"))
