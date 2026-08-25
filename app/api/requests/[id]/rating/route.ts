@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { hashRatingToken, verifyRatingInput } from "@/lib/request-rating"
 import { requireCapability } from "@/lib/route-guards"
+import { getAdminEmails, sendMailSafe } from "@/lib/mailer"
 
 export const dynamic = "force-dynamic"
 
@@ -57,5 +58,19 @@ export async function POST(
     )
   }
 
+  void getAdminEmails().then((emails) =>
+    Promise.all(
+      emails.map((to) =>
+        sendMailSafe({
+          to,
+          subject: "Новая оценка заявки",
+          text: `Получена оценка ${ratingInput.rating} по заявке ${id}.`,
+          html: `<p>Получена оценка ${ratingInput.rating} по заявке ${id}.</p>`,
+        }),
+      ),
+    ),
+  )
+
   return NextResponse.json({ message: "Спасибо за вашу оценку!" })
 }
+
