@@ -75,17 +75,16 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## Stop point
 
-Current safe step: Task 9 handover documents. Portable ledger:
-`docs/SDD-PROGRESS-SNAPSHOT.md`. Evidence before packaging:
-`docs/PRODUCTION-RELEASE-EVIDENCE.md`. Test-data dump procedure:
-`docs/DB-DUMP-TEST-DATA.md` (`NOT_RUN`). Application tasks completed: 8;
-Task 9 documents are in this commit. Gate: P2 closed; P3 opens only after
-the exact-commit source/history/transfer/assets artifacts exist outside Git.
-Next authorized command: a separate owner command for Task 10. Remote
-changes not yet made: server inventory, SSH, Nginx switch, migrate deploy,
-publication. Production mutations: none. Local PostgreSQL/Docker/ports:
-none. Static `https://uketro.ru` remains the live rollback. The contractual
-Act remains `BLOCKED_EXTERNAL`.
+Current safe step: Task 9 accepted, P3 closed. Portable ledger:
+`docs/SDD-PROGRESS-SNAPSHOT.md`. Evidence:
+`docs/PRODUCTION-RELEASE-EVIDENCE.md`. sourceCommit
+`611a69ce9d09d255b7ed0083ccef36d70a87ef6d` is immutable. Artifacts live in
+`D:\Терре\САЙТ УК ЭТРО\arhive_240826` and are not in Git. Next authorized
+command: a separate owner command for Task 10. Remote changes not yet made:
+server inventory, SSH, Nginx switch, migrate deploy, publication. Production
+mutations: none. Local PostgreSQL/Docker/ports: none. Static
+`https://uketro.ru` remains the live rollback. The contractual Act remains
+`BLOCKED_EXTERNAL`.
 
 ## Recovery protocol
 
