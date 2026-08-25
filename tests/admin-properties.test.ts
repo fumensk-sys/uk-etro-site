@@ -1,0 +1,201 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import test from "node:test"
+import { occupancyStatus, propertyPhotoKey } from "../lib/admin-properties"
+import { createAdminPropertyHandlers } from "../lib/admin-properties-route"
+
+type Row = {
+  id: string
+  buildingId: string
+  number: string
+  title: string
+  address: string
+  floor: number
+  area: number
+  isArchived: boolean
+  tenantId: string | null
+}
+
+function memoryApi() {
+  const premises = new Map<string, Row>([
+    ["p1", { id: "p1", buildingId: "b1", number: "1", title: "Офис", address: "ул. 1", floor: 2, area: 40, isArchived: false, tenantId: null }],
+  ])
+  const photos = new Map<string, { id: string; premiseId: string; storageKey: string }>()
+  const files = new Map<string, Buffer>()
+  let seq = 2
+  return createAdminPropertyHandlers({
+    env: { UKETRO_FEATURE_ADMIN_PROPERTIES: "true" },
+    requireUser: async (request) => {
+      const role = request.headers.get("x-test-role")
+      if (!role) return null
+      return { id: "actor", role }
+    },
+    listProperties: async () => [...premises.values()],
+    createProperty: async (input) => {
+      const row: Row = {
+        id: `p${seq++}`,
+        buildingId: `b${seq}`,
+        number: input.number,
+        title: input.title,
+        address: input.address,
+        floor: input.floor,
+        area: input.area,
+        isArchived: false,
+        tenantId: null,
+      }
+      premises.set(row.id, row)
+      return row
+    },
+    updateProperty: async (id, patch) => {
+      const row = premises.get(id)
+      if (!row) return null
+      Object.assign(row, patch)
+      return row
+    },
+    findProperty: async (id) => premises.get(id) ?? null,
+    savePhoto: async (premiseId, fileName, bytes) => {
+      const storageKey = propertyPhotoKey(premiseId, fileName)
+      files.set(storageKey, bytes)
+      const photo = { id: `ph${photos.size + 1}`, premiseId, storageKey }
+      photos.set(photo.id, photo)
+      return photo
+    },
+    listPhotos: async (premiseId) => [...photos.values()].filter((photo) => photo.premiseId === premiseId),
+    findPhoto: async (premiseId, photoId) => {
+      const photo = photos.get(photoId)
+      if (!photo || photo.premiseId !== premiseId) return null
+      return photo
+    },
+    deletePhoto: async (photoId) => {
+      const photo = photos.get(photoId)
+      if (!photo) return null
+      photos.delete(photoId)
+      files.delete(photo.storageKey)
+      return photo
+    },
+    readPhoto: async (storageKey) => files.get(storageKey) ?? null,
+  })
+}
+
+function request(path: string, init: { method?: string; role?: string; body?: BodyInit; headers?: HeadersInit } = {}) {
+  const headers = new Headers(init.headers)
+  if (init.role) headers.set("x-test-role", init.role)
+  return new Request(`https://uketro.ru${path}`, { method: init.method ?? "GET", headers, body: init.body })
+}
+
+test("occupancy is occupied only when a tenant is bound", () => {
+  assert.equal(occupancyStatus(null), "FREE")
+  assert.equal(occupancyStatus("t1"), "OCCUPIED")
+})
+
+test("admin properties stay closed when the flag is off", async () => {
+  const api = createAdminPropertyHandlers({
+    env: { UKETRO_FEATURE_ADMIN_PROPERTIES: "false" },
+    requireUser: async () => ({ id: "a", role: "ADMIN" }),
+    listProperties: async () => [],
+    createProperty: async () => {
+      throw new Error("should not create")
+    },
+    updateProperty: async () => null,
+    findProperty: async () => null,
+    savePhoto: async () => {
+      throw new Error("should not save")
+    },
+    listPhotos: async () => [],
+    findPhoto: async () => null,
+    deletePhoto: async () => null,
+    readPhoto: async () => null,
+  })
+  const response = await api.GET(request("/api/admin/properties", { role: "ADMIN" }))
+  assert.equal(response.status, 404)
+  assert.equal((await response.json()).error, "FEATURE_DISABLED")
+})
+
+test("EMPLOYEE cannot mutate properties and anonymous is 401", async () => {
+  const api = memoryApi()
+  const create = await api.POST(
+    request("/api/admin/properties", {
+      method: "POST",
+      role: "EMPLOYEE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Склад", address: "ул. 2", number: "2", floor: 1, area: 20 }),
+    }),
+  )
+  const archive = await api.PATCH(
+    request("/api/admin/properties/p1", {
+      method: "PATCH",
+      role: "EMPLOYEE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ isArchived: true }),
+    }),
+    { params: Promise.resolve({ id: "p1" }) },
+  )
+  const anon = await api.GET(request("/api/admin/properties"))
+  assert.equal(create.status, 403)
+  assert.equal(archive.status, 403)
+  assert.equal(anon.status, 401)
+})
+
+test("ADMIN can create edit and archive without deleting the row", async () => {
+  const api = memoryApi()
+  const created = await api.POST(
+    request("/api/admin/properties", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Склад", address: "ул. 2", number: "2", floor: 1, area: 20 }),
+    }),
+  )
+  assert.equal(created.status, 201)
+  const body = await created.json()
+  assert.equal(body.property.status, "FREE")
+  const id = body.property.id as string
+  const archived = await api.PATCH(
+    request(`/api/admin/properties/${id}`, {
+      method: "PATCH",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ isArchived: true, title: "Склад-архив" }),
+    }),
+    { params: Promise.resolve({ id }) },
+  )
+  assert.equal(archived.status, 200)
+  const archivedBody = await archived.json()
+  assert.equal(archivedBody.property.isArchived, true)
+  assert.equal(archivedBody.property.title, "Склад-архив")
+  const listed = await api.GET(request("/api/admin/properties", { role: "ADMIN" }))
+  const list = await listed.json()
+  assert.equal(list.properties.some((item: { id: string }) => item.id === id), true)
+})
+
+test("photo roundtrip stays under properties/<id> and IDOR misses return 404", async () => {
+  const api = memoryApi()
+  const form = new FormData()
+  form.set("file", new File([Buffer.from("jpeg-bytes")], "front.jpg", { type: "image/jpeg" }))
+  const uploaded = await api.POST_PHOTO(
+    request("/api/admin/properties/p1/photos", { method: "POST", role: "ADMIN", body: form }),
+    { params: Promise.resolve({ id: "p1" }) },
+  )
+  assert.equal(uploaded.status, 201)
+  const photo = (await uploaded.json()).photo as { id: string; storageKey: string }
+  assert.match(photo.storageKey, /^properties\/p1\//)
+  const downloaded = await api.GET_PHOTO(
+    request(`/api/admin/properties/p1/photos/${photo.id}`, { role: "ADMIN" }),
+    { params: Promise.resolve({ id: "p1", photoId: photo.id }) },
+  )
+  assert.equal(downloaded.status, 200)
+  assert.equal(downloaded.headers.get("Cache-Control"), "private, no-store")
+  const idor = await api.GET_PHOTO(
+    request(`/api/admin/properties/other/photos/${photo.id}`, { role: "ADMIN" }),
+    { params: Promise.resolve({ id: "other", photoId: photo.id }) },
+  )
+  assert.equal(idor.status, 404)
+})
+
+test("admin properties UI is a live editor not a placeholder", () => {
+  const source = readFileSync(join(process.cwd(), "app/admin/properties/page.tsx"), "utf8")
+  assert.match(source, /\/api\/admin\/properties/)
+  assert.doesNotMatch(source, /FeaturePlaceholder/)
+  assert.match(source, /isArchived|Архив/)
+})

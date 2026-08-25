@@ -1,0 +1,160 @@
+import { NextResponse } from "next/server"
+import { requireCapability } from "@/lib/route-guards"
+import { serializeAdminProperty, type AdminProperty } from "@/lib/admin-properties"
+
+type Actor = { id: string; role: string } | null
+type PropertyRow = Parameters<typeof serializeAdminProperty>[0]
+type PhotoRow = { id: string; premiseId: string; storageKey: string }
+
+const noStore = { "Cache-Control": "no-store" }
+
+export function createAdminPropertyHandlers(deps: {
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>
+  requireUser: (request: Request) => Promise<Actor>
+  listProperties: () => Promise<PropertyRow[]>
+  createProperty: (input: { title: string; address: string; number: string; floor: number; area: number }) => Promise<PropertyRow>
+  updateProperty: (id: string, patch: Partial<{ title: string; number: string; floor: number; area: number; isArchived: boolean; address: string }>) => Promise<PropertyRow | null>
+  findProperty: (id: string) => Promise<PropertyRow | null>
+  savePhoto: (premiseId: string, fileName: string, bytes: Buffer) => Promise<PhotoRow>
+  listPhotos: (premiseId: string) => Promise<PhotoRow[]>
+  findPhoto: (premiseId: string, photoId: string) => Promise<PhotoRow | null>
+  deletePhoto: (photoId: string) => Promise<PhotoRow | null>
+  readPhoto: (storageKey: string) => Promise<Buffer | null>
+}) {
+  function disabled() {
+    return requireCapability("adminProperties", deps.env)
+  }
+
+  async function actor(request: Request) {
+    const closed = disabled()
+    if (closed) return { error: closed }
+    const user = await deps.requireUser(request)
+    if (!user) {
+      return { error: NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore }) }
+    }
+    return { user }
+  }
+
+  function forbidIfNotAdmin(user: { role: string }) {
+    if (user.role !== "ADMIN") {
+      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
+    }
+    return null
+  }
+
+  async function GET(request: Request) {
+    const gate = await actor(request)
+    if ("error" in gate && gate.error) return gate.error
+    const forbidden = forbidIfNotAdmin(gate.user!)
+    if (forbidden) return forbidden
+    const rows = await deps.listProperties()
+    const properties: AdminProperty[] = rows.map(serializeAdminProperty)
+    return NextResponse.json({ properties }, { headers: noStore })
+  }
+
+  async function POST(request: Request) {
+    const gate = await actor(request)
+    if ("error" in gate && gate.error) return gate.error
+    const forbidden = forbidIfNotAdmin(gate.user!)
+    if (forbidden) return forbidden
+    const body = (await request.json()) as Record<string, unknown>
+    const title = String(body.title ?? "").trim()
+    const address = String(body.address ?? "").trim()
+    const number = String(body.number ?? "").trim()
+    const floor = Number(body.floor)
+    const area = Number(body.area)
+    if (!title || !address || !number || !Number.isFinite(floor) || !Number.isFinite(area) || area <= 0) {
+      return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
+    }
+    const row = await deps.createProperty({ title, address, number, floor, area })
+    return NextResponse.json({ property: serializeAdminProperty(row) }, { status: 201, headers: noStore })
+  }
+
+  async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+    const gate = await actor(request)
+    if ("error" in gate && gate.error) return gate.error
+    const forbidden = forbidIfNotAdmin(gate.user!)
+    if (forbidden) return forbidden
+    const { id } = await context.params
+    const existing = await deps.findProperty(id)
+    if (!existing) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    const body = (await request.json()) as Record<string, unknown>
+    const patch: Parameters<typeof deps.updateProperty>[1] = {}
+    if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim()
+    if (typeof body.number === "string" && body.number.trim()) patch.number = body.number.trim()
+    if (typeof body.address === "string" && body.address.trim()) patch.address = body.address.trim()
+    if (body.floor !== undefined) {
+      const floor = Number(body.floor)
+      if (!Number.isFinite(floor)) return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
+      patch.floor = floor
+    }
+    if (body.area !== undefined) {
+      const area = Number(body.area)
+      if (!Number.isFinite(area) || area <= 0) return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
+      patch.area = area
+    }
+    if (typeof body.isArchived === "boolean") patch.isArchived = body.isArchived
+    const updated = await deps.updateProperty(id, patch)
+    if (!updated) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    return NextResponse.json({ property: serializeAdminProperty(updated) }, { headers: noStore })
+  }
+
+  async function POST_PHOTO(request: Request, context: { params: Promise<{ id: string }> }) {
+    const gate = await actor(request)
+    if ("error" in gate && gate.error) return gate.error
+    const forbidden = forbidIfNotAdmin(gate.user!)
+    if (forbidden) return forbidden
+    const { id } = await context.params
+    const existing = await deps.findProperty(id)
+    if (!existing) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    const form = await request.formData()
+    const file = form.get("file")
+    if (!(file instanceof File) || (file.type !== "image/jpeg" && file.type !== "image/png")) {
+      return NextResponse.json({ error: "IMAGE_REQUIRED" }, { status: 400, headers: noStore })
+    }
+    const photo = await deps.savePhoto(id, file.name, Buffer.from(await file.arrayBuffer()))
+    return NextResponse.json({ photo }, { status: 201, headers: noStore })
+  }
+
+  async function GET_PHOTOS(request: Request, context: { params: Promise<{ id: string }> }) {
+    const gate = await actor(request)
+    if ("error" in gate && gate.error) return gate.error
+    const forbidden = forbidIfNotAdmin(gate.user!)
+    if (forbidden) return forbidden
+    const { id } = await context.params
+    const photos = await deps.listPhotos(id)
+    return NextResponse.json({ photos }, { headers: noStore })
+  }
+
+  async function GET_PHOTO(request: Request, context: { params: Promise<{ id: string; photoId: string }> }) {
+    const gate = await actor(request)
+    if ("error" in gate && gate.error) return gate.error
+    const forbidden = forbidIfNotAdmin(gate.user!)
+    if (forbidden) return forbidden
+    const { id, photoId } = await context.params
+    const photo = await deps.findPhoto(id, photoId)
+    if (!photo) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    const bytes = await deps.readPhoto(photo.storageKey)
+    if (!bytes) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    return new NextResponse(bytes, {
+      headers: {
+        "Content-Type": photo.storageKey.endsWith(".png") ? "image/png" : "image/jpeg",
+        "Cache-Control": "private, no-store",
+      },
+    })
+  }
+
+  async function DELETE_PHOTO(request: Request, context: { params: Promise<{ id: string; photoId: string }> }) {
+    const gate = await actor(request)
+    if ("error" in gate && gate.error) return gate.error
+    const forbidden = forbidIfNotAdmin(gate.user!)
+    if (forbidden) return forbidden
+    const { id, photoId } = await context.params
+    const photo = await deps.findPhoto(id, photoId)
+    if (!photo) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    await deps.deletePhoto(photoId)
+    return NextResponse.json({ ok: true }, { headers: noStore })
+  }
+
+  return { GET, POST, PATCH, POST_PHOTO, GET_PHOTOS, GET_PHOTO, DELETE_PHOTO }
+}

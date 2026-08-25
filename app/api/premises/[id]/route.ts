@@ -126,87 +126,19 @@ export async function DELETE(
 
   try {
     const { id } = await context.params
-
-    const premise = await prisma.premise.findUnique({
-      where: {
-        id,
-      },
-      select: {
-        id: true,
-      },
-    })
-
+    const premise = await prisma.premise.findUnique({ where: { id }, select: { id: true } })
     if (!premise) {
       return NextResponse.json({ error: "Помещение не найдено." }, { status: 404 })
     }
-
-    await prisma.$transaction(async (tx) => {
-      const requests = await tx.request.findMany({
-        where: {
-          premiseId: id,
-        },
-        select: {
-          id: true,
-        },
-      })
-
-      const requestIds = requests.map((requestItem) => requestItem.id)
-
-      const contracts = await tx.contract.findMany({
-        where: {
-          premiseId: id,
-        },
-        select: {
-          id: true,
-        },
-      })
-
-      const contractIds = contracts.map((contract) => contract.id)
-
-      if (requestIds.length > 0) {
-        await tx.requestComment.deleteMany({
-          where: {
-            requestId: {
-              in: requestIds,
-            },
-          },
-        })
-      }
-
-      if (contractIds.length > 0) {
-        await tx.document.deleteMany({
-          where: {
-            contractId: {
-              in: contractIds,
-            },
-          },
-        })
-      }
-
-      await tx.request.deleteMany({
-        where: {
-          premiseId: id,
-        },
-      })
-
-      await tx.contract.deleteMany({
-        where: {
-          premiseId: id,
-        },
-      })
-
-      await tx.premise.delete({
-        where: {
-          id,
-        },
-      })
+    const archived = await prisma.premise.update({
+      where: { id },
+      data: { isArchived: true },
     })
-
-    return NextResponse.json({ success: true })
+    return NextResponse.json({ success: true, archived: true, id: archived.id })
   } catch (error) {
     console.error("[api/premises][DELETE]", error)
     return NextResponse.json(
-      { error: "Не удалось удалить помещение." },
+      { error: "Не удалось архивировать помещение." },
       { status: 500 }
     )
   }

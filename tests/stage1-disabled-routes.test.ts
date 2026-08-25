@@ -52,7 +52,6 @@ const disabledPages = [
   "app/dashboard/notifications/page.tsx",
   "app/dashboard/settings/page.tsx",
   "app/admin/contracts/page.tsx",
-  "app/admin/properties/page.tsx",
   "app/admin/properties/[id]/page.tsx",
   "app/admin/reports/page.tsx",
   "app/admin/settings/page.tsx",

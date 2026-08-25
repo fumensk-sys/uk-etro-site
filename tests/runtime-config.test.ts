@@ -40,6 +40,8 @@ test("production refuses invalid bind address, port, proxy mode, release and fea
   assert.throws(() => validateRuntimeConfig({ ...valid, UKETRO_FEATURE_LANDLORD: "true" }), RuntimeConfigError)
   const withHelpdesk = validateRuntimeConfig({ ...valid, UKETRO_FEATURE_HELPDESK: "true" })
   assert.equal(withHelpdesk.port, 3001)
+  const withProperties = validateRuntimeConfig({ ...valid, UKETRO_FEATURE_ADMIN_PROPERTIES: "true" })
+  assert.equal(withProperties.port, 3001)
 })
 
 test("SMTP absence does not fail runtime validation", () => {

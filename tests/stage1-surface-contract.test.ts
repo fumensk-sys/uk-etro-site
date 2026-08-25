@@ -238,3 +238,10 @@ test("helpdesk APIs are allow for cabinet roles", () => {
   assert.equal(decision("/api/requests/r1", "GET").kind, "allow")
   assert.equal(decision("/api/request-templates", "GET").kind, "allow")
 })
+
+test("admin properties APIs are allow for ADMIN", () => {
+  assert.equal(decision("/api/admin/properties", "GET").kind, "allow")
+  assert.equal(decision("/api/admin/properties", "POST").kind, "allow")
+  assert.equal(decision("/api/admin/properties/p1", "PATCH").kind, "allow")
+  assert.equal(decision("/api/admin/properties/p1/photos", "POST").kind, "allow")
+})

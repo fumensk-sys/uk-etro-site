@@ -7,7 +7,6 @@ const forbidden = [
   "/dashboard/meters",
   "/dashboard/notifications",
   "/dashboard/settings",
-  "/admin/properties",
   "/admin/contracts",
   "/admin/reports",
   "/admin/settings",
@@ -21,7 +20,7 @@ function hrefs(role: "ADMIN" | "EMPLOYEE" | "TENANT") {
 }
 
 test("each role sees only the approved Stage-1 links", () => {
-  assert.deepEqual(hrefs("ADMIN"), ["/admin", "/admin/users", "/admin/requests", "/admin/templates"])
+  assert.deepEqual(hrefs("ADMIN"), ["/admin", "/admin/users", "/admin/properties", "/admin/requests", "/admin/templates"])
   assert.deepEqual(hrefs("EMPLOYEE"), ["/admin", "/admin/requests"])
   assert.deepEqual(hrefs("TENANT"), ["/dashboard", "/dashboard/requests"])
 })

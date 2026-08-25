@@ -44,6 +44,7 @@ interface NavItem {
 const iconsByHref: Record<string, React.ElementType> = {
   "/admin": LayoutDashboard,
   "/admin/users": Users,
+  "/admin/properties": Building,
   "/admin/requests": Kanban,
   "/admin/templates": ClipboardList,
   "/dashboard": LayoutDashboard,
