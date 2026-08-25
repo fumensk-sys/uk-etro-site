@@ -1,0 +1,141 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import test from "node:test"
+import {
+  assertCanReadTenantDocument,
+  isTenantDocumentType,
+  tenantDocumentKey,
+} from "../lib/tenant-documents"
+import { createTenantDocumentHandlers } from "../lib/tenant-documents-route"
+
+test("only CONTRACT ACT INVOICE are accepted tenant document types", () => {
+  assert.equal(isTenantDocumentType("CONTRACT"), true)
+  assert.equal(isTenantDocumentType("ACT"), true)
+  assert.equal(isTenantDocumentType("INVOICE"), true)
+  assert.equal(isTenantDocumentType("ADD_AGREEMENT"), false)
+})
+
+test("tenant cannot read another tenant document", () => {
+  assert.throws(
+    () => assertCanReadTenantDocument({ id: "t1", role: "TENANT" }, { tenantId: "t2" }),
+    /FORBIDDEN/,
+  )
+})
+
+test("admin and owning tenant can read a tenant document", () => {
+  assert.equal(assertCanReadTenantDocument({ id: "t1", role: "TENANT" }, { tenantId: "t1" }), true)
+  assert.equal(assertCanReadTenantDocument({ id: "a1", role: "ADMIN" }, { tenantId: "t1" }), true)
+})
+
+function memoryDocs() {
+  const rows = new Map<string, {
+    id: string; tenantId: string; type: string; title: string; fileName: string; storageKey: string; createdAt: Date
+  }>()
+  const files = new Map<string, Buffer>()
+  let seq = 1
+  return createTenantDocumentHandlers({
+    env: { UKETRO_FEATURE_DOCUMENTS: "true" },
+    requireUser: async (request) => {
+      const role = request.headers.get("x-test-role")
+      const id = request.headers.get("x-test-user") ?? "actor"
+      if (!role) return null
+      return { id, role }
+    },
+    listDocuments: async (user) => user.role === "ADMIN" ? [...rows.values()] : [...rows.values()].filter((row) => row.tenantId === user.id),
+    createDocument: async (input) => {
+      const storageKey = tenantDocumentKey(input.tenantId, `${seq}.pdf`)
+      files.set(storageKey, input.bytes)
+      const row = {
+        id: `d${seq++}`,
+        tenantId: input.tenantId,
+        type: input.type,
+        title: input.title,
+        fileName: input.fileName,
+        storageKey,
+        createdAt: new Date("2026-08-27T00:00:00.000Z"),
+      }
+      rows.set(row.id, row)
+      return row
+    },
+    findDocument: async (id) => rows.get(id) ?? null,
+    deleteDocument: async (id) => {
+      const row = rows.get(id)
+      if (!row) return null
+      rows.delete(id)
+      files.delete(row.storageKey)
+      return row
+    },
+    readDocument: async (key) => files.get(key) ?? null,
+    tenantExists: async (id) => id === "t1",
+  })
+}
+
+function request(path: string, init: { method?: string; role?: string; user?: string; body?: BodyInit; headers?: HeadersInit } = {}) {
+  const headers = new Headers(init.headers)
+  if (init.role) headers.set("x-test-role", init.role)
+  if (init.user) headers.set("x-test-user", init.user)
+  return new Request(`https://uketro.ru${path}`, { method: init.method ?? "GET", headers, body: init.body })
+}
+
+test("documents stay closed when the capability is off", async () => {
+  const api = createTenantDocumentHandlers({
+    env: { UKETRO_FEATURE_DOCUMENTS: "false" },
+    requireUser: async () => ({ id: "a", role: "ADMIN" }),
+    listDocuments: async () => [],
+    createDocument: async () => { throw new Error("no") },
+    findDocument: async () => null,
+    deleteDocument: async () => null,
+    readDocument: async () => null,
+    tenantExists: async () => true,
+  })
+  const response = await api.GET(request("/api/tenant-documents", { role: "ADMIN" }))
+  assert.equal(response.status, 404)
+})
+
+test("tenant cannot download another tenant file and storage stays under documents/<id>", async () => {
+  const api = memoryDocs()
+  const form = new FormData()
+  form.set("tenantId", "t1")
+  form.set("title", "Договор")
+  form.set("type", "CONTRACT")
+  form.set("file", new File([Buffer.from("%PDF-1.4")], "dogovor.pdf", { type: "application/pdf" }))
+  const created = await api.POST(request("/api/tenant-documents", { method: "POST", role: "ADMIN", body: form }))
+  assert.equal(created.status, 201)
+  const doc = (await created.json()).document as { id: string; downloadUrl: string }
+  assert.match(doc.downloadUrl, /\/api\/tenant-documents\//)
+  assert.equal(tenantDocumentKey("t1", "1.pdf"), "documents/t1/1.pdf")
+  const listed = await api.GET(request("/api/tenant-documents", { role: "TENANT", user: "t1" }))
+  const body = await listed.json()
+  assert.equal(body.documents[0].id, doc.id)
+  const idor = await api.DOWNLOAD(
+    request(`/api/tenant-documents/${doc.id}/download`, { role: "TENANT", user: "t2" }),
+    { params: Promise.resolve({ id: doc.id }) },
+  )
+  assert.equal(idor.status, 403)
+  const own = await api.DOWNLOAD(
+    request(`/api/tenant-documents/${doc.id}/download`, { role: "TENANT", user: "t1" }),
+    { params: Promise.resolve({ id: doc.id }) },
+  )
+  assert.equal(own.status, 200)
+  assert.equal(own.headers.get("Cache-Control"), "private, no-store")
+})
+
+test("EMPLOYEE cannot upload documents", async () => {
+  const api = memoryDocs()
+  const form = new FormData()
+  form.set("tenantId", "t1")
+  form.set("title", "Акт")
+  form.set("type", "ACT")
+  form.set("file", new File([Buffer.from("%PDF")], "act.pdf", { type: "application/pdf" }))
+  const response = await api.POST(request("/api/tenant-documents", { method: "POST", role: "EMPLOYEE", body: form }))
+  assert.equal(response.status, 403)
+})
+
+test("document UI pages call the tenant-documents API", () => {
+  const admin = readFileSync(join(process.cwd(), "app/admin/contracts/page.tsx"), "utf8")
+  const tenant = readFileSync(join(process.cwd(), "app/dashboard/contracts/page.tsx"), "utf8")
+  assert.match(admin, /\/api\/tenant-documents/)
+  assert.match(tenant, /\/api\/tenant-documents/)
+  assert.doesNotMatch(admin, /FeaturePlaceholder/)
+})

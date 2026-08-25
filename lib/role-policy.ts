@@ -53,6 +53,7 @@ export function getStage1NavItems(role: ProductionRole): Array<{ name: string; h
       { name: "Кабинет", href: "/admin" },
       { name: "Пользователи", href: "/admin/users" },
       { name: "Объекты", href: "/admin/properties" },
+      { name: "Документы", href: "/admin/contracts" },
       { name: "Заявки", href: "/admin/requests" },
       { name: "Шаблоны", href: "/admin/templates" },
     ]
@@ -60,7 +61,7 @@ export function getStage1NavItems(role: ProductionRole): Array<{ name: string; h
   if (role === "EMPLOYEE") {
     return [{ name: "Кабинет", href: "/admin" }, { name: "Заявки", href: "/admin/requests" }]
   }
-  return [{ name: "Кабинет", href: "/dashboard" }, { name: "Заявки", href: "/dashboard/requests" }]
+  return [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
 }
 
 export function normalizeUiRole(role: string): ProductionRole | null {

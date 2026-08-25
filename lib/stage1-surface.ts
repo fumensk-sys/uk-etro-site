@@ -107,6 +107,15 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (pathname === "/api/helpdesk/premises" && method === "GET") {
     return allow(["TENANT", "ADMIN", "EMPLOYEE"])
   }
+  if (pathname === "/api/tenant-documents" && (method === "GET" || method === "POST")) {
+    return allow(["ADMIN", "TENANT"])
+  }
+  if (/^\/api\/tenant-documents\/[^/]+$/.test(pathname) && method === "DELETE") {
+    return allow(["ADMIN"])
+  }
+  if (/^\/api\/tenant-documents\/[^/]+\/download$/.test(pathname) && method === "GET") {
+    return allow(["ADMIN", "TENANT"])
+  }
   if (pathname === "/api/admin/properties" && (method === "GET" || method === "POST")) {
     return allow(["ADMIN"])
   }

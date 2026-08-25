@@ -3,11 +3,9 @@ import test from "node:test"
 import { getStage1NavItems } from "../lib/role-policy"
 
 const forbidden = [
-  "/dashboard/contracts",
   "/dashboard/meters",
   "/dashboard/notifications",
   "/dashboard/settings",
-  "/admin/contracts",
   "/admin/reports",
   "/admin/settings",
   "/admin/leads",
@@ -20,9 +18,9 @@ function hrefs(role: "ADMIN" | "EMPLOYEE" | "TENANT") {
 }
 
 test("each role sees only the approved Stage-1 links", () => {
-  assert.deepEqual(hrefs("ADMIN"), ["/admin", "/admin/users", "/admin/properties", "/admin/requests", "/admin/templates"])
+  assert.deepEqual(hrefs("ADMIN"), ["/admin", "/admin/users", "/admin/properties", "/admin/contracts", "/admin/requests", "/admin/templates"])
   assert.deepEqual(hrefs("EMPLOYEE"), ["/admin", "/admin/requests"])
-  assert.deepEqual(hrefs("TENANT"), ["/dashboard", "/dashboard/requests"])
+  assert.deepEqual(hrefs("TENANT"), ["/dashboard", "/dashboard/contracts", "/dashboard/requests"])
 })
 
 test("stage-1 navigation excludes closed next-stage modules", () => {

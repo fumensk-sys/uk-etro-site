@@ -99,6 +99,7 @@ model User {
   passwordResets    PasswordResetToken[]
   securityEvents    SecurityAuditEvent[]
   tenantPremises    Premise[]           @relation("PremiseTenant")
+  tenantDocuments   TenantDocument[]
 }
 
 model Building {
@@ -320,4 +321,17 @@ model CatalogRevision {
   catalogVersion String
   manifestSha256 String   @unique
   appliedAt      DateTime @default(now())
+}
+
+model TenantDocument {
+  id         String       @id @default(cuid())
+  tenantId   String
+  type       DocumentType
+  title      String
+  fileName   String
+  storageKey String       @unique
+  createdAt  DateTime     @default(now())
+  tenant     User         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
 }

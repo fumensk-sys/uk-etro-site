@@ -11,6 +11,7 @@ interface MailMessage {
   to: string
   subject: string
   text: string
+  html?: string
 }
 
 export type MailDeliveryResult =
@@ -61,6 +62,7 @@ export async function sendMailSafe(message: MailMessage): Promise<MailDeliveryRe
       to: message.to,
       subject: message.subject,
       text: message.text,
+      html: message.html ?? `<p>${message.text.replace(/\n/g, "<br/>")}</p>`,
     })
     console.info("[mailer] sent", { to: message.to, subject: message.subject })
     return { delivered: true }

@@ -47,11 +47,9 @@ const disabledApis: ApiEntry[] = [
 ]
 
 const disabledPages = [
-  "app/dashboard/contracts/page.tsx",
   "app/dashboard/meters/page.tsx",
   "app/dashboard/notifications/page.tsx",
   "app/dashboard/settings/page.tsx",
-  "app/admin/contracts/page.tsx",
   "app/admin/properties/[id]/page.tsx",
   "app/admin/reports/page.tsx",
   "app/admin/settings/page.tsx",

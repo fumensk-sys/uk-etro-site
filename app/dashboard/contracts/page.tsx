@@ -1,14 +1,56 @@
-import { FeaturePlaceholder } from "@/components/stage1/feature-placeholder"
+"use client"
 
-export const metadata = {
-  robots: { index: false, follow: false },
-}
+import { useEffect, useMemo, useState } from "react"
+import { Button } from "@/components/ui/button"
 
-export default function DisabledStage1Page() {
+type Doc = { id: string; title: string; type: string; fileName: string; createdAt: string; downloadUrl: string }
+
+export default function TenantDocumentsPage() {
+  const [documents, setDocuments] = useState<Doc[]>([])
+  const [type, setType] = useState("ALL")
+  const [errorMessage, setErrorMessage] = useState("")
+
+  useEffect(() => {
+    void (async () => {
+      const response = await fetch("/api/tenant-documents", { credentials: "include", cache: "no-store" })
+      const data = await response.json().catch(() => ({})) as { documents?: Doc[]; error?: string }
+      if (!response.ok) {
+        setErrorMessage(data.error || "Не удалось загрузить документы.")
+        return
+      }
+      setDocuments(data.documents ?? [])
+    })()
+  }, [])
+
+  const visible = useMemo(
+    () => (type === "ALL" ? documents : documents.filter((doc) => doc.type === type)),
+    [documents, type],
+  )
+
   return (
-    <FeaturePlaceholder
-      title="Документы"
-      description="Раздел следующего этапа. Документы в этой поставке недоступны."
-    />
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-3xl text-foreground">Документы</h1>
+        <p className="mt-1 text-muted-foreground">Договоры, акты и счета. Новые сверху.</p>
+      </div>
+      <select className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={type} onChange={(e) => setType(e.target.value)}>
+        <option value="ALL">Все типы</option>
+        <option value="CONTRACT">Договор</option>
+        <option value="ACT">Акт</option>
+        <option value="INVOICE">Счёт</option>
+      </select>
+      {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+      <ul className="space-y-3">
+        {visible.map((doc) => (
+          <li key={doc.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
+            <div>
+              <p className="font-medium">{doc.title}</p>
+              <p className="text-sm text-muted-foreground">{doc.type} · {new Date(doc.createdAt).toLocaleString("ru-RU")}</p>
+            </div>
+            <Button asChild variant="outline"><a href={doc.downloadUrl}>Скачать</a></Button>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

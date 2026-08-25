@@ -1,14 +1,110 @@
-import { FeaturePlaceholder } from "@/components/stage1/feature-placeholder"
+"use client"
 
-export const metadata = {
-  robots: { index: false, follow: false },
-}
+import { useEffect, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
-export default function DisabledStage1Page() {
+type Doc = { id: string; title: string; type: string; fileName: string; createdAt: string; tenantId: string; downloadUrl: string }
+type UserRow = { id: string; firstName: string; lastName: string; role: string }
+
+export default function AdminDocumentsPage() {
+  const [documents, setDocuments] = useState<Doc[]>([])
+  const [tenants, setTenants] = useState<UserRow[]>([])
+  const [title, setTitle] = useState("")
+  const [type, setType] = useState("CONTRACT")
+  const [tenantId, setTenantId] = useState("")
+  const [errorMessage, setErrorMessage] = useState("")
+
+  async function load() {
+    const [docsRes, usersRes] = await Promise.all([
+      fetch("/api/tenant-documents", { credentials: "include", cache: "no-store" }),
+      fetch("/api/users", { credentials: "include", cache: "no-store" }),
+    ])
+    const docs = await docsRes.json().catch(() => ({})) as { documents?: Doc[]; error?: string }
+    const users = await usersRes.json().catch(() => ({})) as { users?: UserRow[] }
+    if (!docsRes.ok) {
+      setErrorMessage(docs.error || "Не удалось загрузить документы.")
+      return
+    }
+    setDocuments(docs.documents ?? [])
+    setTenants((users.users ?? []).filter((user) => user.role === "TENANT"))
+  }
+
+  useEffect(() => { void load() }, [])
+
+  async function handleUpload(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const file = (event.currentTarget.elements.namedItem("file") as HTMLInputElement).files?.[0]
+    if (!file) return
+    const body = new FormData()
+    body.set("title", title)
+    body.set("type", type)
+    body.set("tenantId", tenantId)
+    body.set("file", file)
+    const response = await fetch("/api/tenant-documents", { method: "POST", credentials: "include", body })
+    if (!response.ok) {
+      setErrorMessage("Не удалось загрузить PDF.")
+      return
+    }
+    setTitle("")
+    await load()
+  }
+
+  async function remove(id: string) {
+    await fetch(`/api/tenant-documents/${id}`, { method: "DELETE", credentials: "include" })
+    await load()
+  }
+
   return (
-    <FeaturePlaceholder
-      title="Договоры"
-      description="Раздел следующего этапа. Договоры недоступны."
-    />
+    <div className="space-y-8">
+      <div>
+        <h1 className="font-display text-3xl text-foreground">Документы</h1>
+        <p className="mt-1 text-muted-foreground">PDF для арендатора: договор, акт, счёт. Сортировка по дате.</p>
+      </div>
+      <form onSubmit={handleUpload} className="grid max-w-xl gap-4 rounded-2xl border border-border p-6">
+        <div className="grid gap-2">
+          <Label htmlFor="title">Название</Label>
+          <Input id="title" value={title} onChange={(e) => setTitle(e.target.value)} required />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="type">Тип</Label>
+          <select id="type" className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="CONTRACT">Договор</option>
+            <option value="ACT">Акт</option>
+            <option value="INVOICE">Счёт</option>
+          </select>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="tenantId">Арендатор</Label>
+          <select id="tenantId" className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={tenantId} onChange={(e) => setTenantId(e.target.value)} required>
+            <option value="">Выберите</option>
+            {tenants.map((tenant) => (
+              <option key={tenant.id} value={tenant.id}>{tenant.firstName} {tenant.lastName}</option>
+            ))}
+          </select>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="file">PDF</Label>
+          <Input id="file" name="file" type="file" accept="application/pdf" required />
+        </div>
+        <Button type="submit">Загрузить</Button>
+      </form>
+      {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+      <ul className="space-y-3">
+        {documents.map((doc) => (
+          <li key={doc.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
+            <div>
+              <p className="font-medium">{doc.title}</p>
+              <p className="text-sm text-muted-foreground">{doc.type} · {new Date(doc.createdAt).toLocaleString("ru-RU")} · {doc.fileName}</p>
+            </div>
+            <div className="flex gap-2">
+              <Button asChild variant="outline"><a href={doc.downloadUrl}>Скачать</a></Button>
+              <Button type="button" variant="outline" onClick={() => void remove(doc.id)}>Удалить</Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
