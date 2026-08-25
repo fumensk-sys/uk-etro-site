@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next"
 import { prisma } from "@/lib/prisma"
 import { siteConfig } from "@/lib/site-config"
+import { filterPublicCatalog } from "@/lib/catalog"
 
 export const dynamic = "force-dynamic"
 
@@ -20,7 +21,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     select: { id: true },
   })
 
-  const propertyPages: MetadataRoute.Sitemap = premises.map((premise) => ({
+  const propertyPages: MetadataRoute.Sitemap = filterPublicCatalog(premises).map((premise) => ({
     url: `${siteConfig.url}/properties/${premise.id}`,
     lastModified,
     changeFrequency: "weekly",

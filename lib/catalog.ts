@@ -104,18 +104,17 @@ export async function getFeaturedPremises(take = 3): Promise<Property[]> {
 }
 
 export async function getCatalogStats() {
-  const [buildings, premises] = await Promise.all([
-    prisma.building.count(),
-    prisma.premise.findMany({
-      where: { isArchived: false },
-      select: { area: true, status: true },
-    }),
-  ])
+  const premises = await prisma.premise.findMany({
+    where: { isArchived: false },
+    select: { id: true, buildingId: true, area: true, status: true },
+  })
+  const allowed = premises.filter((premise) => !REJECTED_PROPERTY_IDS.has(premise.id))
+  const buildings = new Set(allowed.map((premise) => premise.buildingId))
 
   return {
-    buildings,
-    premises: premises.length,
-    totalArea: Math.round(premises.reduce((sum, premise) => sum + premise.area, 0)),
-    freeCount: premises.filter((premise) => premise.status === "FREE").length,
+    buildings: buildings.size,
+    premises: allowed.length,
+    totalArea: Math.round(allowed.reduce((sum, premise) => sum + premise.area, 0)),
+    freeCount: allowed.filter((premise) => premise.status === "FREE").length,
   }
 }
