@@ -112,10 +112,12 @@ export async function getCatalogStats() {
   const allowed = premises.filter((premise) => !REJECTED_PROPERTY_IDS.has(premise.id))
   const buildings = new Set(allowed.map((premise) => premise.buildingId))
 
+  const tenants = await prisma.user.count({ where: { role: "TENANT", isActive: true } })
   return {
     buildings: buildings.size,
     premises: allowed.length,
     totalArea: Math.round(allowed.reduce((sum, premise) => sum + premise.area, 0)),
     freeCount: allowed.filter((premise) => premise.status === "FREE").length,
+    tenants,
   }
 }

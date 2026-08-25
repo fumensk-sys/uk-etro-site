@@ -13,6 +13,7 @@ export const siteConfig = {
   legalName: 'ООО "УК Этро"',
   url: "https://uketro.ru",
   city: "Новосибирск",
+  marketSince: 2020,
 
   phone: "+7 (383) 278-72-51",
   phoneHref: "tel:+73832787251",
@@ -27,7 +28,7 @@ export const siteConfig = {
   requisites: {
     inn: "5401999727",
     kpp: "",
-    ogrn: "",
+    ogrn: "1205400030450",
   },
 
   mapCoords: { lon: mapLon, lat: mapLat },

@@ -18,6 +18,7 @@ import { LeadForm } from "@/components/marketing/lead-form"
 import { Reveal } from "@/components/marketing/reveal"
 import { HomeHeroImage, HomeHeroIntro } from "@/components/marketing/home-hero-brand"
 import { getCatalogStats, getFeaturedPremises } from "@/lib/catalog"
+import { siteConfig } from "@/lib/site-config"
 import { pluralRu } from "@/lib/plural"
 
 // Каталог наполняется администратором через ЛК — страница перерендеривается раз в 2 минуты
@@ -88,18 +89,17 @@ export default async function HomePage() {
   const statCards = [
     {
       value: String(stats.buildings),
-      label: `${pluralRu(stats.buildings, ["корпус", "корпуса", "корпусов"])} в управлении`,
+      label: "объектов под управлением",
+    },
+    {
+      value: String(stats.tenants),
+      label: "арендаторов",
+    },
+    {
+      value: String(siteConfig.marketSince),
+      label: "на рынке с 2020 года",
     },
     { value: stats.totalArea.toLocaleString("ru-RU"), label: "м² коммерческих площадей" },
-    {
-      value: String(stats.freeCount),
-      label: `${pluralRu(stats.freeCount, [
-        "помещение свободно",
-        "помещения свободны",
-        "помещений свободно",
-      ])} сейчас`,
-    },
-    { value: "Пн–Пт", label: "приём обращений в рабочее время" },
   ]
 
   return (
