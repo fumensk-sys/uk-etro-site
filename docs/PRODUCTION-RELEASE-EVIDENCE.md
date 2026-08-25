@@ -1,7 +1,7 @@
 # Production release evidence — 20260827-stage3
 
 - sourceCommit: `817e686486f6144e9b42d7cd409f8826cc54a07f`
-- evidenceCommit: (this commit)
+- evidenceCommit: `c4feaa44fdd6c4adc1174d6fc67cf67b94ed5dbd`
 - release: `20260827-stage3`
 - slot: green / `127.0.0.1:3002`
 - nginx enabled: `uketro-20260827-stage3.conf`
