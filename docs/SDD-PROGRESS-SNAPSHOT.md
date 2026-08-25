@@ -12,7 +12,9 @@ The ignored `.superpowers/sdd/**` ledger is local controller detail only.
 
 ## Last safe state
 
-- Gate: P2 Stage-1 behavior awaiting owner catalog approval; Tasks 1–7 accepted
+- Gate: P2 closed by owner catalog approval; Tasks 1–7 accepted
+- Catalog approval: `docs/CATALOG-OWNER-APPROVAL-20260824.md`
+- Manifest SHA-256: `645A2FC9C6A221D2852DF4935839BDB3C205F09205515A265CDD4AFD7BF7E81B`
 - Accepted planning commit:
   `ad49453cfeaf8fdc7bff21c02e7f2ac498ac483a`
 - Completed application tasks: 7
