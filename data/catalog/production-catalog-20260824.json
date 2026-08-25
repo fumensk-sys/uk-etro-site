@@ -1,0 +1,673 @@
+{
+  "version": "20260824",
+  "provenanceSqliteSha256": "2F021F557A4CC07B5B36C1EB25B76BD6FBD946831600624A57D9DEAEB639639F",
+  "invariants": {
+    "buildings": 7,
+    "premises": 7,
+    "photos": 85,
+    "totalArea": 6416.7,
+    "totalMonthlyRentKopecks": 568323000,
+    "minPhotosPerPremise": 5
+  },
+  "deniedPremiseIds": [
+    "cmslcffoc0039dfcok07xaw0p",
+    "cmslcffph003tdfcos40gchps",
+    "cmslcffq20045dfcoqyujof5r",
+    "cmslcffuj0063dfcoluw7vlvs"
+  ],
+  "deniedAssetDirectories": [
+    "object-4",
+    "object-5",
+    "object-6",
+    "object-9"
+  ],
+  "buildings": [
+    {
+      "id": "cmslcffha0001dfco6d35fgc6",
+      "name": "Торгово-выставочный комплекс",
+      "address": "Новосибирская обл., Новосибирск, ул. Красина, 69",
+      "totalArea": 3961.7,
+      "floors": 2
+    },
+    {
+      "id": "cmslcffj4000vdfcozf8qt7y9",
+      "name": "ТЦ «Практика»",
+      "address": "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4",
+      "totalArea": 213.0,
+      "floors": 1
+    },
+    {
+      "id": "cmslcfflj001zdfcoqsnfzy3e",
+      "name": "Офисное здание на Планетной",
+      "address": "Новосибирская обл., Новосибирск, Планетная ул., 30к2Б",
+      "totalArea": 84.0,
+      "floors": 1
+    },
+    {
+      "id": "cmslcffqy004ldfco8yg0n3a7",
+      "name": "ТЦ «Практика Уюта»",
+      "address": "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4",
+      "totalArea": 648.0,
+      "floors": 2
+    },
+    {
+      "id": "cmslcfftf005ndfcoritdqwrh",
+      "name": "ТЦ «Практика»",
+      "address": "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4",
+      "totalArea": 660.0,
+      "floors": 2
+    },
+    {
+      "id": "cmslcffva006ddfcourcz9c83",
+      "name": "Бизнес-центр на Планетной",
+      "address": "Новосибирская обл., Новосибирск, Планетная ул., 30",
+      "totalArea": 800.0,
+      "floors": 3
+    },
+    {
+      "id": "cmslcffw9006tdfcoxtfxgsij",
+      "name": "Административное здание на Планетной",
+      "address": "Новосибирская обл., Новосибирск, Планетная ул., 30к3",
+      "totalArea": 50.0,
+      "floors": 3
+    }
+  ],
+  "premises": [
+    {
+      "id": "cmslcffhf0003dfcori8sn78p",
+      "buildingId": "cmslcffha0001dfco6d35fgc6",
+      "number": "",
+      "title": "Торгово-выставочный комплекс, 2-й этаж",
+      "floor": 2,
+      "area": 3961.7,
+      "status": "FREE",
+      "monthlyRentKopecks": 356553000,
+      "description": "Второй этаж торгово-выставочного комплекса на первой линии ул. Красина: 3 961,7 м², высота потолков до фермы 7,5 м, нагрузка на пол до 2 т/м². Выделенная мощность 700 кВт (своя трансформаторная подстанция), новый грузовой лифт 3,2 т, зона разгрузки под еврофуру и ЖД-тупик. Отдельный вход для клиентов, парковка. Ставка 900 ₽/м² в месяц, НДС включён, коммунальные платежи — отдельно.",
+      "isArchived": false
+    },
+    {
+      "id": "cmslcffj8000xdfco3zarlndc",
+      "buildingId": "cmslcffj4000vdfcozf8qt7y9",
+      "number": "Ц-1",
+      "title": "Цокольное помещение с окнами",
+      "floor": 0,
+      "area": 213.0,
+      "status": "FREE",
+      "monthlyRentKopecks": 10650000,
+      "description": "Цокольное помещение с окнами, 213 м², с выходом на первую линию оживлённого пр-та Дзержинского — отличный трафик и возможность наружной рекламы; второй выход во двор. Планировка и текущий ремонт позволяют зайти и сразу работать (подходит под банк). До метро «Берёзовая роща» 8 минут пешком. 106 500 ₽/мес (≈500 ₽/м²): НДС, водоснабжение, свет и отопление включены.",
+      "isArchived": false
+    },
+    {
+      "id": "cmslcfflo0021dfcobmlz16cm",
+      "buildingId": "cmslcfflj001zdfcoqsnfzy3e",
+      "number": "",
+      "title": "Офис в лофт-стиле",
+      "floor": 1,
+      "area": 84.0,
+      "status": "FREE",
+      "monthlyRentKopecks": 11000000,
+      "description": "Светлый офис 84 м² с современным ремонтом в лофт-стиле: 2 изолированных кабинета с собственными кондиционерами, отдельный вход. Рядом парк «Берёзовая роща» и столовая; возможно закреплённое парковочное место под шлагбаумом (1 300 ₽/мес). 110 000 ₽/мес — коммунальные услуги включены, обеспечительный платёж 110 000 ₽.",
+      "isArchived": false
+    },
+    {
+      "id": "cmslcffr1004ndfcoibxwo1i0",
+      "buildingId": "cmslcffqy004ldfco8yg0n3a7",
+      "number": "",
+      "title": "Площади в ТЦ «Практика Уюта»",
+      "floor": 2,
+      "area": 648.0,
+      "status": "FREE",
+      "monthlyRentKopecks": 42120000,
+      "description": "Площади на 2 этаже ТЦ «Практика Уюта»: 648 м², свободная планировка (можно арендовать часть), высота потолков 4 м. Грузовой лифт и собственная зона разгрузки под любой транспорт, большая парковка для посетителей и сотрудников, кондиционирование и пожарное оповещение. 650 ₽/м² в месяц (421 200 ₽) — коммунальные включены, без НДС, залог 421 200 ₽.",
+      "isArchived": false
+    },
+    {
+      "id": "cmslcfftl005pdfco62joewzd",
+      "buildingId": "cmslcfftf005ndfcoritdqwrh",
+      "number": "ТЦ-3",
+      "title": "Торговое помещение в ТЦ «Практика»",
+      "floor": 2,
+      "area": 660.0,
+      "status": "FREE",
+      "monthlyRentKopecks": 49500000,
+      "description": "Торговое помещение на 2 этаже ТЦ «Практика»: 660 м², свободная планировка, чистовая отделка, грузовой лифт, кондиционирование и пожарная сигнализация. Первая линия с высоким трафиком — много трафикообразующих арендаторов, парковка на 110 мест, рядом метро и парк. 750 ₽/м² в месяц — эксплуатация включена, электроэнергия отдельно, без НДС, залог 495 000 ₽.",
+      "isArchived": false
+    },
+    {
+      "id": "cmslcffvf006fdfco9g9s25gs",
+      "buildingId": "cmslcffva006ddfcourcz9c83",
+      "number": "",
+      "title": "Офис с мебелью «под ключ»",
+      "floor": 3,
+      "area": 800.0,
+      "status": "FREE",
+      "monthlyRentKopecks": 92000000,
+      "description": "Офис с мебелью «под ключ» на 3 этаже: 800 м², гибкая открытая планировка, отдельный вход. Опенспейсы, закрытые кабинеты, серверная с выделенной вентиляцией, гардеробная и склад, переговорные, кухня — мебель полностью в комплекте. Готов для команды 100–120 человек: отопление, вода, электроэнергия, уборка и техобслуживание включены в ставку. 920 000 ₽/мес, залог 920 000 ₽.",
+      "isArchived": false
+    },
+    {
+      "id": "cmslcffwc006vdfco0oynwmqu",
+      "buildingId": "cmslcffw9006tdfcoxtfxgsij",
+      "number": "",
+      "title": "Этаж целиком, кабинетная система",
+      "floor": 3,
+      "area": 50.0,
+      "status": "FREE",
+      "monthlyRentKopecks": 6500000,
+      "description": "Этаж целиком (50 м²) на 3 этаже, кабинетная система, лифт. Много света и большие окна, высота потолков 3,4 м, современный новый ремонт, большая бесплатная парковка рядом (15 мест). Аренда напрямую от собственника — без дополнительной комиссии. 65 000 ₽/мес, залог 65 000 ₽.",
+      "isArchived": false
+    }
+  ],
+  "photos": [
+    {
+      "id": "cmslcffhs0009dfco6bi98jr8",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/004.png",
+      "sortOrder": 0
+    },
+    {
+      "id": "cmslcffhj0005dfco4nb26cq8",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/001.png",
+      "sortOrder": 1
+    },
+    {
+      "id": "cmslcffhn0007dfcos46447ih",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/002.png",
+      "sortOrder": 2
+    },
+    {
+      "id": "cmslcffhw000bdfcocs974p4y",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/005.png",
+      "sortOrder": 3
+    },
+    {
+      "id": "cmslcffi1000ddfcozo2h03uf",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/006.png",
+      "sortOrder": 4
+    },
+    {
+      "id": "cmslcffi7000fdfcocrwtjhtw",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/007.png",
+      "sortOrder": 5
+    },
+    {
+      "id": "cmslcffic000hdfcogkpdgzwi",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/008.png",
+      "sortOrder": 6
+    },
+    {
+      "id": "cmslcffif000jdfcoko5gv1kp",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/009.png",
+      "sortOrder": 7
+    },
+    {
+      "id": "cmslcffij000ldfcohsanfacu",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/010.png",
+      "sortOrder": 8
+    },
+    {
+      "id": "cmslcffin000ndfcoic8iavlk",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/011.png",
+      "sortOrder": 9
+    },
+    {
+      "id": "cmslcffis000pdfcob6kr0fxq",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/012.png",
+      "sortOrder": 10
+    },
+    {
+      "id": "cmslcffiv000rdfco86fx5v4w",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/013.jpeg",
+      "sortOrder": 11
+    },
+    {
+      "id": "cmslcffiz000tdfcom8xhpv2t",
+      "premiseId": "cmslcffhf0003dfcori8sn78p",
+      "url": "/properties/object-1/014.png",
+      "sortOrder": 12
+    },
+    {
+      "id": "cmslcffje000zdfcoi6tw1r4r",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/001.png",
+      "sortOrder": 0
+    },
+    {
+      "id": "cmslcffjj0011dfcorp6yy6fr",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/002.jpeg",
+      "sortOrder": 1
+    },
+    {
+      "id": "cmslcffjn0013dfco0qbk6xsw",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/003.jpeg",
+      "sortOrder": 2
+    },
+    {
+      "id": "cmslcffjs0015dfcosb5d8mpy",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/004.png",
+      "sortOrder": 3
+    },
+    {
+      "id": "cmslcffjx0017dfco80dmcjdr",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/005.png",
+      "sortOrder": 4
+    },
+    {
+      "id": "cmslcffk10019dfcoi7tk3mzc",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/006.png",
+      "sortOrder": 5
+    },
+    {
+      "id": "cmslcffk5001bdfcoohmhjsgh",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/007.png",
+      "sortOrder": 6
+    },
+    {
+      "id": "cmslcffk9001ddfcov0r5hsky",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/008.png",
+      "sortOrder": 7
+    },
+    {
+      "id": "cmslcffkd001fdfcotfwvyjb1",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/009.png",
+      "sortOrder": 8
+    },
+    {
+      "id": "cmslcffkh001hdfcoizzraahn",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/010.jpeg",
+      "sortOrder": 9
+    },
+    {
+      "id": "cmslcffkm001jdfcolqvu8llt",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/011.jpeg",
+      "sortOrder": 10
+    },
+    {
+      "id": "cmslcffkq001ldfcoh7vgqgfs",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/012.jpeg",
+      "sortOrder": 11
+    },
+    {
+      "id": "cmslcffku001ndfcofrt6t1gu",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/013.png",
+      "sortOrder": 12
+    },
+    {
+      "id": "cmslcffky001pdfcog9bxxq3h",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/014.png",
+      "sortOrder": 13
+    },
+    {
+      "id": "cmslcffl2001rdfcowr6ntndf",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/015.png",
+      "sortOrder": 14
+    },
+    {
+      "id": "cmslcffl6001tdfcof0lq3omn",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/016.png",
+      "sortOrder": 15
+    },
+    {
+      "id": "cmslcffla001vdfcoyeipkn8e",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/017.png",
+      "sortOrder": 16
+    },
+    {
+      "id": "cmslcfflf001xdfcon6l3xjfu",
+      "premiseId": "cmslcffj8000xdfco3zarlndc",
+      "url": "/properties/object-2/018.png",
+      "sortOrder": 17
+    },
+    {
+      "id": "cmslcfflt0023dfcodz4ayo5e",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00001_.png",
+      "sortOrder": 0
+    },
+    {
+      "id": "cmslcfflw0025dfcoepez3ssp",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00002_.png",
+      "sortOrder": 1
+    },
+    {
+      "id": "cmslcffm00027dfcohvu6cizl",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00003_.png",
+      "sortOrder": 2
+    },
+    {
+      "id": "cmslcffm50029dfcov0tr3bvv",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00004_.png",
+      "sortOrder": 3
+    },
+    {
+      "id": "cmslcffma002bdfcokgexxpzr",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00005_.png",
+      "sortOrder": 4
+    },
+    {
+      "id": "cmslcffmg002ddfco6e8wom8i",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00006_.png",
+      "sortOrder": 5
+    },
+    {
+      "id": "cmslcffmm002fdfco7fmwzxsk",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00007_.png",
+      "sortOrder": 6
+    },
+    {
+      "id": "cmslcffmq002hdfcogw7gh3zh",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00008_.png",
+      "sortOrder": 7
+    },
+    {
+      "id": "cmslcffmu002jdfco7f4itrfa",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00009_.png",
+      "sortOrder": 8
+    },
+    {
+      "id": "cmslcffmy002ldfco2li11qvg",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00010_.png",
+      "sortOrder": 9
+    },
+    {
+      "id": "cmslcffn3002ndfco8nujnd1z",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00011_.png",
+      "sortOrder": 10
+    },
+    {
+      "id": "cmslcffn7002pdfco8wl3yjih",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00012_.png",
+      "sortOrder": 11
+    },
+    {
+      "id": "cmslcffna002rdfco91gwhnae",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00013_.png",
+      "sortOrder": 12
+    },
+    {
+      "id": "cmslcffnd002tdfcofuqkzg89",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00014_.png",
+      "sortOrder": 13
+    },
+    {
+      "id": "cmslcffng002vdfco9m71pfzs",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00015_.png",
+      "sortOrder": 14
+    },
+    {
+      "id": "cmslcffnk002xdfcoyh2q9lq6",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00016_.png",
+      "sortOrder": 15
+    },
+    {
+      "id": "cmslcffno002zdfcoa1ge7ff3",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00017_.png",
+      "sortOrder": 16
+    },
+    {
+      "id": "cmslcffnt0031dfcoymhg1m8a",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00018_.png",
+      "sortOrder": 17
+    },
+    {
+      "id": "cmslcffnx0033dfcom9ikx9jj",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00019_.png",
+      "sortOrder": 18
+    },
+    {
+      "id": "cmslcffo10035dfcojluignkb",
+      "premiseId": "cmslcfflo0021dfcobmlz16cm",
+      "url": "/properties/object-3/edit1_00020_.png",
+      "sortOrder": 19
+    },
+    {
+      "id": "cmslcffr7004pdfco9o2juee5",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00012_.png",
+      "sortOrder": 0
+    },
+    {
+      "id": "cmslcffrb004rdfco447d43lz",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00013_.png",
+      "sortOrder": 1
+    },
+    {
+      "id": "cmslcffrf004tdfcoipwjh8gq",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00016_.png",
+      "sortOrder": 2
+    },
+    {
+      "id": "cmslcffrj004vdfcopjrfo3wv",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00018_.png",
+      "sortOrder": 3
+    },
+    {
+      "id": "cmslcffrm004xdfco9hk5949o",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00020_.png",
+      "sortOrder": 4
+    },
+    {
+      "id": "cmslcffrq004zdfcoqxmkvxan",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00023_.png",
+      "sortOrder": 5
+    },
+    {
+      "id": "cmslcffru0051dfcow65pp83s",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00024_.png",
+      "sortOrder": 6
+    },
+    {
+      "id": "cmslcffry0053dfcofzdj7g20",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00025_.png",
+      "sortOrder": 7
+    },
+    {
+      "id": "cmslcffs90055dfcovcdyaokk",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00026_.png",
+      "sortOrder": 8
+    },
+    {
+      "id": "cmslcffsf0057dfcohtujso72",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00027_.png",
+      "sortOrder": 9
+    },
+    {
+      "id": "cmslcffsm0059dfcoar4akw95",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00029_.png",
+      "sortOrder": 10
+    },
+    {
+      "id": "cmslcffsr005bdfcow1gnmgk8",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00031_.png",
+      "sortOrder": 11
+    },
+    {
+      "id": "cmslcffsx005ddfcosa8ooy55",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00032_.png",
+      "sortOrder": 12
+    },
+    {
+      "id": "cmslcfft0005fdfco0uju6oy2",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00033_.png",
+      "sortOrder": 13
+    },
+    {
+      "id": "cmslcfft4005hdfcol31mq2yr",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00036_.png",
+      "sortOrder": 14
+    },
+    {
+      "id": "cmslcfft7005jdfco82s383fu",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00039_.png",
+      "sortOrder": 15
+    },
+    {
+      "id": "cmslcfftb005ldfco7h83awk6",
+      "premiseId": "cmslcffr1004ndfcoibxwo1i0",
+      "url": "/properties/object-7/edit1_00041_.png",
+      "sortOrder": 16
+    },
+    {
+      "id": "cmslcfftp005rdfco2mw7826m",
+      "premiseId": "cmslcfftl005pdfco62joewzd",
+      "url": "/properties/object-8/edit1_00043_.png",
+      "sortOrder": 0
+    },
+    {
+      "id": "cmslcffts005tdfco2eh3babo",
+      "premiseId": "cmslcfftl005pdfco62joewzd",
+      "url": "/properties/object-8/edit1_00045_.png",
+      "sortOrder": 1
+    },
+    {
+      "id": "cmslcfftw005vdfcoz3jobkxq",
+      "premiseId": "cmslcfftl005pdfco62joewzd",
+      "url": "/properties/object-8/edit1_00046_.png",
+      "sortOrder": 2
+    },
+    {
+      "id": "cmslcffu1005xdfcos93g8crs",
+      "premiseId": "cmslcfftl005pdfco62joewzd",
+      "url": "/properties/object-8/edit1_00047_.png",
+      "sortOrder": 3
+    },
+    {
+      "id": "cmslcffu6005zdfcoum9sp3l8",
+      "premiseId": "cmslcfftl005pdfco62joewzd",
+      "url": "/properties/object-8/edit1_00053_.png",
+      "sortOrder": 4
+    },
+    {
+      "id": "cmslcffvs006ldfcozcy81sbk",
+      "premiseId": "cmslcffvf006fdfco9g9s25gs",
+      "url": "/properties/object-10/edit1_00075_.png",
+      "sortOrder": 0
+    },
+    {
+      "id": "cmslcffvl006hdfcovzteka7b",
+      "premiseId": "cmslcffvf006fdfco9g9s25gs",
+      "url": "/properties/object-10/edit1_00072_.png",
+      "sortOrder": 1
+    },
+    {
+      "id": "cmslcffvp006jdfconfj05fhg",
+      "premiseId": "cmslcffvf006fdfco9g9s25gs",
+      "url": "/properties/object-10/edit1_00074_.png",
+      "sortOrder": 2
+    },
+    {
+      "id": "cmslcffvw006ndfcouphox5rk",
+      "premiseId": "cmslcffvf006fdfco9g9s25gs",
+      "url": "/properties/object-10/edit1_00076_.png",
+      "sortOrder": 3
+    },
+    {
+      "id": "cmslcffw1006pdfco6kcp2k85",
+      "premiseId": "cmslcffvf006fdfco9g9s25gs",
+      "url": "/properties/object-10/edit1_00077_.png",
+      "sortOrder": 4
+    },
+    {
+      "id": "cmslcffw5006rdfco1ps589du",
+      "premiseId": "cmslcffvf006fdfco9g9s25gs",
+      "url": "/properties/object-10/edit1_00078_.png",
+      "sortOrder": 5
+    },
+    {
+      "id": "cmslcffwr0071dfco9814zguo",
+      "premiseId": "cmslcffwc006vdfco0oynwmqu",
+      "url": "/properties/object-11/edit1_00068_.png",
+      "sortOrder": 0
+    },
+    {
+      "id": "cmslcffwi006xdfcoztc7tjw2",
+      "premiseId": "cmslcffwc006vdfco0oynwmqu",
+      "url": "/properties/object-11/edit1_00065_.png",
+      "sortOrder": 1
+    },
+    {
+      "id": "cmslcffwn006zdfco2kuj741m",
+      "premiseId": "cmslcffwc006vdfco0oynwmqu",
+      "url": "/properties/object-11/edit1_00066_.png",
+      "sortOrder": 2
+    },
+    {
+      "id": "cmslcffwx0073dfcobht3nch0",
+      "premiseId": "cmslcffwc006vdfco0oynwmqu",
+      "url": "/properties/object-11/edit1_00073_.png",
+      "sortOrder": 3
+    },
+    {
+      "id": "cmslcffx20075dfcoxlk8jbek",
+      "premiseId": "cmslcffwc006vdfco0oynwmqu",
+      "url": "/properties/object-11/edit1_00074_.png",
+      "sortOrder": 4
+    },
+    {
+      "id": "cmslcffx60077dfcojn3mae89",
+      "premiseId": "cmslcffwc006vdfco0oynwmqu",
+      "url": "/properties/object-11/edit1_00075_.png",
+      "sortOrder": 5
+    }
+  ]
+}
