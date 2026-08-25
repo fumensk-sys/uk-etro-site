@@ -75,10 +75,10 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## Stop point
 
-Current safe step: Task 4 accepted. Approved roles and administrator-created
-accounts are committed as `438ce56e66e1b3ad714e06174ffd21f27b41d70e`.
-Application tasks completed: 4. Gate: P2 Stage-1 behavior in progress.
-Next authorized implementation step: Task 5. Production mutations: none.
+Current safe step: Task 5 accepted. Honest password recovery with session
+revocation is committed as `b51c5743bff2ef51154cb8355f165f3545c60db8`.
+Application tasks completed: 5. Gate: P2 Stage-1 behavior in progress.
+Next authorized implementation step: Task 6. Production mutations: none.
 Local PostgreSQL/Docker/ports touched: none. Static `https://uketro.ru` remains
 the live rollback. Dynamic release was not published.
 
