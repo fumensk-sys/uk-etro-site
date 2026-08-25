@@ -1,0 +1,19 @@
+[Unit]
+Description=UK ETRO slot %i
+After=network.target
+
+[Service]
+Type=simple
+User=etro
+EnvironmentFile=/etc/uketro/uketro.env
+EnvironmentFile=/etc/uketro/slots/%i.env
+WorkingDirectory=/var/www/uketro-app/slots/%i
+ExecStartPre=/usr/bin/node scripts/verify-runtime.mjs
+ExecStart=/usr/bin/node scripts/start-standalone.mjs
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/uketro/uploads /var/lib/uketro/data /var/cache/uketro
+
+[Install]
+WantedBy=multi-user.target

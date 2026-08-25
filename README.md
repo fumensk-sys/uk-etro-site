@@ -18,7 +18,7 @@ npm install
 # укажите PostgreSQL DATABASE_URL в закрытом .env или EnvironmentFile
 npm run prisma:generate
 npm run prisma:migrate:deploy
-# npm run prisma:seed  # только для отдельной non-production базы с демо-данными
+# npm run prisma:bootstrap-admin  # только для отдельной non-production базы с демо-данными
 
 npm run dev        # http://localhost:3000
 ```
@@ -33,7 +33,7 @@ DATABASE_URL="postgresql://etro_app:<password>@127.0.0.1:5432/uk_etro?schema=pub
 
 - Первый администратор создаётся однократной командой `npm run prisma:bootstrap-admin`
   после миграции; значения `BOOTSTRAP_ADMIN_*` не хранятся в репозитории.
-- `npm run prisma:seed` создаёт демонстрационные данные и запрещён в production.
+- `npm run prisma:bootstrap-admin` создаёт демонстрационные данные и запрещён в production.
 - Файлы живут в `UPLOAD_DIR` вне каталога релиза; пример переменных приведён в
   [`.env.example`](.env.example), порядок — в [руководстве по развёртыванию](docs/DEPLOY.md).
 - Наличие исходного кода не подтверждает выполненный серверный деплой, DNS/TLS,

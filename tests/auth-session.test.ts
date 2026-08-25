@@ -10,7 +10,7 @@ import {
   type SessionRepository,
   type SessionUser,
 } from "../lib/auth/session-service"
-import { createLoginHandler } from "../app/api/auth/login/route"
+import { createLoginHandler } from "../lib/auth/login-route"
 import { createMemoryRateLimitRepository } from "../lib/security/rate-limit-repository"
 import { makeRateLimiter } from "../lib/security/request-security"
 

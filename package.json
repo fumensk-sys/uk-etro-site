@@ -6,17 +6,18 @@
     "dev": "node scripts/run-next.mjs dev",
     "build": "next build --webpack",
     "prestart": "node scripts/check-build.mjs",
-    "start": "node scripts/run-next.mjs start",
+    "start": "node scripts/start-standalone.mjs",
     "lint": "eslint .",
     "test": "tsx --test \"tests/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit --incremental false --pretty false",
+    "typecheck": "next typegen && tsc --noEmit --incremental false --pretty false",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
-    "prisma:seed": "tsx prisma/seed.ts",
     "prisma:bootstrap-admin": "tsx prisma/bootstrap-admin.ts",
     "catalog:verify": "node scripts/verify-production-catalog.mjs",
     "catalog:import": "node scripts/import-production-catalog.mjs",
-    "catalog:package-assets": "node scripts/package-production-catalog-assets.mjs"
+    "catalog:package-assets": "node scripts/package-production-catalog-assets.mjs",
+    "package:source": "node scripts/package-source.mjs",
+    "package:standalone": "node scripts/package-standalone.mjs"
   },
   "dependencies": {
     "@date-fns/tz": "^1.5.0",

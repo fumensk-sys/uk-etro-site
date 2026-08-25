@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import {
   TenantDashboardView,
   buildTenantDashboardModel,
-} from "../app/dashboard/page"
+} from "../lib/tenant-dashboard"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 

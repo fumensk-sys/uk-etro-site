@@ -1,9 +1,7 @@
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 
-const buildIdPath = resolve(process.cwd(), ".next", "BUILD_ID")
-
-if (!existsSync(buildIdPath)) {
-  console.error('Production build not found. Run "npm run build" before "npm start".')
+if (!existsSync(resolve(process.cwd(), "server.js")) && !existsSync(resolve(process.cwd(), ".next", "standalone", "server.js"))) {
+  console.error("Standalone runtime is missing. Build on Linux/Node 22 and package it first.")
   process.exit(1)
 }

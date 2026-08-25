@@ -1,0 +1,47 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { RuntimeConfigError, validateRuntimeConfig } from "../lib/runtime-config.mjs"
+
+const valid = {
+  NODE_ENV: "production" as const,
+  DATABASE_URL: "postgresql://etro_app:x@127.0.0.1:5432/uk_etro?schema=public",
+  APP_BASE_URL: "https://uketro.ru",
+  UPLOAD_DIR: "/var/lib/uketro/uploads",
+  FEEDBACK_DIR: "/var/lib/uketro/data/feedback",
+  CACHE_DIR: "/var/cache/uketro",
+  CATALOG_ASSET_DIR: "/var/lib/uketro/catalog-assets/20260824",
+  HOSTNAME: "127.0.0.1",
+  PORT: "3001",
+  RELEASE_ID: "uketro-stage1-20260824",
+  UKETRO_TRUST_PROXY: "true",
+  UKETRO_FEATURE_DOCUMENTS: "false",
+}
+
+test("production refuses non-PostgreSQL DATABASE_URL", () => {
+  assert.throws(
+    () => validateRuntimeConfig({ ...valid, DATABASE_URL: "file:./dev.db" }),
+    RuntimeConfigError,
+  )
+})
+
+test("production refuses missing APP_BASE_URL and relative storage roots", () => {
+  assert.throws(() => validateRuntimeConfig({ ...valid, APP_BASE_URL: "" }), RuntimeConfigError)
+  assert.throws(() => validateRuntimeConfig({ ...valid, UPLOAD_DIR: "uploads" }), RuntimeConfigError)
+  assert.throws(() => validateRuntimeConfig({ ...valid, FEEDBACK_DIR: "data/feedback" }), RuntimeConfigError)
+  assert.throws(() => validateRuntimeConfig({ ...valid, CACHE_DIR: ".next/cache" }), RuntimeConfigError)
+  assert.throws(() => validateRuntimeConfig({ ...valid, CATALOG_ASSET_DIR: "public/properties" }), RuntimeConfigError)
+})
+
+test("production refuses invalid bind address, port, proxy mode, release and features", () => {
+  assert.throws(() => validateRuntimeConfig({ ...valid, HOSTNAME: "0.0.0.0" }), RuntimeConfigError)
+  assert.throws(() => validateRuntimeConfig({ ...valid, PORT: "abc" }), RuntimeConfigError)
+  assert.throws(() => validateRuntimeConfig({ ...valid, UKETRO_TRUST_PROXY: "maybe" }), RuntimeConfigError)
+  assert.throws(() => validateRuntimeConfig({ ...valid, RELEASE_ID: "" }), RuntimeConfigError)
+  assert.throws(() => validateRuntimeConfig({ ...valid, UKETRO_FEATURE_HELPDESK: "true" }), RuntimeConfigError)
+})
+
+test("SMTP absence does not fail runtime validation", () => {
+  const config = validateRuntimeConfig(valid)
+  assert.equal(config.smtpConfigured, false)
+  assert.equal(config.port, 3001)
+})

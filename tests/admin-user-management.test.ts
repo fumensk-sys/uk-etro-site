@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { NextRequest } from "next/server"
-import { createUsersCollectionHandlers } from "../app/api/users/route"
-import { createUserItemHandlers } from "../app/api/users/[id]/route"
+import { createUsersCollectionHandlers } from "../lib/users/users-collection-route"
+import { createUserItemHandlers } from "../lib/users/user-item-route"
 import { hashPassword } from "../lib/auth"
 
 type StoredUser = {
