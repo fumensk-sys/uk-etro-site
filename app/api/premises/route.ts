@@ -3,6 +3,7 @@ import { PremiseStatus } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { serializePremise } from "@/lib/building-serializers"
+import { requireCapability } from "@/lib/route-guards"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -25,6 +26,9 @@ function mapStatus(status?: string) {
 }
 
 export async function POST(request: Request) {
+  const disabled = requireCapability("adminProperties")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) return unauthorized()

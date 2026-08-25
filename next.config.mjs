@@ -8,14 +8,6 @@ const nextConfig = {
     staticGenerationMinPagesPerWorker: 1,
   },
   webpack: (config) => config,
-  async rewrites() {
-    return [
-      {
-        source: "/uploads/:filename*",
-        destination: "/api/uploads/:filename*",
-      },
-    ]
-  },
 }
 
 export default nextConfig

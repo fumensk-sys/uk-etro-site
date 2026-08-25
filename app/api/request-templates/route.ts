@@ -2,9 +2,13 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeTemplate, type TemplateField } from "@/lib/request-templates"
+import { requireCapability } from "@/lib/route-guards"
 
 /** Список шаблонов заявок: арендатору — только активные, админу — все. */
 export async function GET(request: Request) {
+  const disabled = requireCapability("helpdesk")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) {
@@ -22,6 +26,9 @@ export async function GET(request: Request) {
 
 /** ТЗ 4.3: создание шаблона заявки из панели администратора. */
 export async function POST(request: Request) {
+  const disabled = requireCapability("helpdesk")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) {

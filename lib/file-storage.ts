@@ -31,7 +31,14 @@ function sanitizeBaseName(fileName: string) {
 }
 
 export function getUploadsDirectory() {
-  return process.env.UPLOAD_DIR?.trim() || path.join(process.cwd(), "uploads")
+  const configured = process.env.UPLOAD_DIR?.trim()
+  if (process.env.NODE_ENV === "production") {
+    if (!configured || !path.isAbsolute(configured)) {
+      throw new Error("UPLOAD_DIR must be an absolute path in production")
+    }
+    return configured
+  }
+  return configured || path.join(process.cwd(), "uploads")
 }
 
 export async function ensureUploadsDirectory() {
@@ -73,13 +80,19 @@ export async function saveUploadFile(file: File) {
   return {
     filename,
     filePath,
-    fileUrl: `/uploads/${filename}`,
+    fileUrl: `/api/uploads/${filename}`,
   }
 }
 
 export function resolveUploadPath(filename: string) {
+  const root = path.resolve(getUploadsDirectory())
   const safeFilename = path.basename(filename)
-  return path.join(getUploadsDirectory(), safeFilename)
+  const resolved = path.resolve(root, safeFilename)
+  const relative = path.relative(root, resolved)
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error("Invalid upload path")
+  }
+  return resolved
 }
 
 export async function readStoredFile(filename: string) {

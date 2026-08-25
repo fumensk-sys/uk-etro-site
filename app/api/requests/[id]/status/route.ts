@@ -6,6 +6,7 @@ import { serializeRequest } from "@/lib/request-serializers"
 import { sendMailSafe } from "@/lib/mailer"
 import { getRequestStatusLabel } from "@/lib/labels"
 import { createFirstCompletionTransition } from "@/lib/request-rating"
+import { requireCapability } from "@/lib/route-guards"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -76,6 +77,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const disabled = requireCapability("helpdesk")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) return unauthorized()

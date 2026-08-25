@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
+import { requireCapability } from "@/lib/route-guards"
 
 /** ТЗ 4.3: удаление фотографии помещения. */
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string; photoId: string }> }
 ) {
+  const disabled = requireCapability("adminProperties")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { MeterType } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
+import { requireCapability } from "@/lib/route-guards"
 
 const validTypes = new Set<string>(Object.values(MeterType))
 
@@ -29,6 +30,9 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const disabled = requireCapability("meters")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
   if (!user) return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
 
@@ -72,6 +76,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const disabled = requireCapability("meters")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
   if (!user) return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
   if (user.role !== "ADMIN" && user.role !== "EMPLOYEE") {

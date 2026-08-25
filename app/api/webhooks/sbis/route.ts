@@ -4,6 +4,7 @@ import {
   SBIS_INTEGRATION_NOT_CONFIGURED,
   verifySbisWebhook,
 } from "@/lib/edo-service"
+import { requireCapability } from "@/lib/route-guards"
 
 function unavailable() {
   return NextResponse.json(
@@ -17,6 +18,9 @@ function unavailable() {
  * delivered. It still rejects unsigned traffic when a webhook secret is set.
  */
 export async function POST(request: NextRequest) {
+  const disabled = requireCapability("webhooks")
+  if (disabled) return disabled
+
   if (!isSbisWebhookConfigured()) return unavailable()
 
   const body = await request.text()
@@ -33,5 +37,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET() {
+  const disabled = requireCapability("webhooks")
+  if (disabled) return disabled
+
   return unavailable()
 }

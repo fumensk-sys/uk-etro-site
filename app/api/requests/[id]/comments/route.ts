@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
+import { requireCapability } from "@/lib/route-guards"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -32,6 +33,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const disabled = requireCapability("helpdesk")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) return unauthorized()

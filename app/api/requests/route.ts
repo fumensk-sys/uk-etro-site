@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { canAuthorCreateRequestOnPremise, requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
 import { sendMailSafe, getAdminEmails } from "@/lib/mailer"
+import { requireCapability } from "@/lib/route-guards"
 
 const recurrenceValues = new Set<string>(Object.values(RequestRecurrence))
 
@@ -18,6 +19,9 @@ function mapPriority(priority?: string) {
 }
 
 export async function GET(request: Request) {
+  const disabled = requireCapability("helpdesk")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) return unauthorized()
@@ -102,6 +106,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const disabled = requireCapability("helpdesk")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) return unauthorized()

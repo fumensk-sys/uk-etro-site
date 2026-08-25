@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { saveUploadFile } from "@/lib/file-storage"
+import { requireCapability } from "@/lib/route-guards"
 
 export const runtime = "nodejs"
 
@@ -26,6 +27,9 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const disabled = requireCapability("adminProperties")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
   const guard = guardStaff(user)
   if (guard) return guard
@@ -44,6 +48,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const disabled = requireCapability("adminProperties")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
   const guard = guardStaff(user)
   if (guard) return guard
@@ -98,6 +105,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const disabled = requireCapability("adminProperties")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
   const guard = guardStaff(user)
   if (guard) return guard

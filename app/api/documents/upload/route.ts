@@ -5,6 +5,7 @@ import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeDocument } from "@/lib/contract-serializers"
 import { saveUploadFile, validateUploadFile } from "@/lib/file-storage"
 import { sendMailSafe } from "@/lib/mailer"
+import { requireCapability } from "@/lib/route-guards"
 
 export const runtime = "nodejs"
 
@@ -24,6 +25,9 @@ function mapDocumentType(type?: string) {
 }
 
 export async function POST(request: Request) {
+  const disabled = requireCapability("documents")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) return unauthorized()

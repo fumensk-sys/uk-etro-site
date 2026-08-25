@@ -2,12 +2,16 @@ import path from "node:path"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
-import { getPublicOrigin } from "@/lib/public-url"
+import { readStoredFile } from "@/lib/file-storage"
+import { requireCapability } from "@/lib/route-guards"
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const disabled = requireCapability("documents")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) {
@@ -46,7 +50,13 @@ export async function GET(
   }
 
   const filename = path.basename(document.fileUrl)
-  const downloadUrl = new URL(`/uploads/${filename}`, getPublicOrigin(request))
-
-  return NextResponse.redirect(downloadUrl)
+  const file = await readStoredFile(filename)
+  return new NextResponse(file.buffer, {
+    status: 200,
+    headers: {
+      "Content-Type": file.contentType,
+      "Content-Length": String(file.size),
+      "Cache-Control": "private, no-store",
+    },
+  })
 }

@@ -12,6 +12,7 @@ import {
   type ReportRow,
 } from "@/lib/admin-reporting"
 import { prisma } from "@/lib/prisma"
+import { requireCapability } from "@/lib/route-guards"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -22,6 +23,9 @@ function forbidden() {
 }
 
 export async function GET(request: Request) {
+  const disabled = requireCapability("reports")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) return unauthorized()

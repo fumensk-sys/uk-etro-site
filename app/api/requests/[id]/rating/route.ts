@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { hashRatingToken, verifyRatingInput } from "@/lib/request-rating"
+import { requireCapability } from "@/lib/route-guards"
 
 export const dynamic = "force-dynamic"
 
@@ -8,6 +9,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const disabled = requireCapability("helpdesk")
+  if (disabled) return disabled
+
   const body = await request.json().catch(() => null)
   const token =
     body && typeof body === "object"

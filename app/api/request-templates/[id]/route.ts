@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeTemplate, type TemplateField } from "@/lib/request-templates"
+import { requireCapability } from "@/lib/route-guards"
 
 function guardAdmin(user: { role: string } | null) {
   if (!user) {
@@ -17,6 +18,9 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const disabled = requireCapability("helpdesk")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
   const guard = guardAdmin(user)
   if (guard) return guard
@@ -56,6 +60,9 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const disabled = requireCapability("helpdesk")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
   const guard = guardAdmin(user)
   if (guard) return guard

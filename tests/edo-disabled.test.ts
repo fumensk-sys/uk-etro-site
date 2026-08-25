@@ -34,6 +34,9 @@ test("SBIS adapter cannot fabricate a document id", async () => {
 })
 
 test("SBIS webhook is unavailable when its secret is absent", async () => {
+  const previousFeature = process.env.UKETRO_FEATURE_WEBHOOKS
+  process.env.UKETRO_FEATURE_WEBHOOKS = "true"
+  try {
   const response = await withoutEnvironment("SBIS_WEBHOOK_SECRET", () =>
     sbisWebhookPost(
       new NextRequest("http://localhost/api/webhooks/sbis", {
@@ -47,11 +50,17 @@ test("SBIS webhook is unavailable when its secret is absent", async () => {
   assert.deepEqual(await response.json(), {
     error: "SBIS integration is not configured",
   })
+  } finally {
+    if (previousFeature === undefined) delete process.env.UKETRO_FEATURE_WEBHOOKS
+    else process.env.UKETRO_FEATURE_WEBHOOKS = previousFeature
+  }
 })
 
 test("SBIS webhook rejects an invalid signature when its secret is configured", async () => {
   const previous = process.env.SBIS_WEBHOOK_SECRET
+  const previousFeature = process.env.UKETRO_FEATURE_WEBHOOKS
   process.env.SBIS_WEBHOOK_SECRET = "test-webhook-secret"
+  process.env.UKETRO_FEATURE_WEBHOOKS = "true"
 
   try {
     const response = await sbisWebhookPost(
@@ -67,5 +76,7 @@ test("SBIS webhook rejects an invalid signature when its secret is configured", 
   } finally {
     if (previous === undefined) delete process.env.SBIS_WEBHOOK_SECRET
     else process.env.SBIS_WEBHOOK_SECRET = previous
+    if (previousFeature === undefined) delete process.env.UKETRO_FEATURE_WEBHOOKS
+    else process.env.UKETRO_FEATURE_WEBHOOKS = previousFeature
   }
 })

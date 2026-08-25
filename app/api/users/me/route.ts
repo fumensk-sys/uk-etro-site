@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { getDefaultRouteForRole } from "@/lib/auth"
+import { requireCapability } from "@/lib/route-guards"
 
 function splitName(name: string) {
   const trimmed = name.trim()
@@ -60,6 +61,9 @@ export async function GET(request: Request) {
 }
 
 export async function PUT(request: Request) {
+  const disabled = requireCapability("tenantSettings")
+  if (disabled) return disabled
+
   const user = await requireCurrentUser(request)
 
   if (!user) return unauthorized()

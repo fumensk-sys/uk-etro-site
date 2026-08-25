@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { readStoredFile } from "@/lib/file-storage"
+import { requireCapability } from "@/lib/route-guards"
 
 export const runtime = "nodejs"
 
@@ -7,6 +8,9 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ filename: string }> }
 ) {
+  const disabled = requireCapability("documents")
+  if (disabled) return disabled
+
   try {
     const { filename } = await params
     const file = await readStoredFile(filename)
@@ -16,7 +20,7 @@ export async function GET(
       headers: {
         "Content-Type": file.contentType,
         "Content-Length": String(file.size),
-        "Cache-Control": "public, max-age=31536000, immutable",
+        "Cache-Control": "private, no-store",
       },
     })
   } catch {
