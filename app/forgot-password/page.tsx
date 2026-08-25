@@ -2,46 +2,48 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, CheckCircle2 } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Logo } from "@/components/marketing/header"
 import { siteConfig } from "@/lib/site-config"
 
+type View = "form" | "accepted" | "unavailable" | "limited"
+
 export default function ForgotPasswordPage() {
   const [isLoading, setIsLoading] = useState(false)
-  const [isSubmitted, setIsSubmitted] = useState(false)
+  const [view, setView] = useState<View>("form")
   const [error, setError] = useState("")
   const [email, setEmail] = useState("")
 
-  // Автоматической отправки писем пока нет: заявка уходит администратору,
-  // который восстанавливает доступ вручную. Пользователю говорим честно.
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
     setIsLoading(true)
     setError("")
 
     try {
-      const response = await fetch("/api/feedback", {
+      const response = await fetch("/api/auth/password-reset/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: email,
-          email,
-          subject: "Восстановление доступа к кабинету",
-          message: `Пользователь ${email} запросил восстановление пароля.`,
-          source: "forgot-password",
-        }),
+        credentials: "include",
+        body: JSON.stringify({ email }),
       })
+      const data = (await response.json().catch(() => ({}))) as { error?: string }
 
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}))
-        setError(data.error || "Не удалось отправить запрос. Попробуйте позже.")
+      if (response.status === 503 || data.error === "SMTP_NOT_CONFIGURED") {
+        setView("unavailable")
         return
       }
-
-      setIsSubmitted(true)
+      if (response.status === 429) {
+        setView("limited")
+        return
+      }
+      if (!response.ok) {
+        setError("Не удалось принять запрос. Попробуйте позже.")
+        return
+      }
+      setView("accepted")
     } catch {
       setError("Не удалось отправить запрос. Проверьте соединение.")
     } finally {
@@ -56,18 +58,23 @@ export default function ForgotPasswordPage() {
       </div>
 
       <div className="w-full max-w-md rounded-3xl bg-card p-8 ring-1 ring-border sm:p-10">
-        {isSubmitted ? (
+        {view === "accepted" ? (
           <div className="text-center">
-            <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-accent">
-              <CheckCircle2 className="h-8 w-8 text-accent-foreground" />
-            </span>
-            <h1 className="mt-5 font-display text-3xl">Запрос принят</h1>
+            <h1 className="font-display text-3xl">Запрос принят</h1>
             <p className="mt-3 text-muted-foreground">
-              Администратор восстановит доступ и свяжется с вами по адресу{" "}
-              <span className="font-medium text-foreground">{email}</span> в рабочее время.
+              Если восстановление доступно для этой учётной записи, инструкция придёт отдельно.
+              Этот ответ означает только то, что запрос принят.
             </p>
-            <p className="mt-4 text-sm text-muted-foreground">
-              Срочно? Позвоните нам:{" "}
+            <Button className="mt-8 w-full" asChild>
+              <Link href="/login">Вернуться к входу</Link>
+            </Button>
+          </div>
+        ) : view === "unavailable" ? (
+          <div className="text-center">
+            <h1 className="font-display text-3xl">Сервис временно недоступен</h1>
+            <p className="mt-3 text-muted-foreground">
+              Автоматическая отправка писем сейчас не настроена. Позвоните в УК ЭТРО:
+              {" "}
               <a href={siteConfig.phoneHref} className="font-medium text-primary">
                 {siteConfig.phone}
               </a>
@@ -76,12 +83,20 @@ export default function ForgotPasswordPage() {
               <Link href="/login">Вернуться к входу</Link>
             </Button>
           </div>
+        ) : view === "limited" ? (
+          <div className="text-center">
+            <h1 className="font-display text-3xl">Слишком много попыток</h1>
+            <p className="mt-3 text-muted-foreground">Повторите запрос позже.</p>
+            <Button className="mt-8 w-full" asChild>
+              <Link href="/login">Вернуться к входу</Link>
+            </Button>
+          </div>
         ) : (
           <>
             <h1 className="font-display text-3xl">Восстановление доступа</h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              Укажите email, с которым вы регистрировались, — администратор восстановит доступ
-              и свяжется с вами.
+              Укажите электронную почту учётной записи. Мы примем запрос и отправим ссылку,
+              если восстановление доступно.
             </p>
 
             <form onSubmit={handleSubmit} className="mt-7 space-y-5">
@@ -90,19 +105,19 @@ export default function ForgotPasswordPage() {
                 <Input
                   id="email"
                   type="email"
-                  placeholder="ivan@company.ru"
+                  placeholder="Электронная почта"
                   required
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(event) => setEmail(event.target.value)}
                 />
               </div>
 
-              {error && (
+              {error ? (
                 <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
                   {error}
                 </div>
-              )}
+              ) : null}
 
               <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
                 {isLoading ? "Отправка…" : "Отправить запрос"}

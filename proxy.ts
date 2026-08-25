@@ -31,6 +31,22 @@ function featureDisabled(feature: string) {
   )
 }
 
+function isResetSurface(pathname: string) {
+  return (
+    pathname === "/reset-password" ||
+    pathname === "/api/auth/password-reset/request" ||
+    pathname === "/api/auth/password-reset/confirm"
+  )
+}
+
+function withResetHeaders(pathname: string, response: NextResponse) {
+  if (isResetSurface(pathname)) {
+    response.headers.set("Cache-Control", "no-store")
+    response.headers.set("Referrer-Policy", "no-referrer")
+  }
+  return response
+}
+
 function isApiMutation(method: string, pathname: string) {
   return pathname.startsWith("/api/") && ["POST", "PUT", "PATCH", "DELETE"].includes(method)
 }
@@ -59,7 +75,7 @@ export function createProxy(deps: {
     const decision = getStage1Surface(pathname, method)
 
     if (decision.kind === "notFound") {
-      return featureDisabled("unknown")
+      return withResetHeaders(pathname, featureDisabled("unknown"))
     }
 
     if (isApiMutation(method, pathname)) {
@@ -67,9 +83,12 @@ export function createProxy(deps: {
         requireSameOrigin(request, env)
       } catch (error) {
         if (error instanceof SameOriginError) {
-          return NextResponse.json(
-            { error: "ORIGIN_DENIED" },
-            { status: 403, headers: { "Cache-Control": "no-store" } },
+          return withResetHeaders(
+            pathname,
+            NextResponse.json(
+              { error: "ORIGIN_DENIED" },
+              { status: 403, headers: { "Cache-Control": "no-store" } },
+            ),
           )
         }
         throw error
@@ -87,15 +106,18 @@ export function createProxy(deps: {
           windowSeconds: policy.windowSeconds,
         })
         if (!limited.allowed) {
-          return NextResponse.json(
-            { error: "RATE_LIMITED" },
-            {
-              status: 429,
-              headers: {
-                "Cache-Control": "no-store",
-                "Retry-After": String(limited.retryAfterSeconds),
+          return withResetHeaders(
+            pathname,
+            NextResponse.json(
+              { error: "RATE_LIMITED" },
+              {
+                status: 429,
+                headers: {
+                  "Cache-Control": "no-store",
+                  "Retry-After": String(limited.retryAfterSeconds),
+                },
               },
-            },
+            ),
           )
         }
       }
@@ -103,18 +125,21 @@ export function createProxy(deps: {
 
     const requiredRoles = decision.requiredRoles ?? []
     if (requiredRoles.length === 0) {
-      return NextResponse.next()
+      return withResetHeaders(pathname, NextResponse.next())
     }
 
     const session = await deps.readSession(request)
     if (!session) {
       if (pathname.startsWith("/api/")) {
-        return NextResponse.json(
-          { error: "UNAUTHORIZED" },
-          { status: 401, headers: { "Cache-Control": "no-store" } },
+        return withResetHeaders(
+          pathname,
+          NextResponse.json(
+            { error: "UNAUTHORIZED" },
+            { status: 401, headers: { "Cache-Control": "no-store" } },
+          ),
         )
       }
-      return redirectToLogin(request, env)
+      return withResetHeaders(pathname, redirectToLogin(request, env))
     }
 
     if (!requiredRoles.includes(session.role)) {
@@ -126,9 +151,12 @@ export function createProxy(deps: {
     const requestHeaders = new Headers(request.headers)
     requestHeaders.set("x-user-id", session.userId)
     requestHeaders.set("x-user-role", session.role)
-    return NextResponse.next({
-      request: { headers: requestHeaders },
-    })
+    return withResetHeaders(
+      pathname,
+      NextResponse.next({
+        request: { headers: requestHeaders },
+      }),
+    )
   }
 }
 
@@ -147,5 +175,7 @@ export const config = {
     "/rate-request",
     "/rate-request/:path*",
     "/overview-export",
+    "/reset-password",
+    "/forgot-password",
   ],
 }

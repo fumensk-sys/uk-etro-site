@@ -17,8 +17,8 @@ export type MailDeliveryResult =
   | { delivered: true }
   | { delivered: false; reason: "not-configured" | "failed" }
 
-function isSmtpConfigured() {
-  return Boolean(process.env.SMTP_HOST?.trim() && process.env.SMTP_FROM?.trim())
+export function isSmtpConfigured(env: NodeJS.ProcessEnv = process.env) {
+  return Boolean(env.SMTP_HOST?.trim() && env.SMTP_FROM?.trim())
 }
 
 async function createTransport() {
@@ -82,5 +82,17 @@ export async function getAdminEmails(): Promise<string[]> {
   } catch (error) {
     console.error("[mailer] getAdminEmails failed", error)
     return []
+  }
+}
+
+
+export async function sendPasswordResetMail(input: { to: string; resetLink: string }) {
+  const result = await sendMailSafe({
+    to: input.to,
+    subject: "Восстановление доступа УК ЭТРО",
+    text: `Чтобы задать новый пароль, откройте ссылку:\n${input.resetLink}\n\nСсылка действует 30 минут.`,
+  })
+  if (!result.delivered) {
+    throw new Error(result.reason === "not-configured" ? "SMTP_NOT_CONFIGURED" : "SMTP_TRANSPORT_FAILED")
   }
 }

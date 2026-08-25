@@ -34,3 +34,20 @@ test("mailer reports SMTP absence instead of implying delivery", async () => {
     }
   }
 })
+
+import { isSmtpConfigured } from "../lib/mailer"
+
+test("mailer exposes SMTP configuration without implying delivery", () => {
+  const previousHost = process.env.SMTP_HOST
+  const previousFrom = process.env.SMTP_FROM
+  delete process.env.SMTP_HOST
+  delete process.env.SMTP_FROM
+  try {
+    assert.equal(isSmtpConfigured(), false)
+  } finally {
+    if (previousHost === undefined) delete process.env.SMTP_HOST
+    else process.env.SMTP_HOST = previousHost
+    if (previousFrom === undefined) delete process.env.SMTP_FROM
+    else process.env.SMTP_FROM = previousFrom
+  }
+})
