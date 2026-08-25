@@ -7,6 +7,7 @@ export const SECURITY_AUDIT_EVENT_TYPES = [
   "SESSION_REVOKED",
   "USER_CREATED",
   "USER_DEACTIVATED",
+  "USER_UPDATED",
 ] as const
 
 export type SecurityAuditEventType = (typeof SECURITY_AUDIT_EVENT_TYPES)[number]

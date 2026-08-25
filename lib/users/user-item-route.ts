@@ -8,6 +8,7 @@ import {
   assertAdminAccountManager,
 } from "@/lib/role-policy"
 import { serializeUser, userRequisiteSelect } from "@/lib/user-serializers"
+import { parseUserUpdate, type UserUpdatePatch } from "@/lib/users/user-update"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -19,37 +20,28 @@ function forbidden() {
 
 type Actor = { id: string; role: string; isActive: boolean; email: string; firstName: string; lastName: string }
 
+type StoredUser = {
+  id: string
+  email: string
+  firstName: string
+  lastName: string
+  phone: string
+  role: string
+  companyName?: string
+  inn?: string
+  kpp?: string
+  legalAddress?: string
+  isActive: boolean
+  createdAt?: Date
+  sessionVersion?: number
+  premiseId?: string | null
+}
+
 export function createUserItemHandlers(deps: {
   requireCurrentUser: (request: Request) => Promise<Actor | null>
-  findUserById: (id: string) => Promise<{
-    id: string
-    email: string
-    firstName: string
-    lastName: string
-    phone: string
-    role: string
-    companyName?: string
-    inn?: string
-    kpp?: string
-    legalAddress?: string
-    isActive: boolean
-    createdAt?: Date
-    sessionVersion?: number
-  } | null>
-  setUserActive: (id: string, isActive: boolean) => Promise<{
-    id: string
-    email: string
-    firstName: string
-    lastName: string
-    phone: string
-    role: string
-    companyName?: string
-    inn?: string
-    kpp?: string
-    legalAddress?: string
-    isActive: boolean
-    createdAt?: Date
-  } | null>
+  findUserById: (id: string) => Promise<StoredUser | null>
+  updateUser: (id: string, patch: UserUpdatePatch) => Promise<StoredUser | null>
+  findPremiseById: (id: string) => Promise<{ id: string } | null>
   revokeAllUserSessions: typeof revokeAllUserSessions
   writeSecurityAudit: typeof writeSecurityAudit
 }) {
@@ -65,26 +57,40 @@ export function createUserItemHandlers(deps: {
 
     const { id } = await context.params
     const body = (await request.json()) as Record<string, unknown>
-    const keys = Object.keys(body)
-    if (keys.length !== 1 || keys[0] !== "isActive" || typeof body.isActive !== "boolean") {
-      return NextResponse.json({ error: "Допускается только { isActive: boolean }." }, { status: 400 })
-    }
-
     const existing = await deps.findUserById(id)
     if (!existing) {
       return NextResponse.json({ error: "Пользователь не найден." }, { status: 404 })
     }
 
-    const updated = await deps.setUserActive(id, body.isActive)
+    const parsed = parseUserUpdate(body, existing.role)
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: parsed.status })
+    }
+
+    if (parsed.patch.premiseId) {
+      const premise = await deps.findPremiseById(parsed.patch.premiseId)
+      if (!premise) {
+        return NextResponse.json({ error: "PREMISE_NOT_FOUND" }, { status: 422 })
+      }
+    }
+
+    const updated = await deps.updateUser(id, parsed.patch)
     if (!updated) {
       return NextResponse.json({ error: "Пользователь не найден." }, { status: 404 })
     }
 
-    if (body.isActive === false) {
+    if (parsed.patch.isActive === false) {
       await deps.revokeAllUserSessions(id)
       await deps.writeSecurityAudit({ type: "USER_DEACTIVATED", success: true, userId: id })
       await deps.writeSecurityAudit({ type: "SESSION_REVOKED", success: true, userId: id })
     }
+
+    await deps.writeSecurityAudit({
+      type: "USER_UPDATED",
+      success: true,
+      userId: id,
+      metadata: { fields: Object.keys(parsed.patch) },
+    })
 
     return NextResponse.json({
       user: serializeUser({
@@ -95,6 +101,7 @@ export function createUserItemHandlers(deps: {
         kpp: updated.kpp ?? "",
         legalAddress: updated.legalAddress ?? "",
         createdAt: updated.createdAt ?? new Date(0),
+        premiseId: updated.premiseId ?? null,
       }),
     })
   }
@@ -104,16 +111,51 @@ export function createUserItemHandlers(deps: {
 
 const production = createUserItemHandlers({
   requireCurrentUser,
-  findUserById: (id) => prisma.user.findUnique({ where: { id }, select: userRequisiteSelect }),
-  async setUserActive(id, isActive) {
-    return prisma.user.update({
-      where: { id },
-      data: isActive
-        ? { isActive: true }
-        : { isActive: false, sessionVersion: { increment: 1 } },
-      select: userRequisiteSelect,
-    })
+  async findUserById(id) {
+    const user = await prisma.user.findUnique({ where: { id }, select: userRequisiteSelect })
+    if (!user) return null
+    const bound = await prisma.premise.findFirst({ where: { tenantId: id }, select: { id: true } })
+    return { ...user, premiseId: bound?.id ?? null }
   },
+  async updateUser(id, patch) {
+    const data: {
+      firstName?: string
+      lastName?: string
+      phone?: string
+      isActive?: boolean
+      sessionVersion?: { increment: number }
+    } = {}
+    if (patch.firstName !== undefined) data.firstName = patch.firstName
+    if (patch.lastName !== undefined) data.lastName = patch.lastName
+    if (patch.phone !== undefined) data.phone = patch.phone
+    if (patch.isActive !== undefined) {
+      data.isActive = patch.isActive
+      if (patch.isActive === false) data.sessionVersion = { increment: 1 }
+    }
+    const user = Object.keys(data).length
+      ? await prisma.user.update({
+          where: { id },
+          data,
+          select: userRequisiteSelect,
+        })
+      : await prisma.user.findUnique({
+          where: { id },
+          select: userRequisiteSelect,
+        })
+    if (!user) return null
+    if (patch.premiseId !== undefined) {
+      await prisma.premise.updateMany({ where: { tenantId: id }, data: { tenantId: null } })
+      if (patch.premiseId) {
+        await prisma.premise.update({
+          where: { id: patch.premiseId },
+          data: { tenantId: id },
+        })
+      }
+    }
+    const bound = await prisma.premise.findFirst({ where: { tenantId: id }, select: { id: true } })
+    return { ...user, premiseId: bound?.id ?? null }
+  },
+  findPremiseById: (id) => prisma.premise.findFirst({ where: { id, isArchived: false }, select: { id: true } }),
   revokeAllUserSessions,
   writeSecurityAudit,
 })

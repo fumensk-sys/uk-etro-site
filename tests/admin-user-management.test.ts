@@ -16,6 +16,7 @@ type StoredUser = {
   isActive: boolean
   sessionVersion: number
   createdAt: Date
+  premiseId: string | null
 }
 
 function memoryUsers() {
@@ -43,6 +44,7 @@ function memoryUsers() {
         isActive: input.isActive,
         sessionVersion: 1,
         createdAt: new Date("2026-08-24T00:00:00.000Z"),
+        premiseId: null,
       }
       users.set(user.id, user)
       return user
@@ -60,11 +62,18 @@ function memoryUsers() {
       return { id: "actor-1", role, isActive: true, email: "actor@uketro.ru", firstName: "A", lastName: "B" }
     },
     findUserById: async (id) => users.get(id) ?? null,
-    setUserActive: async (id, isActive) => {
+    findPremiseById: async (id) => (id === "p1" ? { id } : null),
+    updateUser: async (id, patch) => {
       const user = users.get(id)
       if (!user) return null
-      user.isActive = isActive
-      if (!isActive) user.sessionVersion += 1
+      if (patch.firstName !== undefined) user.firstName = patch.firstName
+      if (patch.lastName !== undefined) user.lastName = patch.lastName
+      if (patch.phone !== undefined) user.phone = patch.phone
+      if (patch.isActive !== undefined) {
+        user.isActive = patch.isActive
+        if (!patch.isActive) user.sessionVersion += 1
+      }
+      if (patch.premiseId !== undefined) user.premiseId = patch.premiseId
       return user
     },
     revokeAllUserSessions: async (userId) => {
@@ -239,4 +248,115 @@ test("PUT accepts only isActive and rejects password role email name and unknown
     )
     assert.equal(response.status, 400, JSON.stringify(body))
   }
+})
+
+
+test("PUT allowlist updates name phone and writes USER_UPDATED without secrets", async () => {
+  const api = memoryUsers()
+  const created = await api.collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Ника",
+        lastName: "Орлова",
+        email: "nika-edit@company.ru",
+        phone: "+7000000004",
+        role: "EMPLOYEE",
+        password: "temporary-pass",
+      }),
+    }),
+  )
+  const id = ((await created.json()) as { user: { id: string } }).user.id
+  api.audits.length = 0
+  const response = await api.item.PUT(
+    request(`/api/users/${id}`, {
+      method: "PUT",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ firstName: "Анна", lastName: "Иванова", phone: "+79990001122" }),
+    }),
+    { params: Promise.resolve({ id }) },
+  )
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.equal(body.user.firstName, "Анна")
+  assert.equal(body.user.phone, "+79990001122")
+  assert.equal(body.user.email, "nika-edit@company.ru")
+  assert.equal(body.user.role, "EMPLOYEE")
+  assert.equal(api.audits.some((event) => event.type === "USER_UPDATED"), true)
+  assert.doesNotMatch(JSON.stringify(api.audits), /temporary-pass/)
+  assert.doesNotMatch(JSON.stringify(api.audits), /password/i)
+})
+
+test("PUT premiseId binds TENANT to an existing catalog premise and rejects missing or staff premiseId", async () => {
+  const api = memoryUsers()
+  const tenantCreated = await api.collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Арендатор",
+        lastName: "Тестов",
+        email: "tenant-edit@company.ru",
+        phone: "+7000000010",
+        role: "TENANT",
+        password: "temporary-pass",
+      }),
+    }),
+  )
+  const tenantId = ((await tenantCreated.json()) as { user: { id: string } }).user.id
+  const staffCreated = await api.collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Сотрудник",
+        lastName: "Тестов",
+        email: "staff-edit@company.ru",
+        phone: "+7000000011",
+        role: "EMPLOYEE",
+        password: "temporary-pass",
+      }),
+    }),
+  )
+  const staffId = ((await staffCreated.json()) as { user: { id: string } }).user.id
+
+  const missing = await api.item.PUT(
+    request(`/api/users/${tenantId}`, {
+      method: "PUT",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ premiseId: "missing-premise" }),
+    }),
+    { params: Promise.resolve({ id: tenantId }) },
+  )
+  assert.equal(missing.status, 422)
+
+  const bound = await api.item.PUT(
+    request(`/api/users/${tenantId}`, {
+      method: "PUT",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ premiseId: "p1" }),
+    }),
+    { params: Promise.resolve({ id: tenantId }) },
+  )
+  assert.equal(bound.status, 200)
+  const boundBody = await bound.json()
+  assert.equal(boundBody.user.premiseId, "p1")
+
+  const staff = await api.item.PUT(
+    request(`/api/users/${staffId}`, {
+      method: "PUT",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ premiseId: "p1" }),
+    }),
+    { params: Promise.resolve({ id: staffId }) },
+  )
+  assert.equal(staff.status, 422)
 })

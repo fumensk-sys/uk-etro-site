@@ -14,6 +14,7 @@ export type SerializedUser = {
   legalAddress: string
   isActive: boolean
   createdAt: string
+  premiseId: string | null
 }
 
 // ИНН: 10 цифр (юрлицо) или 12 (ИП/физлицо). Пустая строка допустима (необязательно).
@@ -54,7 +55,7 @@ export function serializeUser(
     | "legalAddress"
     | "isActive"
     | "createdAt"
-  >,
+  > & { premiseId?: string | null },
 ): SerializedUser {
   return {
     id: user.id,
@@ -70,6 +71,7 @@ export function serializeUser(
     legalAddress: user.legalAddress,
     isActive: user.isActive,
     createdAt: user.createdAt.toISOString(),
+    premiseId: user.premiseId ?? null,
   }
 }
 

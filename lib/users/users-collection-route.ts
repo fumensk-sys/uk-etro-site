@@ -172,7 +172,18 @@ export const GET = async (request: Request) => {
     orderBy: { createdAt: "desc" },
     select: userRequisiteSelect,
   })
-  return NextResponse.json({ users: users.map(serializeUser) })
+  const bound = users.length
+    ? await prisma.premise.findMany({
+        where: { tenantId: { in: users.map((user) => user.id) } },
+        select: { id: true, tenantId: true },
+      })
+    : []
+  const premiseByTenant = new Map(
+    bound.flatMap((row) => (row.tenantId ? [[row.tenantId, row.id] as const] : [])),
+  )
+  return NextResponse.json({
+    users: users.map((user) => serializeUser({ ...user, premiseId: premiseByTenant.get(user.id) ?? null })),
+  })
 }
 
 export const POST = production.POST

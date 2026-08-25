@@ -98,6 +98,7 @@ model User {
   sessions          AuthSession[]
   passwordResets    PasswordResetToken[]
   securityEvents    SecurityAuditEvent[]
+  tenantPremises    Premise[]           @relation("PremiseTenant")
 }
 
 model Building {
@@ -123,13 +124,16 @@ model Premise {
   description String         @default("")
   // ТЗ 4.3: «архивирование карточек помещений» — архив скрыт из публичного каталога
   isArchived  Boolean        @default(false)
+  tenantId      String?
   building      Building       @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  tenant        User?          @relation("PremiseTenant", fields: [tenantId], references: [id], onDelete: SetNull)
   photos        PremisePhoto[]
   contracts     Contract[]
   requests      Request[]
   meterReadings MeterReading[]
 
   @@unique([buildingId, number])
+  @@index([tenantId])
 }
 
 // ТЗ-расширение: журнал показаний приборов учёта (ГВС/ХВС/электро/тепло/газ)

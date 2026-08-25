@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -10,9 +10,13 @@ type UserRecord = {
   email: string
   firstName: string
   lastName: string
+  phone?: string
   role: "ADMIN" | "EMPLOYEE" | "TENANT"
   isActive: boolean
+  premiseId?: string | null
 }
+
+type PremiseOption = { id: string; title: string }
 
 const emptyForm = {
   firstName: "",
@@ -25,9 +29,18 @@ const emptyForm = {
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<UserRecord[]>([])
+  const [premises, setPremises] = useState<PremiseOption[]>([])
   const [errorMessage, setErrorMessage] = useState("")
   const [form, setForm] = useState(emptyForm)
   const [isSaving, setIsSaving] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editForm, setEditForm] = useState({
+    firstName: "",
+    lastName: "",
+    phone: "",
+    premiseId: "",
+    isActive: true,
+  })
 
   async function loadUsers() {
     const response = await fetch("/api/users", { credentials: "include", cache: "no-store" })
@@ -39,6 +52,16 @@ export default function AdminUsersPage() {
     }
     setUsers(data.users ?? [])
   }
+
+  async function loadPremises() {
+    const response = await fetch("/api/helpdesk/premises", { credentials: "include", cache: "no-store" })
+    const data = (await response.json().catch(() => ({}))) as { premises?: PremiseOption[] }
+    if (response.ok) setPremises(data.premises ?? [])
+  }
+
+  useEffect(() => {
+    void loadUsers()
+  }, [])
 
   function handleReload() {
     void loadUsers()
@@ -68,6 +91,44 @@ export default function AdminUsersPage() {
     }
   }
 
+  function startEdit(user: UserRecord) {
+    setEditingId(user.id)
+    setEditForm({
+      firstName: user.firstName,
+      lastName: user.lastName,
+      phone: user.phone ?? "",
+      premiseId: user.premiseId ?? "",
+      isActive: user.isActive,
+    })
+    if (user.role === "TENANT") void loadPremises()
+  }
+
+  async function saveEdit(user: UserRecord) {
+    setErrorMessage("")
+    const payload: Record<string, unknown> = {
+      firstName: editForm.firstName,
+      lastName: editForm.lastName,
+      phone: editForm.phone,
+      isActive: editForm.isActive,
+    }
+    if (user.role === "TENANT") {
+      payload.premiseId = editForm.premiseId || null
+    }
+    const response = await fetch(`/api/users/${user.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(payload),
+    })
+    if (!response.ok) {
+      const data = (await response.json().catch(() => ({}))) as { error?: string }
+      setErrorMessage(data.error || "Не удалось обновить пользователя.")
+      return
+    }
+    setEditingId(null)
+    await loadUsers()
+  }
+
   async function setActive(id: string, isActive: boolean) {
     setErrorMessage("")
     const response = await fetch(`/api/users/${id}`, {
@@ -88,7 +149,7 @@ export default function AdminUsersPage() {
     <div className="space-y-8">
       <div>
         <h1 className="font-display text-3xl text-foreground">Пользователи</h1>
-        <p className="mt-1 text-muted-foreground">Создание и активация учётных записей.</p>
+        <p className="mt-1 text-muted-foreground">Создание, редактирование и привязка к помещению.</p>
         <Button type="button" variant="outline" className="mt-3" onClick={handleReload}>Обновить список</Button>
       </div>
 
@@ -133,14 +194,61 @@ export default function AdminUsersPage() {
 
       <ul className="space-y-3">
         {users.map((user) => (
-          <li key={user.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
-            <div>
-              <p className="font-medium">{user.firstName} {user.lastName}</p>
-              <p className="text-sm text-muted-foreground">{user.email} · {user.role}</p>
+          <li key={user.id} className="rounded-xl border border-border px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">{user.firstName} {user.lastName}</p>
+                <p className="text-sm text-muted-foreground">{user.email} · {user.role}</p>
+              </div>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" onClick={() => startEdit(user)}>Редактировать</Button>
+                <Button type="button" variant="outline" onClick={() => void setActive(user.id, !user.isActive)}>
+                  {user.isActive ? "Деактивировать" : "Активировать"}
+                </Button>
+              </div>
             </div>
-            <Button type="button" variant="outline" onClick={() => void setActive(user.id, !user.isActive)}>
-              {user.isActive ? "Деактивировать" : "Активировать"}
-            </Button>
+            {editingId === user.id ? (
+              <form
+                className="mt-4 grid max-w-xl gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void saveEdit(user)
+                }}
+              >
+                <div className="grid gap-2">
+                  <Label htmlFor={`edit-first-${user.id}`}>Имя</Label>
+                  <Input id={`edit-first-${user.id}`} value={editForm.firstName} onChange={(e) => setEditForm({ ...editForm, firstName: e.target.value })} required />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor={`edit-last-${user.id}`}>Фамилия</Label>
+                  <Input id={`edit-last-${user.id}`} value={editForm.lastName} onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })} required />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor={`edit-phone-${user.id}`}>Телефон</Label>
+                  <Input id={`edit-phone-${user.id}`} value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} required />
+                </div>
+                {user.role === "TENANT" ? (
+                  <div className="grid gap-2">
+                    <Label htmlFor={`edit-premise-${user.id}`}>Помещение</Label>
+                    <select
+                      id={`edit-premise-${user.id}`}
+                      className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                      value={editForm.premiseId}
+                      onChange={(e) => setEditForm({ ...editForm, premiseId: e.target.value })}
+                    >
+                      <option value="">Не привязано</option>
+                      {premises.map((premise) => (
+                        <option key={premise.id} value={premise.id}>{premise.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+                <div className="flex gap-2">
+                  <Button type="submit">Сохранить</Button>
+                  <Button type="button" variant="outline" onClick={() => setEditingId(null)}>Отмена</Button>
+                </div>
+              </form>
+            ) : null}
           </li>
         ))}
       </ul>
