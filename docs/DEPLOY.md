@@ -1,7 +1,7 @@
 # Развёртывание — УК ЭТРО Stage 3
 
-Запрещено: prisma db push, migrate dev, demo seed, печать секретов,
-Windows-сборка как Linux runtime, force-push.
+Запрещено: незакоммиченные schema-writes, dev-migrations, demo seed, печать секретов,
+Windows-сборка как Linux runtime, переписывание истории.
 
 ## Слоты
 - blue:3001 и green:3002 на 127.0.0.1
