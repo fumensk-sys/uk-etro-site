@@ -14,7 +14,7 @@
 /admin/requests — колонки и кнопки статусов, SLA.
 В модалке создания список помещений из GET /api/helpdesk/premises
 (работает при HELPDESK=true без ADMIN_PROPERTIES).
-Drag-and-drop нет.
+Drag-and-drop нет. Канбан — только кнопки статусов (ТЗ §4.3); drag-and-drop включается договором на сопровождение.
 
 ## 4. Документы
 /admin/contracts — загрузка PDF (Договор/Акт/Счёт) арендатору.

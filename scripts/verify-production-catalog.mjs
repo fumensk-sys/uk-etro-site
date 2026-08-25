@@ -1,6 +1,10 @@
 import { readCatalogManifest, validateCatalogManifest } from "./import-production-catalog.mjs"
 import { CATALOG_INVARIANTS } from "../lib/production-catalog-policy.mjs"
 
+export function publicCatalog(premises) {
+  return (premises ?? []).filter((row) => row && row.isArchived !== true)
+}
+
 export function verifyCatalogFiles(base) {
   const { catalog, actualSha, tsv } = readCatalogManifest(base)
   validateCatalogManifest(catalog, tsv)
