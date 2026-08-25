@@ -163,7 +163,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                     {siteConfig.phone}
                   </a>
                   <a
-                    href={siteConfig.emailHref}
+                    href={siteConfig.emailHref ?? undefined}
                     className="flex items-center gap-2.5 transition-colors hover:text-foreground"
                   >
                     <Mail className="h-4 w-4 text-brass" />

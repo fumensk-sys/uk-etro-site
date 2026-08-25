@@ -16,6 +16,7 @@ import { Footer } from "@/components/marketing/footer"
 import { PropertyCard } from "@/components/marketing/property-card"
 import { LeadForm } from "@/components/marketing/lead-form"
 import { Reveal } from "@/components/marketing/reveal"
+import { HomeHeroImage, HomeHeroIntro } from "@/components/marketing/home-hero-brand"
 import { getCatalogStats, getFeaturedPremises } from "@/lib/catalog"
 import { pluralRu } from "@/lib/plural"
 
@@ -31,21 +32,21 @@ const services = [
   },
   {
     icon: MessageSquare,
-    title: "Заявки с контролем сроков",
+    title: "Обратная связь",
     description:
-      "Любой вопрос — через личный кабинет. Каждая заявка имеет срок исполнения и ответственного.",
+      "Вопросы по аренде принимаем по телефону и через форму на сайте.",
   },
   {
     icon: FileSignature,
-    title: "Договоры и документы",
+    title: "Договор при заезде",
     description:
-      "Договоры, акты и счета доступны в личном кабинете в формате PDF.",
+      "Документы оформляются при заключении договора. Онлайн-архив запланирован на следующий этап.",
   },
   {
     icon: BarChart3,
-    title: "Отчётность собственнику",
+    title: "Содержание объектов",
     description:
-      "Собственники видят заполняемость, доход и состояние своих корпусов в личном кабинете.",
+      "Следим за состоянием помещений. Кабинет собственника запланирован на следующий этап.",
   },
 ]
 
@@ -63,7 +64,7 @@ const steps = [
   {
     number: "03",
     title: "Договор и заезд",
-    description: "Подписываем договор и передаём ключи. Дальше — сервис через личный кабинет.",
+    description: "Подписываем договор и передаём ключи. Дальнейший сервис — по телефону и на следующем этапе в кабинете.",
   },
 ]
 
@@ -73,7 +74,7 @@ const marqueeItems = [
   "Торговые площади",
   "Планетная, 30",
   "Сервис 24/7",
-  "Документы онлайн",
+  "Прямые договоры",
   "Охрана и пропуск",
   "Парковка",
 ]
@@ -98,7 +99,7 @@ export default async function HomePage() {
         "помещений свободно",
       ])} сейчас`,
     },
-    { value: "24/7", label: "приём заявок онлайн" },
+    { value: "Пн–Пт", label: "приём обращений в рабочее время" },
   ]
 
   return (
@@ -121,10 +122,7 @@ export default async function HomePage() {
                   </h1>
                 </Reveal>
                 <Reveal delay={160}>
-                  <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
-                    УК «ЭТРО» сдаёт и обслуживает офисные, складские и торговые помещения
-                    на Планетной, 30. Заявки, договоры и сервис — онлайн, в одном кабинете.
-                  </p>
+                  <HomeHeroIntro />
                 </Reveal>
                 <Reveal delay={240}>
                   <div className="mt-9 flex flex-wrap items-center gap-4">
@@ -154,14 +152,7 @@ export default async function HomePage() {
                   aria-hidden="true"
                 />
                 <div className="relative aspect-[5/4] overflow-hidden rounded-[2rem] shadow-[var(--shadow-xl)] sm:rounded-[2.25rem]">
-                  <Image
-                    src="/properties/real/hq-2.webp"
-                    alt="Административный корпус на Планетной, 30 — УК ЭТРО"
-                    fill
-                    priority
-                    sizes="(max-width: 1024px) 100vw, 50vw"
-                    className="object-cover"
-                  />
+                  <HomeHeroImage />
                   <div className="absolute inset-0 bg-gradient-to-t from-primary/25 via-transparent to-transparent" />
                 </div>
 

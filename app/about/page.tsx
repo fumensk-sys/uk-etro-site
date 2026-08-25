@@ -15,7 +15,7 @@ export const revalidate = 120
 export const metadata: Metadata = {
   title: "О компании",
   description:
-    "УК ETRO — управляющая компания коммерческой недвижимости в Новосибирске: эксплуатация объектов, работа с арендаторами, документы и заявки онлайн.",
+    'ООО "УК Этро" — управляющая компания коммерческой недвижимости в Новосибирске. Аренда помещений и обслуживание объектов.',
 }
 
 const services = [
@@ -29,13 +29,13 @@ const services = [
     icon: FileText,
     title: "Договоры и документы",
     description:
-      "Договоры, акты и счета доступны в личном кабинете арендатора в формате PDF.",
+      "Документы оформляются при заключении договора. Онлайн-архив запланирован на следующий этап.",
   },
   {
     icon: MessageSquare,
-    title: "Работа с заявками",
+    title: "Обратная связь",
     description:
-      "Обращения арендаторов обрабатываются с контролем сроков и приоритетов — прозрачно для всех сторон.",
+      "Вопросы по аренде принимаем по телефону и через форму на сайте. Это не сервис заявок арендатора.",
   },
 ]
 
@@ -44,13 +44,13 @@ const principles = [
     number: "01",
     title: "Прозрачность",
     description:
-      "Арендатор видит статус своей заявки и документов, собственник — состояние объекта и доход.",
+      "Условия аренды и контакты публикуются открыто. Онлайн-заявки и документы кабинета появятся позже.",
   },
   {
     number: "02",
     title: "Скорость",
     description:
-      "Заявки фиксируются онлайн и получают срок исполнения — ничего не теряется в переписках.",
+      "На звонок и письмо отвечаем в рабочее время. Сроки сервисных заявок появятся на следующем этапе.",
   },
   {
     number: "03",
@@ -77,12 +77,12 @@ export default async function AboutPage() {
             />
             <div className="grid items-center gap-12 lg:grid-cols-[1.1fr_1fr]">
               <div>
-                <p className="eyebrow-rule">УК ETRO · {siteConfig.city}</p>
+                <p className="eyebrow-rule">УК ЭТРО · {siteConfig.city}</p>
                 <h1 className="mt-4 font-display text-4xl leading-tight tracking-tight text-balance sm:text-5xl xl:text-6xl">
                   Управляем недвижимостью — и отношениями вокруг неё
                 </h1>
                 <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
-                  ETRO — управляющая компания коммерческой недвижимости. Мы объединяем
+                  УК ЭТРО — управляющая компания коммерческой недвижимости. Мы объединяем
                   объекты, арендаторов, договоры и заявки в одном интерфейсе, чтобы сократить
                   ручную работу и сделать аренду предсказуемой.
                 </p>
@@ -206,7 +206,7 @@ export default async function AboutPage() {
                   {siteConfig.phone}
                 </a>
                 <a
-                  href={siteConfig.emailHref}
+                  href={siteConfig.emailHref ?? undefined}
                   className="flex items-center gap-3 rounded-2xl bg-primary-foreground/10 px-5 py-4 transition-colors hover:bg-primary-foreground/15"
                 >
                   <Mail className="h-4 w-4 text-primary-foreground/60" />

@@ -2,34 +2,39 @@
  * Единый источник контактов и реквизитов компании.
  * Везде на сайте телефон/email/адрес берутся отсюда — не хардкодить в страницах.
  */
+const approvedAddress = "Планетная ул., 30, корп. 1А, Новосибирск"
+const encodedAddress = encodeURIComponent(approvedAddress)
+const mapLon = 82.959075
+const mapLat = 55.050164
+
 export const siteConfig = {
-  name: "ETRO",
-  shortName: "УК ETRO",
-  legalName: "ООО «УК ЭТРО»",
-  url: "https://uk-etro.ru",
+  name: "ЭТРО",
+  shortName: "УК ЭТРО",
+  legalName: 'ООО "УК Этро"',
+  url: "https://uketro.ru",
   city: "Новосибирск",
 
-  phone: "+7 (383) 280-01-23",
-  phoneHref: "tel:+73832800123",
-  email: "info@uk-etro.ru",
-  emailHref: "mailto:info@uk-etro.ru",
+  phone: "+7 (383) 278-72-51",
+  phoneHref: "tel:+73832787251",
+  email: "Электронная почта пока не подключена",
+  emailHref: null as string | null,
 
-  address: "г. Новосибирск, ул. Планетная, д. 30, корп. 2",
-  addressFull: "630015, г. Новосибирск, ул. Планетная, д. 30, корп. 2",
+  address: approvedAddress,
+  addressFull: approvedAddress,
   workHours: "Пн–Пт, 9:00–18:00",
-  mapUrl:
-    "https://yandex.ru/maps/?text=" +
-    encodeURIComponent("г. Новосибирск, ул. Планетная, д. 30 к2"),
+  mapUrl: `https://yandex.ru/maps/?text=${encodedAddress}`,
 
   requisites: {
-    // ИНН из ТЗ; КПП/ОГРН заполнить по карточке предприятия заказчика
     inn: "5401999727",
     kpp: "",
     ogrn: "",
   },
 
-  // Координаты Планетной 30 к2 (из 2ГИС) для встроенной карты
-  mapCoords: { lon: 82.961316, lat: 55.048804 },
-  mapEmbedUrl:
-    "https://yandex.ru/map-widget/v1/?ll=82.961316%2C55.048804&z=16.5&pt=82.961316,55.048804,pm2dgl",
+  mapCoords: { lon: mapLon, lat: mapLat },
+  mapEmbedUrl: `https://yandex.ru/map-widget/v1/?ll=${mapLon}%2C${mapLat}&z=17&pt=${mapLon}%2C${mapLat}%2Cpm2dgl`,
+
+  heroImage: "/images/uk-etro-planetnaya-30-1a.png",
+  heroImageWidth: 1672,
+  heroImageHeight: 941,
+  heroImageAlt: 'Здание ООО "УК Этро" на Планетной ул., 30, корп. 1А, Новосибирск',
 } as const

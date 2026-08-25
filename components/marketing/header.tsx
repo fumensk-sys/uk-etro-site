@@ -27,7 +27,7 @@ export function Logo({ className, tone = "default" }: { className?: string; tone
       >
         Э
       </span>
-      <span className="font-display text-xl tracking-wide">УК ETRO</span>
+      <span className="font-display text-xl tracking-wide">{siteConfig.shortName}</span>
     </Link>
   )
 }

@@ -18,13 +18,13 @@ const benefits = [
   },
   {
     icon: MessageSquare,
-    title: "Заявки с контролем сроков",
-    text: "Создавайте обращения и следите за статусом — без звонков и переписок.",
+    title: "Честный доступ",
+    text: "Вход только с учётной записью, которую выдаёт администратор.",
   },
   {
     icon: FileText,
-    title: "Документы в кабинете",
-    text: "Договоры, акты и счета доступны для просмотра и скачивания.",
+    title: "Кабинет первого этапа",
+    text: "Доступны вход и профиль. Документы и заявки появятся на следующем этапе.",
   },
 ]
 
@@ -80,7 +80,7 @@ export function LoginClient() {
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-foreground font-display text-lg leading-none text-primary">
             Э
           </span>
-          <span className="font-display text-xl tracking-wide">УК ETRO</span>
+          <span className="font-display text-xl tracking-wide">УК ЭТРО</span>
         </Link>
 
         <div className="relative z-10 max-w-xl py-10">

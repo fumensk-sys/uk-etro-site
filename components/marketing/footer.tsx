@@ -41,11 +41,11 @@ export function Footer() {
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-foreground font-display text-lg leading-none text-primary">
                 Э
               </span>
-              <span className="font-display text-xl tracking-wide">УК ETRO</span>
+              <span className="font-display text-xl tracking-wide">{siteConfig.shortName}</span>
             </Link>
             <p className="mt-6 max-w-md text-sm leading-relaxed text-primary-foreground/70">
-              Управляющая компания: аренда офисных, торговых и складских помещений,
-              обслуживание объектов, заявки и документооборот онлайн.
+              {siteConfig.legalName}: аренда офисных, торговых и складских помещений
+              и обслуживание объектов в Новосибирске.
             </p>
           </div>
 
@@ -74,13 +74,20 @@ export function Footer() {
                 <Phone className="h-4 w-4 shrink-0 text-primary-foreground/50" />
                 {siteConfig.phone}
               </a>
-              <a
-                href={siteConfig.emailHref}
-                className="flex items-center gap-2.5 transition-colors hover:text-primary-foreground"
-              >
-                <Mail className="h-4 w-4 shrink-0 text-primary-foreground/50" />
-                {siteConfig.email}
-              </a>
+              {siteConfig.emailHref ? (
+                <a
+                  href={siteConfig.emailHref}
+                  className="flex items-center gap-2.5 transition-colors hover:text-primary-foreground"
+                >
+                  <Mail className="h-4 w-4 shrink-0 text-primary-foreground/50" />
+                  {siteConfig.email}
+                </a>
+              ) : (
+                <div className="flex items-center gap-2.5">
+                  <Mail className="h-4 w-4 shrink-0 text-primary-foreground/50" />
+                  {siteConfig.email}
+                </div>
+              )}
               <div className="flex items-start gap-2.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary-foreground/50" />
                 {siteConfig.address}

@@ -7,6 +7,22 @@ import type { Property } from "@/lib/types"
  * общий вид модели для карточек витрины.
  */
 
+const REJECTED_PROPERTY_IDS = new Set([
+  "cmslcffoc0039dfcok07xaw0p",
+  "cmslcffph003tdfcos40gchps",
+  "cmslcffq20045dfcoqyujof5r",
+  "cmslcffuj0063dfcoluw7vlvs",
+])
+
+export function filterPublicCatalog<T extends { id: string; address?: string }>(items: T[]): T[] {
+  return items.filter((item) => {
+    if (REJECTED_PROPERTY_IDS.has(item.id)) return false
+    const address = (item.address ?? "").toLowerCase().replace(/\s+/g, " ")
+    if (address.includes("дзержинского") && address.includes("1/3")) return false
+    return true
+  })
+}
+
 const statusMap = {
   FREE: "free",
   OCCUPIED: "occupied",
@@ -55,7 +71,7 @@ export async function getCatalog(): Promise<Property[]> {
     orderBy: [{ building: { name: "asc" } }, { number: "asc" }],
   })
 
-  return premises.map((premise) => toProperty(premise as PremiseWithRelations))
+  return filterPublicCatalog(premises.map((premise) => toProperty(premise as PremiseWithRelations)))
 }
 
 export async function getCatalogPremise(id: string): Promise<Property | null> {
@@ -64,7 +80,9 @@ export async function getCatalogPremise(id: string): Promise<Property | null> {
     include: premiseInclude,
   })
 
-  return premise ? toProperty(premise as PremiseWithRelations) : null
+  if (!premise) return null
+  const property = toProperty(premise as PremiseWithRelations)
+  return filterPublicCatalog([property])[0] ?? null
 }
 
 export async function getSimilarPremises(property: Property, take = 3): Promise<Property[]> {
