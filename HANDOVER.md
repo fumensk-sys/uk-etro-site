@@ -75,13 +75,12 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## Stop point
 
-Current safe step: Task 6 accepted. Next-stage pages/APIs and private files
-are closed as `fd55566ba326c0d6ff45e1efb85ddf437e2333fc`. Application tasks
-completed: 6. Gate: P2 Stage-1 behavior in progress. Next authorized
-implementation step: Task 7. Production mutations: none. Local
-PostgreSQL/Docker/ports touched: none. Static `https://uketro.ru` remains the
-live rollback. Dynamic release was not published. Disabled pages/APIs return
-a placeholder or 404; private files are not reachable by direct link.
+Current safe step: Task 7 phase A accepted. Honest tenant dashboard and
+public content are committed as `55f738090222c4c14a9ae295ee88d8afe6260eb8`.
+Application tasks completed: 6. Task 7 phase B (seven-record catalog) is
+pending. Production mutations: none. Local PostgreSQL/Docker/ports touched:
+none. Static `https://uketro.ru` remains the live rollback. Dynamic release
+was not published.
 
 ## Recovery protocol
 
