@@ -6,3 +6,6 @@
 - Rollback: blue:3001 `20260826-stage2` warm
 - Migrations applied: 20260826000200, 20260826000300 (prod+accept)
 - Next: none unless owner GO
+
+## 20260829-stage5
+C1 contract binding, C2 PDF replace, C3 home metrics 2020. Live green:3002. Tests 232/232.

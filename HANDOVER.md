@@ -18,3 +18,7 @@ false: landlord, oneC, sbis, webhooks, dragAndDrop, meters, settings
 Not configured — skip in journal, not fake success.
 
 See `docs/PRODUCTION-RELEASE-EVIDENCE.md`.
+
+
+## LIVE 2026-08-25 stage5
+Production: 20260829-stage5 green:3002. Rollback: 20260828-stage4 blue:3001. sourceCommit 2971c96. Catalog 7/7/85 public (R1). ADMIN_DOCUMENTS=true. SMTP skip.

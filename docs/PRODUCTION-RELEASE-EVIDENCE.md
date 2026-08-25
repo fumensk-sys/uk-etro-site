@@ -1,26 +1,17 @@
-# Production release evidence — 20260827-stage3
+# Production release evidence — 20260829-stage5
 
-- sourceCommit: `817e686486f6144e9b42d7cd409f8826cc54a07f`
-- evidenceCommit: `c4feaa44fdd6c4adc1174d6fc67cf67b94ed5dbd`
-- release: `20260827-stage3`
-- slot: green / `127.0.0.1:3002`
-- nginx enabled: `uketro-20260827-stage3.conf`
-- nginx SHA-256: `17959905be1500f1357a79525b329d5841fdcba8207739a350d3c9af3fb69e67`
-- live SHA-256 (rollback conf): `e400a07cfc06adde5b526be88a1063cca96de69d486f2f405681c5160c99b809`
-- rendered template SHA-256 (not installed): `3aa79917129a324a6abeeff76a00d1390be8d9e56adda82d7b9b977f06ee42db`
-- current: `/var/www/uketro-app/slots/green/runtime`
-- static rollback: `/var/www/uketro/releases/20260824-1645-final-public` (untouched)
-- blue:3001 still running `20260826-stage2` (warm rollback)
-- catalog-assets reused: `/var/lib/uketro/catalog-assets/20260824`
-- migrations: `20260826000200_stage2_documents`, `20260826000300_premise_tenant_binding` on `uketro_prod` and `uketro_accept_20260825` (status up to date)
-- flags in green.env: HELPDESK, ADMIN_PROPERTIES, DOCUMENTS, REPORTS, RATINGS, EXCEL_EXPORT = true
-- SMTP: not configured (honest skip)
-- backups: `/var/backups/uketro-accept-20260827-stage3.dump`; restore-test 8/8/85 then dropped
-- SSH: key `uketro-agent` BatchMode
-
-Rollback:
-```
-ln -sfn /etc/nginx/sites-available/uketro-20260826-stage2.conf /etc/nginx/sites-enabled/uketro.ru && systemctl reload nginx
-ln -sfn /var/www/uketro-app/slots/blue/runtime /var/www/uketro-app/current
-```
-Do not stop green unless asked.
+- sourceCommit: `2971c964c2163e1801d5d55dacb37a47756f4991`
+- evidenceCommit: (pin after this file is committed)
+- branch: `release/uketro-stage2-full`
+- live: `20260829-stage5` green:3002 `uketro@green`
+- rollback: `20260828-stage4` blue:3001 (warm)
+- nginx: `/etc/nginx/sites-available/uketro-20260829-stage5.conf`
+  SHA-256 `17959905be1500f1357a79525b329d5841fdcba8207739a350d3c9af3fb69e67`
+  (port 3002; catalog-assets `/var/lib/uketro/catalog-assets/20260824` reused)
+- static public tree not touched: `/var/www/uketro/releases/20260824-1645-final-public`
+- migrations: `20260829000100_stage2_contracts` applied on uketro_prod and uketro_accept_20260825; status up to date. No db push.
+- flags (slot green.env): HELPDESK, ADMIN_PROPERTIES, ADMIN_DOCUMENTS, DOCUMENTS, REPORTS, RATINGS, EXCEL_EXPORT = true
+- production graph: Building=7 Premise=7 Photo=85; Smoke rows=0
+- SMTP: still skipped without credentials (honest skip)
+- acceptance dump: `/var/backups/uketro-accept-20260829-stage5.dump` (restore-test 19 tables, 2 contracts, then dropped)
+- rollback: `ln -sfn /etc/nginx/sites-available/uketro-20260828-stage4.conf /etc/nginx/sites-enabled/uketro.ru && systemctl reload nginx`; current → slots/blue/runtime
