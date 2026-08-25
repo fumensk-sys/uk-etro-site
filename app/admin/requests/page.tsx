@@ -141,7 +141,7 @@ export default function AdminRequestsPage() {
     try {
       const [usersResponse, buildingsResponse] = await Promise.all([
         fetch("/api/users", { credentials: "include", cache: "no-store" }),
-        fetch("/api/buildings", { credentials: "include", cache: "no-store" }),
+        fetch("/api/helpdesk/premises", { credentials: "include", cache: "no-store" }),
       ])
       const usersData = await usersResponse.json().catch(() => ({}))
       const buildingsData = await buildingsResponse.json().catch(() => ({}))
@@ -154,18 +154,9 @@ export default function AdminRequestsPage() {
       }
 
       if (buildingsResponse.ok) {
-        const options: PremiseOption[] = []
-        for (const building of (buildingsData.buildings ?? []) as {
-          name: string
-          premises?: { id: string; number: string; title?: string }[]
-        }[]) {
-          for (const premise of building.premises ?? []) {
-            options.push({
-              id: premise.id,
-              label: `${building.name} · №${premise.number}${premise.title ? ` — ${premise.title}` : ""}`,
-            })
-          }
-        }
+        const options: PremiseOption[] = ((buildingsData.premises ?? []) as { id: string; title: string }[]).map(
+          (premise) => ({ id: premise.id, label: premise.title }),
+        )
         setPremiseOptions(options)
       }
     } catch {

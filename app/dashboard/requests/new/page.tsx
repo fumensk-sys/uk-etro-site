@@ -63,7 +63,7 @@ export default function NewRequestPage() {
         setError('')
 
         const [contractsResponse, templatesResponse] = await Promise.all([
-          fetch('/api/contracts', { cache: 'no-store' }),
+          fetch('/api/helpdesk/premises', { cache: 'no-store' }),
           fetch('/api/request-templates', { cache: 'no-store' }),
         ])
 
@@ -71,15 +71,19 @@ export default function NewRequestPage() {
         const templatesData = await templatesResponse.json().catch(() => ({}))
 
         if (!contractsResponse.ok) {
-          setError(contractsData.error || 'Не удалось загрузить договоры')
+          setError(contractsData.error || 'Не удалось загрузить помещения')
           return
         }
 
         if (cancelled) return
 
-        const nextContracts = (contractsData.contracts || []) as ContractOption[]
+        const nextPremises = (contractsData.premises || []) as { id: string; title: string; address: string }[]
+        const nextContracts = nextPremises.map((premise) => ({
+          id: premise.id,
+          premise: { id: premise.id, title: premise.title, address: premise.address },
+        })) as ContractOption[]
         setContracts(nextContracts)
-        setSelectedPremiseId((current) => current || nextContracts[0]?.premise?.id || '')
+        setSelectedPremiseId((current) => current || nextPremises[0]?.id || '')
 
         const nextTemplates = (templatesData.templates || []) as SerializedTemplate[]
         setTemplates(nextTemplates)
