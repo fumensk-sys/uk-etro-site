@@ -52,12 +52,14 @@ export function getStage1NavItems(role: ProductionRole): Array<{ name: string; h
     return [
       { name: "Кабинет", href: "/admin" },
       { name: "Пользователи", href: "/admin/users" },
+      { name: "Заявки", href: "/admin/requests" },
+      { name: "Шаблоны", href: "/admin/templates" },
     ]
   }
   if (role === "EMPLOYEE") {
-    return [{ name: "Кабинет", href: "/admin" }]
+    return [{ name: "Кабинет", href: "/admin" }, { name: "Заявки", href: "/admin/requests" }]
   }
-  return [{ name: "Кабинет", href: "/dashboard" }]
+  return [{ name: "Кабинет", href: "/dashboard" }, { name: "Заявки", href: "/dashboard/requests" }]
 }
 
 export function normalizeUiRole(role: string): ProductionRole | null {

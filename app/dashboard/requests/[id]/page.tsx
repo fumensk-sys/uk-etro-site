@@ -1,14 +1,357 @@
-import { FeaturePlaceholder } from "@/components/stage1/feature-placeholder"
+'use client'
 
-export const metadata = {
-  robots: { index: false, follow: false },
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useParams } from 'next/navigation'
+import { ArrowLeft, Clock, AlertTriangle, Paperclip, Send, User } from 'lucide-react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Textarea } from '@/components/ui/textarea'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Separator } from '@/components/ui/separator'
+import { getRequestCategoryLabel } from '@/lib/labels'
+
+type RequestCommentItem = {
+  id: string
+  comment: string
+  createdAt: string
+  userId: string
+  userName: string
 }
 
-export default function DisabledStage1Page() {
+type RequestDetail = {
+  id: string
+  subject: string
+  description: string
+  category: string
+  priority: 'high' | 'medium' | 'low'
+  status: 'new' | 'in_progress' | 'done' | 'clarification' | 'rejected'
+  createdAt: string
+  slaDeadline: string
+  assignedToId: string | null
+  assignedToName: string | null
+  premise: {
+    title: string
+    address: string
+  } | null
+  comments: RequestCommentItem[]
+  attachments: { id: string; fileUrl: string; fileName: string }[]
+}
+
+const statusConfig = {
+  new: { label: 'Новая', color: 'bg-info/10 text-info border-info/20' },
+  in_progress: { label: 'В работе', color: 'bg-warning/10 text-warning border-warning/20' },
+  done: { label: 'Выполнена', color: 'bg-success/10 text-success border-success/20' },
+  clarification: { label: 'Уточнение', color: 'bg-brass/10 text-brass border-brass/20' },
+  rejected: { label: 'Отклонена', color: 'bg-destructive/10 text-destructive border-destructive/20' },
+}
+
+const priorityConfig = {
+  high: { label: 'Высокий', color: 'bg-destructive/10 text-destructive' },
+  medium: { label: 'Средний', color: 'bg-info/10 text-info' },
+  low: { label: 'Низкий', color: 'bg-muted text-muted-foreground' },
+}
+
+export default function RequestDetailPage() {
+  const params = useParams<{ id: string }>()
+  const requestId = params.id
+  const [request, setRequest] = useState<RequestDetail | null>(null)
+  const [comment, setComment] = useState('')
+  const [isSending, setIsSending] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const loadRequest = async () => {
+      try {
+        setIsLoading(true)
+        setError('')
+        const response = await fetch(`/api/requests/${requestId}`, { cache: 'no-store' })
+        const data = await response.json()
+
+        if (!response.ok) {
+          setError(data.error || 'Не удалось загрузить заявку')
+          return
+        }
+
+        setRequest(data.request)
+      } catch {
+        setError('Не удалось загрузить заявку')
+      } finally {
+        setIsLoading(false)
+      }
+    }
+
+    if (requestId) {
+      loadRequest()
+    }
+  }, [requestId])
+
+  const handleSendComment = async () => {
+    if (!comment.trim()) return
+
+    try {
+      setIsSending(true)
+      const response = await fetch(`/api/requests/${requestId}/comments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ comment }),
+      })
+      const data = await response.json()
+
+      if (!response.ok) {
+        setError(data.error || 'Не удалось добавить комментарий')
+        return
+      }
+
+      setRequest((prev) =>
+        prev
+          ? {
+              ...prev,
+              comments: [...prev.comments, data.comment],
+            }
+          : prev
+      )
+      setComment('')
+    } catch {
+      setError('Не удалось добавить комментарий')
+    } finally {
+      setIsSending(false)
+    }
+  }
+
+  if (isLoading) {
+    return <div className="py-16 text-center text-muted-foreground">Загрузка...</div>
+  }
+
+  if (!request) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16">
+        <p className="text-muted-foreground">{error || 'Заявка не найдена'}</p>
+        <Button variant="outline" className="mt-4" asChild>
+          <Link href="/dashboard/requests">Вернуться к заявкам</Link>
+        </Button>
+      </div>
+    )
+  }
+
+  const isOverdue =
+    new Date(request.slaDeadline) < new Date() &&
+    !['done', 'rejected'].includes(request.status)
+
   return (
-    <FeaturePlaceholder
-      title="Заявка"
-      description="Раздел следующего этапа. Заявки в этой поставке недоступны."
-    />
+    <div className="space-y-6">
+      <div>
+        <Link
+          href="/dashboard/requests"
+          className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="mr-2 h-4 w-4" />
+          Вернуться к заявкам
+        </Link>
+      </div>
+
+      {error && (
+        <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2 space-y-6">
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <CardTitle className="text-xl">{request.subject}</CardTitle>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {request.premise?.title} • {getRequestCategoryLabel(request.category)}
+                  </p>
+                </div>
+                <Badge className={`${statusConfig[request.status].color} border`}>
+                  {statusConfig[request.status].label}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <p className="whitespace-pre-line text-muted-foreground leading-relaxed">
+                {request.description}
+              </p>
+
+              {request.attachments.length > 0 && (
+                <div className="mt-6">
+                  <p className="mb-3 flex items-center gap-2 text-sm font-medium">
+                    <Paperclip className="h-4 w-4 text-muted-foreground" />
+                    Фотографии ({request.attachments.length})
+                  </p>
+                  <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+                    {request.attachments.map((attachment) => (
+                      <a
+                        key={attachment.id}
+                        href={attachment.fileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="group relative block aspect-square overflow-hidden rounded-xl border bg-muted"
+                        title={attachment.fileName}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={attachment.fileUrl}
+                          alt={attachment.fileName}
+                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                          loading="lazy"
+                        />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Комментарии</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-4">
+                {request.comments.map((item) => (
+                  <div key={item.id} className="flex gap-3">
+                    <Avatar className="h-9 w-9">
+                      <AvatarFallback>
+                        {item.userName
+                          .split(' ')
+                          .map((part) => part[0])
+                          .join('')
+                          .slice(0, 2)}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-sm">{item.userName}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {new Date(item.createdAt).toLocaleString('ru-RU', {
+                            day: 'numeric',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm text-muted-foreground">{item.comment}</p>
+                    </div>
+                  </div>
+                ))}
+
+                {request.comments.length === 0 && (
+                  <p className="text-sm text-muted-foreground text-center py-4">
+                    Комментариев пока нет
+                  </p>
+                )}
+              </div>
+
+              <Separator />
+
+              <div className="space-y-3">
+                <Textarea
+                  placeholder="Напишите комментарий..."
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  rows={3}
+                />
+                <div className="flex items-center justify-between">
+                  <Button variant="outline" size="sm">
+                    <Paperclip className="mr-2 h-4 w-4" />
+                    Прикрепить файл
+                  </Button>
+                  <Button size="sm" onClick={handleSendComment} disabled={!comment.trim() || isSending}>
+                    <Send className="mr-2 h-4 w-4" />
+                    {isSending ? 'Отправка...' : 'Отправить'}
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Информация</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted-foreground">Статус</span>
+                <Badge className={statusConfig[request.status].color}>
+                  {statusConfig[request.status].label}
+                </Badge>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted-foreground">Приоритет</span>
+                <Badge className={priorityConfig[request.priority].color}>
+                  {priorityConfig[request.priority].label}
+                </Badge>
+              </div>
+              <Separator />
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted-foreground">Создана</span>
+                <span className="text-sm">{new Date(request.createdAt).toLocaleDateString('ru-RU')}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted-foreground">Срок выполнения</span>
+                <div className={`flex items-center gap-1 text-sm ${isOverdue ? 'text-red-600' : ''}`}>
+                  {isOverdue ? <AlertTriangle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
+                  {new Date(request.slaDeadline).toLocaleDateString('ru-RU')}
+                </div>
+              </div>
+              {request.assignedToId && (
+                <>
+                  <Separator />
+                  <div className="space-y-2">
+                    <span className="text-sm text-muted-foreground">Исполнитель</span>
+                    <div className="flex items-center gap-2">
+                      <Avatar className="h-8 w-8">
+                        <AvatarFallback>
+                          <User className="h-4 w-4" />
+                        </AvatarFallback>
+                      </Avatar>
+                      <span className="text-sm">{request.assignedToName || 'Назначен'}</span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          {request.premise && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Объект</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="font-medium">{request.premise.title}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{request.premise.address}</p>
+              </CardContent>
+            </Card>
+          )}
+
+          {request.status !== 'done' && request.status !== 'rejected' && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Действия</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Button variant="outline" className="w-full">
+                  Отменить заявку
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+    </div>
   )
 }

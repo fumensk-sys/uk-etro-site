@@ -4,16 +4,13 @@ import { getStage1NavItems } from "../lib/role-policy"
 
 const forbidden = [
   "/dashboard/contracts",
-  "/dashboard/requests",
   "/dashboard/meters",
   "/dashboard/notifications",
   "/dashboard/settings",
   "/admin/properties",
   "/admin/contracts",
-  "/admin/requests",
   "/admin/reports",
   "/admin/settings",
-  "/admin/templates",
   "/admin/leads",
   "/landlord",
   "/rate-request",
@@ -24,9 +21,9 @@ function hrefs(role: "ADMIN" | "EMPLOYEE" | "TENANT") {
 }
 
 test("each role sees only the approved Stage-1 links", () => {
-  assert.deepEqual(hrefs("ADMIN"), ["/admin", "/admin/users"])
-  assert.deepEqual(hrefs("EMPLOYEE"), ["/admin"])
-  assert.deepEqual(hrefs("TENANT"), ["/dashboard"])
+  assert.deepEqual(hrefs("ADMIN"), ["/admin", "/admin/users", "/admin/requests", "/admin/templates"])
+  assert.deepEqual(hrefs("EMPLOYEE"), ["/admin", "/admin/requests"])
+  assert.deepEqual(hrefs("TENANT"), ["/dashboard", "/dashboard/requests"])
 })
 
 test("stage-1 navigation excludes closed next-stage modules", () => {

@@ -183,7 +183,6 @@ test("wrong or missing session cannot render tenant or admin placeholders", () =
 test("disabled APIs and unknown protected paths are notFound", () => {
   const closed = [
     ["/api/documents/upload", "POST"],
-    ["/api/requests", "GET"],
     ["/api/buildings", "GET"],
     ["/api/webhooks/sbis", "POST"],
     ["/api/auth/register", "POST"],
@@ -222,8 +221,20 @@ test("env example lists every stage-2 flag as false", () => {
     join(dirname(fileURLToPath(import.meta.url)), "..", ".env.example"),
     "utf8",
   )
+  const enabledInStage2 = new Set(["UKETRO_FEATURE_HELPDESK"])
   for (const flag of FEATURE_FLAGS) {
+    if (enabledInStage2.has(flag)) {
+      assert.match(envExample, new RegExp(`^${flag}=true$`, "m"), flag)
+      continue
+    }
     assert.match(envExample, new RegExp(`^${flag}=false$`, "m"), flag)
     assert.doesNotMatch(envExample, new RegExp(`^${flag}=true$`, "m"))
   }
+})
+
+test("helpdesk APIs are allow for cabinet roles", () => {
+  assert.equal(decision("/api/requests", "GET").kind, "allow")
+  assert.equal(decision("/api/requests", "POST").kind, "allow")
+  assert.equal(decision("/api/requests/r1", "GET").kind, "allow")
+  assert.equal(decision("/api/request-templates", "GET").kind, "allow")
 })

@@ -63,26 +63,6 @@ const columns: { id: KanbanRequest["status"]; title: string; color: string }[] =
 ]
 
 export function KanbanBoard({ requests, onStatusChange, onAssign }: KanbanBoardProps) {
-  const [draggedItem, setDraggedItem] = useState<string | null>(null)
-
-  const handleDragStart = (e: React.DragEvent, requestId: string) => {
-    setDraggedItem(requestId)
-    e.dataTransfer.effectAllowed = "move"
-  }
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault()
-    e.dataTransfer.dropEffect = "move"
-  }
-
-  const handleDrop = (e: React.DragEvent, status: KanbanRequest["status"]) => {
-    e.preventDefault()
-    if (draggedItem && onStatusChange) {
-      void onStatusChange(draggedItem, status)
-    }
-    setDraggedItem(null)
-  }
-
   return (
     <div className="flex gap-4 overflow-x-auto pb-4">
       {columns.map((column) => {
@@ -92,8 +72,6 @@ export function KanbanBoard({ requests, onStatusChange, onAssign }: KanbanBoardP
           <div
             key={column.id}
             className="w-80 flex-shrink-0"
-            onDragOver={handleDragOver}
-            onDrop={(e) => handleDrop(e, column.id)}
           >
             <div className="mb-4 flex items-center gap-2">
               <div className={cn("h-3 w-3 rounded-full", column.color)} />
@@ -107,12 +85,8 @@ export function KanbanBoard({ requests, onStatusChange, onAssign }: KanbanBoardP
               {columnRequests.map((request) => (
                 <Card
                   key={request.id}
-                  draggable
-                  onDragStart={(e) => handleDragStart(e, request.id)}
-                  onDragEnd={() => setDraggedItem(null)}
                   className={cn(
                     "cursor-grab gap-0 py-0 transition-all hover:shadow-md active:cursor-grabbing",
-                    draggedItem === request.id && "opacity-50"
                   )}
                 >
                   <CardContent className="p-4">
@@ -151,7 +125,6 @@ export function KanbanBoard({ requests, onStatusChange, onAssign }: KanbanBoardP
                             <MoreHorizontal className="h-4 w-4" />
                           </Button>
                         </DropdownMenuTrigger>
-                        {/* Дублирует drag-and-drop: работает с клавиатуры и на тач-устройствах */}
                         <DropdownMenuContent align="end">
                           <DropdownMenuLabel>Перевести в статус</DropdownMenuLabel>
                           <DropdownMenuSeparator />

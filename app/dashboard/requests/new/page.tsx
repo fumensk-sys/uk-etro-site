@@ -1,14 +1,494 @@
-import { FeaturePlaceholder } from "@/components/stage1/feature-placeholder"
+'use client'
 
-export const metadata = {
-  robots: { index: false, follow: false },
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { ArrowLeft, Upload, X, CheckCircle2, ImageIcon } from 'lucide-react'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { getRequestCategoryLabel } from '@/lib/labels'
+import type { SerializedTemplate, TemplateField } from '@/lib/request-templates'
+
+type PremiseOption = {
+  id: string
+  number: string
+  floor: number
+  area: number
+  monthlyRent: number
+  title: string
+  address: string
 }
 
-export default function DisabledStage1Page() {
+type ContractOption = {
+  id: string
+  contractNumber: string
+  premise: PremiseOption | null
+}
+
+const MAX_FILES = 5
+const MAX_FILE_SIZE = 10 * 1024 * 1024
+
+export default function NewRequestPage() {
+  const router = useRouter()
+  const [isLoading, setIsLoading] = useState(false)
+  const [isSubmitted, setIsSubmitted] = useState(false)
+  const [files, setFiles] = useState<File[]>([])
+  const [selectedPremiseId, setSelectedPremiseId] = useState('')
+  const [priority, setPriority] = useState('medium')
+  const [subject, setSubject] = useState('')
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>({})
+  const [error, setError] = useState('')
+  const [uploadNote, setUploadNote] = useState('')
+  const [contracts, setContracts] = useState<ContractOption[]>([])
+  const [isLoadingContracts, setIsLoadingContracts] = useState(true)
+  const [templates, setTemplates] = useState<SerializedTemplate[]>([])
+  const [templateId, setTemplateId] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+
+    const load = async () => {
+      try {
+        setIsLoadingContracts(true)
+        setError('')
+
+        const [contractsResponse, templatesResponse] = await Promise.all([
+          fetch('/api/contracts', { cache: 'no-store' }),
+          fetch('/api/request-templates', { cache: 'no-store' }),
+        ])
+
+        const contractsData = await contractsResponse.json().catch(() => ({}))
+        const templatesData = await templatesResponse.json().catch(() => ({}))
+
+        if (!contractsResponse.ok) {
+          setError(contractsData.error || 'Не удалось загрузить договоры')
+          return
+        }
+
+        if (cancelled) return
+
+        const nextContracts = (contractsData.contracts || []) as ContractOption[]
+        setContracts(nextContracts)
+        setSelectedPremiseId((current) => current || nextContracts[0]?.premise?.id || '')
+
+        const nextTemplates = (templatesData.templates || []) as SerializedTemplate[]
+        setTemplates(nextTemplates)
+        setTemplateId((current) => current || nextTemplates[0]?.id || '')
+      } catch {
+        if (!cancelled) setError('Не удалось загрузить данные формы')
+      } finally {
+        if (!cancelled) setIsLoadingContracts(false)
+      }
+    }
+
+    void load()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const activeTemplate = useMemo(
+    () => templates.find((template) => template.id === templateId),
+    [templates, templateId],
+  )
+
+  const templateFields: TemplateField[] = activeTemplate?.fields ?? []
+
+  useEffect(() => {
+    // При смене шаблона очищаем значения его полей
+    setFieldValues({})
+  }, [templateId])
+
+  useEffect(() => {
+    if (!isSubmitted) return
+
+    const timer = window.setTimeout(() => {
+      router.push('/dashboard/requests')
+      router.refresh()
+    }, 1200)
+
+    return () => window.clearTimeout(timer)
+  }, [isSubmitted, router])
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const incoming = Array.from(e.target.files ?? [])
+    e.target.value = ''
+
+    const valid = incoming.filter((file) => {
+      if (!['image/jpeg', 'image/png'].includes(file.type)) {
+        setError(`«${file.name}»: допустимы только JPG и PNG`)
+        return false
+      }
+      if (file.size > MAX_FILE_SIZE) {
+        setError(`«${file.name}»: файл больше 10 МБ`)
+        return false
+      }
+      return true
+    })
+
+    setFiles((prev) => [...prev, ...valid].slice(0, MAX_FILES))
+  }
+
+  const removeFile = (index: number) => {
+    setFiles((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const buildDescription = () => {
+    const lines = templateFields
+      .map((field) => {
+        const value = fieldValues[field.key]?.trim()
+        return value ? `${field.label}: ${value}` : null
+      })
+      .filter(Boolean)
+
+    return lines.join('\n')
+  }
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    setIsLoading(true)
+    setError('')
+
+    try {
+      if (!selectedPremiseId) {
+        setError('Выберите объект с доступным помещением')
+        return
+      }
+
+      const missingField = templateFields.find(
+        (field) => field.required && !fieldValues[field.key]?.trim(),
+      )
+
+      if (missingField) {
+        setError(`Заполните поле «${missingField.label}»`)
+        return
+      }
+
+      const description = buildDescription()
+
+      if (!description) {
+        setError('Заполните поля заявки')
+        return
+      }
+
+      const response = await fetch('/api/requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          premiseId: selectedPremiseId,
+          type: activeTemplate?.category ?? 'GENERAL',
+          priority,
+          subject: subject.trim(),
+          description,
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        setError(data.error || 'Не удалось создать заявку')
+        return
+      }
+
+      // ТЗ 4.2: прикрепление до 5 фотографий — грузим после создания заявки
+      const requestId = data.request?.id as string | undefined
+
+      if (requestId && files.length > 0) {
+        setUploadNote(`Загрузка фотографий: 0 из ${files.length}…`)
+
+        let uploaded = 0
+        for (const file of files) {
+          const formData = new FormData()
+          formData.append('file', file)
+
+          const uploadResponse = await fetch(`/api/requests/${requestId}/attachments`, {
+            method: 'POST',
+            body: formData,
+          })
+
+          if (uploadResponse.ok) {
+            uploaded += 1
+            setUploadNote(`Загрузка фотографий: ${uploaded} из ${files.length}…`)
+          }
+        }
+      }
+
+      setIsSubmitted(true)
+    } catch {
+      setError('Не удалось создать заявку')
+    } finally {
+      setIsLoading(false)
+      setUploadNote('')
+    }
+  }
+
+  if (isSubmitted) {
+    return (
+      <div className="space-y-6">
+        <Link
+          href="/dashboard/requests"
+          className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="mr-2 h-4 w-4" />
+          Вернуться к заявкам
+        </Link>
+
+        <Card className="max-w-2xl mx-auto">
+          <CardContent className="flex flex-col items-center justify-center pt-12 pb-12 text-center">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-success/10">
+              <CheckCircle2 className="h-8 w-8 text-success" />
+            </div>
+            <h2 className="mt-4 text-xl font-semibold">Заявка создана</h2>
+            <p className="mt-2 max-w-sm text-muted-foreground">
+              Ваша заявка успешно отправлена. Сейчас откроется список заявок с обновлёнными
+              данными.
+            </p>
+            <div className="mt-6 flex gap-3">
+              <Button variant="outline" asChild>
+                <Link href="/dashboard/requests">Все заявки</Link>
+              </Button>
+              <Button asChild>
+                <Link href="/dashboard">На главную</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
   return (
-    <FeaturePlaceholder
-      title="Новая заявка"
-      description="Раздел следующего этапа. Создание заявок недоступно."
-    />
+    <div className="space-y-6">
+      <div>
+        <Link
+          href="/dashboard/requests"
+          className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="mr-2 h-4 w-4" />
+          Вернуться к заявкам
+        </Link>
+        <h1 className="mt-4 font-display text-3xl tracking-tight">Новая заявка</h1>
+        <p className="mt-1 text-muted-foreground">Опишите вашу проблему или запрос</p>
+      </div>
+
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>Создание заявки</CardTitle>
+          <CardDescription>
+            Выберите тип обращения — форма подстроится под выбранный шаблон
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-6">
+            {error && (
+              <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                {error}
+              </div>
+            )}
+
+            <div className="grid gap-6 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="property">Объект *</Label>
+                <Select
+                  value={selectedPremiseId}
+                  onValueChange={setSelectedPremiseId}
+                  disabled={isLoadingContracts}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Выберите объект" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {contracts
+                      .filter((contract) => contract.premise)
+                      .map((contract) => (
+                        <SelectItem key={contract.premise!.id} value={contract.premise!.id}>
+                          {contract.premise!.title}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+                {selectedPremiseId && (
+                  <p className="text-xs text-muted-foreground">
+                    {contracts.find((contract) => contract.premise?.id === selectedPremiseId)?.premise?.address}
+                  </p>
+                )}
+                {!isLoadingContracts && contracts.length === 0 && (
+                  <p className="text-xs text-destructive">
+                    У вас пока нет доступных помещений
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="template">Тип обращения *</Label>
+                <Select value={templateId} onValueChange={setTemplateId}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Выберите тип" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {templates.map((template) => (
+                      <SelectItem key={template.id} value={template.id}>
+                        {template.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {activeTemplate && (
+                  <p className="text-xs text-muted-foreground">
+                    Категория: {getRequestCategoryLabel(activeTemplate.category)}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="priority">Приоритет</Label>
+              <Select value={priority} onValueChange={setPriority}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="high">Высокий (срочно)</SelectItem>
+                  <SelectItem value="medium">Средний</SelectItem>
+                  <SelectItem value="low">Низкий</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="subject">Тема *</Label>
+              <Input
+                id="subject"
+                placeholder="Кратко опишите проблему"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                required
+              />
+            </div>
+
+            {/* Поля из шаблона заявки (ТЗ 4.3: редактор шаблонов) */}
+            {templateFields.map((field) => (
+              <div key={field.key} className="space-y-2">
+                <Label htmlFor={`field-${field.key}`}>
+                  {field.label} {field.required ? '*' : ''}
+                </Label>
+                {field.type === 'textarea' ? (
+                  <Textarea
+                    id={`field-${field.key}`}
+                    rows={4}
+                    required={field.required}
+                    value={fieldValues[field.key] ?? ''}
+                    onChange={(e) =>
+                      setFieldValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                  />
+                ) : field.type === 'select' ? (
+                  <Select
+                    value={fieldValues[field.key] ?? ''}
+                    onValueChange={(value) =>
+                      setFieldValues((prev) => ({ ...prev, [field.key]: value }))
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Выберите вариант" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(field.options ?? []).map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {option}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id={`field-${field.key}`}
+                    required={field.required}
+                    value={fieldValues[field.key] ?? ''}
+                    onChange={(e) =>
+                      setFieldValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                  />
+                )}
+              </div>
+            ))}
+
+            <div className="space-y-2">
+              <Label>Фотографии ({files.length} из {MAX_FILES})</Label>
+              <div className="rounded-lg border border-dashed p-6">
+                <div className="flex flex-col items-center text-center">
+                  <Upload className="h-8 w-8 text-muted-foreground" />
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    До {MAX_FILES} фотографий проблемы
+                  </p>
+                  <label className="mt-2">
+                    <input
+                      type="file"
+                      multiple
+                      className="sr-only"
+                      onChange={handleFileChange}
+                      accept="image/jpeg,image/png"
+                      disabled={files.length >= MAX_FILES}
+                    />
+                    <span className="cursor-pointer text-sm font-medium text-primary hover:underline">
+                      выберите файлы
+                    </span>
+                  </label>
+                  <p className="mt-1 text-xs text-muted-foreground">JPG или PNG, до 10 МБ каждый</p>
+                </div>
+              </div>
+
+              {files.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  {files.map((file, index) => (
+                    <div
+                      key={`${file.name}-${index}`}
+                      className="flex items-center justify-between rounded-lg border px-3 py-2"
+                    >
+                      <span className="flex min-w-0 items-center gap-2 text-sm">
+                        <ImageIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{file.name}</span>
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        onClick={() => removeFile(index)}
+                        aria-label={`Убрать файл ${file.name}`}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {uploadNote && <p className="text-xs text-muted-foreground">{uploadNote}</p>}
+            </div>
+
+            <div className="flex gap-3 pt-4">
+              <Button type="submit" disabled={isLoading || !selectedPremiseId}>
+                {isLoading ? 'Отправка…' : 'Создать заявку'}
+              </Button>
+              <Button type="button" variant="outline" asChild>
+                <Link href="/dashboard/requests">Отмена</Link>
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
   )
 }
