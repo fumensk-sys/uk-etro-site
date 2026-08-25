@@ -1,14 +1,7 @@
-import { FeaturePlaceholder } from "@/components/stage1/feature-placeholder"
+"use client"
 
-export const metadata = {
-  robots: { index: false, follow: false },
-}
+import { ReportsClient } from "./reports-client"
 
-export default function DisabledStage1Page() {
-  return (
-    <FeaturePlaceholder
-      title="Отчёты"
-      description="Раздел следующего этапа. Отчёты недоступны."
-    />
-  )
+export default function AdminReportsPage() {
+  return <ReportsClient />
 }

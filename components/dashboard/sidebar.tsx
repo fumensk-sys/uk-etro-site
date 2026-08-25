@@ -48,6 +48,7 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/admin/contracts": FileText,
   "/dashboard/contracts": FileText,
   "/admin/requests": Kanban,
+  "/admin/reports": BarChart3,
   "/admin/templates": ClipboardList,
   "/dashboard": LayoutDashboard,
   "/dashboard/requests": MessageSquare,

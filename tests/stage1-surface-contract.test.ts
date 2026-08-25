@@ -251,3 +251,7 @@ test("tenant document APIs are allow for cabinet roles", () => {
   assert.equal(decision("/api/tenant-documents", "POST").kind, "allow")
   assert.equal(decision("/api/tenant-documents/d1/download", "GET").kind, "allow")
 })
+
+test("admin reports API is allow for ADMIN", () => {
+  assert.equal(decision("/api/admin/reports", "GET").kind, "allow")
+})

@@ -140,6 +140,9 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (pathname === "/api/request-templates" && (method === "GET" || method === "POST")) {
     return allow(["ADMIN", "EMPLOYEE"])
   }
+  if (pathname === "/api/admin/reports" && method === "GET") {
+    return allow(["ADMIN"])
+  }
   if (/^\/api\/request-templates\/[^/]+$/.test(pathname)) {
     return allow(["ADMIN", "EMPLOYEE"])
   }

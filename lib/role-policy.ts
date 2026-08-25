@@ -55,6 +55,7 @@ export function getStage1NavItems(role: ProductionRole): Array<{ name: string; h
       { name: "Объекты", href: "/admin/properties" },
       { name: "Документы", href: "/admin/contracts" },
       { name: "Заявки", href: "/admin/requests" },
+      { name: "Отчёты", href: "/admin/reports" },
       { name: "Шаблоны", href: "/admin/templates" },
     ]
   }
