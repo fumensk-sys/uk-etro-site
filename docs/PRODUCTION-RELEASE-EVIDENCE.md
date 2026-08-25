@@ -1,17 +1,14 @@
-# Production release evidence — 20260829-stage5
+# Production release evidence — 20260830-stage6
 
-- sourceCommit: `2971c964c2163e1801d5d55dacb37a47756f4991`
-- evidenceCommit: `970a714d524ddf76322af826f78869d5d6da9094`
-- branch: `release/uketro-stage2-full`
-- live: `20260829-stage5` green:3002 `uketro@green`
-- rollback: `20260828-stage4` blue:3001 (warm)
-- nginx: `/etc/nginx/sites-available/uketro-20260829-stage5.conf`
-  SHA-256 `17959905be1500f1357a79525b329d5841fdcba8207739a350d3c9af3fb69e67`
-  (port 3002; catalog-assets `/var/lib/uketro/catalog-assets/20260824` reused)
-- static public tree not touched: `/var/www/uketro/releases/20260824-1645-final-public`
-- migrations: `20260829000100_stage2_contracts` applied on uketro_prod and uketro_accept_20260825; status up to date. No db push.
-- flags (slot green.env): HELPDESK, ADMIN_PROPERTIES, ADMIN_DOCUMENTS, DOCUMENTS, REPORTS, RATINGS, EXCEL_EXPORT = true
-- production graph: Building=7 Premise=7 Photo=85; Smoke rows=0
-- SMTP: still skipped without credentials (honest skip)
-- acceptance dump: `/var/backups/uketro-accept-20260829-stage5.dump` (restore-test 19 tables, 2 contracts, then dropped)
-- rollback: `ln -sfn /etc/nginx/sites-available/uketro-20260828-stage4.conf /etc/nginx/sites-enabled/uketro.ru && systemctl reload nginx`; current → slots/blue/runtime
+- sourceCommit: `e3c44b9b4bdedca5fc7e3140d6a3b52827ae136b`
+- evidenceCommit: (pin after this file is committed)
+- live: `20260830-stage6` blue:3001; rollback: `20260829-stage5` green:3002
+- nginx: `/etc/nginx/sites-available/uketro-20260830-stage6.conf`
+  SHA-256 `e400a07cfc06adde5b526be88a1063cca96de69d486f2f405681c5160c99b809`
+- catalog-assets `/var/lib/uketro/catalog-assets/20260824` reused; static 20260824 not touched
+- migration `20260830000100_stage2_leads` on both DBs, up to date. No db push.
+- flags +LEADS=true. SMTP skip sync (no transport). NDJSON import counts only (imported=4).
+- live graph: Building=7 Premise=7 (public non-archived=6) Photo=85
+- owner archive `cmslcffwc006vdfco0oynwmqu` remains reversible; import revision 7/7/85 unchanged
+- L1 timings: before POST ~1.55s; after handler 0.15s/0.03s (localhost); external TLS POST 1.22s
+- rollback: `ln -sfn /etc/nginx/sites-available/uketro-20260829-stage5.conf /etc/nginx/sites-enabled/uketro.ru && systemctl reload nginx`; current → slots/green/runtime

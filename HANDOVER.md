@@ -22,3 +22,6 @@ See `docs/PRODUCTION-RELEASE-EVIDENCE.md`.
 
 ## LIVE 2026-08-25 stage5
 Production: 20260829-stage5 green:3002. Rollback: 20260828-stage4 blue:3001. sourceCommit 2971c96. Catalog 7/7/85 public (R1). ADMIN_DOCUMENTS=true. SMTP skip.
+
+## LIVE 20260830-stage6
+blue:3001. Catalog public=6. Leads inbox on. SMTP skip.

@@ -9,3 +9,6 @@
 
 ## 20260829-stage5
 C1 contract binding, C2 PDF replace, C3 home metrics 2020. Live green:3002. Tests 232/232.
+
+## LIVE 20260830-stage6
+blue:3001. Catalog public=6. Leads inbox on. SMTP skip.
