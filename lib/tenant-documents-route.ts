@@ -36,7 +36,7 @@ export function createTenantDocumentHandlers(deps: {
   readDocument: (storageKey: string) => Promise<Buffer | null>
   tenantExists: (id: string) => Promise<boolean>
 }) {
-  async function actor(request: Request) {
+  async function actor(request: Request): Promise<{ error: NextResponse } | { user: { id: string; role: string } }> {
     const disabled = requireCapability("documents", deps.env)
     if (disabled) return { error: disabled }
     const user = await deps.requireUser(request)
@@ -46,7 +46,7 @@ export function createTenantDocumentHandlers(deps: {
     return { user }
   }
 
-  async function GET(request: Request) {
+  async function GET(request: Request): Promise<NextResponse> {
     const gate = await actor(request)
     if ("error" in gate) return gate.error
     if (gate.user.role !== "ADMIN" && gate.user.role !== "TENANT") {
@@ -57,7 +57,7 @@ export function createTenantDocumentHandlers(deps: {
     return NextResponse.json({ documents: sorted.map(serializeTenantDocument) }, { headers: noStore })
   }
 
-  async function POST(request: Request) {
+  async function POST(request: Request): Promise<NextResponse> {
     const gate = await actor(request)
     if ("error" in gate) return gate.error
     if (gate.user.role !== "ADMIN") {
@@ -84,7 +84,7 @@ export function createTenantDocumentHandlers(deps: {
     return NextResponse.json({ document: serializeTenantDocument(row) }, { status: 201, headers: noStore })
   }
 
-  async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
+  async function DELETE(request: Request, context: { params: Promise<{ id: string }> }): Promise<NextResponse> {
     const gate = await actor(request)
     if ("error" in gate) return gate.error
     if (gate.user.role !== "ADMIN") {
@@ -97,7 +97,7 @@ export function createTenantDocumentHandlers(deps: {
     return NextResponse.json({ ok: true }, { headers: noStore })
   }
 
-  async function DOWNLOAD(request: Request, context: { params: Promise<{ id: string }> }) {
+  async function DOWNLOAD(request: Request, context: { params: Promise<{ id: string }> }): Promise<NextResponse> {
     const gate = await actor(request)
     if ("error" in gate) return gate.error
     const { id } = await context.params
