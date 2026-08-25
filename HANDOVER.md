@@ -64,25 +64,28 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## External approvals and contractual limitation
 
-- Before P2/P4, the owner must approve the final seven-record catalog manifest
-  SHA and the explicit static 17 → dynamic 7 correction. Prices/statuses came
-  from automatically collected advertisements, so approval is not inferred.
-- Variant A authorizes the intermediate technical publication. The DOCX has no
-  textual stage/color legend and its green EMPLOYEE wording includes Helpdesk,
-  while Variant A defers Helpdesk. Full-contract-completion/final-Act language
-  remains `BLOCKED_EXTERNAL` until a written stage-boundary/EMPLOYEE protocol or
-  addendum exists. This does not block the authorized technical publication.
+- Catalog 17→7 and manifest SHA-256
+  `645A2FC9C6A221D2852DF4935839BDB3C205F09205515A265CDD4AFD7BF7E81B` are
+  approved. P2 is closed. See `docs/CATALOG-OWNER-APPROVAL-20260824.md`.
+- Variant A authorizes the intermediate technical publication. The final Act
+  remains `BLOCKED_EXTERNAL` until a written Stage-1 / limited-EMPLOYEE-without-
+  Helpdesk protocol exists. That protocol does not block Task 9 packaging.
+- Publication, SSH, Nginx switching and remote migrate deploy remain stopped
+  until a separate Task 10 command.
 
 ## Stop point
 
-Current safe step: Task 8 accepted. Strict standalone release tooling is
-committed as `7211645ed268dcf052119fef36f87205552b80c6`. Application tasks
-completed: 8. Gate: P2 closed; P3 not closed (Task 9 still writes release
-docs). Next authorized implementation step: Task 9. Production mutations:
-none. Local PostgreSQL/Docker/ports touched: none. Static `https://uketro.ru`
-remains the live rollback. Dynamic release, server migrations, SSH and Nginx
-switching are not authorized. Do not package/upload the source bundle until
-Task 9 is committed and the tree is clean. The contractual Act remains blocked.
+Current safe step: Task 9 handover documents. Portable ledger:
+`docs/SDD-PROGRESS-SNAPSHOT.md`. Evidence before packaging:
+`docs/PRODUCTION-RELEASE-EVIDENCE.md`. Test-data dump procedure:
+`docs/DB-DUMP-TEST-DATA.md` (`NOT_RUN`). Application tasks completed: 8;
+Task 9 documents are in this commit. Gate: P2 closed; P3 opens only after
+the exact-commit source/history/transfer/assets artifacts exist outside Git.
+Next authorized command: a separate owner command for Task 10. Remote
+changes not yet made: server inventory, SSH, Nginx switch, migrate deploy,
+publication. Production mutations: none. Local PostgreSQL/Docker/ports:
+none. Static `https://uketro.ru` remains the live rollback. The contractual
+Act remains `BLOCKED_EXTERNAL`.
 
 ## Recovery protocol
 

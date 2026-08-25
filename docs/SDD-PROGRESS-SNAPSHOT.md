@@ -12,19 +12,19 @@ The ignored `.superpowers/sdd/**` ledger is local controller detail only.
 
 ## Last safe state
 
-- Gate: P2 closed; P3 pending Task 9; Tasks 1–8 accepted
+- Gate: P2 closed; P3 pending exact-commit artifacts; Tasks 1–8 accepted
 - Catalog approval: `docs/CATALOG-OWNER-APPROVAL-20260824.md`
 - Manifest SHA-256: `645A2FC9C6A221D2852DF4935839BDB3C205F09205515A265CDD4AFD7BF7E81B`
 - Accepted planning commit:
   `ad49453cfeaf8fdc7bff21c02e7f2ac498ac483a`
 - Completed application tasks: 8
-- Next task in a new execution cycle: Task 9
+- Task 9 documents: this commit; artifacts still `NOT_RUN`
+- Next authorized command: separate owner command for Task 10 after P3
 - Production mutations: none
 - Local PostgreSQL/Docker/listeners touched: none
 - Static `https://uketro.ru` remains the rollback authority
-- Required later owner input: approve the final seven-record catalog manifest
-  SHA and 17→7 removal of demo cards before P2/P4
-- Final contractual Act remains externally blocked pending a written
+- Remote changes not yet made: inventory, SSH, Nginx, migrate deploy, publish
+- Final contractual Act remains `BLOCKED_EXTERNAL` pending a written
   Stage-1/limited-EMPLOYEE-without-Helpdesk protocol; technical publication is
   authorized independently
 
@@ -48,7 +48,8 @@ The ignored `.superpowers/sdd/**` ledger is local controller detail only.
 | 7A | accepted | `55f738090222c4c14a9ae295ee88d8afe6260eb8` |
 | 7B | accepted | `1a95539e03686cb116c8d9e4a2b49376173131b7` |
 | 8 | accepted | `7211645ed268dcf052119fef36f87205552b80c6` |
-| 9–10 | pending | — |
+| 9 | in progress | handover docs |
+| 10 | pending | — |
 
 Update this file and `HANDOVER.md` at every stop gate or early safe stop. Do
 not infer task completion from conversational memory.
