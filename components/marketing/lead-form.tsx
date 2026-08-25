@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
+import { siteConfig } from "@/lib/site-config"
 
 interface LeadFormProps {
   source: string
@@ -34,22 +35,26 @@ export function LeadForm({ source, idPrefix = "lead" }: LeadFormProps) {
     setError("")
 
     try {
-      const response = await fetch("/api/feedback", {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 10000)
+      const response = await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, phone, message, consent: true, source }),
+        signal: controller.signal,
+        body: JSON.stringify({ name, phone, comment: message, consent: true, source }),
       })
+      clearTimeout(timer)
 
       const data = await response.json().catch(() => ({}))
 
       if (!response.ok) {
-        setError(data.error || "Не удалось отправить заявку. Попробуйте позже.")
+        setError(data.error || `Не удалось отправить заявку. Позвоните ${siteConfig.phone}.`)
         return
       }
 
       setIsSubmitted(true)
     } catch {
-      setError("Не удалось отправить заявку. Проверьте соединение.")
+      setError(`Не удалось отправить заявку. Позвоните ${siteConfig.phone}.`)
     } finally {
       setIsLoading(false)
     }

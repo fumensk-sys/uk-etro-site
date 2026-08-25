@@ -3,6 +3,7 @@ const envNames = {
   helpdesk: "UKETRO_FEATURE_HELPDESK",
   adminProperties: "UKETRO_FEATURE_ADMIN_PROPERTIES",
   adminDocuments: "UKETRO_FEATURE_ADMIN_DOCUMENTS",
+  leads: "UKETRO_FEATURE_LEADS",
   reports: "UKETRO_FEATURE_REPORTS",
   ratings: "UKETRO_FEATURE_RATINGS",
   excelExport: "UKETRO_FEATURE_EXCEL_EXPORT",

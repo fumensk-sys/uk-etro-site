@@ -11,6 +11,9 @@ export const SECURITY_AUDIT_EVENT_TYPES = [
   "CONTRACT_CREATED",
   "CONTRACT_ARCHIVED",
   "DOCUMENT_REPLACED",
+  "LEAD_CREATED",
+  "LEAD_PROCESSED",
+  "PREMISE_TENANT_CHANGED",
 ] as const
 
 export type SecurityAuditEventType = (typeof SECURITY_AUDIT_EVENT_TYPES)[number]

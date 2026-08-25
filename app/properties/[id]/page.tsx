@@ -9,7 +9,12 @@ import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import { PropertyCard } from "@/components/marketing/property-card"
 import { PropertyGallery } from "@/components/marketing/property-gallery"
-import { PropertyRequestDialog } from "@/components/marketing/property-request-dialog"
+import dynamic from "next/dynamic"
+
+const PropertyRequestDialog = dynamic(
+  () => import("@/components/marketing/property-request-dialog").then((mod) => mod.PropertyRequestDialog),
+  { ssr: false, loading: () => <div className="h-12 animate-pulse rounded-md bg-muted" /> },
+)
 import { getCatalogPremise, getSimilarPremises } from "@/lib/catalog"
 import { siteConfig } from "@/lib/site-config"
 import { formatPrice } from "@/lib/plural"
@@ -128,6 +133,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                   {property.status === "free" ? (
                     <>
                       <PropertyRequestDialog
+                        propertyId={property.id}
                         propertyTitle={property.title}
                         propertyAddress={property.address}
                       />

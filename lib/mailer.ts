@@ -48,10 +48,7 @@ export async function sendMailSafe(message: MailMessage): Promise<MailDeliveryRe
   }
 
   if (!isSmtpConfigured()) {
-    console.info("[mailer] SMTP не настроен, письмо не отправлено:", {
-      to: message.to,
-      subject: message.subject,
-    })
+    console.info("[mailer] SMTP skip (not configured)")
     return { delivered: false, reason: "not-configured" }
   }
 
@@ -64,7 +61,7 @@ export async function sendMailSafe(message: MailMessage): Promise<MailDeliveryRe
       text: message.text,
       html: message.html ?? `<p>${message.text.replace(/\n/g, "<br/>")}</p>`,
     })
-    console.info("[mailer] sent", { to: message.to, subject: message.subject })
+    console.info("[mailer] sent")
     return { delivered: true }
   } catch (error) {
     console.error("[mailer] send failed", error)
@@ -97,4 +94,17 @@ export async function sendPasswordResetMail(input: { to: string; resetLink: stri
   if (!result.delivered) {
     throw new Error(result.reason === "not-configured" ? "SMTP_NOT_CONFIGURED" : "SMTP_TRANSPORT_FAILED")
   }
+}
+
+export function sendMailBackground(message: MailMessage) {
+  if (!isSmtpConfigured()) {
+    console.info("[mailer] SMTP skip (not configured)")
+    return
+  }
+  void Promise.race([
+    sendMailSafe(message),
+    new Promise<MailDeliveryResult>((resolve) => {
+      setTimeout(() => resolve({ delivered: false, reason: "failed" }), 2000)
+    }),
+  ]).catch(() => {})
 }

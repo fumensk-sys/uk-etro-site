@@ -43,16 +43,14 @@ const disabledApis: ApiEntry[] = [
   { file: "app/api/documents/[id]/send/route.ts", methods: ["POST"], feature: "sbis", params: { id: "d1" } },
   { file: "app/api/auth/register/route.ts", methods: ["POST"], feature: "register" },
   { file: "app/api/leads/route.ts", methods: ["GET"], feature: "leads" },
-  { file: "app/api/leads/[id]/approve/route.ts", methods: ["PATCH"], feature: "leads", params: { id: "l1" } },
+  { file: "app/api/leads/[id]/route.ts", methods: ["PATCH"], feature: "leads", params: { id: "l1" } },
 ]
 
 const disabledPages = [
   "app/dashboard/meters/page.tsx",
   "app/dashboard/notifications/page.tsx",
   "app/dashboard/settings/page.tsx",
-  "app/admin/properties/[id]/page.tsx",
   "app/admin/settings/page.tsx",
-  "app/admin/leads/page.tsx",
   "app/landlord/page.tsx",
   "app/landlord/layout.tsx",
 ]

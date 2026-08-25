@@ -54,13 +54,14 @@ export function getStage1NavItems(role: ProductionRole): Array<{ name: string; h
       { name: "Пользователи", href: "/admin/users" },
       { name: "Объекты", href: "/admin/properties" },
       { name: "Документы", href: "/admin/contracts" },
+      { name: "Входящие", href: "/admin/leads" },
       { name: "Заявки", href: "/admin/requests" },
       { name: "Отчёты", href: "/admin/reports" },
       { name: "Шаблоны", href: "/admin/templates" },
     ]
   }
   if (role === "EMPLOYEE") {
-    return [{ name: "Кабинет", href: "/admin" }, { name: "Заявки", href: "/admin/requests" }]
+    return [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
   }
   return [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
 }

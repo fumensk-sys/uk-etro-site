@@ -1,8 +1,1 @@
-import { NextResponse } from "next/server"
-
-export async function GET() {
-  return NextResponse.json(
-    { error: "FEATURE_DISABLED", feature: "leads" },
-    { status: 404, headers: { "Cache-Control": "no-store" } },
-  )
-}
+export { GET, POST } from "@/lib/leads-production"

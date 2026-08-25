@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
+import { siteConfig } from "@/lib/site-config"
 import {
   Dialog,
   DialogContent,
@@ -19,6 +20,7 @@ import {
 interface PropertyRequestDialogProps {
   propertyTitle: string
   propertyAddress: string
+  propertyId?: string
 }
 
 /**
@@ -28,6 +30,7 @@ interface PropertyRequestDialogProps {
 export function PropertyRequestDialog({
   propertyTitle,
   propertyAddress,
+  propertyId,
 }: PropertyRequestDialogProps) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
@@ -44,30 +47,34 @@ export function PropertyRequestDialog({
     setError("")
 
     try {
-      const response = await fetch("/api/feedback", {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 10000)
+      const response = await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           name,
           phone,
           email,
-          subject: `Заявка на аренду: ${propertyTitle}`,
-          message: `Прошу связаться по аренде помещения «${propertyTitle}» (${propertyAddress}).`,
+          premiseId: propertyId,
+          comment: `Аренда «${propertyTitle}» (${propertyAddress}).`,
           consent: true,
           source: "property-request",
         }),
       })
+      clearTimeout(timer)
 
       const data = await response.json().catch(() => ({}))
 
       if (!response.ok) {
-        setError(data.error || "Не удалось отправить заявку. Попробуйте позже.")
+        setError(data.error || `Не удалось отправить заявку. Позвоните ${siteConfig.phone}.`)
         return
       }
 
       setIsSubmitted(true)
     } catch {
-      setError("Не удалось отправить заявку. Проверьте соединение.")
+      setError(`Не удалось отправить заявку. Позвоните ${siteConfig.phone}.`)
     } finally {
       setIsLoading(false)
     }

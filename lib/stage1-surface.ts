@@ -46,7 +46,7 @@ const ADMIN_PLACEHOLDERS: Array<{
   { prefix: "/admin/reports", exact: true, capability: "reports", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN", "EMPLOYEE"] },
   { prefix: "/admin/settings", exact: true, capability: "adminSettings", requiredRoles: ["ADMIN"] },
-  { prefix: "/admin/leads", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN"] },
+  { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: ["ADMIN", "EMPLOYEE"] },
 ]
 
 function normalizePathname(pathname: string): string {
@@ -92,6 +92,9 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (pathname === "/api/auth/password-reset/request" && method === "POST") return allow()
   if (pathname === "/api/auth/password-reset/confirm" && method === "POST") return allow()
   if (pathname === "/api/feedback" && method === "POST") return allow()
+  if (pathname === "/api/leads" && method === "POST") return allow()
+  if (pathname === "/api/leads" && method === "GET") return allow(["ADMIN", "EMPLOYEE"])
+  if (/^\/api\/leads\/[^/]+$/.test(pathname) && method === "PATCH") return allow(["ADMIN"])
   if (/^\/api\/public\/catalog-photos\/[^/]+$/.test(pathname) && method === "GET") return allow()
   if (pathname === "/api/health/live" && method === "GET") return allow()
   if (pathname === "/api/health/ready" && method === "GET") return allow()

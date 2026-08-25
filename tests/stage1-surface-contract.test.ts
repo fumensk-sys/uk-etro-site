@@ -16,6 +16,7 @@ const FEATURE_FLAGS = [
   "UKETRO_FEATURE_HELPDESK",
   "UKETRO_FEATURE_ADMIN_PROPERTIES",
   "UKETRO_FEATURE_ADMIN_DOCUMENTS",
+  "UKETRO_FEATURE_LEADS",
   "UKETRO_FEATURE_REPORTS",
   "UKETRO_FEATURE_RATINGS",
   "UKETRO_FEATURE_EXCEL_EXPORT",
@@ -149,8 +150,8 @@ test("known next-stage UI pages are placeholders with required roles", () => {
   })
   assert.deepEqual(decision("/admin/leads"), {
     kind: "placeholder",
-    requiredRoles: ["ADMIN"],
-    capability: "helpdesk",
+    requiredRoles: ["ADMIN", "EMPLOYEE"],
+    capability: "leads",
   })
   assert.deepEqual(decision("/rate-request"), {
     kind: "placeholder",
@@ -186,7 +187,6 @@ test("disabled APIs and unknown protected paths are notFound", () => {
     ["/api/buildings", "GET"],
     ["/api/webhooks/sbis", "POST"],
     ["/api/auth/register", "POST"],
-    ["/api/leads", "GET"],
     ["/api/users/me", "PUT"],
     ["/api/unknown", "GET"],
     ["/dashboard/unknown-next-stage", "GET"],
@@ -221,7 +221,7 @@ test("env example lists stage3 flags true and the rest false", () => {
     join(dirname(fileURLToPath(import.meta.url)), "..", ".env.example"),
     "utf8",
   )
-  const enabledInStage2 = new Set(["UKETRO_FEATURE_HELPDESK", "UKETRO_FEATURE_ADMIN_PROPERTIES", "UKETRO_FEATURE_ADMIN_DOCUMENTS", "UKETRO_FEATURE_DOCUMENTS", "UKETRO_FEATURE_REPORTS", "UKETRO_FEATURE_RATINGS", "UKETRO_FEATURE_EXCEL_EXPORT"])
+  const enabledInStage2 = new Set(["UKETRO_FEATURE_HELPDESK", "UKETRO_FEATURE_ADMIN_PROPERTIES", "UKETRO_FEATURE_ADMIN_DOCUMENTS", "UKETRO_FEATURE_DOCUMENTS", "UKETRO_FEATURE_REPORTS", "UKETRO_FEATURE_RATINGS", "UKETRO_FEATURE_EXCEL_EXPORT", "UKETRO_FEATURE_LEADS"])
   for (const flag of FEATURE_FLAGS) {
     if (enabledInStage2.has(flag)) {
       assert.match(envExample, new RegExp(`^${flag}=true$`, "m"), flag)

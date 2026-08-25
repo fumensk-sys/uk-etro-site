@@ -316,6 +316,26 @@ model RateLimitBucket {
   updatedAt   DateTime @updatedAt
 
   @@unique([scope, keyHash, windowStart])
+  @@index([windowStart])
+}
+
+enum LeadStatus {
+  NEW
+  PROCESSED
+}
+
+model Lead {
+  id          String     @id @default(cuid())
+  name        String
+  phone       String
+  email       String?
+  premiseId   String?
+  comment     String?
+  consent     Boolean
+  status      LeadStatus @default(NEW)
+  createdAt   DateTime   @default(now())
+  processedAt DateTime?
+  importKey   String?    @unique
 }
 
 model CatalogRevision {
