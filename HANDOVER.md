@@ -75,12 +75,14 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## Stop point
 
-Current safe step: Task 7 phase A accepted. Honest tenant dashboard and
-public content are committed as `55f738090222c4c14a9ae295ee88d8afe6260eb8`.
-Application tasks completed: 6. Task 7 phase B (seven-record catalog) is
-pending. Production mutations: none. Local PostgreSQL/Docker/ports touched:
-none. Static `https://uketro.ru` remains the live rollback. Dynamic release
-was not published.
+Current safe step: Task 7 phase B accepted. Production catalog manifest and
+importer are committed as `1a95539e03686cb116c8d9e4a2b49376173131b7`
+(manifest files `35db51152df89dd0be8c18011885df199523aed8`). Application
+tasks completed: 7. Gate: P2 Stage-1 behavior awaiting owner catalog
+approval. Next authorized implementation step: Task 8. Production mutations:
+none. Local PostgreSQL/Docker/ports touched: none. Static `https://uketro.ru`
+remains the live rollback. Dynamic release was not published. Owner must
+confirm the final catalog manifest SHA and the 17→7 change before P2/P4.
 
 ## Recovery protocol
 
