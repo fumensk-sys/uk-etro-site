@@ -1,7 +1,7 @@
 # Production release evidence — 20260829-stage5
 
 - sourceCommit: `2971c964c2163e1801d5d55dacb37a47756f4991`
-- evidenceCommit: (pin after this file is committed)
+- evidenceCommit: `970a714d524ddf76322af826f78869d5d6da9094`
 - branch: `release/uketro-stage2-full`
 - live: `20260829-stage5` green:3002 `uketro@green`
 - rollback: `20260828-stage4` blue:3001 (warm)
