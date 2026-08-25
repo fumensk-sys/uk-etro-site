@@ -13,7 +13,7 @@ export function createAdminPropertyHandlers(deps: {
   requireUser: (request: Request) => Promise<Actor>
   listProperties: () => Promise<PropertyRow[]>
   createProperty: (input: { title: string; address: string; number: string; floor: number; area: number }) => Promise<PropertyRow>
-  updateProperty: (id: string, patch: Partial<{ title: string; number: string; floor: number; area: number; isArchived: boolean; address: string }>) => Promise<PropertyRow | null>
+  updateProperty: (id: string, patch: Partial<{ title: string; number: string; floor: number; area: number; isArchived: boolean; address: string; monthlyRent: number; description: string }>) => Promise<PropertyRow | null>
   findProperty: (id: string) => Promise<PropertyRow | null>
   savePhoto: (premiseId: string, fileName: string, bytes: Buffer) => Promise<PhotoRow>
   listPhotos: (premiseId: string) => Promise<PhotoRow[]>
@@ -94,6 +94,14 @@ export function createAdminPropertyHandlers(deps: {
       patch.area = area
     }
     if (typeof body.isArchived === "boolean") patch.isArchived = body.isArchived
+    if (body.monthlyRent !== undefined) {
+      const monthlyRent = Number(body.monthlyRent)
+      if (!Number.isFinite(monthlyRent) || monthlyRent < 0) {
+        return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
+      }
+      patch.monthlyRent = monthlyRent
+    }
+    if (typeof body.description === "string") patch.description = body.description
     const updated = await deps.updateProperty(id, patch)
     if (!updated) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
     return NextResponse.json({ property: serializeAdminProperty(updated) }, { headers: noStore })

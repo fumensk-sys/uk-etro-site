@@ -92,6 +92,7 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (pathname === "/api/auth/password-reset/request" && method === "POST") return allow()
   if (pathname === "/api/auth/password-reset/confirm" && method === "POST") return allow()
   if (pathname === "/api/feedback" && method === "POST") return allow()
+  if (/^\/api\/public\/catalog-photos\/[^/]+$/.test(pathname) && method === "GET") return allow()
   if (pathname === "/api/health/live" && method === "GET") return allow()
   if (pathname === "/api/health/ready" && method === "GET") return allow()
   if (pathname === "/api/users" && (method === "GET" || method === "POST")) {
@@ -142,6 +143,9 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   }
   if (pathname === "/api/admin/reports" && method === "GET") {
     return allow(["ADMIN"])
+  }
+  if (pathname === "/api/admin/overview" && method === "GET") {
+    return allow(["ADMIN", "EMPLOYEE"])
   }
   if (/^\/api\/request-templates\/[^/]+$/.test(pathname)) {
     return allow(["ADMIN", "EMPLOYEE"])

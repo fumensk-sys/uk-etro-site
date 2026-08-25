@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma"
 import type { Property } from "@/lib/types"
+import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
 
 /**
  * Публичный каталог читает помещения из БД (ТЗ 3.2: данные вносит администратор
@@ -53,7 +54,7 @@ function toProperty(premise: PremiseWithRelations): Property {
     price: premise.monthlyRent,
     status: statusMap[premise.status] ?? "free",
     description: premise.description,
-    images: premise.photos.map((photo) => photo.url),
+    images: premise.photos.map((photo) => publicCatalogPhotoPath(photo.url)),
     features: [],
     buildingId: premise.buildingId,
   }

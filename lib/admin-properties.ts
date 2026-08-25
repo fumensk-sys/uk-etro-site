@@ -9,6 +9,8 @@ export type AdminProperty = {
   status: "FREE" | "OCCUPIED"
   isArchived: boolean
   tenantId: string | null
+  monthlyRent: number
+  description: string
 }
 
 export function occupancyStatus(tenantId: string | null | undefined): "FREE" | "OCCUPIED" {
@@ -24,6 +26,8 @@ export function serializeAdminProperty(input: {
   area: number
   isArchived: boolean
   tenantId?: string | null
+  monthlyRent?: number
+  description?: string | null
   address?: string | null
   building?: { name?: string | null; address?: string | null } | null
 }): AdminProperty {
@@ -39,6 +43,8 @@ export function serializeAdminProperty(input: {
     status: occupancyStatus(input.tenantId),
     isArchived: input.isArchived,
     tenantId: input.tenantId ?? null,
+    monthlyRent: input.monthlyRent ?? 0,
+    description: input.description ?? "",
   }
 }
 
