@@ -75,16 +75,12 @@ the local SDD ledger is supporting controller state, not the sole authority.
 
 ## Stop point
 
-Current safe step: Task 9 accepted, P3 closed. Portable ledger:
-`docs/SDD-PROGRESS-SNAPSHOT.md`. Evidence:
-`docs/PRODUCTION-RELEASE-EVIDENCE.md`. sourceCommit
-`611a69ce9d09d255b7ed0083ccef36d70a87ef6d` is immutable. Artifacts live in
-`D:\Терре\САЙТ УК ЭТРО\arhive_240826` and are not in Git. Next authorized
-command: a separate owner command for Task 10. Remote changes not yet made:
-server inventory, SSH, Nginx switch, migrate deploy, publication. Production
-mutations: none. Local PostgreSQL/Docker/ports: none. Static
-`https://uketro.ru` remains the live rollback. The contractual Act remains
-`BLOCKED_EXTERNAL`.
+Current safe step: release-2 hotfix prepared in worktree. Login redirect and
+deploy templates are committed. Deploy of release-2 is NOT_RUN. Production
+is live on stage1/blue; do not touch blue until the green slot is verified.
+Static `https://uketro.ru` rollback tree remains at /var/www/uketro.
+Production mutations for this commit: none.
+
 
 ## Recovery protocol
 

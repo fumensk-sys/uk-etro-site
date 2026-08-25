@@ -57,3 +57,8 @@ The ignored `.superpowers/sdd/**` ledger is local controller detail only.
 
 Update this file and `HANDOVER.md` at every stop gate or early safe stop. Do
 not infer task completion from conversational memory.
+
+## release-2
+
+- Status: prepared in worktree; deploy NOT_RUN
+- Hotfix: authenticated /login redirect; systemd WD=slots/%i/runtime; nginx 301 + catalog-assets
