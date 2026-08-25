@@ -13,13 +13,15 @@ export function createAdminPropertyHandlers(deps: {
   requireUser: (request: Request) => Promise<Actor>
   listProperties: () => Promise<PropertyRow[]>
   createProperty: (input: { title: string; address: string; number: string; floor: number; area: number }) => Promise<PropertyRow>
-  updateProperty: (id: string, patch: Partial<{ title: string; number: string; floor: number; area: number; isArchived: boolean; address: string; monthlyRent: number; description: string }>) => Promise<PropertyRow | null>
+  updateProperty: (id: string, patch: Partial<{ title: string; number: string; floor: number; area: number; isArchived: boolean; address: string; monthlyRent: number; description: string; tenantId: string | null }>) => Promise<PropertyRow | null>
   findProperty: (id: string) => Promise<PropertyRow | null>
   savePhoto: (premiseId: string, fileName: string, bytes: Buffer) => Promise<PhotoRow>
   listPhotos: (premiseId: string) => Promise<PhotoRow[]>
   findPhoto: (premiseId: string, photoId: string) => Promise<PhotoRow | null>
   deletePhoto: (photoId: string) => Promise<PhotoRow | null>
   readPhoto: (storageKey: string) => Promise<Buffer | null>
+  tenantExists?: (id: string) => Promise<boolean>
+  writeAudit?: (event: { type: string; success: boolean }) => Promise<void>
 }) {
   function disabled() {
     return requireCapability("adminProperties", deps.env)
@@ -102,8 +104,18 @@ export function createAdminPropertyHandlers(deps: {
       patch.monthlyRent = monthlyRent
     }
     if (typeof body.description === "string") patch.description = body.description
+    if ("tenantId" in body) {
+      const tenantId = body.tenantId === null || body.tenantId === "" ? null : String(body.tenantId)
+      if (tenantId && deps.tenantExists && !(await deps.tenantExists(tenantId))) {
+        return NextResponse.json({ error: "NOT_FOUND" }, { status: 422, headers: noStore })
+      }
+      patch.tenantId = tenantId
+    }
     const updated = await deps.updateProperty(id, patch)
     if (!updated) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    if ("tenantId" in patch && deps.writeAudit) {
+      await deps.writeAudit({ type: "PREMISE_TENANT_CHANGED", success: true })
+    }
     return NextResponse.json({ property: serializeAdminProperty(updated) }, { headers: noStore })
   }
 

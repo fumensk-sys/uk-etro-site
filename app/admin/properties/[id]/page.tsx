@@ -1,14 +1,14 @@
-import { FeaturePlaceholder } from "@/components/stage1/feature-placeholder"
+"use client"
 
-export const metadata = {
-  robots: { index: false, follow: false },
-}
+import { useParams } from "next/navigation"
+import AdminPropertiesPage from "../page"
 
-export default function DisabledStage1Page() {
+export default function AdminPropertyEditorPage() {
+  const params = useParams<{ id: string }>()
   return (
-    <FeaturePlaceholder
-      title="Объект"
-      description="Раздел следующего этапа. Управление объектами недоступно."
-    />
+    <div>
+      <p className="mb-4 text-sm text-muted-foreground">Карточка {params.id}</p>
+      <AdminPropertiesPage />
+    </div>
   )
 }

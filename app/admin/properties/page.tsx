@@ -29,6 +29,7 @@ export default function AdminPropertiesPage() {
   const [photos, setPhotos] = useState<PhotoRow[]>([])
   const [coverId, setCoverId] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState("")
+  const [tenants, setTenants] = useState<Array<{ id: string; firstName: string; lastName: string; role: string }>>([])
 
   async function load() {
     const response = await fetch("/api/admin/properties", { credentials: "include", cache: "no-store" })
@@ -38,6 +39,9 @@ export default function AdminPropertiesPage() {
       return
     }
     setProperties(data.properties ?? [])
+    const usersRes = await fetch("/api/users", { credentials: "include", cache: "no-store" })
+    const users = (await usersRes.json().catch(() => ({}))) as { users?: Array<{ id: string; firstName: string; lastName: string; role: string }> }
+    setTenants((users.users ?? []).filter((user) => user.role === "TENANT"))
   }
 
   useEffect(() => {
@@ -82,6 +86,7 @@ export default function AdminPropertiesPage() {
         area: editing.area,
         monthlyRent: editing.monthlyRent,
         description: editing.description,
+        tenantId: editing.tenantId,
       }),
     })
     if (!response.ok) {
@@ -181,7 +186,18 @@ export default function AdminPropertiesPage() {
                 </div>
                 <Label>Описание</Label>
                 <Input value={editing.description ?? ""} onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
-                <p className="text-sm text-muted-foreground">Арендатор: {editing.tenantId ?? "не привязан"} · статус {editing.status === "OCCUPIED" ? "Занято" : "Свободно"}</p>
+                <Label>Арендатор</Label>
+                <select
+                  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                  value={editing.tenantId ?? ""}
+                  onChange={(e) => setEditing({ ...editing, tenantId: e.target.value || null, status: e.target.value ? "OCCUPIED" : "FREE" })}
+                >
+                  <option value="">Не привязан — Свободно</option>
+                  {tenants.map((tenant) => (
+                    <option key={tenant.id} value={tenant.id}>{tenant.firstName} {tenant.lastName}</option>
+                  ))}
+                </select>
+                <p className="text-sm text-muted-foreground">Статус: {editing.status === "OCCUPIED" ? "Занято" : "Свободно"}</p>
                 <Button type="button" onClick={() => void saveEdit()}>Сохранить</Button>
                 <Label>Фото — сетка миниатюр, первая считается главной</Label>
                 <div className="grid grid-cols-3 gap-2">

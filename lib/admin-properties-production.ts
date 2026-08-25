@@ -18,6 +18,11 @@ function resolveStoredPhoto(storageKey: string) {
 }
 
 export const adminPropertyHandlers = createAdminPropertyHandlers({
+  tenantExists: async (id) => Boolean(await prisma.user.findFirst({ where: { id, role: "TENANT" }, select: { id: true } })),
+  writeAudit: async (event) => {
+    const { writeSecurityAudit } = await import("@/lib/security/audit-log")
+    await writeSecurityAudit({ type: event.type as "PREMISE_TENANT_CHANGED", success: event.success })
+  },
   requireUser: (request) => requireCurrentUser(request),
   listProperties: () =>
     prisma.premise.findMany({
@@ -62,6 +67,9 @@ export const adminPropertyHandlers = createAdminPropertyHandlers({
         ...(patch.floor !== undefined ? { floor: patch.floor } : {}),
         ...(patch.area !== undefined ? { area: patch.area } : {}),
         ...(patch.isArchived !== undefined ? { isArchived: patch.isArchived } : {}),
+        ...(patch.tenantId !== undefined
+          ? { tenantId: patch.tenantId, status: patch.tenantId ? "OCCUPIED" : "FREE" }
+          : {}),
       },
       include: { building: { select: { name: true, address: true } } },
     })
