@@ -31,7 +31,10 @@ export default function AdminDocumentsPage() {
     setTenants((users.users ?? []).filter((user) => user.role === "TENANT"))
   }
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
+    void load()
+  }, [])
 
   async function handleUpload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
