@@ -22,7 +22,7 @@ export type RoleAccess = {
 
 const ACCESS: Record<ProductionRole, RoleAccess> = {
   ADMIN: { dashboard: true, users: true, helpdeskPlaceholder: false },
-  EMPLOYEE: { dashboard: true, users: false, helpdeskPlaceholder: true },
+  EMPLOYEE: { dashboard: true, users: false, helpdeskPlaceholder: false },
   TENANT: { dashboard: true, users: false, helpdeskPlaceholder: false },
 }
 

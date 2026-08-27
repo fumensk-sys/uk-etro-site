@@ -56,6 +56,8 @@ type RequestItem = {
   isPlanned?: boolean
   recurrence?: "NONE" | "WEEKLY" | "MONTHLY"
   authorName: string | null
+  authorId?: string | null
+  tenantId?: string | null
   assignedToId?: string | null
   assignedToName?: string | null
   premise: { title: string } | null
@@ -97,6 +99,8 @@ export default function AdminRequestsPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [priorityFilter, setPriorityFilter] = useState<string>("all")
   const [categoryFilter, setCategoryFilter] = useState<string>("all")
+  const [statusFilter, setStatusFilter] = useState<string>("all")
+  const [tenantFilter, setTenantFilter] = useState<string>("all")
   const [viewMode, setViewMode] = useState<"kanban" | "table">("kanban")
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState("")
@@ -104,6 +108,7 @@ export default function AdminRequestsPage() {
   // Диалог назначения исполнителя и SLA (ТЗ 4.3)
   const [assignRequestId, setAssignRequestId] = useState<string | null>(null)
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
+  const [tenants, setTenants] = useState<Array<{ id: string; name: string }>>([])
   const [premiseOptions, setPremiseOptions] = useState<PremiseOption[]>([])
   const [assigneeId, setAssigneeId] = useState<string>("none")
   const [deadline, setDeadline] = useState("")
@@ -147,10 +152,16 @@ export default function AdminRequestsPage() {
       const buildingsData = await buildingsResponse.json().catch(() => ({}))
 
       if (usersResponse.ok) {
-        const staff = ((usersData.users ?? []) as { id: string; name: string; role: string; isActive?: boolean }[])
+        const allUsers = (usersData.users ?? []) as { id: string; name?: string; firstName?: string; lastName?: string; role: string; isActive?: boolean }[]
+        const staff = allUsers
           .filter((item) => (item.role === "ADMIN" || item.role === "EMPLOYEE") && item.isActive !== false)
-          .map((item) => ({ id: item.id, name: item.name, role: item.role }))
+          .map((item) => ({ id: item.id, name: item.name || `${item.firstName ?? ""} ${item.lastName ?? ""}`.trim(), role: item.role }))
         setEmployees(staff)
+        setTenants(
+          allUsers
+            .filter((item) => item.role === "TENANT")
+            .map((item) => ({ id: item.id, name: item.name || `${item.firstName ?? ""} ${item.lastName ?? ""}`.trim() })),
+        )
       }
 
       if (buildingsResponse.ok) {
@@ -201,9 +212,11 @@ export default function AdminRequestsPage() {
       const matchesSearch = request.subject.toLowerCase().includes(searchQuery.toLowerCase())
       const matchesPriority = priorityFilter === "all" || request.priority === priorityFilter
       const matchesCategory = categoryFilter === "all" || request.category === categoryFilter
-      return matchesSearch && matchesPriority && matchesCategory
+      const matchesStatus = statusFilter === "all" || request.status === statusFilter
+      const matchesTenant = tenantFilter === "all" || request.tenantId === tenantFilter || request.authorId === tenantFilter
+      return matchesSearch && matchesPriority && matchesCategory && matchesStatus && matchesTenant
     })
-  }, [requests, searchQuery, priorityFilter, categoryFilter])
+  }, [requests, searchQuery, priorityFilter, categoryFilter, statusFilter, tenantFilter])
 
   const categories = useMemo(() => [...new Set(requests.map((request) => request.category))], [requests])
 
@@ -407,7 +420,7 @@ export default function AdminRequestsPage() {
           </SelectContent>
         </Select>
         <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-[180px]" title="Категория">
             <SelectValue placeholder="Категория" />
           </SelectTrigger>
           <SelectContent>
@@ -415,6 +428,31 @@ export default function AdminRequestsPage() {
             {categories.map((category) => (
               <SelectItem key={category} value={category}>
                 {getRequestCategoryLabel(category)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-[160px]" title="Статус">
+            <SelectValue placeholder="Статус" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Все статусы</SelectItem>
+            <SelectItem value="new">Новая</SelectItem>
+            <SelectItem value="in_progress">В работе</SelectItem>
+            <SelectItem value="done">Выполнена</SelectItem>
+            <SelectItem value="rejected">Отклонена</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={tenantFilter} onValueChange={setTenantFilter}>
+          <SelectTrigger className="w-[180px]" title="Арендатор">
+            <SelectValue placeholder="Арендатор" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Все арендаторы</SelectItem>
+            {tenants.map((tenant) => (
+              <SelectItem key={tenant.id} value={tenant.id} title={tenant.name}>
+                <span className="block max-w-[200px] truncate">{tenant.name}</span>
               </SelectItem>
             ))}
           </SelectContent>
@@ -438,7 +476,7 @@ export default function AdminRequestsPage() {
           description="Попробуйте изменить фильтры или дождитесь новых обращений."
         />
       ) : viewMode === "kanban" ? (
-        <KanbanBoard
+        <KanbanBoard detailBase="/admin/requests"
           requests={filteredRequests}
           onStatusChange={handleStatusChange}
           onAssign={(requestId) => void openAssignDialog(requestId)}
@@ -591,8 +629,8 @@ export default function AdminRequestsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   {premiseOptions.map((option) => (
-                    <SelectItem key={option.id} value={option.id}>
-                      {option.label}
+                    <SelectItem key={option.id} value={option.id} title={option.label}>
+                      <span className="block max-w-[280px] truncate">{option.label}</span>
                     </SelectItem>
                   ))}
                 </SelectContent>

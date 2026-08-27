@@ -10,11 +10,11 @@ test("ADMIN receives account-management access", () => {
   })
 })
 
-test("EMPLOYEE receives only the admin shell and helpdesk placeholder", () => {
+test("EMPLOYEE receives helpdesk without account management", () => {
   assert.deepEqual(getRoleAccess("EMPLOYEE"), {
     dashboard: true,
     users: false,
-    helpdeskPlaceholder: true,
+    helpdeskPlaceholder: false,
   })
 })
 

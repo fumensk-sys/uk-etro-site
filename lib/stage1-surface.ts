@@ -44,7 +44,7 @@ const ADMIN_PLACEHOLDERS: Array<{
   { prefix: "/admin/contracts", exact: true, capability: "adminDocuments", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/requests", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN", "EMPLOYEE"] },
   { prefix: "/admin/reports", exact: true, capability: "reports", requiredRoles: ["ADMIN"] },
-  { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN", "EMPLOYEE"] },
+  { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/settings", exact: true, capability: "adminSettings", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: ["ADMIN", "EMPLOYEE"] },
 ]

@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -45,6 +46,7 @@ interface KanbanBoardProps {
     newStatus: KanbanRequest["status"]
   ) => void | Promise<void>
   onAssign?: (requestId: string) => void
+  detailBase?: string
 }
 
 /** ТЗ 4.3: визуальная индикация просрочки SLA */
@@ -62,7 +64,7 @@ const columns: { id: KanbanRequest["status"]; title: string; color: string }[] =
   { id: "rejected", title: "Отклоненные", color: "bg-muted-foreground/60" },
 ]
 
-export function KanbanBoard({ requests, onStatusChange, onAssign }: KanbanBoardProps) {
+export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: KanbanBoardProps) {
   return (
     <div className="flex gap-4 overflow-x-auto pb-4">
       {columns.map((column) => {
@@ -153,7 +155,9 @@ export function KanbanBoard({ requests, onStatusChange, onAssign }: KanbanBoardP
                     </div>
 
                     <h4 className="mb-2 line-clamp-2 font-medium text-foreground">
-                      {request.subject}
+                      {detailBase ? (
+                        <Link href={`${detailBase}/${request.id}`} className="hover:underline" title={request.subject}>{request.subject}</Link>
+                      ) : request.subject}
                     </h4>
 
                     <p className="mb-3 line-clamp-2 text-sm text-muted-foreground">
