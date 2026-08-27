@@ -94,7 +94,8 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (pathname === "/api/feedback" && method === "POST") return allow()
   if (pathname === "/api/leads" && method === "POST") return allow()
   if (pathname === "/api/leads" && method === "GET") return allow(["ADMIN", "EMPLOYEE"])
-  if (/^\/api\/leads\/[^/]+$/.test(pathname) && method === "PATCH") return allow(["ADMIN"])
+  if (/^\/api\/leads\/[^/]+$/.test(pathname) && method === "PATCH") return allow(["ADMIN", "EMPLOYEE"])
+  if (/^\/api\/leads\/[^/]+\/convert$/.test(pathname) && method === "POST") return allow(["ADMIN", "EMPLOYEE"])
   if (/^\/api\/public\/catalog-photos\/[^/]+$/.test(pathname) && method === "GET") return allow()
   if (pathname === "/api/health/live" && method === "GET") return allow()
   if (pathname === "/api/health/ready" && method === "GET") return allow()
@@ -141,8 +142,11 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (/^\/api\/requests\/[^/]+\/(comments|attachments|status|rating)$/.test(pathname)) {
     return allow(["TENANT", "ADMIN", "EMPLOYEE"])
   }
-  if (pathname === "/api/request-templates" && (method === "GET" || method === "POST")) {
-    return allow(["ADMIN", "EMPLOYEE"])
+  if (pathname === "/api/request-templates" && method === "GET") {
+    return allow(["ADMIN", "EMPLOYEE", "TENANT"])
+  }
+  if (pathname === "/api/request-templates" && method === "POST") {
+    return allow(["ADMIN"])
   }
   if (pathname === "/api/admin/reports" && method === "GET") {
     return allow(["ADMIN"])

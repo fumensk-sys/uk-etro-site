@@ -1,7 +1,7 @@
 export interface TemplateField {
   key: string
   label: string
-  type: "text" | "textarea" | "select"
+  type: "text" | "textarea" | "select" | "number" | "date"
   options?: string[]
   required?: boolean
 }

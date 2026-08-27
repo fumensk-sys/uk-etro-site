@@ -242,6 +242,11 @@ test("helpdesk APIs are allow for cabinet roles", () => {
   assert.equal(decision("/api/requests", "POST").kind, "allow")
   assert.equal(decision("/api/requests/r1", "GET").kind, "allow")
   assert.equal(decision("/api/request-templates", "GET").kind, "allow")
+  const templatesGet = decision("/api/request-templates", "GET")
+  if (templatesGet.kind !== "notFound") {
+    assert.ok(templatesGet.requiredRoles?.includes("TENANT"))
+  }
+  assert.equal(decision("/api/leads/x/convert", "POST").kind, "allow")
 })
 
 test("admin properties APIs are allow for ADMIN", () => {

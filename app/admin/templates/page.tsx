@@ -40,6 +40,8 @@ import type { SerializedTemplate, TemplateField } from "@/lib/request-templates"
 const categories = ["ELECTRICAL", "PLUMBING", "CLEANING", "OTHER"]
 const fieldTypes = [
   { value: "text", label: "Строка" },
+  { value: "number", label: "Число" },
+  { value: "date", label: "Дата" },
   { value: "textarea", label: "Многострочный текст" },
   { value: "select", label: "Выбор из списка" },
 ] as const

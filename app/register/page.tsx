@@ -5,7 +5,7 @@ import { RegisterClient } from "./register-client"
 export const metadata: Metadata = {
   title: "Заявка на аренду",
   description:
-    "Оставьте заявку на аренду коммерческого помещения и получите доступ в личный кабинет арендатора УК ETRO.",
+    "Оставьте заявку на аренду коммерческого помещения и получите доступ в личный кабинет арендатора УК ЭТРО.",
   robots: { index: false },
 }
 

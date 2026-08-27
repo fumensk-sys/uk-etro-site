@@ -77,6 +77,7 @@ type PremiseOption = {
 const emptyCreateForm = {
   premiseId: "",
   category: "INSPECTION",
+  templateId: "",
   priority: "medium",
   subject: "",
   description: "",
@@ -110,6 +111,8 @@ export default function AdminRequestsPage() {
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
   const [tenants, setTenants] = useState<Array<{ id: string; name: string }>>([])
   const [premiseOptions, setPremiseOptions] = useState<PremiseOption[]>([])
+  const [templates, setTemplates] = useState<Array<{ id: string; name: string; category: string; fields: Array<{ key: string; label: string; type: string; required?: boolean; options?: string[] }> }>>([])
+  const [createFieldValues, setCreateFieldValues] = useState<Record<string, string>>({})
   const [assigneeId, setAssigneeId] = useState<string>("none")
   const [deadline, setDeadline] = useState("")
   const [isAssignSaving, setIsAssignSaving] = useState(false)
@@ -144,9 +147,10 @@ export default function AdminRequestsPage() {
   // Сотрудники (исполнители) и помещения — для диалогов назначения и создания задач
   const loadReferenceData = useCallback(async () => {
     try {
-      const [usersResponse, buildingsResponse] = await Promise.all([
+      const [usersResponse, buildingsResponse, templatesResponse] = await Promise.all([
         fetch("/api/users", { credentials: "include", cache: "no-store" }),
         fetch("/api/helpdesk/premises", { credentials: "include", cache: "no-store" }),
+        fetch("/api/request-templates", { credentials: "include", cache: "no-store" }),
       ])
       const usersData = await usersResponse.json().catch(() => ({}))
       const buildingsData = await buildingsResponse.json().catch(() => ({}))
@@ -169,6 +173,10 @@ export default function AdminRequestsPage() {
           (premise) => ({ id: premise.id, label: premise.title }),
         )
         setPremiseOptions(options)
+      }
+      if (templatesResponse.ok) {
+        const templatesData = await templatesResponse.json().catch(() => ({}))
+        setTemplates((templatesData.templates ?? []) as typeof templates)
       }
     } catch {
       /* справочники не критичны для просмотра доски */
@@ -311,14 +319,25 @@ export default function AdminRequestsPage() {
       setCreateError("Выберите помещение или объект.")
       return
     }
-    if (!createForm.subject.trim() || !createForm.description.trim()) {
-      setCreateError("Заполните тему и описание задачи.")
+    if (!createForm.subject.trim()) {
+      setCreateError("Заполните тему задачи.")
       return
     }
 
     try {
       setIsCreateSaving(true)
       setCreateError("")
+
+      const descriptionParts = [
+        createForm.description.trim(),
+        ...(templates.find((item) => item.id === createForm.templateId)?.fields ?? [])
+          .map((field) => {
+            const value = createFieldValues[field.key]?.trim()
+            return value ? `${field.label}: ${value}` : null
+          })
+          .filter((value): value is string => Boolean(value)),
+      ].filter(Boolean)
+      const description = descriptionParts.join(String.fromCharCode(10))
 
       const response = await fetch("/api/requests", {
         method: "POST",
@@ -329,7 +348,7 @@ export default function AdminRequestsPage() {
           type: createForm.category,
           priority: createForm.priority,
           subject: createForm.subject.trim(),
-          description: createForm.description.trim(),
+          description,
           isPlanned: true,
           recurrence: createForm.recurrence,
           assignedToId: createForm.assigneeId === "none" ? undefined : createForm.assigneeId,
@@ -674,6 +693,34 @@ export default function AdminRequestsPage() {
               </div>
             </div>
 
+            <div className="space-y-2">
+              <Label>Шаблон</Label>
+              <select
+                className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                value={createForm.templateId}
+                onChange={(e) => {
+                  const template = templates.find((item) => item.id === e.target.value)
+                  setCreateForm((c) => ({ ...c, templateId: e.target.value, category: template?.category || c.category, subject: template?.name || c.subject }))
+                  setCreateFieldValues({})
+                }}
+              >
+                <option value="">Без шаблона</option>
+                {templates.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+            </div>
+            {templates.find((item) => item.id === createForm.templateId)?.fields.map((field) => (
+              <div key={field.key} className="space-y-2">
+                <Label>{field.label}{field.required ? " *" : ""}</Label>
+                <Input
+                  className="w-full min-w-0"
+                  type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+                  value={createFieldValues[field.key] ?? ""}
+                  onChange={(e) => setCreateFieldValues((current) => ({ ...current, [field.key]: e.target.value }))}
+                />
+              </div>
+            ))}
             <div className="space-y-2">
               <Label htmlFor="task-subject">Тема *</Label>
               <Input

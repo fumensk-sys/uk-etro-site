@@ -97,7 +97,7 @@ function SidebarContent({
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary font-display text-base leading-none text-primary-foreground">
             Э
           </span>
-          <span className="font-display text-lg tracking-wide">УК ETRO</span>
+          <span className="font-display text-lg tracking-wide">УК ЭТРО</span>
         </Link>
       </div>
 
@@ -187,7 +187,7 @@ export function DashboardSidebar({
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary font-display text-sm leading-none text-primary-foreground">
             Э
           </span>
-          <span className="font-display tracking-wide">УК ETRO</span>
+          <span className="font-display tracking-wide">УК ЭТРО</span>
         </Link>
       </div>
 

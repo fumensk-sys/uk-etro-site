@@ -427,6 +427,7 @@ export default function NewRequestPage() {
                 ) : (
                   <Input
                     id={`field-${field.key}`}
+                    type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
                     required={field.required}
                     value={fieldValues[field.key] ?? ''}
                     onChange={(e) =>
