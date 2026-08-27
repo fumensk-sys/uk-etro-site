@@ -409,7 +409,7 @@ export default function AdminRequestsPage() {
           <Input placeholder="Поиск заявок..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10" />
         </div>
         <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-          <SelectTrigger className="w-[160px]">
+          <SelectTrigger className="w-full min-w-0 sm:w-[160px]">
             <SelectValue placeholder="Приоритет" />
           </SelectTrigger>
           <SelectContent>
@@ -420,7 +420,7 @@ export default function AdminRequestsPage() {
           </SelectContent>
         </Select>
         <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-[180px]" title="Категория">
+          <SelectTrigger className="w-full min-w-0 sm:w-[180px]" title="Категория">
             <SelectValue placeholder="Категория" />
           </SelectTrigger>
           <SelectContent>
@@ -433,7 +433,7 @@ export default function AdminRequestsPage() {
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[160px]" title="Статус">
+          <SelectTrigger className="w-full min-w-0 sm:w-[160px]" title="Статус">
             <SelectValue placeholder="Статус" />
           </SelectTrigger>
           <SelectContent>
@@ -445,7 +445,7 @@ export default function AdminRequestsPage() {
           </SelectContent>
         </Select>
         <Select value={tenantFilter} onValueChange={setTenantFilter}>
-          <SelectTrigger className="w-[180px]" title="Арендатор">
+          <SelectTrigger className="w-full min-w-0 sm:w-[180px]" title="Арендатор">
             <SelectValue placeholder="Арендатор" />
           </SelectTrigger>
           <SelectContent>

@@ -68,7 +68,7 @@ export function PropertyGallery({ images, title }: PropertyGalleryProps) {
       </button>
 
       {images.length > 1 && (
-        <div className="mt-4 grid grid-cols-4 gap-3">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {images.map((image, index) => (
             <button
               key={image + index}

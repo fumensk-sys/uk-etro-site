@@ -64,7 +64,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
     <div className="flex min-h-screen flex-col">
       <Header />
 
-      <main className="flex-1">
+      <main className="flex-1 pb-28 md:pb-0">
         <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
           <Breadcrumb
             items={[
@@ -127,6 +127,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                 <div className="mt-7 space-y-3">
                   {property.status === "free" ? (
                     <>
+                      <div className="fixed inset-x-0 bottom-0 z-40 space-y-2 border-t border-border bg-background p-3 md:static md:z-auto md:border-0 md:bg-transparent md:p-0">
                       <PropertyRequestDialog
                         propertyId={property.id}
                         propertyTitle={property.title}
@@ -137,6 +138,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                           Задать вопрос
                         </Link>
                       </Button>
+                      </div>
                     </>
                   ) : (
                     <>
