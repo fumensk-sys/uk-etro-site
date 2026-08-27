@@ -33,3 +33,6 @@ PDF ADMIN-GUIDE пересобран для stage7 (31470ef). Transfer ZIP пе�
 
 ## LIVE 20260901-stage8
 blue:3001. M1 thumbs public URLs. M2 320 layouts. R4 still parked.
+
+## LIVE 20260902-stage9
+green:3002. TZ 4.2 history+comments always visible. R4 parked.
