@@ -7,3 +7,8 @@
 - migration `20260831000100_user_last_seen` both DBs. No db push.
 - R4 BLOCKED_EXTERNAL: SMTP still skip; see docs/SMTP-ACTIVATION.md
 - rollback: `ln -sfn /etc/nginx/sites-available/uketro-20260830-stage6.conf /etc/nginx/sites-enabled/uketro.ru && systemctl reload nginx`; current → slots/blue/runtime
+
+- ADMIN-GUIDE.pdf rebuilt from ADMIN-GUIDE.md + SMTP-ACTIVATION.md (3 pages).
+  PDF SHA-256 `08C9D973FD35EA6A0C5B3DB3C8E859420168B29B05FDEBB2C43E5129ACAD0B85`
+- transfer ZIP: `D:\Терре\САЙТ УК ЭТРО\arhive_240826\uketro-stage7-20260831-transfer.zip`
+  SHA-256 of the package is in `MANIFEST.sha256` inside the ZIP and in the operator report.
