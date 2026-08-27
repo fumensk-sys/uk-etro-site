@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { requireCapability } from "@/lib/route-guards"
 import { serializeAdminProperty, type AdminProperty } from "@/lib/admin-properties"
+import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
 
 type Actor = { id: string; role: string } | null
 type PropertyRow = Parameters<typeof serializeAdminProperty>[0]
@@ -142,7 +143,10 @@ export function createAdminPropertyHandlers(deps: {
     const forbidden = forbidIfNotAdmin(gate.user!)
     if (forbidden) return forbidden
     const { id } = await context.params
-    const photos = await deps.listPhotos(id)
+    const photos = (await deps.listPhotos(id)).map((photo) => ({
+      ...photo,
+      publicSrc: publicCatalogPhotoPath(photo.storageKey),
+    }))
     return NextResponse.json({ photos }, { headers: noStore })
   }
 

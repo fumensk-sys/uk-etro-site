@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
 
 type PropertyCard = {
   id: string
@@ -18,7 +19,7 @@ type PropertyCard = {
   isArchived: boolean
   tenantId: string | null
 }
-type PhotoRow = { id: string; storageKey: string }
+type PhotoRow = { id: string; storageKey: string; publicSrc?: string }
 
 const emptyForm = { title: "", address: "", number: "", floor: "1", area: "1", monthlyRent: "0", description: "" }
 
@@ -144,12 +145,12 @@ export default function AdminPropertiesPage() {
         <Input id="title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
         <Label htmlFor="address">Адрес</Label>
         <Input id="address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} required />
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div><Label htmlFor="number">№</Label><Input id="number" placeholder="например Ц-1" value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value })} required /></div>
           <div><Label htmlFor="floor">Этаж</Label><Input id="floor" placeholder="1" value={form.floor} onChange={(e) => setForm({ ...form, floor: e.target.value })} required /></div>
           <div><Label htmlFor="area">Площадь, м²</Label><Input id="area" placeholder="120" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} required /></div>
         </div>
-        <Button type="submit">Создать</Button>
+        <Button type="submit" className="w-full sm:w-auto">Создать</Button>
       </form>
 
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
@@ -178,7 +179,7 @@ export default function AdminPropertiesPage() {
                 <Input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
                 <Label>Адрес</Label>
                 <Input value={editing.address} onChange={(e) => setEditing({ ...editing, address: e.target.value })} />
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
                   <div><Label>№</Label><Input value={editing.number} onChange={(e) => setEditing({ ...editing, number: e.target.value })} /></div>
                   <div><Label>Этаж</Label><Input value={String(editing.floor)} onChange={(e) => setEditing({ ...editing, floor: Number(e.target.value) })} /></div>
                   <div><Label>Площадь, м²</Label><Input value={String(editing.area)} onChange={(e) => setEditing({ ...editing, area: Number(e.target.value) })} /></div>
@@ -202,13 +203,24 @@ export default function AdminPropertiesPage() {
                 <p className="text-sm text-muted-foreground">Статус: {editing.status === "OCCUPIED" ? "Занято" : "Свободно"}</p>
                 <Button type="button" onClick={() => void saveEdit()}>Сохранить</Button>
                 <Label>Фото — сетка миниатюр, первая считается главной</Label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {photos.map((photo) => (
                     <div key={photo.id} className={`relative overflow-hidden rounded-lg border ${coverId === photo.id ? "border-primary" : "border-border"}`}>
                       <img
-                        src={`/api/admin/properties/${property.id}/photos/${photo.id}`}
-                        alt="миниатюра"
+                        src={photo.publicSrc || publicCatalogPhotoPath(photo.storageKey)}
+                        alt={`Фото помещения ${property.title}`}
+                        loading="lazy"
+                        decoding="async"
                         className="h-24 w-full object-cover"
+                        onError={(event) => {
+                          const image = event.currentTarget
+                          if (!image.dataset.fallback) {
+                            image.dataset.fallback = "1"
+                            image.src = `/api/admin/properties/${property.id}/photos/${photo.id}`
+                            return
+                          }
+                          image.src = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 96'%3E%3Crect fill='%23e7e5e4' width='120' height='96'/%3E%3C/svg%3E"
+                        }}
                       />
                       <div className="flex justify-between p-1">
                         <Button type="button" variant="outline" onClick={() => setCoverId(photo.id)}>Главная</Button>
