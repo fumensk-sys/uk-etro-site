@@ -145,9 +145,9 @@ export default function AdminPropertiesPage() {
         <Label htmlFor="address">Адрес</Label>
         <Input id="address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} required />
         <div className="grid grid-cols-3 gap-3">
-          <Input placeholder="№" value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value })} required />
-          <Input placeholder="Этаж" value={form.floor} onChange={(e) => setForm({ ...form, floor: e.target.value })} required />
-          <Input placeholder="Площадь" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} required />
+          <div><Label htmlFor="number">№</Label><Input id="number" placeholder="например Ц-1" value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value })} required /></div>
+          <div><Label htmlFor="floor">Этаж</Label><Input id="floor" placeholder="1" value={form.floor} onChange={(e) => setForm({ ...form, floor: e.target.value })} required /></div>
+          <div><Label htmlFor="area">Площадь, м²</Label><Input id="area" placeholder="120" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} required /></div>
         </div>
         <Button type="submit">Создать</Button>
       </form>
@@ -179,13 +179,15 @@ export default function AdminPropertiesPage() {
                 <Label>Адрес</Label>
                 <Input value={editing.address} onChange={(e) => setEditing({ ...editing, address: e.target.value })} />
                 <div className="grid grid-cols-4 gap-2">
-                  <Input value={editing.number} onChange={(e) => setEditing({ ...editing, number: e.target.value })} />
-                  <Input value={String(editing.floor)} onChange={(e) => setEditing({ ...editing, floor: Number(e.target.value) })} />
-                  <Input value={String(editing.area)} onChange={(e) => setEditing({ ...editing, area: Number(e.target.value) })} />
-                  <Input value={String(editing.monthlyRent ?? 0)} onChange={(e) => setEditing({ ...editing, monthlyRent: Number(e.target.value) })} aria-label="Цена" />
+                  <div><Label>№</Label><Input value={editing.number} onChange={(e) => setEditing({ ...editing, number: e.target.value })} /></div>
+                  <div><Label>Этаж</Label><Input value={String(editing.floor)} onChange={(e) => setEditing({ ...editing, floor: Number(e.target.value) })} /></div>
+                  <div><Label>Площадь, м²</Label><Input value={String(editing.area)} onChange={(e) => setEditing({ ...editing, area: Number(e.target.value) })} /></div>
+                  <div><Label>Цена ₽/мес</Label><Input value={String(editing.monthlyRent ?? 0)} onChange={(e) => setEditing({ ...editing, monthlyRent: Number(e.target.value) })} /></div>
                 </div>
+                <Label>Статус</Label>
+                <p className="text-sm text-muted-foreground">Занято, если выбран арендатор; иначе Свободно.</p>
                 <Label>Описание</Label>
-                <Input value={editing.description ?? ""} onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
+                <textarea className="min-h-32 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" rows={6} value={editing.description ?? ""} onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
                 <Label>Арендатор</Label>
                 <select
                   className="h-10 rounded-md border border-input bg-background px-3 text-sm"
