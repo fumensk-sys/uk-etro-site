@@ -33,3 +33,24 @@ test("dashboard page never imports mock-data", () => {
   const source = readFileSync(join(root, "app", "dashboard", "page.tsx"), "utf8")
   assert.doesNotMatch(source, /mock-data/)
 })
+
+test("unbound tenant sees admin phone zero-state", () => {
+  const model = buildTenantDashboardModel({
+    activeContracts: 0,
+    documentsCount: 0,
+    openRequests: 0,
+    documentsEnabled: true,
+    helpdeskEnabled: true,
+    unboundMessage: "Помещение не привязано — обратитесь к администратору: +7 (383) 278-72-51",
+  })
+  const html = renderToStaticMarkup(createElement(TenantDashboardView, { model }))
+  assert.match(html, /Помещение не привязано/)
+  assert.match(html, /278-72-51/)
+})
+
+test("dashboard and request pages mention unbound zero-state", () => {
+  const dashboard = readFileSync(join(root, "app", "dashboard", "page.tsx"), "utf8")
+  const requests = readFileSync(join(root, "app", "dashboard", "requests", "page.tsx"), "utf8")
+  assert.match(dashboard, /unboundMessage/)
+  assert.match(requests, /Помещение не привязано/)
+})

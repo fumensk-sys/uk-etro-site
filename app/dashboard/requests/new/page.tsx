@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { getRequestCategoryLabel } from '@/lib/labels'
+import { siteConfig } from '@/lib/site-config'
 import type { SerializedTemplate, TemplateField } from '@/lib/request-templates'
 
 type PremiseOption = {
@@ -44,6 +45,7 @@ export default function NewRequestPage() {
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [files, setFiles] = useState<File[]>([])
   const [selectedPremiseId, setSelectedPremiseId] = useState('')
+  const [hasPremise, setHasPremise] = useState(true)
   const [priority, setPriority] = useState('medium')
   const [subject, setSubject] = useState('')
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({})
@@ -84,6 +86,7 @@ export default function NewRequestPage() {
         })) as ContractOption[]
         setContracts(nextContracts)
         setSelectedPremiseId((current) => current || nextPremises[0]?.id || '')
+        setHasPremise(nextPremises.length > 0)
 
         const nextTemplates = (templatesData.templates || []) as SerializedTemplate[]
         setTemplates(nextTemplates)
@@ -285,6 +288,12 @@ export default function NewRequestPage() {
         <h1 className="mt-4 font-display text-3xl tracking-tight">Новая заявка</h1>
         <p className="mt-1 text-muted-foreground">Опишите вашу проблему или запрос</p>
       </div>
+
+      {!hasPremise ? (
+        <p className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">
+          Помещение не привязано — обратитесь к администратору: {siteConfig.phone}
+        </p>
+      ) : null}
 
       <Card className="max-w-2xl">
         <CardHeader>

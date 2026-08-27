@@ -97,6 +97,9 @@ export function createUserItemHandlers(deps: {
       await deps.writeSecurityAudit({ type: "SESSION_REVOKED", success: true, userId: id })
     }
 
+    if (parsed.patch.premiseId !== undefined) {
+      await deps.writeSecurityAudit({ type: "PREMISE_TENANT_CHANGED", success: true, userId: id })
+    }
     await deps.writeSecurityAudit({
       type: "USER_UPDATED",
       success: true,
@@ -166,11 +169,11 @@ const production = createUserItemHandlers({
         })
     if (!user) return null
     if (patch.premiseId !== undefined) {
-      await prisma.premise.updateMany({ where: { tenantId: id }, data: { tenantId: null } })
+      await prisma.premise.updateMany({ where: { tenantId: id }, data: { tenantId: null, status: "FREE" } })
       if (patch.premiseId) {
         await prisma.premise.update({
           where: { id: patch.premiseId },
-          data: { tenantId: id },
+          data: { tenantId: id, status: "OCCUPIED" },
         })
       }
     }

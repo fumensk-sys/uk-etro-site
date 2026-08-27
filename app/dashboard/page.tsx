@@ -2,6 +2,7 @@ import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
 import { prisma } from "@/lib/prisma"
 import { TenantDashboardView, buildTenantDashboardModel } from "@/lib/tenant-dashboard"
+import { siteConfig } from "@/lib/site-config"
 
 export default async function TenantDashboard() {
   const currentUser = await getCurrentUserFromCookies()
@@ -41,6 +42,12 @@ export default async function TenantDashboard() {
           },
         })
       : 0
+  const boundPremise = currentUser
+    ? await prisma.premise.findFirst({ where: { tenantId: currentUser.id }, select: { id: true } })
+    : null
+  const unboundMessage = currentUser && !boundPremise
+    ? `Помещение не привязано — обратитесь к администратору: ${siteConfig.phone}`
+    : null
 
   return (
     <TenantDashboardView
@@ -51,6 +58,7 @@ export default async function TenantDashboard() {
         documentsEnabled,
         helpdeskEnabled,
         newDocumentsCount,
+        unboundMessage,
         contractNumber: contractRow?.contractNumber ?? null,
         contractDates: contractRow
           ? `${contractRow.startDate.toLocaleDateString("ru-RU")}${contractRow.endDate ? `–${contractRow.endDate.toLocaleDateString("ru-RU")}` : ""}`

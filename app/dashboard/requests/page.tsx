@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/table'
 import { EmptyState } from '@/components/EmptyState'
 import { filterHelpdeskHistory, HELPDESK_STATUS_FILTERS } from '@/lib/helpdesk-history'
+import { siteConfig } from '@/lib/site-config'
 import { StatusLegend } from '@/components/StatusLegend'
 
 type RequestItem = {
@@ -61,6 +62,7 @@ export default function RequestsPage() {
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
+  const [hasPremise, setHasPremise] = useState(true)
 
   useEffect(() => {
     const loadRequests = async () => {
@@ -68,7 +70,10 @@ export default function RequestsPage() {
         setIsLoading(true)
         setError('')
 
-        const response = await fetch('/api/requests', { cache: 'no-store' })
+        const [response, premisesRes] = await Promise.all([
+          fetch('/api/requests', { cache: 'no-store' }),
+          fetch('/api/helpdesk/premises', { cache: 'no-store' }),
+        ])
         const data = await response.json()
 
         if (!response.ok) {
@@ -77,6 +82,8 @@ export default function RequestsPage() {
         }
 
         setRequests(data.requests || [])
+        const premisesData = await premisesRes.json().catch(() => ({})) as { premises?: unknown[] }
+        setHasPremise((premisesData.premises || []).length > 0)
       } catch {
         setError('Не удалось загрузить заявки')
       } finally {
@@ -136,6 +143,11 @@ export default function RequestsPage() {
         </Button>
       </div>
 
+      {!hasPremise ? (
+        <p className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">
+          Помещение не привязано — обратитесь к администратору: {siteConfig.phone}
+        </p>
+      ) : null}
       <StatusLegend />
 
       <Card>
