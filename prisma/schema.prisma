@@ -87,6 +87,7 @@ model User {
   kpp               String           @default("")
   legalAddress      String           @default("")
   isActive          Boolean          @default(true)
+  lastSeenAt        DateTime?
   sessionVersion    Int              @default(1)
   createdAt         DateTime         @default(now())
   buildings         Building[]       @relation("LandlordBuildings")

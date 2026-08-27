@@ -13,6 +13,7 @@ export type TenantDashboardModel = {
 export function buildTenantDashboardModel(input: {
   activeContracts: number
   documentsCount: number
+  newDocumentsCount?: number
   openRequests: number
   documentsEnabled: boolean
   helpdeskEnabled: boolean
@@ -32,7 +33,7 @@ export function buildTenantDashboardModel(input: {
       },
       {
         id: "documents",
-        label: "Документы",
+        label: input.newDocumentsCount ? `Документы · ${input.newDocumentsCount} новых` : "Документы",
         value: input.documentsEnabled ? input.documentsCount : 0,
         available: input.documentsEnabled,
         href: input.documentsEnabled ? "/dashboard/contracts" : undefined,

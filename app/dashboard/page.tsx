@@ -16,6 +16,16 @@ export default async function TenantDashboard() {
         })
       : null
   const activeContracts = contractRow ? 1 : 0
+  const lastSeenAt = currentUser ? ((await prisma.user.findUnique({ where: { id: currentUser.id }, select: { lastSeenAt: true } }))?.lastSeenAt ?? null) : null
+  const newDocumentsCount =
+    documentsEnabled && currentUser
+      ? await prisma.tenantDocument.count({
+          where: { tenantId: currentUser.id, createdAt: lastSeenAt ? { gt: lastSeenAt } : undefined },
+        })
+      : 0
+  if (currentUser) {
+    await prisma.user.update({ where: { id: currentUser.id }, data: { lastSeenAt: new Date() } })
+  }
   const documentsCount =
     documentsEnabled && currentUser
       ? await prisma.document.count({
@@ -40,6 +50,7 @@ export default async function TenantDashboard() {
         openRequests,
         documentsEnabled,
         helpdeskEnabled,
+        newDocumentsCount,
         contractNumber: contractRow?.contractNumber ?? null,
         contractDates: contractRow
           ? `${contractRow.startDate.toLocaleDateString("ru-RU")}${contractRow.endDate ? `–${contractRow.endDate.toLocaleDateString("ru-RU")}` : ""}`

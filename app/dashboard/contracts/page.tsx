@@ -10,6 +10,21 @@ export default function TenantDocumentsPage() {
   const [type, setType] = useState("ALL")
   const [errorMessage, setErrorMessage] = useState("")
 
+  async function downloadBlob(url: string, fileName: string) {
+    const response = await fetch(url, { credentials: "include", cache: "no-store" })
+    if (!response.ok) {
+      setErrorMessage("Не удалось скачать PDF.")
+      return
+    }
+    const blob = await response.blob()
+    const objectUrl = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = objectUrl
+    link.download = fileName
+    link.click()
+    URL.revokeObjectURL(objectUrl)
+  }
+
   useEffect(() => {
     void (async () => {
       const response = await fetch("/api/tenant-documents", { credentials: "include", cache: "no-store" })
@@ -47,7 +62,7 @@ export default function TenantDocumentsPage() {
               <p className="font-medium">{doc.title}</p>
               <p className="text-sm text-muted-foreground">{doc.type} · {new Date(doc.createdAt).toLocaleString("ru-RU")}</p>
             </div>
-            <Button asChild variant="outline"><a href={doc.downloadUrl}>Скачать</a></Button>
+            <Button type="button" variant="outline" onClick={() => void downloadBlob(doc.downloadUrl, doc.fileName)}>Скачать</Button>
           </li>
         ))}
       </ul>

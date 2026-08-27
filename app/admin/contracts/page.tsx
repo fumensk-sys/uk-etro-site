@@ -15,6 +15,20 @@ export default function AdminDocumentsPage() {
   const [type, setType] = useState("CONTRACT")
   const [tenantId, setTenantId] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
+  async function downloadBlob(url: string, fileName: string) {
+    const response = await fetch(url, { credentials: "include", cache: "no-store" })
+    if (!response.ok) {
+      setErrorMessage("Не удалось скачать PDF.")
+      return
+    }
+    const blob = await response.blob()
+    const objectUrl = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = objectUrl
+    link.download = fileName
+    link.click()
+    URL.revokeObjectURL(objectUrl)
+  }
 
   async function load() {
     const [docsRes, usersRes] = await Promise.all([
@@ -113,7 +127,7 @@ export default function AdminDocumentsPage() {
               <p className="text-sm text-muted-foreground">{doc.type} · {new Date(doc.createdAt).toLocaleString("ru-RU")} · {doc.fileName}</p>
             </div>
             <div className="flex gap-2">
-              <Button asChild variant="outline"><a href={doc.downloadUrl}>Скачать</a></Button>
+              <Button type="button" variant="outline" onClick={() => void downloadBlob(doc.downloadUrl, doc.fileName)}>Скачать</Button>
               <Button type="button" variant="outline" onClick={() => {
                 const input = document.getElementById(`replace-${doc.id}`) as HTMLInputElement | null
                 input?.click()
