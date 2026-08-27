@@ -143,6 +143,18 @@ export function createProxy(deps: {
     }
 
     if (!requiredRoles.includes(session.role)) {
+      if (
+        (session.role === "ADMIN" || session.role === "EMPLOYEE") &&
+        pathname.startsWith("/dashboard/requests/")
+      ) {
+        const id = pathname.slice("/dashboard/requests/".length).split("/")[0]
+        if (id) {
+          return withResetHeaders(
+            pathname,
+            NextResponse.redirect(new URL(`/admin/requests/${id}`, request.url)),
+          )
+        }
+      }
       return featureDisabled(
         decision.kind === "placeholder" ? decision.capability ?? "unknown" : "unknown",
       )

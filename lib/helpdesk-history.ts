@@ -16,5 +16,5 @@ export function helpdeskRequestAccessWhere(userId: string, role: string) {
   if (role === "LANDLORD") {
     return { premise: { building: { landlordId: userId } } }
   }
-  return { authorId: userId }
+  return { authorId: userId, isPlanned: false }
 }
