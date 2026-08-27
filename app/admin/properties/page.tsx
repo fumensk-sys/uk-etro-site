@@ -4,7 +4,6 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
 
 type PropertyCard = {
   id: string
@@ -207,7 +206,7 @@ export default function AdminPropertiesPage() {
                   {photos.map((photo) => (
                     <div key={photo.id} className={`relative overflow-hidden rounded-lg border ${coverId === photo.id ? "border-primary" : "border-border"}`}>
                       <img
-                        src={photo.publicSrc || publicCatalogPhotoPath(photo.storageKey)}
+                        src={photo.publicSrc || (photo.storageKey.startsWith("/properties/") ? photo.storageKey : `/api/admin/properties/${property.id}/photos/${photo.id}`)}
                         alt={`Фото помещения ${property.title}`}
                         loading="lazy"
                         decoding="async"
