@@ -17,8 +17,10 @@ export const siteConfig = {
 
   phone: "+7 (383) 278-72-51",
   phoneHref: "tel:+73832787251",
-  email: "Электронная почта пока не подключена",
-  emailHref: null as string | null,
+  email: "51@uketro.ru",
+  emailHref: "mailto:51@uketro.ru",
+  emailSecondary: "info@uketro.ru",
+  emailSecondaryHref: "mailto:info@uketro.ru",
 
   address: approvedAddress,
   addressFull: approvedAddress,

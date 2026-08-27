@@ -17,6 +17,7 @@ import { siteConfig } from "@/lib/site-config"
 const contactInfo = [
   { icon: Phone, title: "Телефон", value: siteConfig.phone, href: siteConfig.phoneHref },
   { icon: Mail, title: "Email", value: siteConfig.email, href: siteConfig.emailHref },
+  { icon: Mail, title: "Доп. email", value: siteConfig.emailSecondary, href: siteConfig.emailSecondaryHref },
   { icon: MapPin, title: "Адрес", value: siteConfig.address, href: "#map" },
   { icon: Clock, title: "Режим работы", value: siteConfig.workHours, href: null },
 ]
@@ -62,11 +63,16 @@ export function ContactsClient() {
     setError("")
 
     try {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 10000)
       const response = await fetch("/api/feedback", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({ ...form, subject, consent: true, source: "contacts" }),
       })
+      clearTimeout(timer)
 
       const data = await response.json().catch(() => ({}))
 
@@ -79,7 +85,7 @@ export function ContactsClient() {
       setForm({ name: "", company: "", email: "", phone: "", subject: "", message: "" })
       setSubjectOverride(null)
     } catch {
-      setError("Не удалось отправить сообщение. Проверьте соединение и попробуйте ещё раз.")
+      setError(`Не удалось отправить. Позвоните ${siteConfig.phone} или напишите ${siteConfig.email}.`)
     } finally {
       setIsLoading(false)
     }

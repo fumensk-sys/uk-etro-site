@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { appendFeedbackRecord } from "@/lib/feedback-storage"
+import { requireSameOrigin, SameOriginError, makeRateLimiter, RATE_LIMITS, getClientAddress } from "@/lib/security/request-security"
+import { createPrismaRateLimitRepository } from "@/lib/security/rate-limit-repository"
+
+const limiter = makeRateLimiter({ repository: createPrismaRateLimitRepository() })
 
 const feedbackSchema = z
   .object({
@@ -19,6 +23,24 @@ const feedbackSchema = z
   })
 
 export async function POST(request: Request) {
+  try {
+    requireSameOrigin(request)
+  } catch (error) {
+    if (error instanceof SameOriginError) {
+      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 })
+    }
+    throw error
+  }
+  const ip = getClientAddress(request) ?? "unknown"
+  const limit = await limiter.consumeRateLimit({
+    scope: "feedback-ip",
+    key: ip,
+    limit: RATE_LIMITS.feedbackIp.limit,
+    windowSeconds: RATE_LIMITS.feedbackIp.windowSeconds,
+  })
+  if (!limit.allowed) {
+    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } })
+  }
   let body: unknown
   try {
     body = await request.json()
@@ -40,7 +62,7 @@ export async function POST(request: Request) {
       directory,
       record: parsed.data,
     })
-    return NextResponse.json({ ok: true, receiptId })
+    return NextResponse.json({ ok: true, receiptId }, { status: 201 })
   } catch {
     return NextResponse.json(
       { error: "Не удалось сохранить сообщение. Позвоните нам или попробуйте позже." },
