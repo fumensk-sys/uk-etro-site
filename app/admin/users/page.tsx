@@ -223,7 +223,7 @@ export default function AdminUsersPage() {
         <Button type="button" variant="outline" className="mt-3" onClick={handleReload}>Обновить список</Button>
       </div>
 
-      <form onSubmit={handleCreate} className="grid max-w-xl gap-4 rounded-2xl border border-border p-6">
+      <form onSubmit={handleCreate} className="grid w-full min-w-0 max-w-xl gap-4 rounded-2xl border border-border p-6">
         <div className="grid gap-2">
           <Label htmlFor="firstName">Имя</Label>
           <Input id="firstName" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} required />
@@ -244,7 +244,7 @@ export default function AdminUsersPage() {
           <Label htmlFor="role">Роль</Label>
           <select
             id="role"
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+            className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
             value={form.role}
             onChange={(e) => setForm({ ...form, role: e.target.value as typeof form.role })}
           >
@@ -262,7 +262,7 @@ export default function AdminUsersPage() {
             <Label htmlFor="premiseId">Помещение</Label>
             <select
               id="premiseId"
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+              className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
               value={form.premiseId}
               onChange={(e) => setForm({ ...form, premiseId: e.target.value })}
             >
@@ -283,7 +283,7 @@ export default function AdminUsersPage() {
               : "ADMIN: полный доступ к кабинету УК."}
           </p>
         )}
-        <Button type="submit" disabled={isSaving}>Создать</Button>
+        <Button type="submit" disabled={isSaving} className="w-full sm:w-auto">Создать</Button>
       </form>
 
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
@@ -308,7 +308,7 @@ export default function AdminUsersPage() {
             </div>
             {editingId === user.id ? (
               <form
-                className="mt-4 grid max-w-xl gap-3"
+                className="mt-4 grid w-full min-w-0 max-w-xl gap-3"
                 onSubmit={(event) => {
                   event.preventDefault()
                   void saveEdit(user)
@@ -339,7 +339,7 @@ export default function AdminUsersPage() {
                     <Label htmlFor={`edit-premise-${user.id}`}>Помещение</Label>
                     <select
                       id={`edit-premise-${user.id}`}
-                      className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                      className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
                       value={editForm.premiseId}
                       onChange={(e) => setEditForm({ ...editForm, premiseId: e.target.value })}
                     >

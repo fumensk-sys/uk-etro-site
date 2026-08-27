@@ -161,7 +161,7 @@ export default function AdminUserCardPage() {
       </p>
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
 
-      <section className="grid max-w-xl gap-3 rounded-2xl border border-border p-6">
+      <section className="grid w-full min-w-0 max-w-xl gap-3 rounded-2xl border border-border p-6">
         <h2 className="font-medium">Профиль</h2>
         <Label>Имя</Label>
         <Input value={profile.firstName} onChange={(e) => setProfile({ ...profile, firstName: e.target.value })} />
@@ -178,10 +178,10 @@ export default function AdminUserCardPage() {
 
       {user.role === "TENANT" ? (
         <>
-          <section className="grid max-w-xl gap-3 rounded-2xl border border-border p-6">
+          <section className="grid w-full min-w-0 max-w-xl gap-3 rounded-2xl border border-border p-6">
             <h2 className="font-medium">Помещение</h2>
             <select
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+              className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
               value={premiseId}
               onChange={(e) => setPremiseId(e.target.value)}
             >
@@ -197,7 +197,7 @@ export default function AdminUserCardPage() {
             </Button>
           </section>
 
-          <section className="grid max-w-xl gap-3 rounded-2xl border border-border p-6">
+          <section className="grid w-full min-w-0 max-w-xl gap-3 rounded-2xl border border-border p-6">
             <h2 className="font-medium">Договор</h2>
             <Input
               placeholder="Номер"
@@ -225,7 +225,7 @@ export default function AdminUserCardPage() {
             </ul>
           </section>
 
-          <section className="grid max-w-xl gap-3 rounded-2xl border border-border p-6">
+          <section className="grid w-full min-w-0 max-w-xl gap-3 rounded-2xl border border-border p-6">
             <h2 className="font-medium">Документы</h2>
             <Input
               type="file"
@@ -244,7 +244,7 @@ export default function AdminUserCardPage() {
             </ul>
           </section>
 
-          <section className="grid max-w-xl gap-3 rounded-2xl border border-border p-6">
+          <section className="grid w-full min-w-0 max-w-xl gap-3 rounded-2xl border border-border p-6">
             <h2 className="font-medium">Заявки</h2>
             <ul className="text-sm text-muted-foreground">
               {requests.map((row) => (
