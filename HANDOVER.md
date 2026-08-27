@@ -30,3 +30,6 @@ blue:3001. Catalog public=6. Leads inbox on. SMTP skip.
 green:3002. Client remarks C1–C6. R4 SMTP blocked.
 
 PDF ADMIN-GUIDE пересобран для stage7 (31470ef). Transfer ZIP перезаписан в arhive_240826.
+
+## LIVE 20260901-stage8
+blue:3001. M1 thumbs public URLs. M2 320 layouts. R4 still parked.
