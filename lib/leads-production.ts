@@ -7,6 +7,8 @@ import { requireSameOrigin, makeRateLimiter, RATE_LIMITS, getClientAddress } fro
 import { createPrismaRateLimitRepository } from "@/lib/security/rate-limit-repository"
 import { isSmtpConfigured, sendMailBackground } from "@/lib/mailer"
 import { createLeadHandlers } from "@/lib/leads-route"
+import { LEASE_LEAD_TEMPLATE, buildLeadTaskDescription } from "@/lib/lead-task"
+import { RequestPriority, RequestStatus } from "@prisma/client"
 
 const limiter = makeRateLimiter({ repository: createPrismaRateLimitRepository() })
 
@@ -54,9 +56,46 @@ export const leadHandlers = createLeadHandlers({
       data: { status: "PROCESSED", processedAt: new Date() },
     })
   },
+  async convertLead(input) {
+    const lead = await prisma.lead.findUnique({ where: { id: input.leadId } })
+    if (!lead || lead.status === "PROCESSED") return null
+    const premiseId = input.premiseId || lead.premiseId
+    if (!premiseId) throw new Error("PREMISE_REQUIRED")
+    let template = input.templateId
+      ? await prisma.requestTemplate.findUnique({ where: { id: input.templateId } })
+      : await prisma.requestTemplate.findFirst({ where: { name: LEASE_LEAD_TEMPLATE } })
+    if (!template) {
+      template = await prisma.requestTemplate.create({
+        data: { name: LEASE_LEAD_TEMPLATE, category: "RENT_LEAD", fields: "[]", isActive: true },
+      })
+    }
+    const deadline = input.slaDeadline ? new Date(input.slaDeadline) : new Date(Date.now() + 48 * 60 * 60 * 1000)
+    const created = await prisma.$transaction(async (tx) => {
+      const request = await tx.request.create({
+        data: {
+          premiseId,
+          authorId: input.actorId,
+          assignedToId: input.assignedToId,
+          type: template.category,
+          priority: RequestPriority.MEDIUM,
+          subject: template.name,
+          description: buildLeadTaskDescription(lead),
+          status: RequestStatus.IN_PROGRESS,
+          slaDeadline: deadline,
+          isPlanned: true,
+        },
+      })
+      const updated = await tx.lead.update({
+        where: { id: lead.id },
+        data: { status: "PROCESSED", processedAt: new Date(), requestId: request.id },
+      })
+      return { lead: updated, requestId: request.id }
+    })
+    return created
+  },
   requireUser: (request) => requireCurrentUser(request),
   writeAudit: async (event) => {
-    await writeSecurityAudit({ type: event.type as "LEAD_CREATED", success: event.success })
+    await writeSecurityAudit({ type: event.type as "LEAD_CREATED" | "LEAD_PROCESSED" | "REQUEST_CREATED", success: event.success })
   },
 })
 

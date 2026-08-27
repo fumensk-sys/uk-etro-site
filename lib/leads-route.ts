@@ -13,6 +13,7 @@ export type LeadRow = {
   status: "NEW" | "PROCESSED"
   createdAt: Date
   processedAt?: Date | null
+  requestId?: string | null
 }
 
 function serialize(row: LeadRow) {
@@ -26,6 +27,7 @@ function serialize(row: LeadRow) {
     status: row.status,
     createdAt: row.createdAt.toISOString(),
     processedAt: row.processedAt ? row.processedAt.toISOString() : null,
+    requestId: row.requestId ?? null,
   }
 }
 
@@ -39,6 +41,14 @@ export function createLeadHandlers(deps: {
   smtpConfigured: boolean
   listLeads: () => Promise<LeadRow[]>
   markProcessed: (id: string) => Promise<LeadRow | null>
+  convertLead?: (input: {
+    leadId: string
+    actorId: string
+    assignedToId: string
+    templateId?: string
+    slaDeadline?: string
+    premiseId?: string
+  }) => Promise<{ lead: LeadRow; requestId: string } | null>
   requireUser: (request: Request) => Promise<{ id: string; role: string } | null>
   writeAudit: (event: { type: string; success: boolean }) => Promise<void>
 }) {
@@ -110,5 +120,40 @@ export function createLeadHandlers(deps: {
     return NextResponse.json({ lead: serialize(row) }, { headers: noStore })
   }
 
-  return { POST, GET, PATCH }
+  async function POST_CONVERT(request: Request, context: { params: Promise<{ id: string }> }): Promise<NextResponse> {
+    const disabled = requireCapability("leads", deps.env)
+    if (disabled) return disabled
+    const user = await deps.requireUser(request)
+    if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore })
+    if (user.role !== "ADMIN" && user.role !== "EMPLOYEE") {
+      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
+    }
+    if (!deps.convertLead) {
+      return NextResponse.json({ error: "UNAVAILABLE" }, { status: 422, headers: noStore })
+    }
+    const { id } = await context.params
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
+    const assignedToId = String(body.assignedToId || user.id)
+    try {
+      const result = await deps.convertLead({
+        leadId: id,
+        actorId: user.id,
+        assignedToId,
+        templateId: typeof body.templateId === "string" ? body.templateId : undefined,
+        slaDeadline: typeof body.slaDeadline === "string" ? body.slaDeadline : undefined,
+        premiseId: typeof body.premiseId === "string" ? body.premiseId : undefined,
+      })
+      if (!result) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+      await deps.writeAudit({ type: "LEAD_PROCESSED", success: true })
+      await deps.writeAudit({ type: "REQUEST_CREATED", success: true })
+      return NextResponse.json({ lead: serialize(result.lead), requestId: result.requestId }, { status: 201, headers: noStore })
+    } catch (error) {
+      if (error instanceof Error && error.message === "PREMISE_REQUIRED") {
+        return NextResponse.json({ error: "PREMISE_REQUIRED" }, { status: 422, headers: noStore })
+      }
+      throw error
+    }
+  }
+
+  return { POST, GET, PATCH, POST_CONVERT }
 }

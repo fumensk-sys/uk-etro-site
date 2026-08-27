@@ -337,6 +337,7 @@ model Lead {
   createdAt   DateTime   @default(now())
   processedAt DateTime?
   importKey   String?    @unique
+  requestId   String?
 }
 
 model CatalogRevision {

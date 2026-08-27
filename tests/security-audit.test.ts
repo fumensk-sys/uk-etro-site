@@ -19,6 +19,7 @@ test("audit event contract includes the approved stage-1 types", () => {
     "PASSWORD_RESET_REQUEST",
     "PASSWORD_RESET_SUCCESS",
     "PREMISE_TENANT_CHANGED",
+    "REQUEST_CREATED",
     "SESSION_REVOKED",
     "USER_CREATED",
     "USER_DEACTIVATED",
