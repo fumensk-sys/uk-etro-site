@@ -103,7 +103,7 @@ function MetricTile({ label, value, note }: { label: string; value: string; note
   return (
     <Card>
       <CardContent className="pt-6">
-        <p className="text-sm text-muted-foreground">{label}</p>
+        <p className="text-sm text-muted-foreground" title="Статистика считается за выбранный период">{label}</p>
         <p className="mt-2 font-display text-3xl text-foreground">{value}</p>
         <p className="mt-1 text-xs text-muted-foreground">{note}</p>
       </CardContent>
@@ -323,7 +323,7 @@ export function ReportsClient() {
           <div className="flex items-end">
             <Button variant="ghost" onClick={resetFilters}>
               <RefreshCw className="h-4 w-4" />
-              Сбросить
+              Сбросить фильтры
             </Button>
           </div>
         </CardContent>
