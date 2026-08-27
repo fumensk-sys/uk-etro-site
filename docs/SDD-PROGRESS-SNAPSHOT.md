@@ -26,3 +26,6 @@ green:3002. TZ 4.2 history+comments always visible. R4 parked.
 
 ## LIVE 20260903-stage10
 blue:3001. Tenant lifecycle L1–L4. Rollback stage9 green.
+
+## LIVE 20260904-stage11
+green:3002. F1–F4 leads/templates. Rollback stage10 blue.
