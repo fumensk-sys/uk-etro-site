@@ -1,14 +1,9 @@
-# Production release evidence — 20260830-stage6
+# Production release evidence — 20260831-stage7
 
-- sourceCommit: `e3c44b9b4bdedca5fc7e3140d6a3b52827ae136b`
-- evidenceCommit: `aa766b170d3c50dd2ae07af032bc1a0801ade076`
-- live: `20260830-stage6` blue:3001; rollback: `20260829-stage5` green:3002
-- nginx: `/etc/nginx/sites-available/uketro-20260830-stage6.conf`
-  SHA-256 `e400a07cfc06adde5b526be88a1063cca96de69d486f2f405681c5160c99b809`
-- catalog-assets `/var/lib/uketro/catalog-assets/20260824` reused; static 20260824 not touched
-- migration `20260830000100_stage2_leads` on both DBs, up to date. No db push.
-- flags +LEADS=true. SMTP skip sync (no transport). NDJSON import counts only (imported=4).
-- live graph: Building=7 Premise=7 (public non-archived=6) Photo=85
-- owner archive `cmslcffwc006vdfco0oynwmqu` remains reversible; import revision 7/7/85 unchanged
-- L1 timings: before POST ~1.55s; after handler 0.15s/0.03s (localhost); external TLS POST 1.22s
-- rollback: `ln -sfn /etc/nginx/sites-available/uketro-20260829-stage5.conf /etc/nginx/sites-enabled/uketro.ru && systemctl reload nginx`; current → slots/green/runtime
+- sourceCommit: `eb2553dd07cdfe9535a129910e894972ceef02a2`
+- evidenceCommit: (pin after this file is committed)
+- live: `20260831-stage7` green:3002; rollback: `20260830-stage6` blue:3001
+- nginx SHA-256 `17959905be1500f1357a79525b329d5841fdcba8207739a350d3c9af3fb69e67`
+- migration `20260831000100_user_last_seen` both DBs. No db push.
+- R4 BLOCKED_EXTERNAL: SMTP still skip; see docs/SMTP-ACTIVATION.md
+- rollback: `ln -sfn /etc/nginx/sites-available/uketro-20260830-stage6.conf /etc/nginx/sites-enabled/uketro.ru && systemctl reload nginx`; current → slots/blue/runtime

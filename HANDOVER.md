@@ -25,3 +25,6 @@ Production: 20260829-stage5 green:3002. Rollback: 20260828-stage4 blue:3001. sou
 
 ## LIVE 20260830-stage6
 blue:3001. Catalog public=6. Leads inbox on. SMTP skip.
+
+## LIVE 20260831-stage7
+green:3002. Client remarks C1–C6. R4 SMTP blocked.
