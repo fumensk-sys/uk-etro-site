@@ -53,6 +53,12 @@ function memoryUsers() {
       audits.push(event as unknown as Record<string, unknown>)
     },
     hashPassword,
+    bindTenant: async (input) => {
+      if (input.premiseId !== "p1") throw new Error("PREMISE_NOT_FOUND")
+      const user = users.get(input.userId)
+      if (user) user.premiseId = input.premiseId
+      return { premiseId: input.premiseId, contractCreated: Boolean(input.contract) }
+    },
   })
 
   const item = createUserItemHandlers({
@@ -396,6 +402,68 @@ test("PUT premiseId binds TENANT to an existing catalog premise and rejects miss
       body: JSON.stringify({ premiseId: "p1" }),
     }),
     { params: Promise.resolve({ id: staffId }) },
+  )
+  assert.equal(staff.status, 422)
+})
+
+test("POST binds TENANT with premise and contract and rejects staff binding", async () => {
+  const api = memoryUsers()
+  const created = await api.collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Аренда",
+        lastName: "Нова",
+        email: "tenant-bind@company.ru",
+        phone: "+70000000020",
+        role: "TENANT",
+        password: "temporary-pass",
+        premiseId: "p1",
+        contract: { number: "Д-BIND", dateStart: "2026-01-01" },
+      }),
+    }),
+  )
+  assert.equal(created.status, 201)
+  const body = await created.json()
+  assert.equal(body.user.premiseId, "p1")
+  assert.ok(api.audits.some((row) => row.type === "USER_CREATED"))
+  assert.ok(api.audits.some((row) => row.type === "CONTRACT_CREATED"))
+
+  const plain = await api.collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Без",
+        lastName: "Связки",
+        email: "tenant-plain@company.ru",
+        phone: "+70000000021",
+        role: "TENANT",
+        password: "temporary-pass",
+      }),
+    }),
+  )
+  assert.equal(plain.status, 201)
+  assert.equal(((await plain.json()) as { user: { premiseId: string | null } }).user.premiseId, null)
+
+  const staff = await api.collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Сотр",
+        lastName: "Связ",
+        email: "staff-bind@company.ru",
+        phone: "+70000000022",
+        role: "EMPLOYEE",
+        password: "temporary-pass",
+        premiseId: "p1",
+      }),
+    }),
   )
   assert.equal(staff.status, 422)
 })

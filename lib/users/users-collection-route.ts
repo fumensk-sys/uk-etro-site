@@ -10,6 +10,7 @@ import {
   isCreatableRole,
 } from "@/lib/role-policy"
 import { serializeUser, splitFullName, userRequisiteSelect } from "@/lib/user-serializers"
+import { parseUserCreate } from "@/lib/users/user-create"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -28,6 +29,11 @@ type Actor = { id: string; role: string; isActive: boolean; email: string; first
 export function createUsersCollectionHandlers(deps: {
   requireCurrentUser: (request: Request) => Promise<Actor | null>
   findUserByEmail: (email: string) => Promise<{ id: string } | null>
+  bindTenant?: (input: {
+    userId: string
+    premiseId: string
+    contract?: { number: string; dateStart: string; dateEnd?: string | null }
+  }) => Promise<{ premiseId: string; contractCreated: boolean }>
   createUser: (input: {
     email: string
     firstName: string
@@ -75,23 +81,19 @@ export function createUsersCollectionHandlers(deps: {
       throw error
     }
 
-    const body = (await request.json()) as {
-      name?: string
-      firstName?: string
-      lastName?: string
-      email?: string
-      phone?: string
-      role?: string
-      password?: string
+    const body = (await request.json()) as Record<string, unknown>
+    const parsed = parseUserCreate(body)
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: parsed.status })
     }
 
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : ""
-    const phone = typeof body.phone === "string" ? body.phone.trim() : ""
-    const password = typeof body.password === "string" ? body.password : ""
-    const role = typeof body.role === "string" ? body.role.trim() : ""
-    const derived = splitFullName(body.name ?? "")
-    const firstName = body.firstName?.trim() || derived.firstName
-    const lastName = body.lastName?.trim() || derived.lastName
+    const email = parsed.value.email
+    const phone = parsed.value.phone
+    const password = parsed.value.password
+    const role = parsed.value.role
+    const derived = splitFullName(parsed.value.name ?? "")
+    const firstName = parsed.value.firstName?.trim() || derived.firstName
+    const lastName = parsed.value.lastName?.trim() || derived.lastName
 
     if (!isValidEmail(email) || !phone || firstName.length < 1 || lastName.length < 1) {
       return NextResponse.json({ error: "Требуются корректные email, имя, фамилия и телефон." }, { status: 400 })
@@ -124,6 +126,29 @@ export function createUsersCollectionHandlers(deps: {
       normalizedEmail: email,
     })
 
+    let premiseId: string | null = null
+    if (parsed.value.premiseId) {
+      if (!deps.bindTenant) {
+        return NextResponse.json({ error: "BINDING_UNAVAILABLE" }, { status: 422 })
+      }
+      try {
+        const bound = await deps.bindTenant({
+          userId: created.id,
+          premiseId: parsed.value.premiseId,
+          contract: parsed.value.contract,
+        })
+        premiseId = bound.premiseId
+        if (bound.contractCreated) {
+          await deps.writeSecurityAudit({ type: "CONTRACT_CREATED", success: true, userId: created.id })
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message === "PREMISE_NOT_FOUND") {
+          return NextResponse.json({ error: "PREMISE_NOT_FOUND" }, { status: 422 })
+        }
+        throw error
+      }
+    }
+
     return NextResponse.json({ user: serializeUser({
       ...created,
       role: created.role as "ADMIN" | "EMPLOYEE" | "TENANT" | "LANDLORD" | "LEAD",
@@ -132,6 +157,7 @@ export function createUsersCollectionHandlers(deps: {
       kpp: created.kpp ?? "",
       legalAddress: created.legalAddress ?? "",
       createdAt: created.createdAt ?? new Date(0),
+      premiseId,
     }) }, { status: 201 })
   }
 
@@ -154,6 +180,31 @@ const production = createUsersCollectionHandlers({
       },
       select: userRequisiteSelect,
     })
+  },
+  async bindTenant(input) {
+    const exists = await prisma.premise.findFirst({ where: { id: input.premiseId, isArchived: false }, select: { id: true } })
+    if (!exists) throw new Error("PREMISE_NOT_FOUND")
+    await prisma.$transaction(async (tx) => {
+      await tx.premise.update({
+        where: { id: input.premiseId },
+        data: { tenantId: input.userId, status: "OCCUPIED" },
+      })
+      if (input.contract) {
+        const premise = await tx.premise.findUnique({ where: { id: input.premiseId }, select: { monthlyRent: true } })
+        await tx.contract.create({
+          data: {
+            contractNumber: input.contract.number,
+            premiseId: input.premiseId,
+            tenantId: input.userId,
+            startDate: new Date(input.contract.dateStart),
+            endDate: input.contract.dateEnd ? new Date(input.contract.dateEnd) : null,
+            monthlyRent: premise?.monthlyRent ?? 0,
+            status: "ACTIVE",
+          },
+        })
+      }
+    })
+    return { premiseId: input.premiseId, contractCreated: Boolean(input.contract) }
   },
   writeSecurityAudit,
   hashPassword,

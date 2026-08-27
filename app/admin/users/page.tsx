@@ -25,6 +25,10 @@ const emptyForm = {
   phone: "",
   role: "TENANT" as "ADMIN" | "EMPLOYEE" | "TENANT",
   password: "",
+  premiseId: "",
+  contractNumber: "",
+  dateStart: "",
+  dateEnd: "",
 }
 
 export default function AdminUsersPage() {
@@ -66,6 +70,7 @@ export default function AdminUsersPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
     void loadUsers()
+    void loadPremises()
   }, [])
 
   function handleReload() {
@@ -81,7 +86,22 @@ export default function AdminUsersPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          firstName: form.firstName,
+          lastName: form.lastName,
+          email: form.email,
+          phone: form.phone,
+          role: form.role,
+          password: form.password,
+          ...(form.role === "TENANT" && form.premiseId
+            ? {
+                premiseId: form.premiseId,
+                ...(form.contractNumber && form.dateStart
+                  ? { contract: { number: form.contractNumber, dateStart: form.dateStart, dateEnd: form.dateEnd || null } }
+                  : {}),
+              }
+            : {}),
+        }),
       })
       const data = (await response.json().catch(() => ({}))) as { error?: string }
       if (!response.ok) {
@@ -237,6 +257,32 @@ export default function AdminUsersPage() {
           <Label htmlFor="password">Временный пароль</Label>
           <Input id="password" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} minLength={12} required />
         </div>
+        {form.role === "TENANT" ? (
+          <div className="grid gap-2">
+            <Label htmlFor="premiseId">Помещение</Label>
+            <select
+              id="premiseId"
+              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+              value={form.premiseId}
+              onChange={(e) => setForm({ ...form, premiseId: e.target.value })}
+            >
+              <option value="">Не привязывать сейчас</option>
+              {premises.map((premise) => (
+                <option key={premise.id} value={premise.id}>{premise.title}</option>
+              ))}
+            </select>
+            <Label>Договор (необязательно)</Label>
+            <Input placeholder="Номер" value={form.contractNumber} onChange={(e) => setForm({ ...form, contractNumber: e.target.value })} />
+            <Input type="date" value={form.dateStart} onChange={(e) => setForm({ ...form, dateStart: e.target.value })} />
+            <Input type="date" value={form.dateEnd} onChange={(e) => setForm({ ...form, dateEnd: e.target.value })} />
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {form.role === "EMPLOYEE"
+              ? "EMPLOYEE: заявки и комментарии; без пользователей, объектов, отчётов."
+              : "ADMIN: полный доступ к кабинету УК."}
+          </p>
+        )}
         <Button type="submit" disabled={isSaving}>Создать</Button>
       </form>
 
@@ -251,6 +297,9 @@ export default function AdminUsersPage() {
                 <p className="text-sm text-muted-foreground">{user.email} · {user.role}</p>
               </div>
               <div className="flex gap-2">
+                <Button type="button" variant="outline" asChild>
+                  <a href={`/admin/users/${user.id}`}>Карточка</a>
+                </Button>
                 <Button type="button" variant="outline" onClick={() => startEdit(user)}>Редактировать</Button>
                 <Button type="button" variant="outline" onClick={() => void setActive(user.id, !user.isActive)}>
                   {user.isActive ? "Деактивировать" : "Активировать"}
