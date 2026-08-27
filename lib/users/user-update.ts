@@ -1,5 +1,5 @@
-const ALLOWED = new Set(["isActive", "firstName", "lastName", "phone", "premiseId"])
-const FORBIDDEN = new Set(["role", "email", "password", "passwordHash"])
+const ALLOWED = new Set(["isActive", "firstName", "lastName", "phone", "premiseId", "email", "newPassword"])
+const FORBIDDEN = new Set(["role", "password", "passwordHash"])
 
 export type UserUpdatePatch = {
   isActive?: boolean
@@ -7,6 +7,12 @@ export type UserUpdatePatch = {
   lastName?: string
   phone?: string
   premiseId?: string | null
+  email?: string
+  newPassword?: string
+}
+
+function normalizeEmail(value: string) {
+  return value.trim().toLowerCase()
 }
 
 export function parseUserUpdate(
@@ -30,6 +36,18 @@ export function parseUserUpdate(
       }
       patch[field] = String(body[field]).trim()
     }
+  }
+  if ("email" in body) {
+    if (typeof body.email !== "string") return { ok: false, status: 400, error: "INVALID_EMAIL" }
+    const email = normalizeEmail(body.email)
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, status: 400, error: "INVALID_EMAIL" }
+    patch.email = email
+  }
+  if ("newPassword" in body) {
+    if (typeof body.newPassword !== "string" || body.newPassword.length < 12) {
+      return { ok: false, status: 400, error: "INVALID_PASSWORD" }
+    }
+    patch.newPassword = body.newPassword
   }
   if ("premiseId" in body) {
     if (targetRole !== "TENANT") return { ok: false, status: 422, error: "PREMISE_ONLY_FOR_TENANT" }

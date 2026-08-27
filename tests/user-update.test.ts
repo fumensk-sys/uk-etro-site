@@ -4,10 +4,11 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseUserUpdate } from "../lib/users/user-update"
 
-test("PUT allowlist rejects role email and password", () => {
+test("PUT allowlist rejects role and password but accepts email", () => {
   assert.equal(parseUserUpdate({ role: "ADMIN" }, "TENANT").ok, false)
-  assert.equal(parseUserUpdate({ email: "a@b.c" }, "TENANT").ok, false)
   assert.equal(parseUserUpdate({ password: "x" }, "TENANT").ok, false)
+  const email = parseUserUpdate({ email: "a@b.c" }, "TENANT")
+  assert.equal(email.ok, true)
 })
 
 test("premiseId is only valid for TENANT", () => {

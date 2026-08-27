@@ -63,6 +63,7 @@ function memoryUsers() {
     },
     findUserById: async (id) => users.get(id) ?? null,
     findPremiseById: async (id) => (id === "p1" ? { id } : null),
+    findUserByEmail: async (email) => [...users.values()].find((user) => user.email === email) ?? null,
     updateUser: async (id, patch) => {
       const user = users.get(id)
       if (!user) return null
@@ -74,6 +75,11 @@ function memoryUsers() {
         if (!patch.isActive) user.sessionVersion += 1
       }
       if (patch.premiseId !== undefined) user.premiseId = patch.premiseId
+      if (patch.email !== undefined) user.email = patch.email
+      if (patch.newPassword !== undefined) {
+        user.password = patch.newPassword
+        user.sessionVersion += 1
+      }
       return user
     },
     revokeAllUserSessions: async (userId) => {
@@ -233,7 +239,6 @@ test("PUT accepts only isActive and rejects password role email name and unknown
   for (const body of [
     { password: "new-password-12" },
     { role: "TENANT" },
-    { email: "other@company.ru" },
     { name: "Другое Имя" },
     { isActive: false, extra: true },
   ]) {
@@ -288,6 +293,40 @@ test("PUT allowlist updates name phone and writes USER_UPDATED without secrets",
   assert.equal(api.audits.some((event) => event.type === "USER_UPDATED"), true)
   assert.doesNotMatch(JSON.stringify(api.audits), /temporary-pass/)
   assert.doesNotMatch(JSON.stringify(api.audits), /password/i)
+})
+
+test("PUT accepts email and newPassword but never role", async () => {
+  const api = memoryUsers()
+  const created = await api.collection.POST(
+    request("/api/users", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Ника",
+        lastName: "Орлова",
+        email: "nika-mail@company.ru",
+        phone: "+70000000004",
+        role: "EMPLOYEE",
+        password: "temporary-pass",
+      }),
+    }),
+  )
+  const id = ((await created.json()) as { user: { id: string } }).user.id
+  const response = await api.item.PUT(
+    request(`/api/users/${id}`, {
+      method: "PUT",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "nika-new@company.ru", newPassword: "replacement-pass" }),
+    }),
+    { params: Promise.resolve({ id }) },
+  )
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.equal(body.user.email, "nika-new@company.ru")
+  assert.equal(body.user.role, "EMPLOYEE")
+  assert.doesNotMatch(JSON.stringify(body), /replacement-pass/)
 })
 
 test("PUT premiseId binds TENANT to an existing catalog premise and rejects missing or staff premiseId", async () => {

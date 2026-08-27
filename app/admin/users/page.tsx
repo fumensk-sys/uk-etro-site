@@ -38,6 +38,8 @@ export default function AdminUsersPage() {
     firstName: "",
     lastName: "",
     phone: "",
+    email: "",
+    newPassword: "",
     premiseId: "",
     isActive: true,
   })
@@ -100,6 +102,8 @@ export default function AdminUsersPage() {
       firstName: user.firstName,
       lastName: user.lastName,
       phone: user.phone ?? "",
+      email: user.email,
+      newPassword: "",
       premiseId: user.premiseId ?? "",
       isActive: user.isActive,
     })
@@ -115,8 +119,10 @@ export default function AdminUsersPage() {
       firstName: editForm.firstName,
       lastName: editForm.lastName,
       phone: editForm.phone,
+      email: editForm.email,
       isActive: editForm.isActive,
     }
+    if (editForm.newPassword) payload.newPassword = editForm.newPassword
     if (user.role === "TENANT") {
       payload.premiseId = editForm.premiseId || null
     }
@@ -266,6 +272,14 @@ export default function AdminUsersPage() {
                 <div className="grid gap-2">
                   <Label htmlFor={`edit-last-${user.id}`}>Фамилия</Label>
                   <Input id={`edit-last-${user.id}`} value={editForm.lastName} onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })} required />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor={`edit-email-${user.id}`}>E-mail</Label>
+                  <Input id={`edit-email-${user.id}`} type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} required />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor={`edit-pass-${user.id}`}>Задать новый пароль</Label>
+                  <Input id={`edit-pass-${user.id}`} type="password" value={editForm.newPassword} onChange={(e) => setEditForm({ ...editForm, newPassword: e.target.value })} minLength={12} placeholder="оставьте пустым, чтобы не менять" />
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor={`edit-phone-${user.id}`}>Телефон</Label>

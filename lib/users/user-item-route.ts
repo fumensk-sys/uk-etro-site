@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
+import { hashPassword } from "@/lib/auth"
 import { revokeAllUserSessions } from "@/lib/auth/session-service"
 import { writeSecurityAudit } from "@/lib/security/audit-log"
 import {
@@ -42,6 +43,7 @@ export function createUserItemHandlers(deps: {
   findUserById: (id: string) => Promise<StoredUser | null>
   updateUser: (id: string, patch: UserUpdatePatch) => Promise<StoredUser | null>
   findPremiseById: (id: string) => Promise<{ id: string } | null>
+  findUserByEmail?: (email: string) => Promise<{ id: string } | null>
   revokeAllUserSessions: typeof revokeAllUserSessions
   writeSecurityAudit: typeof writeSecurityAudit
 }) {
@@ -67,6 +69,11 @@ export function createUserItemHandlers(deps: {
       return NextResponse.json({ error: parsed.error }, { status: parsed.status })
     }
 
+    if (parsed.patch.email && deps.findUserByEmail) {
+      const clash = await deps.findUserByEmail(parsed.patch.email)
+      if (clash && clash.id !== id) return NextResponse.json({ error: "EMAIL_TAKEN" }, { status: 422 })
+    }
+
     if (parsed.patch.premiseId) {
       const premise = await deps.findPremiseById(parsed.patch.premiseId)
       if (!premise) {
@@ -79,6 +86,11 @@ export function createUserItemHandlers(deps: {
       return NextResponse.json({ error: "Пользователь не найден." }, { status: 404 })
     }
 
+    if (parsed.patch.newPassword) {
+      await deps.revokeAllUserSessions(id)
+      await deps.writeSecurityAudit({ type: "SESSION_REVOKED", success: true, userId: id })
+    }
+
     if (parsed.patch.isActive === false) {
       await deps.revokeAllUserSessions(id)
       await deps.writeSecurityAudit({ type: "USER_DEACTIVATED", success: true, userId: id })
@@ -89,7 +101,10 @@ export function createUserItemHandlers(deps: {
       type: "USER_UPDATED",
       success: true,
       userId: id,
-      metadata: { fields: Object.keys(parsed.patch) },
+      metadata: {
+        fields: Object.keys(parsed.patch).filter((key) => key !== "newPassword"),
+        credentialRotated: Boolean(parsed.patch.newPassword),
+      },
     })
 
     return NextResponse.json({
@@ -122,12 +137,19 @@ const production = createUserItemHandlers({
       firstName?: string
       lastName?: string
       phone?: string
+      email?: string
+      passwordHash?: string
       isActive?: boolean
       sessionVersion?: { increment: number }
     } = {}
     if (patch.firstName !== undefined) data.firstName = patch.firstName
     if (patch.lastName !== undefined) data.lastName = patch.lastName
     if (patch.phone !== undefined) data.phone = patch.phone
+    if (patch.email !== undefined) data.email = patch.email
+    if (patch.newPassword !== undefined) {
+      data.passwordHash = await hashPassword(patch.newPassword)
+      data.sessionVersion = { increment: 1 }
+    }
     if (patch.isActive !== undefined) {
       data.isActive = patch.isActive
       if (patch.isActive === false) data.sessionVersion = { increment: 1 }
@@ -156,6 +178,7 @@ const production = createUserItemHandlers({
     return { ...user, premiseId: bound?.id ?? null }
   },
   findPremiseById: (id) => prisma.premise.findFirst({ where: { id, isArchived: false }, select: { id: true } }),
+  findUserByEmail: (email) => prisma.user.findFirst({ where: { email }, select: { id: true } }),
   revokeAllUserSessions,
   writeSecurityAudit,
 })
