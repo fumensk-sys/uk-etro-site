@@ -3,14 +3,14 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { ArrowLeft, Clock, AlertTriangle, Paperclip, Send, User } from 'lucide-react'
+import { ArrowLeft, Clock, AlertTriangle, Paperclip, User } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Textarea } from '@/components/ui/textarea'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { getRequestCategoryLabel } from '@/lib/labels'
+import { RequestCommentFeed } from '@/components/dashboard/request-comment-feed'
 
 type RequestCommentItem = {
   id: string
@@ -18,6 +18,7 @@ type RequestCommentItem = {
   createdAt: string
   userId: string
   userName: string
+  userRole?: string | null
 }
 
 type RequestDetail = {
@@ -59,6 +60,7 @@ export default function RequestDetailPage() {
   const [request, setRequest] = useState<RequestDetail | null>(null)
   const [comment, setComment] = useState('')
   const [isSending, setIsSending] = useState(false)
+  const [lightbox, setLightbox] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -95,6 +97,7 @@ export default function RequestDetailPage() {
       setIsSending(true)
       const response = await fetch(`/api/requests/${requestId}/comments`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
         },
@@ -187,15 +190,14 @@ export default function RequestDetailPage() {
                     <Paperclip className="h-4 w-4 text-muted-foreground" />
                     Фотографии ({request.attachments.length})
                   </p>
-                  <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                     {request.attachments.map((attachment) => (
-                      <a
+                      <button
+                        type="button"
                         key={attachment.id}
-                        href={attachment.fileUrl}
-                        target="_blank"
-                        rel="noreferrer"
                         className="group relative block aspect-square overflow-hidden rounded-xl border bg-muted"
                         title={attachment.fileName}
+                        onClick={() => setLightbox(attachment.fileUrl)}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
@@ -204,7 +206,7 @@ export default function RequestDetailPage() {
                           className="h-full w-full object-cover transition-transform group-hover:scale-105"
                           loading="lazy"
                         />
-                      </a>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -212,69 +214,13 @@ export default function RequestDetailPage() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Комментарии</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-4">
-                {request.comments.map((item) => (
-                  <div key={item.id} className="flex gap-3">
-                    <Avatar className="h-9 w-9">
-                      <AvatarFallback>
-                        {item.userName
-                          .split(' ')
-                          .map((part) => part[0])
-                          .join('')
-                          .slice(0, 2)}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm">{item.userName}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {new Date(item.createdAt).toLocaleString('ru-RU', {
-                            day: 'numeric',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-sm text-muted-foreground">{item.comment}</p>
-                    </div>
-                  </div>
-                ))}
-
-                {request.comments.length === 0 && (
-                  <p className="text-sm text-muted-foreground text-center py-4">
-                    Комментариев пока нет
-                  </p>
-                )}
-              </div>
-
-              <Separator />
-
-              <div className="space-y-3">
-                <Textarea
-                  placeholder="Напишите комментарий..."
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  rows={3}
-                />
-                <div className="flex items-center justify-between">
-                  <Button variant="outline" size="sm">
-                    <Paperclip className="mr-2 h-4 w-4" />
-                    Прикрепить файл
-                  </Button>
-                  <Button size="sm" onClick={handleSendComment} disabled={!comment.trim() || isSending}>
-                    <Send className="mr-2 h-4 w-4" />
-                    {isSending ? 'Отправка...' : 'Отправить'}
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+          <RequestCommentFeed
+            comments={request.comments}
+            value={comment}
+            sending={isSending}
+            onChange={setComment}
+            onSubmit={() => void handleSendComment()}
+          />
         </div>
 
         <div className="space-y-6">
@@ -352,6 +298,12 @@ export default function RequestDetailPage() {
           )}
         </div>
       </div>
+      {lightbox ? (
+        <button type="button" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setLightbox(null)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={lightbox} alt="Фото заявки" className="max-h-full max-w-full object-contain" />
+        </button>
+      ) : null}
     </div>
   )
 }

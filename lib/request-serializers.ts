@@ -93,6 +93,7 @@ export function serializeRequest(request: RequestWithRelations) {
         createdAt: comment.createdAt.toISOString(),
         userId: comment.userId,
         userName: getUserName(comment.user) ?? "User",
+        userRole: comment.user?.role ?? null,
         user: comment.user
           ? {
               id: comment.user.id,

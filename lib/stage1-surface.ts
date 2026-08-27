@@ -42,7 +42,7 @@ const ADMIN_PLACEHOLDERS: Array<{
 }> = [
   { prefix: "/admin/properties", capability: "adminProperties", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/contracts", exact: true, capability: "adminDocuments", requiredRoles: ["ADMIN"] },
-  { prefix: "/admin/requests", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN", "EMPLOYEE"] },
+  { prefix: "/admin/requests", capability: "helpdesk", requiredRoles: ["ADMIN", "EMPLOYEE"] },
   { prefix: "/admin/reports", exact: true, capability: "reports", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/settings", exact: true, capability: "adminSettings", requiredRoles: ["ADMIN"] },

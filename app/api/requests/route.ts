@@ -5,6 +5,7 @@ import { canAuthorCreateRequestOnPremise, requireCurrentUser } from "@/lib/auth-
 import { serializeRequest } from "@/lib/request-serializers"
 import { sendMailSafe, getAdminEmails } from "@/lib/mailer"
 import { requireCapability } from "@/lib/route-guards"
+import { helpdeskRequestAccessWhere } from "@/lib/helpdesk-history"
 
 const recurrenceValues = new Set<string>(Object.values(RequestRecurrence))
 
@@ -26,20 +27,7 @@ export async function GET(request: Request) {
 
   if (!user) return unauthorized()
 
-  const where =
-    user.role === "ADMIN"
-      ? {}
-      : user.role === "LANDLORD"
-        ? {
-            premise: {
-              building: {
-                landlordId: user.id,
-              },
-            },
-          }
-        : {
-            authorId: user.id,
-          }
+  const where = helpdeskRequestAccessWhere(user.id, user.role)
 
   const requests = await prisma.request.findMany({
     where,

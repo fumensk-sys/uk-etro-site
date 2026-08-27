@@ -1,9 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Plus, Search, Filter, Clock, AlertTriangle } from 'lucide-react'
+import { Plus, Search, Clock, AlertTriangle } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -24,6 +23,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { EmptyState } from '@/components/EmptyState'
+import { filterHelpdeskHistory, HELPDESK_STATUS_FILTERS } from '@/lib/helpdesk-history'
 import { StatusLegend } from '@/components/StatusLegend'
 
 type RequestItem = {
@@ -76,7 +76,6 @@ export default function RequestsPage() {
           return
         }
 
-        console.log('[dashboard/requests] fetched requests', data.requests || [])
         setRequests(data.requests || [])
       } catch {
         setError('Не удалось загрузить заявки')
@@ -94,13 +93,12 @@ export default function RequestsPage() {
   )
 
   const filteredRequests = useMemo(() => {
-    return requests.filter((request) => {
+    return filterHelpdeskHistory(requests, statusFilter).filter((request) => {
       const matchesSearch =
         request.subject.toLowerCase().includes(search.toLowerCase()) ||
         request.description.toLowerCase().includes(search.toLowerCase())
-      const matchesStatus = statusFilter === 'all' || request.status === statusFilter
       const matchesCategory = categoryFilter === 'all' || request.category === categoryFilter
-      return matchesSearch && matchesStatus && matchesCategory
+      return matchesSearch && matchesCategory
     })
   }, [requests, search, statusFilter, categoryFilter])
 
@@ -127,8 +125,8 @@ export default function RequestsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Заявки</h1>
-          <p className="mt-1 text-muted-foreground">Управление заявками на обслуживание</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">История заявок</h1>
+          <p className="mt-1 text-muted-foreground">Все обращения с фильтром по статусу</p>
         </div>
         <Button asChild>
           <Link href="/dashboard/requests/new">
@@ -152,19 +150,19 @@ export default function RequestsPage() {
                 className="pl-9"
               />
             </div>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-full sm:w-[160px]">
-                <SelectValue placeholder="Статус" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Все статусы</SelectItem>
-                {Object.entries(statusConfig).map(([key, { label }]) => (
-                  <SelectItem key={key} value={key}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+              {HELPDESK_STATUS_FILTERS.map((item) => (
+                <Button
+                  key={item.value}
+                  type="button"
+                  variant={statusFilter === item.value ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setStatusFilter(item.value)}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </div>
             <Select value={categoryFilter} onValueChange={setCategoryFilter}>
               <SelectTrigger className="w-full sm:w-[180px]">
                 <SelectValue placeholder="Категория" />
@@ -185,7 +183,7 @@ export default function RequestsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">
-            Мои заявки
+            История заявок
             <Badge variant="secondary" className="ml-2">
               {filteredRequests.length}
             </Badge>

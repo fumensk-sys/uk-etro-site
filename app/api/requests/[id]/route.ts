@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
 import { requireCapability } from "@/lib/route-guards"
+import { helpdeskRequestAccessWhere } from "@/lib/helpdesk-history"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -12,19 +13,7 @@ async function findAccessibleRequest(id: string, userId: string, role: string) {
   return prisma.request.findFirst({
     where: {
       id,
-      ...(role === "ADMIN"
-        ? {}
-        : role === "LANDLORD"
-          ? {
-              premise: {
-                building: {
-                  landlordId: userId,
-                },
-              },
-            }
-          : {
-              authorId: userId,
-            }),
+      ...helpdeskRequestAccessWhere(userId, role),
     },
     include: {
       author: {

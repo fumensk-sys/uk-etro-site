@@ -7,6 +7,7 @@ import {
 
 test("audit event contract includes the approved stage-1 types", () => {
   assert.deepEqual([...SECURITY_AUDIT_EVENT_TYPES].sort(), [
+    "COMMENT_ADDED",
     "CONTRACT_ARCHIVED",
     "CONTRACT_CREATED",
     "DOCUMENT_REPLACED",
