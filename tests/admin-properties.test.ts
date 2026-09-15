@@ -186,6 +186,11 @@ test("photo roundtrip stays under properties/<id> and IDOR misses return 404", a
   )
   assert.equal(downloaded.status, 200)
   assert.equal(downloaded.headers.get("Cache-Control"), "private, no-store")
+  const expectedPhotoName = photo.storageKey.split("/").pop()!
+  assert.equal(
+    downloaded.headers.get("Content-Disposition"),
+    `attachment; filename="${expectedPhotoName}"; filename*=UTF-8''${expectedPhotoName}`,
+  )
   const idor = await api.GET_PHOTO(
     request(`/api/admin/properties/other/photos/${photo.id}`, { role: "ADMIN" }),
     { params: Promise.resolve({ id: "other", photoId: photo.id }) },

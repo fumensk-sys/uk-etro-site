@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { requireCapability } from "@/lib/route-guards"
+import { buildContentDisposition } from "@/lib/file-utils"
 import {
   assertCanReadTenantDocument,
   isTenantDocumentType,
@@ -113,7 +114,7 @@ export function createTenantDocumentHandlers(deps: {
     return new NextResponse(bytes, {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${row.fileName.replace(/"/g, "")}"`,
+        "Content-Disposition": buildContentDisposition(row.fileName, "attachment"),
         "Cache-Control": "private, no-store",
       },
     })

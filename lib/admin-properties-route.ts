@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { requireCapability } from "@/lib/route-guards"
 import { serializeAdminProperty, type AdminProperty } from "@/lib/admin-properties"
 import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
+import { buildContentDisposition } from "@/lib/file-utils"
 
 type Actor = { id: string; role: string } | null
 type PropertyRow = Parameters<typeof serializeAdminProperty>[0]
@@ -160,9 +161,11 @@ export function createAdminPropertyHandlers(deps: {
     if (!photo) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
     const bytes = await deps.readPhoto(photo.storageKey)
     if (!bytes) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    const fileName = photo.storageKey.split("/").pop() || `${photo.id}.${photo.storageKey.endsWith(".png") ? "png" : "jpeg"}`
     return new NextResponse(bytes, {
       headers: {
         "Content-Type": photo.storageKey.endsWith(".png") ? "image/png" : "image/jpeg",
+        "Content-Disposition": buildContentDisposition(fileName, "attachment", "photo"),
         "Cache-Control": "private, no-store",
       },
     })

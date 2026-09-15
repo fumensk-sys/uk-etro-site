@@ -119,6 +119,33 @@ test("tenant cannot download another tenant file and storage stays under documen
   )
   assert.equal(own.status, 200)
   assert.equal(own.headers.get("Cache-Control"), "private, no-store")
+  assert.equal(
+    own.headers.get("Content-Disposition"),
+    'attachment; filename="dogovor.pdf"; filename*=UTF-8\'\'dogovor.pdf',
+  )
+})
+
+test("downloading document with Unicode and spaces produces RFC 6266 and RFC 5987 Content-Disposition", async () => {
+  const api = memoryDocs()
+  const form = new FormData()
+  form.set("tenantId", "t1")
+  form.set("title", "Договор аренды 2026")
+  form.set("type", "CONTRACT")
+  form.set("file", new File([Buffer.from("%PDF-1.4")], "договор 2026.pdf", { type: "application/pdf" }))
+  const created = await api.POST(request("/api/tenant-documents", { method: "POST", role: "ADMIN", body: form }))
+  assert.equal(created.status, 201)
+  const doc = (await created.json()).document as { id: string }
+  const res = await api.DOWNLOAD(
+    request(`/api/tenant-documents/${doc.id}/download`, { role: "TENANT", user: "t1" }),
+    { params: Promise.resolve({ id: doc.id }) },
+  )
+  assert.equal(res.status, 200)
+  const cd = res.headers.get("Content-Disposition") ?? ""
+  assert.match(cd, /^attachment;/)
+  assert.match(cd, /filename="dogovor 2026\.pdf"/)
+  assert.match(cd, /filename\*=UTF-8''%D0%B4%D0%BE%D0%B3%D0%BE%D0%B2%D0%BE%D1%80%202026\.pdf/)
+  assert.equal(cd.includes("%20"), true)
+  assert.equal(cd.includes("+"), false)
 })
 
 test("EMPLOYEE cannot upload documents", async () => {
