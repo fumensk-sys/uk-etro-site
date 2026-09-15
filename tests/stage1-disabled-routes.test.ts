@@ -26,6 +26,7 @@ const disabledApis: ApiEntry[] = [
   { file: "app/api/requests/[id]/route.ts", methods: ["GET", "PATCH"], feature: "helpdesk", params: { id: "r1" } },
   { file: "app/api/requests/[id]/comments/route.ts", methods: ["POST"], feature: "helpdesk", params: { id: "r1" } },
   { file: "app/api/requests/[id]/attachments/route.ts", methods: ["POST"], feature: "helpdesk", params: { id: "r1" } },
+  { file: "app/api/requests/[id]/attachments/[attachmentId]/route.ts", methods: ["GET"], feature: "helpdesk", params: { id: "r1", attachmentId: "a1" } },
   { file: "app/api/requests/[id]/rating/route.ts", methods: ["POST"], feature: "helpdesk", params: { id: "r1" } },
   { file: "app/api/requests/[id]/status/route.ts", methods: ["PATCH"], feature: "helpdesk", params: { id: "r1" } },
   { file: "app/api/request-templates/route.ts", methods: ["GET", "POST"], feature: "helpdesk" },

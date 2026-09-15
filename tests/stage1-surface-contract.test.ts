@@ -241,6 +241,7 @@ test("helpdesk APIs are allow for cabinet roles", () => {
   assert.equal(decision("/api/requests", "GET").kind, "allow")
   assert.equal(decision("/api/requests", "POST").kind, "allow")
   assert.equal(decision("/api/requests/r1", "GET").kind, "allow")
+  assert.equal(decision("/api/requests/r1/attachments/a1", "GET").kind, "allow")
   assert.equal(decision("/api/request-templates", "GET").kind, "allow")
   const templatesGet = decision("/api/request-templates", "GET")
   if (templatesGet.kind !== "notFound") {

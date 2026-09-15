@@ -1,0 +1,281 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { createRequestAttachmentHandlers, getRequestAttachmentUrl } from "@/lib/request-attachments"
+import { serializeRequest } from "@/lib/request-serializers"
+import { getStage1Surface } from "@/lib/stage1-surface"
+import { GET as uploadsGet } from "@/app/api/uploads/[filename]/route"
+
+test("getRequestAttachmentUrl constructs expected path", () => {
+  assert.equal(
+    getRequestAttachmentUrl("req-42", "att-99"),
+    "/api/requests/req-42/attachments/att-99"
+  )
+})
+
+test("serializeRequest maps attachment fileUrl to scoped helpdesk attachment route", () => {
+  const req = {
+    id: "req-1",
+    authorId: "user-1",
+    premiseId: "prem-1",
+    type: "GENERAL",
+    priority: "MEDIUM" as const,
+    status: "NEW" as const,
+    subject: "Test Request",
+    description: "Description",
+    desiredDate: null,
+    rating: null,
+    review: null,
+    isPlanned: false,
+    recurrence: "NONE" as const,
+    resolutionNote: null,
+    contractId: null,
+    assignedToId: null,
+    createdAt: new Date("2026-09-01T10:00:00.000Z"),
+    updatedAt: new Date("2026-09-01T10:00:00.000Z"),
+    slaDeadline: new Date("2026-09-02T10:00:00.000Z"),
+    completedAt: null,
+    ratingComment: null,
+    ratedAt: null,
+    ratingTokenHash: null,
+    ratingTokenExpiresAt: null,
+    ratingTokenUsedAt: null,
+    attachments: [
+      {
+        id: "att-1",
+        requestId: "req-1",
+        fileUrl: "/api/uploads/photo-1.jpg",
+        fileName: "photo-1.jpg",
+        createdAt: new Date("2026-09-01T10:00:00.000Z"),
+      },
+    ],
+  }
+
+  const serialized = serializeRequest(req)
+  assert.equal(serialized.attachments.length, 1)
+  assert.equal(serialized.attachments[0].id, "att-1")
+  assert.equal(serialized.attachments[0].fileUrl, "/api/requests/req-1/attachments/att-1")
+  assert.equal(serialized.attachments[0].fileName, "photo-1.jpg")
+})
+
+test("tenant owner receives 200 and image bytes when HELPDESK=true and DOCUMENTS=false", async () => {
+  const imageBytes = Buffer.from("fake-jpeg-bytes")
+  const handlers = createRequestAttachmentHandlers({
+    env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
+    requireUser: async () => ({ id: "tenant-owner", role: "TENANT" }),
+    findRequest: async (id) =>
+      id === "req-100"
+        ? { id: "req-100", authorId: "tenant-owner", isPlanned: false, premise: null }
+        : null,
+    findAttachment: async (reqId, attId) =>
+      reqId === "req-100" && attId === "att-1"
+        ? { id: "att-1", requestId: "req-100", fileUrl: "/api/uploads/pic.jpg", fileName: "pic.jpg" }
+        : null,
+    readStoredFile: async (filename) =>
+      filename === "pic.jpg"
+        ? { buffer: imageBytes, size: imageBytes.length, contentType: "image/jpeg" }
+        : null,
+  })
+
+  const response = await handlers.GET(
+    new Request("https://uketro.ru/api/requests/req-100/attachments/att-1"),
+    { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) }
+  )
+
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get("Content-Type"), "image/jpeg")
+  assert.equal(response.headers.get("Content-Length"), String(imageBytes.length))
+  assert.equal(response.headers.get("Cache-Control"), "private, no-store")
+  const body = Buffer.from(await response.arrayBuffer())
+  assert.deepEqual(body, imageBytes)
+})
+
+test("other tenant receives 403 Forbidden", async () => {
+  const handlers = createRequestAttachmentHandlers({
+    env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
+    requireUser: async () => ({ id: "tenant-stranger", role: "TENANT" }),
+    findRequest: async (id) =>
+      id === "req-100"
+        ? { id: "req-100", authorId: "tenant-owner", isPlanned: false, premise: null }
+        : null,
+    findAttachment: async () => assert.fail("Should not query attachment for forbidden request"),
+    readStoredFile: async () => assert.fail("Should not read file for forbidden request"),
+  })
+
+  const response = await handlers.GET(
+    new Request("https://uketro.ru/api/requests/req-100/attachments/att-1"),
+    { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) }
+  )
+
+  assert.equal(response.status, 403)
+  const json = await response.json()
+  assert.equal(json.error, "Доступ запрещен.")
+})
+
+test("anonymous user receives 401 Unauthorized", async () => {
+  const handlers = createRequestAttachmentHandlers({
+    env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
+    requireUser: async () => null,
+  })
+
+  const response = await handlers.GET(
+    new Request("https://uketro.ru/api/requests/req-100/attachments/att-1"),
+    { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) }
+  )
+
+  assert.equal(response.status, 401)
+  const json = await response.json()
+  assert.equal(json.error, "Требуется авторизация.")
+})
+
+test("helpdesk disabled returns 404 FEATURE_DISABLED even with DOCUMENTS=true", async () => {
+  const handlers = createRequestAttachmentHandlers({
+    env: { UKETRO_FEATURE_HELPDESK: "false", UKETRO_FEATURE_DOCUMENTS: "true" },
+    requireUser: async () => assert.fail("Should not authenticate when feature is disabled"),
+  })
+
+  const response = await handlers.GET(
+    new Request("https://uketro.ru/api/requests/req-100/attachments/att-1"),
+    { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) }
+  )
+
+  assert.equal(response.status, 404)
+  const json = await response.json()
+  assert.deepEqual(json, { error: "FEATURE_DISABLED", feature: "helpdesk" })
+})
+
+test("staff (ADMIN and EMPLOYEE) can access request attachments", async () => {
+  const imageBytes = Buffer.from("admin-image")
+  for (const role of ["ADMIN", "EMPLOYEE"]) {
+    const handlers = createRequestAttachmentHandlers({
+      env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
+      requireUser: async () => ({ id: `staff-${role}`, role }),
+      findRequest: async () => ({ id: "req-100", authorId: "tenant-owner", isPlanned: false, premise: null }),
+      findAttachment: async () => ({ id: "att-1", requestId: "req-100", fileUrl: "/api/uploads/pic.jpg", fileName: "pic.jpg" }),
+      readStoredFile: async () => ({ buffer: imageBytes, size: imageBytes.length, contentType: "image/png" }),
+    })
+
+    const response = await handlers.GET(
+      new Request("https://uketro.ru/api/requests/req-100/attachments/att-1"),
+      { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) }
+    )
+
+    assert.equal(response.status, 200, `role ${role}`)
+  }
+})
+
+test("landlord authorization is scoped to owned buildings", async () => {
+  const imageBytes = Buffer.from("landlord-image")
+  const createHandlers = (landlordId: string) =>
+    createRequestAttachmentHandlers({
+      env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
+      requireUser: async () => ({ id: landlordId, role: "LANDLORD" }),
+      findRequest: async () => ({
+        id: "req-100",
+        authorId: "tenant-1",
+        isPlanned: false,
+        premise: { building: { landlordId: "landlord-owner" } },
+      }),
+      findAttachment: async () => ({ id: "att-1", requestId: "req-100", fileUrl: "/api/uploads/pic.jpg", fileName: "pic.jpg" }),
+      readStoredFile: async () => ({ buffer: imageBytes, size: imageBytes.length, contentType: "image/jpeg" }),
+    })
+
+  // Owning landlord -> 200
+  const allowedResp = await createHandlers("landlord-owner").GET(
+    new Request("https://uketro.ru/api/requests/req-100/attachments/att-1"),
+    { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) }
+  )
+  assert.equal(allowedResp.status, 200)
+
+  // Other landlord -> 403
+  const deniedResp = await createHandlers("landlord-other").GET(
+    new Request("https://uketro.ru/api/requests/req-100/attachments/att-1"),
+    { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) }
+  )
+  assert.equal(deniedResp.status, 403)
+})
+
+test("non-existent request returns 404", async () => {
+  const handlers = createRequestAttachmentHandlers({
+    env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
+    requireUser: async () => ({ id: "tenant-owner", role: "TENANT" }),
+    findRequest: async () => null,
+  })
+
+  const response = await handlers.GET(
+    new Request("https://uketro.ru/api/requests/req-missing/attachments/att-1"),
+    { params: Promise.resolve({ id: "req-missing", attachmentId: "att-1" }) }
+  )
+
+  assert.equal(response.status, 404)
+  const json = await response.json()
+  assert.equal(json.error, "Заявка не найдена.")
+})
+
+test("attachment belonging to another request returns 404", async () => {
+  const handlers = createRequestAttachmentHandlers({
+    env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
+    requireUser: async () => ({ id: "tenant-owner", role: "TENANT" }),
+    findRequest: async () => ({ id: "req-1", authorId: "tenant-owner", isPlanned: false, premise: null }),
+    findAttachment: async () => null,
+  })
+
+  const response = await handlers.GET(
+    new Request("https://uketro.ru/api/requests/req-1/attachments/att-foreign"),
+    { params: Promise.resolve({ id: "req-1", attachmentId: "att-foreign" }) }
+  )
+
+  assert.equal(response.status, 404)
+  const json = await response.json()
+  assert.equal(json.error, "Вложение не найдено.")
+})
+
+test("missing stored file on disk returns 404", async () => {
+  const handlers = createRequestAttachmentHandlers({
+    env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
+    requireUser: async () => ({ id: "tenant-owner", role: "TENANT" }),
+    findRequest: async () => ({ id: "req-1", authorId: "tenant-owner", isPlanned: false, premise: null }),
+    findAttachment: async () => ({ id: "att-1", requestId: "req-1", fileUrl: "/api/uploads/gone.jpg", fileName: "gone.jpg" }),
+    readStoredFile: async () => null,
+  })
+
+  const response = await handlers.GET(
+    new Request("https://uketro.ru/api/requests/req-1/attachments/att-1"),
+    { params: Promise.resolve({ id: "req-1", attachmentId: "att-1" }) }
+  )
+
+  assert.equal(response.status, 404)
+  const json = await response.json()
+  assert.equal(json.error, "Файл не найден.")
+})
+
+test("generic /api/uploads/[filename] route stays guarded by documents capability", async () => {
+  const prevDocs = process.env.UKETRO_FEATURE_DOCUMENTS
+  const prevHelpdesk = process.env.UKETRO_FEATURE_HELPDESK
+  try {
+    process.env.UKETRO_FEATURE_DOCUMENTS = "false"
+    process.env.UKETRO_FEATURE_HELPDESK = "true"
+
+    const response = await uploadsGet(
+      new Request("https://uketro.ru/api/uploads/any-file.jpg"),
+      { params: Promise.resolve({ filename: "any-file.jpg" }) }
+    )
+
+    assert.equal(response.status, 404)
+    const json = await response.json()
+    assert.deepEqual(json, { error: "FEATURE_DISABLED", feature: "documents" })
+  } finally {
+    if (prevDocs === undefined) delete process.env.UKETRO_FEATURE_DOCUMENTS
+    else process.env.UKETRO_FEATURE_DOCUMENTS = prevDocs
+    if (prevHelpdesk === undefined) delete process.env.UKETRO_FEATURE_HELPDESK
+    else process.env.UKETRO_FEATURE_HELPDESK = prevHelpdesk
+  }
+})
+
+test("stage 1 surface classification permits attachment subroute for cabinet roles", () => {
+  const getDecision = getStage1Surface("/api/requests/req-1/attachments/att-1", "GET")
+  assert.equal(getDecision.kind, "allow")
+  assert.deepEqual(getDecision.requiredRoles, ["TENANT", "ADMIN", "EMPLOYEE"])
+
+  const postDecision = getStage1Surface("/api/requests/req-1/attachments/att-1", "POST")
+  assert.equal(postDecision.kind, "notFound")
+})

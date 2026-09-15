@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { saveUploadFile } from "@/lib/file-storage"
 import { requireCapability } from "@/lib/route-guards"
+import { getRequestAttachmentUrl } from "@/lib/request-attachments"
 
 export const runtime = "nodejs"
 
@@ -89,7 +90,7 @@ export async function POST(
     {
       attachment: {
         id: attachment.id,
-        fileUrl: attachment.fileUrl,
+        fileUrl: getRequestAttachmentUrl(id, attachment.id),
         fileName: attachment.fileName,
         createdAt: attachment.createdAt.toISOString(),
       },

@@ -1,3 +1,4 @@
+import { getRequestAttachmentUrl } from "@/lib/request-attachments"
 import type {
   Request as PrismaRequest,
   RequestComment,
@@ -82,7 +83,7 @@ export function serializeRequest(request: RequestWithRelations) {
     attachments:
       request.attachments?.map((attachment) => ({
         id: attachment.id,
-        fileUrl: attachment.fileUrl,
+        fileUrl: getRequestAttachmentUrl(request.id, attachment.id),
         fileName: attachment.fileName,
         createdAt: attachment.createdAt.toISOString(),
       })) ?? [],
