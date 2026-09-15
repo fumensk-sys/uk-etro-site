@@ -4,6 +4,7 @@ import { join } from "node:path"
 import test from "node:test"
 import { occupancyStatus, propertyPhotoKey } from "../lib/admin-properties"
 import { createAdminPropertyHandlers } from "../lib/admin-properties-route"
+import { buildAdminPropertyUpdateData } from "../lib/admin-properties-production"
 
 type Row = {
   id: string
@@ -31,7 +32,8 @@ function memoryApi() {
       if (!role) return null
       return { id: "actor", role }
     },
-    listProperties: async () => [...premises.values()],
+    listProperties: async (isArchived) =>
+      [...premises.values()].filter((row) => row.isArchived === isArchived),
     createProperty: async (input) => {
       const row: Row = {
         id: `p${seq++}`,
@@ -166,7 +168,31 @@ test("ADMIN can create edit and archive without deleting the row", async () => {
   assert.equal(archivedBody.property.title, "Склад-архив")
   const listed = await api.GET(request("/api/admin/properties", { role: "ADMIN" }))
   const list = await listed.json()
-  assert.equal(list.properties.some((item: { id: string }) => item.id === id), true)
+  assert.equal(list.properties.some((item: { id: string }) => item.id === id), false)
+  const archiveListed = await api.GET(request("/api/admin/properties?archived=true", { role: "ADMIN" }))
+  const archiveList = await archiveListed.json()
+  assert.equal(archiveList.properties.some((item: { id: string }) => item.id === id), true)
+})
+
+test("ADMIN property price update is preserved in the returned row", async () => {
+  const api = memoryApi()
+  const updated = await api.PATCH(
+    request("/api/admin/properties/p1", {
+      method: "PATCH",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ monthlyRent: 76543, description: "Обновлено" }),
+    }),
+    { params: Promise.resolve({ id: "p1" }) },
+  )
+  assert.equal(updated.status, 200)
+  const body = await updated.json()
+  assert.equal(body.property.monthlyRent, 76543)
+  assert.equal(body.property.description, "Обновлено")
+  assert.deepEqual(
+    buildAdminPropertyUpdateData({ monthlyRent: 76543, description: "Обновлено" }),
+    { monthlyRent: 76543, description: "Обновлено" },
+  )
 })
 
 test("photo roundtrip stays under properties/<id> and IDOR misses return 404", async () => {
@@ -203,4 +229,6 @@ test("admin properties UI is a live editor not a placeholder", () => {
   assert.match(source, /\/api\/admin\/properties/)
   assert.doesNotMatch(source, /FeaturePlaceholder/)
   assert.match(source, /isArchived|Архив/)
+  assert.match(source, /propertyView/)
+  assert.match(source, /archived=true/)
 })

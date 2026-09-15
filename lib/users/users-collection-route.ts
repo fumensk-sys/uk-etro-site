@@ -24,6 +24,10 @@ function isValidEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
+export function activeUsersWhere() {
+  return { isActive: true } as const
+}
+
 type Actor = { id: string; role: string; isActive: boolean; email: string; firstName: string; lastName: string }
 
 export function createUsersCollectionHandlers(deps: {
@@ -220,6 +224,7 @@ export const GET = async (request: Request) => {
     throw error
   }
   const users = await prisma.user.findMany({
+    where: activeUsersWhere(),
     orderBy: { createdAt: "desc" },
     select: userRequisiteSelect,
   })

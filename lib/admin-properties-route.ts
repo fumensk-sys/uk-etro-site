@@ -13,7 +13,7 @@ const noStore = { "Cache-Control": "no-store" }
 export function createAdminPropertyHandlers(deps: {
   env?: NodeJS.ProcessEnv | Record<string, string | undefined>
   requireUser: (request: Request) => Promise<Actor>
-  listProperties: () => Promise<PropertyRow[]>
+  listProperties: (isArchived: boolean) => Promise<PropertyRow[]>
   createProperty: (input: { title: string; address: string; number: string; floor: number; area: number }) => Promise<PropertyRow>
   updateProperty: (id: string, patch: Partial<{ title: string; number: string; floor: number; area: number; isArchived: boolean; address: string; monthlyRent: number; description: string; tenantId: string | null }>) => Promise<PropertyRow | null>
   findProperty: (id: string) => Promise<PropertyRow | null>
@@ -51,7 +51,8 @@ export function createAdminPropertyHandlers(deps: {
     if ("error" in gate && gate.error) return gate.error
     const forbidden = forbidIfNotAdmin(gate.user!)
     if (forbidden) return forbidden
-    const rows = await deps.listProperties()
+    const isArchived = new URL(request.url).searchParams.get("archived") === "true"
+    const rows = await deps.listProperties(isArchived)
     const properties: AdminProperty[] = rows.map(serializeAdminProperty)
     return NextResponse.json({ properties }, { headers: noStore })
   }

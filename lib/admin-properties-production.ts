@@ -7,6 +7,32 @@ import { getUploadsDirectory } from "@/lib/file-storage"
 import { propertyPhotoKey } from "@/lib/admin-properties"
 import { createAdminPropertyHandlers } from "@/lib/admin-properties-route"
 
+type PropertyUpdatePatch = Partial<{
+  title: string
+  number: string
+  floor: number
+  area: number
+  isArchived: boolean
+  monthlyRent: number
+  description: string
+  tenantId: string | null
+}>
+
+export function buildAdminPropertyUpdateData(patch: PropertyUpdatePatch) {
+  return {
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
+    ...(patch.number !== undefined ? { number: patch.number } : {}),
+    ...(patch.floor !== undefined ? { floor: patch.floor } : {}),
+    ...(patch.area !== undefined ? { area: patch.area } : {}),
+    ...(patch.isArchived !== undefined ? { isArchived: patch.isArchived } : {}),
+    ...(patch.monthlyRent !== undefined ? { monthlyRent: patch.monthlyRent } : {}),
+    ...(patch.description !== undefined ? { description: patch.description } : {}),
+    ...(patch.tenantId !== undefined
+      ? { tenantId: patch.tenantId, status: patch.tenantId ? "OCCUPIED" as const : "FREE" as const }
+      : {}),
+  }
+}
+
 function resolveStoredPhoto(storageKey: string) {
   const root = path.resolve(getUploadsDirectory())
   const resolved = path.resolve(root, ...storageKey.split("/"))
@@ -24,8 +50,9 @@ export const adminPropertyHandlers = createAdminPropertyHandlers({
     await writeSecurityAudit({ type: event.type as "PREMISE_TENANT_CHANGED", success: event.success })
   },
   requireUser: (request) => requireCurrentUser(request),
-  listProperties: () =>
+  listProperties: (isArchived) =>
     prisma.premise.findMany({
+      where: { isArchived },
       include: { building: { select: { name: true, address: true } } },
       orderBy: { number: "asc" },
     }),
@@ -61,16 +88,7 @@ export const adminPropertyHandlers = createAdminPropertyHandlers({
     }
     return prisma.premise.update({
       where: { id },
-      data: {
-        ...(patch.title !== undefined ? { title: patch.title } : {}),
-        ...(patch.number !== undefined ? { number: patch.number } : {}),
-        ...(patch.floor !== undefined ? { floor: patch.floor } : {}),
-        ...(patch.area !== undefined ? { area: patch.area } : {}),
-        ...(patch.isArchived !== undefined ? { isArchived: patch.isArchived } : {}),
-        ...(patch.tenantId !== undefined
-          ? { tenantId: patch.tenantId, status: patch.tenantId ? "OCCUPIED" : "FREE" }
-          : {}),
-      },
+      data: buildAdminPropertyUpdateData(patch),
       include: { building: { select: { name: true, address: true } } },
     })
   },

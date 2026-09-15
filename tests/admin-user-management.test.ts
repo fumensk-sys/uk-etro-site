@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import test from "node:test"
 import { NextRequest } from "next/server"
-import { createUsersCollectionHandlers } from "../lib/users/users-collection-route"
+import { activeUsersWhere, createUsersCollectionHandlers } from "../lib/users/users-collection-route"
 import { createUserItemHandlers } from "../lib/users/user-item-route"
 import { hashPassword } from "../lib/auth"
 
@@ -139,6 +141,12 @@ test("EMPLOYEE receives 403 from account-management routes", async () => {
   assert.equal(list.status, 403)
   assert.equal(create.status, 403)
   assert.equal(update.status, 403)
+})
+
+test("admin users common list is constrained to active accounts", () => {
+  assert.deepEqual(activeUsersWhere(), { isActive: true })
+  const routeSource = readFileSync(join(process.cwd(), "lib/users/users-collection-route.ts"), "utf8")
+  assert.match(routeSource, /where:\s*activeUsersWhere\(\)/)
 })
 
 test("ADMIN can create only TENANT EMPLOYEE or ADMIN and hashes the password", async () => {

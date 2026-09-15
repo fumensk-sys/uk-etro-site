@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -24,6 +24,7 @@ const emptyForm = { title: "", address: "", number: "", floor: "1", area: "1", m
 
 export default function AdminPropertiesPage() {
   const [properties, setProperties] = useState<PropertyCard[]>([])
+  const [propertyView, setPropertyView] = useState<"active" | "archive">("active")
   const [form, setForm] = useState(emptyForm)
   const [editing, setEditing] = useState<PropertyCard | null>(null)
   const [photos, setPhotos] = useState<PhotoRow[]>([])
@@ -31,8 +32,11 @@ export default function AdminPropertiesPage() {
   const [errorMessage, setErrorMessage] = useState("")
   const [tenants, setTenants] = useState<Array<{ id: string; firstName: string; lastName: string; role: string }>>([])
 
-  async function load() {
-    const response = await fetch("/api/admin/properties", { credentials: "include", cache: "no-store" })
+  const load = useCallback(async (view: "active" | "archive") => {
+    const endpoint = view === "archive"
+      ? "/api/admin/properties?archived=true"
+      : "/api/admin/properties?archived=false"
+    const response = await fetch(endpoint, { credentials: "include", cache: "no-store" })
     const data = (await response.json().catch(() => ({}))) as { properties?: PropertyCard[]; error?: string }
     if (!response.ok) {
       setErrorMessage(data.error || "Не удалось загрузить объекты.")
@@ -42,12 +46,12 @@ export default function AdminPropertiesPage() {
     const usersRes = await fetch("/api/users", { credentials: "include", cache: "no-store" })
     const users = (await usersRes.json().catch(() => ({}))) as { users?: Array<{ id: string; firstName: string; lastName: string; role: string }> }
     setTenants((users.users ?? []).filter((user) => user.role === "TENANT"))
-  }
+  }, [])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
-    void load()
-  }, [])
+    void load(propertyView)
+  }, [load, propertyView])
 
   async function handleCreate(event: React.FormEvent) {
     event.preventDefault()
@@ -69,7 +73,7 @@ export default function AdminPropertiesPage() {
       return
     }
     setForm(emptyForm)
-    await load()
+    await load(propertyView)
   }
 
   async function saveEdit() {
@@ -94,7 +98,7 @@ export default function AdminPropertiesPage() {
       return
     }
     setEditing(null)
-    await load()
+    await load(propertyView)
   }
 
   async function archive(id: string, isArchived: boolean) {
@@ -104,7 +108,7 @@ export default function AdminPropertiesPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isArchived }),
     })
-    await load()
+    await load(propertyView)
   }
 
   async function openEditor(property: PropertyCard) {
@@ -137,9 +141,29 @@ export default function AdminPropertiesPage() {
       <div>
         <h1 className="font-display text-3xl text-foreground">Объекты</h1>
         <p className="mt-1 text-muted-foreground">Карточки попадают в публичный каталог, пока не в архиве.</p>
+        <div className="mt-4 flex gap-2" role="tablist" aria-label="Списки объектов">
+          <Button
+            type="button"
+            variant={propertyView === "active" ? "default" : "outline"}
+            role="tab"
+            aria-selected={propertyView === "active"}
+            onClick={() => { setEditing(null); setPropertyView("active") }}
+          >
+            Активные
+          </Button>
+          <Button
+            type="button"
+            variant={propertyView === "archive" ? "default" : "outline"}
+            role="tab"
+            aria-selected={propertyView === "archive"}
+            onClick={() => { setEditing(null); setPropertyView("archive") }}
+          >
+            Архив
+          </Button>
+        </div>
       </div>
 
-      <form onSubmit={handleCreate} className="grid max-w-xl gap-4 rounded-2xl border border-border p-6">
+      {propertyView === "active" ? <form onSubmit={handleCreate} className="grid max-w-xl gap-4 rounded-2xl border border-border p-6">
         <Label htmlFor="title">Название</Label>
         <Input id="title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
         <Label htmlFor="address">Адрес</Label>
@@ -150,7 +174,7 @@ export default function AdminPropertiesPage() {
           <div><Label htmlFor="area">Площадь, м²</Label><Input id="area" placeholder="120" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} required /></div>
         </div>
         <Button type="submit" className="w-full sm:w-auto">Создать</Button>
-      </form>
+      </form> : null}
 
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
 
@@ -237,6 +261,11 @@ export default function AdminPropertiesPage() {
           </li>
         ))}
       </ul>
+      {properties.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {propertyView === "archive" ? "Архив пуст." : "Активных объектов нет."}
+        </p>
+      ) : null}
     </div>
   )
 }
