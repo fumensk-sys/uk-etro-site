@@ -1,10 +1,10 @@
-# UK ETRO Stage 3 Handover
+# UK ETRO production handover
 
 ## Authoritative state
 - Branch: `release/uketro-stage2-full`
-- sourceCommit: `817e686486f6144e9b42d7cd409f8826cc54a07f`
-- Production: release `20260827-stage3` on green:3002, nginx `uketro-20260827-stage3.conf`
-- Rollback: blue:3001 `20260826-stage2` + `uketro-20260826-stage2.conf`; static `20260824-1645-final-public`
+- live sourceCommit: `b5bc61f8a80f9d376a56316f3c79d3746f71cd32`
+- Production: release `20260916-stage12-r1` on blue:3001, Nginx `uketro-20260916-stage12-r1.conf`
+- Rollback: green:3002 `20260904-stage11`
 
 ## Safety
 - No db push/seed. TEST_USERS_LOCAL never in Git.
@@ -42,3 +42,6 @@ blue:3001. Tenant lifecycle L1–L4. Rollback stage9 green.
 
 ## LIVE 20260904-stage11
 green:3002. F1–F4 leads/templates. Rollback stage10 blue.
+
+## LIVE 20260916-stage12-r1
+blue:3001. B1 RFC 5987 documents; B2 request-scoped attachments; B3 price/archive; B4 lead conversion and retained rejected task; B5 active/archive filters. Mobile grid overflow fixed in `b5bc61f`. Rollback stage11 green. See `docs/PRODUCTION-RELEASE-EVIDENCE.md`.

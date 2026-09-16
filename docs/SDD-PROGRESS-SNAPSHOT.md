@@ -1,10 +1,10 @@
 # UK ETRO Stage 3 — progress snapshot
 
 - Branch: `release/uketro-stage2-full`
-- sourceCommit: `817e686`
-- Production: `20260827-stage3` green:3002 LIVE
-- Rollback: blue:3001 `20260826-stage2` warm
-- Migrations applied: 20260826000200, 20260826000300 (prod+accept)
+- sourceCommit: `b5bc61f`
+- Production: `20260916-stage12-r1` blue:3001 LIVE
+- Rollback: green:3002 `20260904-stage11` warm
+- Migrations: 9 repository / 9 production / 0 pending
 - Next: none unless owner GO
 
 ## 20260829-stage5
@@ -29,3 +29,6 @@ blue:3001. Tenant lifecycle L1–L4. Rollback stage9 green.
 
 ## LIVE 20260904-stage11
 green:3002. F1–F4 leads/templates. Rollback stage10 blue.
+
+## LIVE 20260916-stage12-r1
+blue:3001. B1–B5 live PASS; 297/297 tests; external live/ready and 320px CDP PASS. Rollback stage11 green. ROY acceptance SHA-256 `0acad5af81e93c14d1784b59aae8083890b76f353322e47dd98936e895add40f`.
