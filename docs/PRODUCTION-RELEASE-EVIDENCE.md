@@ -30,6 +30,12 @@
 - Mobile CDP: viewport/client/scroll/body widths all exactly 320; screenshot SHA-256 `a207c1c5f02337840df8184e16b9df408288e9f8b7b010287c66f15358eb41ae`.
 - Every temporary acceptance session was deleted and read back as absent. B3 values were restored. B4 business records and audit events were intentionally retained.
 
+## Post-release Nginx hotfix
+
+- Commit `eb92b04` fixes the `/properties/<id>` collision with the static `/properties/` asset location by using `try_files` with an application fallback.
+- Installed config: `uketro-20260916-stage12-r1-nginx1.conf`, SHA-256 `f97d5cf4581aae770d4fb3cdd08dc4d9621a8c856296a60d333a4cac6231b1af`; `nginx -t` PASS.
+- External readback: `/properties/cmslcfflo0021dfcobmlz16cm` 200 with the expected property content; `/properties/real/hq-1.webp` 200; live release remains `20260916-stage12-r1` on blue and Stage11 green remains the rollback.
+
 ## Rollback
 
 Atomically point `/etc/nginx/sites-enabled/uketro.ru` to `/etc/nginx/sites-available/uketro-20260904-stage11.conf`, point `/var/www/uketro-app/current` to `/var/www/uketro-app/releases/20260904-stage11/runtime`, run `nginx -t`, then reload Nginx. Green:3002 health was verified immediately before and after release work.
