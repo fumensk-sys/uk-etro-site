@@ -29,6 +29,7 @@ test("serializeRequest maps attachment fileUrl to scoped helpdesk attachment rou
     recurrence: "NONE" as const,
     resolutionNote: null,
     contractId: null,
+    departmentId: null,
     assignedToId: null,
     createdAt: new Date("2026-09-01T10:00:00.000Z"),
     updatedAt: new Date("2026-09-01T10:00:00.000Z"),
