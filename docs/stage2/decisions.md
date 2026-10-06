@@ -27,3 +27,4 @@
 | 06.10 | Чат 7 → чат 1 | Жёлтые и янтарные цвета: `app/admin/reports/reports-client.tsx:65` (`#d97706`), `styles/globals.css:29,30,64`; проверку `check:no-yellow` добавить в CI | 12.10 | открыт |
 | 06.10 | Чат 6 | PR коннектора — из второй ветки `claude/stage2-06-integrations-connector`, ingest API платформы — в `claude/stage2-06-integrations` | — | закрыт по ответу пользователя |
 | 06.10 | Пользователь | PR #1 «Dev-стенд и CI» слит в `main` (`8523b4d`); все ветки вливают `main` | — | закрыт |
+| 06.10 | Чат 5 → чат 1 | Путь и формат `lib/surface/modules/meters.ts` и порядок регистрации поверхности модулей; после слияния #3 чат 5 переводит `lib/billing/access.ts` на `isStaffRole` и `AuditLog`; миграция чата 5 переименована в `20261006150000_meters_registry` (после миграций #3) | 10.10 | открыт |
