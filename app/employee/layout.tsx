@@ -6,6 +6,7 @@ import { ServiceWorkerRegister } from "@/components/employee/sw-register"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
 import { canUseEmployeeCabinet } from "@/lib/employee/tasks"
+import { managedDepartmentsFor } from "@/lib/employee/team"
 
 export const metadata: Metadata = {
   title: "Мои задания — УК ЭТРО",
@@ -37,12 +38,14 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
     )
   }
 
+  const managesTeam = (await managedDepartmentsFor({ id: currentUser.id, role: currentUser.role })).length > 0
+
   return (
     <div className="min-h-dvh bg-background text-foreground">
       <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
         {children}
       </div>
-      <EmployeeBottomNav />
+      <EmployeeBottomNav showTeam={managesTeam} />
       <ServiceWorkerRegister />
     </div>
   )

@@ -45,6 +45,7 @@ const STAGE_LABELS: Record<TaskStage, string> = {
 }
 
 const STATUS_LABELS: Record<string, string> = {
+  NEW: "Новая",
   CLARIFICATION: "Уточнение",
   CANCELLED: "Отменена",
   REJECTED: "Отклонена",

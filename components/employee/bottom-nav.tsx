@@ -2,27 +2,30 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Bell, ClipboardList, Gauge, UserRound } from "lucide-react"
+import { Bell, ClipboardList, Gauge, UserRound, Users } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 // Показания — раздел чата 5 (app/employee/meters), уведомления — чата 4 (components/notifications).
 // Пока разделов нет, пункты видны, но неактивны.
 const ITEMS = [
   { href: "/employee", label: "Задания", icon: ClipboardList, match: (p: string) => p === "/employee" || p.startsWith("/employee/tasks") },
+  { href: "/employee/team", label: "Команда", icon: Users, match: (p: string) => p.startsWith("/employee/team"), team: true },
   { href: null, label: "Показания", icon: Gauge, match: () => false },
   { href: null, label: "Уведомления", icon: Bell, match: () => false },
   { href: "/employee/profile", label: "Профиль", icon: UserRound, match: (p: string) => p.startsWith("/employee/profile") },
 ] as const
 
-export function EmployeeBottomNav() {
+// «Команда» — только руководителю подразделения и замещающему (ТЗ 3.2.3).
+export function EmployeeBottomNav({ showTeam = false }: { showTeam?: boolean }) {
   const pathname = usePathname() ?? ""
+  const items = ITEMS.filter((item) => !("team" in item) || showTeam)
   return (
     <nav
       aria-label="Разделы кабинета"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
     >
       <ul className="mx-auto flex max-w-2xl">
-        {ITEMS.map((item) => {
+        {items.map((item) => {
           const Icon = item.icon
           const active = item.match(pathname)
           const body = (

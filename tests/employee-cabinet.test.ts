@@ -91,6 +91,7 @@ test("statuses of stage 1 and of the platform state machine map to cabinet stage
   assert.equal(taskStage("REJECTED"), "closed")
   assert.equal(taskStatusLabel("CLARIFICATION"), "Уточнение")
   assert.equal(taskStatusLabel("ASSIGNED"), "Назначена")
+  assert.equal(taskStatusLabel("NEW"), "Новая")
 })
 
 test("due state uses the Novosibirsk calendar day", () => {
