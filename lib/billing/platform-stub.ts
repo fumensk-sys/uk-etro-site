@@ -1,22 +1,22 @@
 /**
  * Временная замена платформы «Фундамента» для модуля приборов учёта.
  *
- * Сигнатуры повторяют контракт платформы (stage2/interfaces/01-platform.md, v1.1):
- * Actor, ApiError и помощники, withAuth, parseJson/parseQuery, пагинация, audit,
- * порт файлов. После слияния PR чата 1 импорты переключаются на lib/api/*,
- * lib/access/*, lib/audit/log и lib/files, а этот файл удаляется.
+ * Сигнатуры повторяют контракт платформы (stage2/interfaces/01-platform.md):
+ * Actor, ApiError и помощники, withAuth, parseJson/parseQuery, пагинация, порт файлов.
+ * Роли (lib/role-policy) и журнал (lib/audit/log) уже берутся из платформы (контракт 1.3).
+ * Остальное переключается на lib/api/*, lib/access/* и lib/files по мере появления
+ * в main, после чего этот файл удаляется.
  */
 
 import { NextResponse } from "next/server"
 import { z, type ZodErrorMap, type ZodTypeAny } from "zod"
 import { getCapability, type Capability } from "@/lib/capabilities"
+import { isProductionRole, type ProductionRole } from "@/lib/role-policy"
 
-export type AppRole = "ADMIN" | "DEPT_HEAD" | "CONTRACT_OFFICER" | "EMPLOYEE" | "TENANT"
-
-const APP_ROLES: ReadonlySet<string> = new Set<AppRole>(["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE", "TENANT"])
+export type AppRole = ProductionRole
 
 export function isAppRole(role: string): role is AppRole {
-  return APP_ROLES.has(role)
+  return isProductionRole(role)
 }
 
 export type Actor = {
@@ -194,26 +194,6 @@ export function parsePagination(request: Request): Pagination {
   return { page, pageSize, skip: (page - 1) * pageSize, take: pageSize }
 }
 
-export type AuditEntry = {
-  actorId: string | null
-  /** "<сущность>.<глагол>": "meter.create", "meterReading.confirm". */
-  action: string
-  entity: string
-  entityId: string
-  before?: Record<string, unknown> | null
-  after?: Record<string, unknown> | null
-  reason?: string | null
-  meta?: { ip?: string | null; userAgent?: string | null }
-}
-
-/**
- * Журнал действий — в «Фундаменте» (lib/audit/log, таблица AuditLog). До слияния таблицы нет,
- * поэтому запись здесь пустая, а модуль выключен флагом UKETRO_FEATURE_METERS.
- */
-export async function audit(entry: AuditEntry, tx?: unknown): Promise<void> {
-  void entry
-  void tx
-}
 
 export type PhotoCheck = { ok: true } | { ok: false; code: "PHOTO_UNAVAILABLE" | "PHOTO_NOT_FOUND"; message: string }
 

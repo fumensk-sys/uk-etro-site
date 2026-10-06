@@ -7,13 +7,15 @@
  * и общие приборы с долей своего помещения; вносит показания только по индивидуальным
  * приборам своих помещений. Чужой прибор для арендатора не существует (404).
  *
- * После слияния «Фундамента» эти проверки регистрируются через registerResource в
- * lib/access/resources/billing.ts под видами "Meter" и "MeterReading".
+ * Персонал определяет isStaffRole платформы (lib/role-policy.ts, контракт 1.3).
+ * Изменения журналируются через audit(entry, tx) из lib/audit/log.ts в той же транзакции:
+ * порт MeterWriter.audit в meters-store.ts.
  */
 
+import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
 import type { Actor, AppRole } from "./platform-stub"
 
-export const STAFF_ROLES: readonly AppRole[] = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"]
+export { STAFF_ROLES }
 export const METER_VIEW_ROLES: readonly AppRole[] = [...STAFF_ROLES, "TENANT"]
 export const READING_SUBMIT_ROLES: readonly AppRole[] = ["ADMIN", "DEPT_HEAD", "EMPLOYEE", "TENANT"]
 export const METER_MANAGER_ROLES: readonly AppRole[] = ["ADMIN"]
@@ -30,7 +32,7 @@ export type MeterAccessTarget = {
 }
 
 export function isStaff(actor: Pick<Actor, "role">): boolean {
-  return STAFF_ROLES.includes(actor.role)
+  return isStaffRole(actor.role)
 }
 
 export function meterAccess(

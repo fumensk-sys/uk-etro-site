@@ -6,7 +6,7 @@
  */
 
 import type { MeterEventKind, ReadingKind, ReadingStatus } from "./calc"
-import type { AuditEntry } from "./platform-stub"
+import type { AuditEntry } from "@/lib/audit/log"
 import type { IsoDate, Period } from "./period"
 
 export const METER_RESOURCES = ["COLD_WATER", "HOT_WATER", "ELECTRICITY", "HEATING", "GAS"] as const
