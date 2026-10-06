@@ -69,14 +69,32 @@ jobs:
       - name: Схема совпадает с миграциями
         run: npm run prisma:check-drift
 
+      - name: Демо-данные на чистой базе
+        run: npm run db:seed
+        env:
+          # Пароль демо-пользователей одноразовой базы CI, не секрет.
+          SEED_DEMO_PASSWORD: ci-demo-password-only
+
       - name: Типы
         run: npm run typecheck
 
       - name: Линтер
         run: npm run lint
 
+      - name: Без жёлтого цвета
+        # Скрипт добавляет чат 7 (QA); пока его нет в ветке, шаг пропускается.
+        run: |
+          if [ -f scripts/check-no-yellow.mjs ]; then
+            node scripts/check-no-yellow.mjs
+          else
+            echo "scripts/check-no-yellow.mjs ещё нет — шаг пропущен."
+          fi
+
       - name: Unit-тесты
         run: npm test
+
+      - name: Интеграционные тесты на PostgreSQL
+        run: npm run test:integration
 
       - name: Кэш сборки Next.js
         uses: actions/cache@v4

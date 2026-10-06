@@ -14,6 +14,7 @@ import {
   requireSameOrigin,
   type RateLimitScope,
 } from "@/lib/security/request-security"
+import { isStaffRole } from "@/lib/role-policy"
 
 function redirectToLogin(request: NextRequest, env: NodeJS.ProcessEnv) {
   const loginUrl = new URL("/login", getPublicOrigin(request, env))
@@ -55,7 +56,8 @@ function mutationPolicy(pathname: string): { scope: RateLimitScope; limit: numbe
   if (pathname === "/api/auth/login" || pathname.startsWith("/api/auth/password-reset/")) {
     return null
   }
-  if (pathname === "/api/feedback") {
+  // Публичные формы (обратная связь, обращения ТЗ 3.1.3): лимит по IP без сессии.
+  if (pathname === "/api/feedback" || pathname === "/api/inquiries") {
     return RATE_LIMITS.feedbackIp
   }
   return RATE_LIMITS.mutation
@@ -72,10 +74,10 @@ export function createProxy(deps: {
     const env = deps.env ?? process.env
     const pathname = request.nextUrl.pathname
     const method = request.method.toUpperCase()
-    const decision = getStage1Surface(pathname, method)
+    const decision = getStage1Surface(pathname, method, { env })
 
     if (decision.kind === "notFound") {
-      return withResetHeaders(pathname, featureDisabled("unknown"))
+      return withResetHeaders(pathname, featureDisabled(decision.feature ?? "unknown"))
     }
 
     if (isApiMutation(method, pathname)) {
@@ -144,7 +146,7 @@ export function createProxy(deps: {
 
     if (!requiredRoles.includes(session.role)) {
       if (
-        (session.role === "ADMIN" || session.role === "EMPLOYEE") &&
+        isStaffRole(session.role) &&
         pathname.startsWith("/dashboard/requests/")
       ) {
         const id = pathname.slice("/dashboard/requests/".length).split("/")[0]
@@ -180,8 +182,10 @@ export const config = {
   matcher: [
     "/dashboard/:path*",
     "/admin/:path*",
+    "/employee/:path*",
     "/landlord/:path*",
-    "/api/:path*",
+    // /api/ingest/* — machine-поверхность: проверки в withMachine (lib/api/with-machine.ts), без обрезки тела.
+    "/api/((?!ingest/).*)",
     "/register",
     "/register/:path*",
     "/rate-request",

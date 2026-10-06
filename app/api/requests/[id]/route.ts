@@ -4,6 +4,7 @@ import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
 import { requireCapability } from "@/lib/route-guards"
 import { helpdeskRequestAccessWhere } from "@/lib/helpdesk-history"
+import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -103,7 +104,7 @@ export async function PATCH(
   const user = await requireCurrentUser(request)
 
   if (!user) return unauthorized()
-  if (user.role !== "ADMIN" && user.role !== "EMPLOYEE") {
+  if (!isStaffRole(user.role)) {
     return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })
   }
 
@@ -130,7 +131,7 @@ export async function PATCH(
         where: {
           id: body.assignedToId,
           isActive: true,
-          role: { in: ["ADMIN", "EMPLOYEE"] },
+          role: { in: [...STAFF_ROLES] },
         },
         select: { id: true },
       })

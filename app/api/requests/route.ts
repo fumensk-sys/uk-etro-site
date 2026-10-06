@@ -6,6 +6,7 @@ import { serializeRequest } from "@/lib/request-serializers"
 import { sendMailSafe, getAdminEmails } from "@/lib/mailer"
 import { requireCapability } from "@/lib/route-guards"
 import { helpdeskRequestAccessWhere } from "@/lib/helpdesk-history"
+import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
 
 const recurrenceValues = new Set<string>(Object.values(RequestRecurrence))
 
@@ -143,7 +144,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })
     }
 
-    const isStaff = user.role === "ADMIN" || user.role === "EMPLOYEE"
+    const isStaff = isStaffRole(user.role)
 
     // SLA: по умолчанию 48 часов; администратор может задать явный дедлайн
     let slaDeadline = new Date(Date.now() + 48 * 60 * 60 * 1000)
@@ -156,7 +157,7 @@ export async function POST(request: Request) {
     let assignedToId: string | undefined
     if (isStaff && body.assignedToId) {
       const assignee = await prisma.user.findFirst({
-        where: { id: body.assignedToId, isActive: true, role: { in: ["ADMIN", "EMPLOYEE"] } },
+        where: { id: body.assignedToId, isActive: true, role: { in: [...STAFF_ROLES] } },
         select: { id: true },
       })
       if (!assignee) {

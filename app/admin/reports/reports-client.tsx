@@ -62,7 +62,8 @@ const initialOptions: ReportSelectOptions = {
   tenants: [],
 }
 
-const chartColors = ["#315fdf", "#0f9d76", "#d97706", "#7c3aed", "#db2777"]
+// Без жёлтого (TEAM.md, раздел 7): третий цвет — фирменная медь вместо янтарного.
+const chartColors = ["#315fdf", "#0f9d76", "#91562f", "#7c3aed", "#db2777"]
 
 const sortLabels: Record<ReportSortBy, string> = {
   createdAt: "Создана",
