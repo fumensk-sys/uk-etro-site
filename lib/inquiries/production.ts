@@ -163,8 +163,13 @@ export const inquiryUpdateHandler = createInquiryUpdateHandler({
     }),
   async applyChange(id, expectedStatus, change, event) {
     return prisma.$transaction(async (tx) => {
-      // Условие по статусу отсекает параллельное изменение обращения.
-      const updated = await tx.lead.updateMany({ where: { id, status: expectedStatus }, data: change })
+      // Условие по статусу отсекает параллельное изменение обращения. Действие без смены
+      // статуса (комментарий) записывает прежний статус: updateMany с пустыми данными
+      // возвращает count 0 и выглядел бы как гонка.
+      const updated = await tx.lead.updateMany({
+        where: { id, status: expectedStatus },
+        data: { ...change, status: change.status ?? expectedStatus },
+      })
       if (updated.count === 0) return false
       await tx.leadEvent.create({
         data: {
