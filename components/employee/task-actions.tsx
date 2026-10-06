@@ -147,18 +147,27 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
             {error}
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" className="h-12 min-w-0 flex-1 text-base" disabled={busy !== null} onClick={() => start(primary)}>
-            {busy === primary && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-            {error && !open && pending?.action === primary ? "Повторить" : ACTION_LABELS[primary]}
-          </Button>
-          {secondary.map((action) => (
-            <Button key={action} type="button" variant="outline" className="h-12 min-w-0 flex-1" disabled={busy !== null} onClick={() => start(action)}>
-              {busy === action && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-              {ACTION_LABELS[action]}
-            </Button>
-          ))}
-        </div>
+        <Button type="button" className="h-12 w-full text-base" disabled={busy !== null} onClick={() => start(primary)}>
+          {busy === primary && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+          {error && !open && pending?.action === primary ? "Повторить" : ACTION_LABELS[primary]}
+        </Button>
+        {secondary.length > 0 && (
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {secondary.map((action) => (
+              <Button
+                key={action}
+                type="button"
+                variant="outline"
+                className="h-auto min-h-11 min-w-0 whitespace-normal px-2 py-2 leading-tight"
+                disabled={busy !== null}
+                onClick={() => start(action)}
+              >
+                {busy === action && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                {ACTION_LABELS[action]}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
 
       <Sheet open={open !== null} onOpenChange={(value) => !value && busy === null && setOpen(null)}>
