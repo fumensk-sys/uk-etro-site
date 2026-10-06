@@ -9,6 +9,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     ".pgdata/**",
+    // Отдельные пакеты со своими tsconfig и проверками (коннектор Exchange, чат 6).
+    "services/**",
   ]),
 ])
 

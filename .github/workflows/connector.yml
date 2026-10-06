@@ -1,0 +1,48 @@
+# Проверки пакета коннектора Exchange (чат 6). Пакет отдельный: свои зависимости и tsconfig,
+# работает на VM заказчика, а не на сервере сайта. Запускается только при изменениях в пакете.
+# Ничего не разворачивает.
+name: Коннектор
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["services/exchange-connector/**"]
+  push:
+    branches: [main]
+    paths: ["services/exchange-connector/**"]
+
+concurrency:
+  group: connector-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Типы, линтер и тесты коннектора
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/exchange-connector
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/exchange-connector/package-lock.json
+
+      - name: Установка зависимостей
+        run: npm ci --no-audit --no-fund
+
+      - name: Типы
+        run: npm run typecheck
+
+      - name: Линтер
+        run: npm run lint --if-present
+
+      - name: Тесты
+        run: npm test

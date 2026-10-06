@@ -65,6 +65,8 @@ npm run prisma:check-drift
 
 Те же шаги выполняет CI (`.github/workflows/ci.yml`) на каждый PR в `main` на чистом PostgreSQL 16. CI ничего не разворачивает.
 
+Каталог `services/` исключён из корневых `tsconfig.json` и ESLint: там лежат отдельные пакеты со своими зависимостями, например коннектор Exchange (`services/exchange-connector`). Пакет проверяется своими командами `npm ci`, `npm run typecheck`, `npm run lint` (если есть) и `npm test` в своём каталоге, а в CI — отдельным workflow `.github/workflows/connector.yml`, который запускается только при изменениях в пакете.
+
 Unit-тесты пишутся на `node:test` и лежат в `tests/*.test.ts`. Зависимости передаются параметрами, как в `lib/*-route.ts`, поэтому база для них не нужна. Отдельный запуск одного файла: `npx tsx --test tests/role-policy.test.ts`.
 
 ## Частые проблемы
