@@ -131,3 +131,28 @@ test("notify() with the flag off returns FEATURE_DISABLED without touching the d
     if (saved !== undefined) process.env.UKETRO_FEATURE_NOTIFICATIONS = saved
   }
 })
+
+test("flag on: недоступная таблица очереди не роняет бизнес-операцию", async () => {
+  const { createLegacyMailer } = await import("../lib/notifications/email/legacy")
+  const broken = async () => {
+    throw new Error('relation "EmailOutbox" does not exist')
+  }
+  const mailer = createLegacyMailer({
+    isConfigured: () => true,
+    hasDatabase: () => true,
+    enqueue: broken,
+    deliverNow: broken,
+  })
+  assert.deepEqual(await mailer.sendMailSafe({ to: "a@example.test", subject: "Новая заявка", text: "т" }), {
+    delivered: false,
+    reason: "failed",
+  })
+  assert.doesNotThrow(() => mailer.sendMailBackground({ to: "a@example.test", subject: "т", text: "т" }))
+  await assert.rejects(mailer.sendPasswordResetMail({ to: "a@example.test", resetLink: "x" }), /SMTP_TRANSPORT_FAILED/)
+
+  const unconfigured = createLegacyMailer({ isConfigured: () => false, hasDatabase: () => true, enqueue: broken, deliverNow: broken })
+  assert.deepEqual(await unconfigured.sendMailSafe({ to: "a@example.test", subject: "т", text: "т" }), {
+    delivered: false,
+    reason: "not-configured",
+  })
+})
