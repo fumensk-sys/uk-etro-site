@@ -15,16 +15,17 @@
 - Админка правил `/admin/notification-rules` (`f13b319`).
 - Сквозной тест SMTP (письма из очереди в локальный приёмник) и раздел о Mailpit в `docs/SMTP-ACTIVATION.md` (`2881c11`).
 - Web Push (`372c882`): `PushSubscription` (миграция `notifications_push`), задача `notifications.push`, `/api/push/*`, `public/sw-push.js`, подписка в ленте, отвязка при выходе и блокировке, `docs/PUSH-GUIDE.md`.
-- Проверки: typecheck, lint, `npm test` 358/358, `npm run build`.
+- Ревью QA по PR #9: при выключенном флаге почта Этапа 1 идёт прежней прямой отправкой, `notify()` ничего не пишет (`3d1c3db`); порядок развёртывания в PR и `docs/SMTP-ACTIVATION.md`; тесты сценариев 4 и 5 по критериям ТЗ 5.1 (`faa13dd`, `29cb207`).
+- Проверки: typecheck, lint, `npm test` 372 + 5 todo (Н3), `npm run build`.
 
 ## В работе
 - Н3: напоминание за 2 часа и при назначении, эскалация непринятия, просрочка → руководитель, рабочее время.
 
 ## PR
-- #9 «feat(notifications): события, notify(), очередь писем, планировщик и лента» — черновик, `main` влит.
+- #9 «feat(notifications): события, notify(), очередь писем, планировщик, лента, правила и Web Push» — черновик, CI зелёный, ревью QA отработано.
 
 ## Блокеры
-- Нет.
+- Нет. После слияния #3: пересоздать миграции поверх `main`, перенести маршруты в `lib/surface/modules/notifications.ts`.
 
 ## Нужно от чата 3
 - Если у PWA сотрудника свой service worker: подключить `importScripts("/sw-push.js")` вместо отдельной регистрации, иначе два worker-а на одной области конфликтуют.
