@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation"
 import { DashboardSidebar } from "@/components/dashboard/sidebar"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
+import { getCapability } from "@/lib/capabilities"
 import { isStaffRole } from "@/lib/role-policy"
 import type { UserRole } from "@/lib/types"
 
@@ -19,6 +20,7 @@ export default async function AdminLayout({
     <div className="min-h-screen bg-muted/30">
       <DashboardSidebar
         role={currentUser.role.toLowerCase() as UserRole}
+        navOptions={{ departments: getCapability("departments").enabled }}
         userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}
         userEmail={currentUser.email}
       />

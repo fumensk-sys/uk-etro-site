@@ -1,6 +1,6 @@
 import { getCapability, type Capability } from "./capabilities"
 import { STAFF_ROLES, type ProductionRole } from "./role-policy"
-import { allModuleRoutes } from "./surface/registry"
+import { MODULE_ROUTES, allModuleRoutes } from "./surface/registry"
 import { findRouteRule, type RouteRule } from "./surface/types"
 
 export type Stage1Role = ProductionRole
@@ -228,6 +228,7 @@ export const PLATFORM_RESERVED_PREFIXES = [
   "/api/auth",
   "/api/users",
   "/api/health",
+  "/api/departments",
   "/api/ingest",
   "/admin/users",
   "/admin/departments",
@@ -268,9 +269,13 @@ export function getStage1Surface(
   const stage1 = normalizedPath.startsWith("/api/")
     ? classifyApi(normalizedPath, normalizedMethod)
     : classifyPage(normalizedPath, normalizedMethod)
-  if (stage1.kind !== "notFound" || isPlatformReserved(normalizedPath)) return stage1
+  if (stage1.kind !== "notFound") return stage1
 
-  const rule = findRouteRule(options.moduleRoutes ?? allModuleRoutes(), normalizedPath, normalizedMethod)
+  // Зарезервированные пути описывает только модуль платформы (lib/surface/modules/platform.ts).
+  const candidates = isPlatformReserved(normalizedPath)
+    ? MODULE_ROUTES.platform
+    : options.moduleRoutes ?? allModuleRoutes()
+  const rule = findRouteRule(candidates, normalizedPath, normalizedMethod)
   return rule ? classifyModuleRoute(rule, options.env ?? process.env) : stage1
 }
 

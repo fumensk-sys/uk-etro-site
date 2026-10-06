@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { PRODUCTION_ROLES, ROLE_LABELS, type ProductionRole } from "@/lib/role-policy"
+import { PRODUCTION_ROLES, ROLE_LABELS, STAFF_ROLES, type ProductionRole } from "@/lib/role-policy"
 
 type UserRecord = {
   id: string
@@ -15,7 +15,10 @@ type UserRecord = {
   role: ProductionRole
   isActive: boolean
   premiseId?: string | null
+  departmentId?: string | null
 }
+
+type DepartmentOption = { id: string; name: string; isActive: boolean }
 
 const ROLE_HINTS: Record<ProductionRole, string> = {
   ADMIN: "ADMIN: полный доступ к кабинету УК.",
@@ -43,6 +46,8 @@ const emptyForm = {
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<UserRecord[]>([])
   const [premises, setPremises] = useState<PremiseOption[]>([])
+  // null — справочник подразделений выключен флагом (API отвечает 404) или ещё не загружен.
+  const [departments, setDepartments] = useState<DepartmentOption[] | null>(null)
   const [errorMessage, setErrorMessage] = useState("")
   const [form, setForm] = useState(emptyForm)
   const [isSaving, setIsSaving] = useState(false)
@@ -55,6 +60,8 @@ export default function AdminUsersPage() {
     newPassword: "",
     premiseId: "",
     isActive: true,
+    role: "EMPLOYEE" as ProductionRole,
+    departmentId: "",
   })
   const [contractForm, setContractForm] = useState({ number: "", dateStart: "", dateEnd: "" })
   const [contracts, setContracts] = useState<Array<{ id: string; tenantId: string; number: string; dateStart: string; dateEnd: string | null; status: string; premiseId: string }>>([])
@@ -68,6 +75,12 @@ export default function AdminUsersPage() {
       return
     }
     setUsers(data.users ?? [])
+  }
+
+  async function loadDepartments() {
+    const response = await fetch("/api/departments", { credentials: "include", cache: "no-store" })
+    const data = (await response.json().catch(() => ({}))) as { items?: DepartmentOption[] }
+    setDepartments(response.ok ? data.items ?? [] : null)
   }
 
   async function loadPremises() {
@@ -135,7 +148,10 @@ export default function AdminUsersPage() {
       newPassword: "",
       premiseId: user.premiseId ?? "",
       isActive: user.isActive,
+      role: user.role,
+      departmentId: user.departmentId ?? "",
     })
+    if (user.role !== "TENANT") void loadDepartments()
     if (user.role === "TENANT") {
       void loadPremises()
       void loadContracts()
@@ -154,6 +170,11 @@ export default function AdminUsersPage() {
     if (editForm.newPassword) payload.newPassword = editForm.newPassword
     if (user.role === "TENANT") {
       payload.premiseId = editForm.premiseId || null
+    } else {
+      if (editForm.role !== user.role) payload.role = editForm.role
+      if (departments && editForm.departmentId !== (user.departmentId ?? "")) {
+        payload.departmentId = editForm.departmentId || null
+      }
     }
     const response = await fetch(`/api/users/${user.id}`, {
       method: "PUT",
@@ -341,6 +362,39 @@ export default function AdminUsersPage() {
                   <Label htmlFor={`edit-phone-${user.id}`}>Телефон</Label>
                   <Input id={`edit-phone-${user.id}`} value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} required />
                 </div>
+                {user.role !== "TENANT" ? (
+                  <div className="grid gap-2">
+                    <Label htmlFor={`edit-role-${user.id}`}>Роль</Label>
+                    <select
+                      id={`edit-role-${user.id}`}
+                      className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                      value={editForm.role}
+                      onChange={(e) => setEditForm({ ...editForm, role: e.target.value as ProductionRole })}
+                    >
+                      {STAFF_ROLES.map((role) => (
+                        <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+                      ))}
+                    </select>
+                    {departments ? (
+                      <>
+                        <Label htmlFor={`edit-department-${user.id}`}>Подразделение</Label>
+                        <select
+                          id={`edit-department-${user.id}`}
+                          className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                          value={editForm.departmentId}
+                          onChange={(e) => setEditForm({ ...editForm, departmentId: e.target.value })}
+                        >
+                          <option value="">Без подразделения</option>
+                          {departments
+                            .filter((department) => department.isActive || department.id === editForm.departmentId)
+                            .map((department) => (
+                              <option key={department.id} value={department.id}>{department.name}</option>
+                            ))}
+                        </select>
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
                 {user.role === "TENANT" ? (
                   <div className="grid gap-2">
                     <Label htmlFor={`edit-premise-${user.id}`}>Помещение</Label>

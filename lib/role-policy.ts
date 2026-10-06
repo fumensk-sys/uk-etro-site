@@ -68,9 +68,14 @@ export function isCreatableRole(role: string): role is ProductionRole {
   return isProductionRole(role)
 }
 
-export function getStage1NavItems(role: ProductionRole): Array<{ name: string; href: string }> {
+export type NavOptions = { departments?: boolean }
+
+export function getStage1NavItems(
+  role: ProductionRole,
+  options: NavOptions = {},
+): Array<{ name: string; href: string }> {
   if (role === "ADMIN") {
-    return [
+    const items = [
       { name: "Кабинет", href: "/admin" },
       { name: "Пользователи", href: "/admin/users" },
       { name: "Объекты", href: "/admin/properties" },
@@ -80,6 +85,9 @@ export function getStage1NavItems(role: ProductionRole): Array<{ name: string; h
       { name: "Отчёты", href: "/admin/reports" },
       { name: "Шаблоны", href: "/admin/templates" },
     ]
+    // Пункты Этапа 2 видны только при включённом флаге модуля.
+    if (options.departments) items.splice(2, 0, { name: "Подразделения", href: "/admin/departments" })
+    return items
   }
   if (role === "EMPLOYEE" || role === "DEPT_HEAD" || role === "CONTRACT_OFFICER") {
     return [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]

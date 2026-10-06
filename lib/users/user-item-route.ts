@@ -5,6 +5,7 @@ import { requireCurrentUser } from "@/lib/auth-server"
 import { hashPassword } from "@/lib/auth"
 import { revokeAllUserSessions } from "@/lib/auth/session-service"
 import { writeSecurityAudit } from "@/lib/security/audit-log"
+import { audit as writeAudit, type AuditEntry } from "@/lib/audit/log"
 import {
   ForbiddenAccountManagementError,
   assertAdminAccountManager,
@@ -37,6 +38,18 @@ type StoredUser = {
   createdAt?: Date
   sessionVersion?: number
   premiseId?: string | null
+  departmentId?: string | null
+}
+
+function auditAction(existing: StoredUser, patch: UserUpdatePatch): string | null {
+  if (patch.role !== undefined && patch.role !== existing.role) return "user.roleChange"
+  if (patch.departmentId !== undefined && patch.departmentId !== (existing.departmentId ?? null)) {
+    return "user.departmentChange"
+  }
+  if (patch.isActive !== undefined && patch.isActive !== existing.isActive) {
+    return patch.isActive ? "user.activate" : "user.deactivate"
+  }
+  return null
 }
 
 export function createUserItemHandlers(deps: {
@@ -45,6 +58,8 @@ export function createUserItemHandlers(deps: {
   updateUser: (id: string, patch: UserUpdatePatch) => Promise<StoredUser | null>
   findPremiseById: (id: string) => Promise<{ id: string } | null>
   findUserByEmail?: (email: string) => Promise<{ id: string } | null>
+  findActiveDepartmentById?: (id: string) => Promise<{ id: string } | null>
+  audit?: (entry: AuditEntry) => Promise<void>
   revokeAllUserSessions: typeof revokeAllUserSessions
   writeSecurityAudit: typeof writeSecurityAudit
 }) {
@@ -75,6 +90,15 @@ export function createUserItemHandlers(deps: {
       if (clash && clash.id !== id) return NextResponse.json({ error: "EMAIL_TAKEN" }, { status: 422 })
     }
 
+    if (parsed.patch.role && parsed.patch.role !== existing.role && id === currentUser.id) {
+      return NextResponse.json({ error: "SELF_ROLE_CHANGE" }, { status: 400 })
+    }
+
+    if (parsed.patch.departmentId && deps.findActiveDepartmentById) {
+      const department = await deps.findActiveDepartmentById(parsed.patch.departmentId)
+      if (!department) return NextResponse.json({ error: "DEPARTMENT_NOT_FOUND" }, { status: 422 })
+    }
+
     if (parsed.patch.premiseId) {
       const premise = await deps.findPremiseById(parsed.patch.premiseId)
       if (!premise) {
@@ -82,9 +106,23 @@ export function createUserItemHandlers(deps: {
       }
     }
 
+    // Снимок «до» и вид действия — до записи: хранилище может вернуть тот же объект.
+    const action = auditAction(existing, parsed.patch)
+    const before = { role: existing.role, departmentId: existing.departmentId ?? null, isActive: existing.isActive }
     const updated = await deps.updateUser(id, parsed.patch)
     if (!updated) {
       return NextResponse.json({ error: "Пользователь не найден." }, { status: 404 })
+    }
+
+    if (action && deps.audit) {
+      await deps.audit({
+        actorId: currentUser.id,
+        action,
+        entity: "User",
+        entityId: id,
+        before,
+        after: { role: updated.role, departmentId: updated.departmentId ?? null, isActive: updated.isActive },
+      })
     }
 
     if (parsed.patch.newPassword) {
@@ -121,6 +159,7 @@ export function createUserItemHandlers(deps: {
         legalAddress: updated.legalAddress ?? "",
         createdAt: updated.createdAt ?? new Date(0),
         premiseId: updated.premiseId ?? null,
+        departmentId: updated.departmentId ?? null,
       }),
     })
   }
@@ -145,7 +184,11 @@ const production = createUserItemHandlers({
       passwordHash?: string
       isActive?: boolean
       sessionVersion?: { increment: number }
+      role?: UserRole
+      departmentId?: string | null
     } = {}
+    if (patch.role !== undefined) data.role = patch.role
+    if (patch.departmentId !== undefined) data.departmentId = patch.departmentId
     if (patch.firstName !== undefined) data.firstName = patch.firstName
     if (patch.lastName !== undefined) data.lastName = patch.lastName
     if (patch.phone !== undefined) data.phone = patch.phone
@@ -183,6 +226,8 @@ const production = createUserItemHandlers({
   },
   findPremiseById: (id) => prisma.premise.findFirst({ where: { id, isArchived: false }, select: { id: true } }),
   findUserByEmail: (email) => prisma.user.findFirst({ where: { email }, select: { id: true } }),
+  findActiveDepartmentById: (id) => prisma.department.findFirst({ where: { id, isActive: true }, select: { id: true } }),
+  audit: (entry) => writeAudit(entry),
   revokeAllUserSessions,
   writeSecurityAudit,
 })
