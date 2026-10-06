@@ -20,4 +20,7 @@ mkdirSync(join(dest, "lib"), { recursive: true })
 for (const script of ["start-standalone.mjs", "verify-runtime.mjs", "verify-standalone.mjs"]) {
   cpSync(join(process.cwd(), "scripts", script), join(dest, "scripts", script))
 }
-cpSync(join(process.cwd(), "lib", "runtime-config.mjs"), join(dest, "lib", "runtime-config.mjs"))
+// runtime-config.mjs импортирует stage2-env.mjs: оба нужны scripts/start-standalone.mjs.
+for (const file of ["runtime-config.mjs", "stage2-env.mjs"]) {
+  cpSync(join(process.cwd(), "lib", file), join(dest, "lib", file))
+}

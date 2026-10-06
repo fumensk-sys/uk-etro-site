@@ -177,7 +177,11 @@ model PremisePhoto {
 
 model Contract {
   id             String         @id @default(cuid())
-  contractNumber String         @unique
+  contractNumber String
+  // Источник договора (контракт платформы, раздел 12): "manual" — создан в админке,
+  // "1c:<код базы>" — импорт из 1С (чат 6). Номер уникален внутри источника.
+  source         String         @default("manual")
+  externalId     String?
   premiseId      String
   tenantId       String
   startDate      DateTime
@@ -188,6 +192,9 @@ model Contract {
   premise        Premise        @relation(fields: [premiseId], references: [id], onDelete: Restrict)
   tenant         User           @relation("TenantContracts", fields: [tenantId], references: [id], onDelete: Restrict)
   documents      Document[]
+
+  @@unique([source, contractNumber])
+  @@unique([source, externalId])
 }
 
 model Document {
