@@ -47,6 +47,9 @@ const ADMIN_PLACEHOLDERS: Array<{
   { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/settings", exact: true, capability: "adminSettings", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: ["ADMIN", "EMPLOYEE"] },
+  // 3.1 витрина услуг и обращения
+  { prefix: "/admin/inquiries", capability: "inquiries", requiredRoles: ["ADMIN", "EMPLOYEE"] },
+  { prefix: "/admin/services", exact: true, capability: "services", requiredRoles: ["ADMIN"] },
 ]
 
 function normalizePathname(pathname: string): string {
@@ -104,7 +107,7 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   }
   if (pathname === "/api/inquiries" && method === "POST") return allow()
   if (pathname === "/api/inquiries" && method === "GET") return allow(["ADMIN", "EMPLOYEE"])
-  if (/^\/api\/inquiries\/[^/]+$/.test(pathname) && method === "GET") return allow(["ADMIN", "EMPLOYEE"])
+  if (/^\/api\/inquiries\/[^/]+$/.test(pathname) && (method === "GET" || method === "PATCH")) return allow(["ADMIN", "EMPLOYEE"])
   if (pathname === "/api/services" && (method === "GET" || method === "POST")) return allow(["ADMIN"])
   if (/^\/api\/services\/[^/]+$/.test(pathname) && method === "PATCH") return allow(["ADMIN"])
   if (/^\/api\/public\/catalog-photos\/[^/]+$/.test(pathname) && method === "GET") return allow()

@@ -6,6 +6,8 @@ import type { CreatedInquiry, NewInquiry } from "../lib/inquiries/create"
 import { createFormTokens } from "../lib/inquiries/form-token"
 import { createInquiryHandlers, type InquiryHandlersDeps } from "../lib/inquiries/route"
 import { routeInquiry, type RoutingRuleCandidate } from "../lib/inquiries/routing"
+import type { InquiryDetailRow } from "../lib/inquiries/serializers"
+import { createInquiryUpdateHandler, type InquiryState, type InquiryUpdateDeps } from "../lib/inquiries/update-route"
 import { formatServicePrice } from "../lib/services/labels"
 import { showcaseSections, type PublicServiceOffer } from "../lib/services/public"
 
@@ -313,4 +315,161 @@ test("showcase always lists the four directions of ТЗ 3.1.1 and «other» only
     ["CLEANING", "SECURITY", "INTERNET", "ENGINEERING"],
   )
   assert.equal(showcaseSections([offer]).at(-1)?.category, "OTHER")
+})
+
+// ===== обработка обращения сотрудником =====
+
+
+function updateHarness(user: { id: string; role: string } | null, state: Partial<InquiryState> = {}) {
+  const current: InquiryState = {
+    id: "lead-1",
+    status: "NEW",
+    assigneeId: "emp-1",
+    departmentId: null,
+    counterpartyId: null,
+    requestId: null,
+    ...state,
+  }
+  const applied: Array<{ change: Record<string, unknown>; event: Record<string, unknown> }> = []
+  const audits: unknown[] = []
+  const deps: InquiryUpdateDeps = {
+    env: ON,
+    requireSameOrigin() {},
+    requireUser: async () => user,
+    findState: async (id) => (id === current.id ? { ...current } : null),
+    async applyChange(_id, expected, change, event) {
+      if (expected !== current.status) return false
+      applied.push({ change, event })
+      Object.assign(current, change)
+      return true
+    },
+    isEligibleAssignee: async (id) => id.startsWith("emp-"),
+    isCounterparty: async (id) => id.startsWith("tenant-"),
+    requestExists: async (id) => id === "req-1",
+    findInquiry: async () =>
+      ({
+        ...current,
+        number: 7,
+        source: "SERVICE",
+        name: "Иван",
+        organization: "",
+        phone: "+73830000000",
+        email: null,
+        objectAddress: "",
+        serviceOfferId: null,
+        serviceTitle: "Уборка",
+        category: "CLEANING",
+        scope: "TERRITORY",
+        createdAt: new Date(T0),
+        updatedAt: new Date(T0),
+        comment: null,
+        premiseId: null,
+        routingRuleId: null,
+        consent: true,
+        consentVersion: "v1",
+        consentAt: null,
+        closeReason: null,
+        events: [],
+      }) as InquiryDetailRow,
+    audit: async (entry) => {
+      audits.push(entry)
+    },
+  }
+  return { patch: createInquiryUpdateHandler(deps), deps, current, applied, audits }
+}
+
+function patch(body: unknown) {
+  return new Request("http://127.0.0.1:3000/api/inquiries/lead-1", {
+    method: "PATCH",
+    headers: { "content-type": "application/json", origin: "http://127.0.0.1:3000" },
+    body: JSON.stringify(body),
+  })
+}
+
+const params = (id = "lead-1") => ({ params: Promise.resolve({ id }) })
+
+test("assigned employee moves an inquiry through ТЗ 3.1.3 statuses with history and audit", async () => {
+  const h = updateHarness({ id: "emp-1", role: "EMPLOYEE" })
+  const response = await h.patch(patch({ action: "status", status: "IN_PROGRESS", comment: "Позвонил" }), params())
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).inquiry.status, "IN_PROGRESS")
+  assert.deepEqual(h.applied[0].event, {
+    type: "STATUS_CHANGED",
+    fromStatus: "NEW",
+    toStatus: "IN_PROGRESS",
+    comment: "Позвонил",
+    actorId: "emp-1",
+  })
+  assert.equal(h.audits.length, 1)
+
+  const skip = await h.patch(patch({ action: "status", status: "NEW" }), params())
+  assert.equal((await skip.json()).code, "INVALID_TRANSITION")
+
+  const noReason = await h.patch(patch({ action: "status", status: "CLOSED" }), params())
+  assert.equal((await noReason.json()).details[0].field, "closeReason")
+
+  const closed = await h.patch(patch({ action: "status", status: "CLOSED", closeReason: "Дорого" }), params())
+  assert.equal(closed.status, 200)
+  assert.equal((h.current as InquiryState & { closeReason?: string }).closeReason, "Дорого")
+})
+
+test("legacy PROCESSED leads continue as «в обработке»", async () => {
+  const h = updateHarness({ id: "admin", role: "ADMIN" }, { status: "PROCESSED" })
+  assert.equal((await h.patch(patch({ action: "status", status: "PROPOSAL" }), params())).status, 200)
+  assert.equal(h.applied[0].event.fromStatus, "PROCESSED")
+})
+
+test("foreign inquiry is 404 for an employee and any change is 403 for a tenant", async () => {
+  const other = updateHarness({ id: "emp-2", role: "EMPLOYEE" })
+  assert.equal((await other.patch(patch({ action: "comment", comment: "x" }), params())).status, 404)
+  assert.equal(other.applied.length, 0)
+
+  const tenant = updateHarness({ id: "tenant-1", role: "TENANT" })
+  assert.equal((await tenant.patch(patch({ action: "comment", comment: "x" }), params())).status, 403)
+
+  const anonymous = updateHarness(null)
+  assert.equal((await anonymous.patch(patch({ action: "comment", comment: "x" }), params())).status, 401)
+
+  const missing = updateHarness({ id: "admin", role: "ADMIN" })
+  assert.equal((await missing.patch(patch({ action: "comment", comment: "x" }), params("nope"))).status, 404)
+})
+
+test("only admin assigns, and only active staff can be assigned", async () => {
+  const employee = updateHarness({ id: "emp-1", role: "EMPLOYEE" })
+  assert.equal((await employee.patch(patch({ action: "assign", assigneeId: "emp-3" }), params())).status, 403)
+
+  const admin = updateHarness({ id: "admin", role: "ADMIN" })
+  const tenant = await admin.patch(patch({ action: "assign", assigneeId: "tenant-1" }), params())
+  assert.equal((await tenant.json()).details[0].field, "assigneeId")
+  assert.equal((await admin.patch(patch({ action: "assign", assigneeId: "emp-3" }), params())).status, 200)
+  assert.equal(admin.current.assigneeId, "emp-3")
+  assert.equal(admin.applied[0].event.type, "ASSIGNED")
+})
+
+test("inquiry links to a counterparty and a working request, not when closed", async () => {
+  const h = updateHarness({ id: "admin", role: "ADMIN" }, { status: "AGREED" })
+  const badRequest = await h.patch(patch({ action: "link", requestId: "req-404" }), params())
+  assert.equal((await badRequest.json()).details[0].field, "requestId")
+  const badTenant = await h.patch(patch({ action: "link", counterpartyId: "emp-1" }), params())
+  assert.equal((await badTenant.json()).details[0].field, "counterpartyId")
+
+  const ok = await h.patch(patch({ action: "link", counterpartyId: "tenant-1", requestId: "req-1" }), params())
+  assert.equal(ok.status, 200)
+  assert.equal(h.current.requestId, "req-1")
+  assert.equal(h.applied[0].event.type, "LINKED")
+
+  const closed = updateHarness({ id: "admin", role: "ADMIN" }, { status: "CLOSED" })
+  assert.equal((await closed.patch(patch({ action: "link", requestId: "req-1" }), params())).status, 409)
+})
+
+test("concurrent change of an inquiry answers 409 and unknown actions 400", async () => {
+  const h = updateHarness({ id: "admin", role: "ADMIN" })
+  // Карточку прочитали в статусе «Новое», а к записи её уже перевели в работу.
+  const findState = async () => ({ ...h.current, status: "NEW" as const })
+  h.current.status = "IN_PROGRESS"
+  const raced = createInquiryUpdateHandler({ ...h.deps, findState })
+  const response = await raced(patch({ action: "status", status: "IN_PROGRESS" }), params())
+  assert.equal(response.status, 409)
+  assert.equal((await response.json()).code, "CONFLICT")
+  assert.equal((await h.patch(patch({ action: "delete" }), params())).status, 400)
 })

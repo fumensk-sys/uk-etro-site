@@ -14,6 +14,7 @@ import { moduleLog } from "./log"
 import { sendInquiryConfirmation } from "./notify"
 import { createInquiryHandlers, type StaffUser } from "./route"
 import { createRoutingRuleHandlers, type AuditEntry } from "./routing-rules-route"
+import { createInquiryUpdateHandler } from "./update-route"
 
 const log = moduleLog("inquiries")
 const rateLimits = createPrismaRateLimitRepository()
@@ -149,5 +150,57 @@ export const routingRuleHandlers = createRoutingRuleHandlers({
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, role: true } })
     return Boolean(user?.isActive && isInquiryStaff(user.role))
   },
+  audit: auditStub,
+})
+
+export const inquiryUpdateHandler = createInquiryUpdateHandler({
+  requireSameOrigin: (request) => requireSameOrigin(request),
+  requireUser: staffUser,
+  findState: (id) =>
+    prisma.lead.findUnique({
+      where: { id },
+      select: { id: true, status: true, assigneeId: true, departmentId: true, counterpartyId: true, requestId: true },
+    }),
+  async applyChange(id, expectedStatus, change, event) {
+    return prisma.$transaction(async (tx) => {
+      // Условие по статусу отсекает параллельное изменение обращения.
+      const updated = await tx.lead.updateMany({ where: { id, status: expectedStatus }, data: change })
+      if (updated.count === 0) return false
+      await tx.leadEvent.create({
+        data: {
+          leadId: id,
+          type: event.type,
+          actorId: event.actorId,
+          fromStatus: event.fromStatus ?? null,
+          toStatus: event.toStatus ?? null,
+          comment: event.comment ?? null,
+          metadata: event.metadata ?? undefined,
+        },
+      })
+      return true
+    })
+  },
+  async isEligibleAssignee(userId) {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, role: true } })
+    return Boolean(user?.isActive && isInquiryStaff(user.role))
+  },
+  async isCounterparty(userId) {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } })
+    return user?.role === "TENANT"
+  },
+  async requestExists(requestId) {
+    return (await prisma.request.count({ where: { id: requestId } })) > 0
+  },
+  findInquiry: (id) =>
+    prisma.lead.findUnique({
+      where: { id },
+      include: {
+        assignee: { select: personSelect },
+        events: {
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          include: { actor: { select: personSelect } },
+        },
+      },
+    }),
   audit: auditStub,
 })
