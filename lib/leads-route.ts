@@ -8,6 +8,13 @@ import { isStaffRole } from "@/lib/role-policy"
 
 const noStore = { "Cache-Control": "no-store" }
 
+/** Лиды аренды и формы контактов Этапа 1, ещё не переданные ответственному или подразделению. */
+const UNASSIGNED_STAGE1_LEADS: Prisma.LeadWhereInput = {
+  source: { in: ["LEASE", "CONTACT"] },
+  assigneeId: null,
+  departmentId: null,
+}
+
 export type LeadRow = {
   id: string
   name: string
@@ -61,12 +68,15 @@ export function createLeadHandlers(deps: {
 }) {
   /**
    * С модулем обращений (ТЗ 3.1.3) в Lead лежат и обращения с витрины: сотрудник
-   * видит только назначенные ему (lib/inquiries/access.ts). Без модуля — как в
-   * Этапе 1: все лиды аренды видят ADMIN и EMPLOYEE.
+   * видит назначенные ему (lib/inquiries/access.ts) и, как в Этапе 1, ещё не
+   * распределённые лиды аренды и формы контактов. Без модуля — как в Этапе 1.
    */
   function leadScope(user: { id: string; role: string }): Prisma.LeadWhereInput {
     if (!getCapability("inquiries", deps.env).enabled) return {}
-    return inquiryAccessWhere({ id: user.id, role: user.role }) ?? { id: { in: [] } }
+    const access = inquiryAccessWhere({ id: user.id, role: user.role })
+    if (!access) return { id: { in: [] } }
+    if (Object.keys(access).length === 0) return access
+    return { OR: [access, UNASSIGNED_STAGE1_LEADS] }
   }
 
   async function POST(request: Request): Promise<NextResponse> {

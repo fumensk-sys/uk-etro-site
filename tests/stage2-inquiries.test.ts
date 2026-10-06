@@ -479,12 +479,25 @@ test("concurrent change of an inquiry answers 409 and unknown actions 400", asyn
 // ===== старый API лидов Этапа 1 при включённых обращениях =====
 
 function legacyLeads(user: { id: string; role: string }, inquiries: boolean) {
-  const rows: Array<LeadRow & { assigneeId: string | null }> = [
-    { id: "mine", name: "Своё", phone: "+70000000001", status: "NEW", createdAt: new Date(T0), assigneeId: "emp-1" },
-    { id: "foreign", name: "Чужое", phone: "+70000000002", email: "x@example.org", status: "NEW", createdAt: new Date(T0), assigneeId: "emp-2" },
+  type Row = LeadRow & { assigneeId: string | null; departmentId: string | null; source: string }
+  const base = { status: "NEW" as const, createdAt: new Date(T0), departmentId: null }
+  const rows: Row[] = [
+    { ...base, id: "mine", name: "Своё", phone: "+70000000001", assigneeId: "emp-1", source: "SERVICE" },
+    { ...base, id: "foreign", name: "Чужое", phone: "+70000000002", email: "x@example.org", assigneeId: "emp-2", source: "SERVICE" },
+    { ...base, id: "lease", name: "Аренда", phone: "+70000000003", assigneeId: null, source: "LEASE" },
+    { ...base, id: "service-new", name: "Витрина", phone: "+70000000004", assigneeId: null, source: "SERVICE" },
   ]
-  const matches = (row: (typeof rows)[number], where: Prisma.LeadWhereInput) =>
-    !("assigneeId" in where) || row.assigneeId === where.assigneeId
+  // Небольшой интерпретатор where для полей, которые использует leadScope.
+  const matches = (row: Row, where: Prisma.LeadWhereInput): boolean => {
+    if (where.OR) return where.OR.some((part) => matches(row, part))
+    if ("assigneeId" in where && row.assigneeId !== where.assigneeId) return false
+    if ("departmentId" in where && row.departmentId !== where.departmentId) return false
+    const source = where.source as { in?: string[] } | undefined
+    if (source?.in && !source.in.includes(row.source)) return false
+    const id = where.id as { in?: string[] } | undefined
+    if (id?.in && !id.in.includes(row.id)) return false
+    return true
+  }
   const converted: string[] = []
   const api = createLeadHandlers({
     env: { UKETRO_FEATURE_LEADS: "true", ...(inquiries ? ON : {}) },
@@ -512,12 +525,13 @@ const leadsUrl = "http://127.0.0.1:3000/api/leads"
 test("with inquiries on, /api/leads shows an employee only assigned leads, also in CSV", async () => {
   const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, true)
   const list = await (await api.GET(new Request(leadsUrl))).json()
-  assert.deepEqual(list.leads.map((lead: { id: string }) => lead.id), ["mine"])
+  // Своё обращение и нераспределённый лид аренды Этапа 1; чужие обращения с витрины — нет.
+  assert.deepEqual(list.leads.map((lead: { id: string }) => lead.id), ["mine", "lease"])
   const csv = await (await api.GET(new Request(`${leadsUrl}?format=csv`))).text()
   assert.doesNotMatch(csv, /Чужое|x@example\.org/)
 
   const admin = legacyLeads({ id: "admin", role: "ADMIN" }, true)
-  assert.equal((await (await admin.api.GET(new Request(leadsUrl))).json()).leads.length, 2)
+  assert.equal((await (await admin.api.GET(new Request(leadsUrl))).json()).leads.length, 4)
 })
 
 test("with inquiries on, converting a foreign lead is 404 for an employee", async () => {
@@ -528,13 +542,14 @@ test("with inquiries on, converting a foreign lead is 404 for an employee", asyn
       { params: Promise.resolve({ id }) },
     )
   assert.equal((await convert("foreign")).status, 404)
+  assert.equal((await convert("service-new")).status, 404)
   assert.deepEqual(converted, [])
   assert.equal((await convert("mine")).status, 201)
 })
 
 test("with inquiries off, /api/leads keeps Stage 1 behaviour for employees", async () => {
   const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, false)
-  assert.equal((await (await api.GET(new Request(leadsUrl))).json()).leads.length, 2)
+  assert.equal((await (await api.GET(new Request(leadsUrl))).json()).leads.length, 4)
 })
 
 // ===== поверхность модулей services и inquiries (lib/surface/modules) =====

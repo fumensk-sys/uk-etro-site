@@ -156,7 +156,9 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-accent">
           <CheckCircle2 className="h-8 w-8 text-accent-foreground" />
         </span>
-        <h3 className="mt-5 font-display text-2xl">Обращение {result.numberLabel} зарегистрировано</h3>
+        <h3 className="mt-5 font-display text-2xl" data-testid="inquiry-result">
+          Обращение {result.numberLabel} зарегистрировано
+        </h3>
         <p className="mt-2 max-w-sm text-muted-foreground">
           {result.confirmationEmail
             ? "Подтверждение с номером придёт на указанный e-mail. "
@@ -181,7 +183,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
     fieldErrors[field] ? { "aria-invalid": true, "aria-describedby": id(`${field}-error`) } : {}
 
   return (
-    <form onSubmit={handleSubmit} className="relative space-y-5 text-left" noValidate>
+    <form onSubmit={handleSubmit} className="relative space-y-5 text-left" noValidate data-testid="inquiry-form">
       {fixedOffer ? (
         <p className="rounded-xl bg-accent/60 px-4 py-3 text-sm">
           Услуга: <span className="font-medium">{fixedOffer.title}</span>
@@ -359,6 +361,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
 
       <Button
         type="submit"
+        data-testid="inquiry-submit"
         size="lg"
         className={cn("w-full sm:w-auto")}
         disabled={submitting || !consent || (!token && !tokenFailed)}
