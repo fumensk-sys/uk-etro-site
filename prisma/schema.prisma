@@ -360,3 +360,194 @@ model TenantDocument {
 
   @@index([tenantId])
 }
+
+// ===== 3.6/3.8 Интеграции (владелец: чат 6) =====
+// Приём писем от коннектора Exchange: docs/CONNECTOR.md, раздел 5.
+
+enum MailSourceKind {
+  EXCHANGE_MAILBOX
+  JOURNAL_DIRECTORY
+  ARCHIVE_IMPORT
+}
+
+enum MailDirection {
+  INBOUND
+  OUTBOUND
+  INTERNAL
+  UNKNOWN
+}
+
+enum MailMessageState {
+  RECEIVING
+  COMPLETE
+}
+
+enum MailParticipantRole {
+  FROM
+  TO
+  CC
+  REPLY_TO
+}
+
+enum MailScanStatus {
+  CLEAN
+  INFECTED
+  ERROR
+  NOT_SCANNED
+}
+
+enum MailAttachmentState {
+  AWAITING_UPLOAD
+  STORED
+  QUARANTINED
+  REJECTED
+}
+
+enum ConnectorStatus {
+  OK
+  DEGRADED
+  STOPPING
+}
+
+enum ConnectorErrorStage {
+  FETCH
+  PARSE
+  SCAN
+  SEND
+  FILE
+  CONFIG
+}
+
+model MailSource {
+  id        String              @id @default(cuid())
+  key       String              @unique
+  kind      MailSourceKind
+  enabled   Boolean             @default(true)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  origins   MailMessageOrigin[]
+}
+
+model MailMessage {
+  id                    String              @id @default(cuid())
+  dedupKey              String              @unique
+  messageId             String?
+  inReplyTo             String?
+  references            String[]
+  sentAt                DateTime?
+  subject               String
+  fromAddress           String
+  fromName              String?
+  direction             MailDirection
+  text                  String
+  htmlSanitized         String?
+  externalImagesBlocked Boolean             @default(false)
+  messageIdConflict     Boolean             @default(false)
+  state                 MailMessageState    @default(RECEIVING)
+  receivedAt            DateTime            @default(now())
+  completedAt           DateTime?
+  participants          MailParticipant[]
+  origins               MailMessageOrigin[]
+  attachments           MailAttachment[]
+
+  @@index([messageId])
+  @@index([sentAt])
+}
+
+model MailParticipant {
+  id        String              @id @default(cuid())
+  messageId String
+  role      MailParticipantRole
+  address   String
+  name      String?
+  position  Int
+  message   MailMessage         @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([address])
+  @@index([messageId])
+}
+
+model MailMessageOrigin {
+  id             String      @id @default(cuid())
+  messageId      String
+  sourceId       String
+  itemKey        String
+  folder         String?
+  itemReceivedAt DateTime?
+  rawSha256      String
+  rawSize        Int
+  connectorId    String
+  createdAt      DateTime    @default(now())
+  message        MailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  source         MailSource  @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@unique([sourceId, itemKey])
+  @@index([messageId])
+}
+
+model MailAttachment {
+  id            String              @id @default(cuid())
+  messageId     String
+  partKey       String
+  fileName      String
+  declaredType  String
+  detectedType  String?
+  size          Int
+  sha256        String
+  contentId     String?
+  inline        Boolean             @default(false)
+  scanStatus    MailScanStatus
+  scanEngine    String?
+  scanSignature String?
+  scannedAt     DateTime?
+  state         MailAttachmentState
+  reason        String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  message       MailMessage         @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, partKey])
+  @@index([sha256, state])
+}
+
+model MailBlob {
+  sha256       String   @id
+  size         Int
+  detectedType String
+  storageKey   String   @unique
+  createdAt    DateTime @default(now())
+}
+
+model ConnectorHeartbeat {
+  connectorId      String          @id
+  version          String
+  status           ConnectorStatus
+  startedAt        DateTime
+  sentAt           DateTime
+  lastSuccessAt    DateTime?
+  queuePending     Int
+  queueUncertain   Int
+  queueFailed      Int
+  queueQuarantined Int
+  sources          Json
+  receivedAt       DateTime
+}
+
+model ConnectorError {
+  id          String              @id @default(cuid())
+  connectorId String
+  key         String
+  stage       ConnectorErrorStage
+  code        String
+  message     String
+  sourceKey   String?
+  itemKey     String?
+  attempts    Int
+  occurredAt  DateTime
+  resolvedAt  DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@unique([connectorId, key])
+  @@index([resolvedAt])
+}

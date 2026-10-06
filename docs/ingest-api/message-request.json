@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "connectorId": "etro-connector-01",
+  "source": {
+    "key": "exchange-main",
+    "kind": "EXCHANGE_MAILBOX"
+  },
+  "item": {
+    "key": "AAMkADk2ZTFhLWNvbnRyb2wtaXRlbS0wMDE=",
+    "folder": "Входящие",
+    "receivedAt": "2026-10-06T03:15:20Z",
+    "rawSha256": "9923d94939b495b2a01c7d103c5ba2ea10ee3c16287b77a38f51e0bcc09c43de",
+    "rawSize": 48211
+  },
+  "message": {
+    "messageId": "<CAF=a1b2@mail.example.ru>",
+    "inReplyTo": null,
+    "references": [],
+    "date": "2026-10-06T03:15:02Z",
+    "subject": "Счёт за октябрь",
+    "from": {
+      "address": "buh@tenant.example.ru",
+      "name": "Бухгалтерия"
+    },
+    "replyTo": [],
+    "to": [
+      {
+        "address": "arenda@uk.example.ru",
+        "name": "Отдел аренды"
+      }
+    ],
+    "cc": [],
+    "direction": "INBOUND",
+    "text": "Добрый день! Счёт во вложении.",
+    "html": "<p>Добрый день! Счёт во вложении.</p><img src=\"https://tracker.example.ru/p.gif\">",
+    "attachments": [
+      {
+        "partKey": "2",
+        "fileName": "Счёт 125.pdf",
+        "contentType": "application/pdf",
+        "size": 38,
+        "sha256": "6798beb2037c53609e47de82beebf76040b5960fd4c90bb4413229d4b8786189",
+        "contentId": null,
+        "inline": false,
+        "scan": {
+          "status": "CLEAN",
+          "engine": "ClamAV",
+          "signature": null,
+          "scannedAt": "2026-10-06T03:15:25Z"
+        },
+        "connectorState": "SEND",
+        "connectorReason": null
+      },
+      {
+        "partKey": "3",
+        "fileName": "акт.exe",
+        "contentType": "application/octet-stream",
+        "size": 16,
+        "sha256": "ec0a2927a5c180b22cd911ec97cd145af19eec72155e9cdbf491dd7e8c6b0bac",
+        "contentId": null,
+        "inline": false,
+        "scan": {
+          "status": "INFECTED",
+          "engine": "ClamAV",
+          "signature": "Eicar-Test-Signature",
+          "scannedAt": "2026-10-06T03:15:25Z"
+        },
+        "connectorState": "QUARANTINED",
+        "connectorReason": "INFECTED"
+      }
+    ]
+  }
+}
