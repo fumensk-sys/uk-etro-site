@@ -1,5 +1,7 @@
-import type { Capability } from "./capabilities"
+import { getCapability, type Capability } from "./capabilities"
 import { STAFF_ROLES, type ProductionRole } from "./role-policy"
+import { allModuleRoutes } from "./surface/registry"
+import { findRouteRule, type RouteRule } from "./surface/types"
 
 export type Stage1Role = ProductionRole
 
@@ -19,6 +21,7 @@ export type Stage1SurfaceDecision =
     }
   | {
       kind: "notFound"
+      feature?: Capability
     }
 
 const PUBLIC_PAGES = new Set([
@@ -220,15 +223,55 @@ function classifyPage(pathname: string, method: string): Stage1SurfaceDecision {
   return { kind: "notFound" }
 }
 
-export function getStage1Surface(pathname: string, method: string): Stage1SurfaceDecision {
+// Пути платформы (чат 1): модульные таблицы их не открывают, даже другим методом.
+export const PLATFORM_RESERVED_PREFIXES = [
+  "/api/auth",
+  "/api/users",
+  "/api/health",
+  "/api/ingest",
+  "/admin/users",
+  "/admin/departments",
+  "/admin/audit",
+] as const
+
+function isPlatformReserved(pathname: string): boolean {
+  return PLATFORM_RESERVED_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))
+}
+
+// Модульные таблицы Этапа 2 (lib/surface/modules/*). Маршруты Этапа 1 выше имеют приоритет:
+// модуль не может переопределить их роли. machine-маршруты сюда не попадают — /api/ingest/
+// исключён из matcher proxy.ts и проверяется в withMachine.
+function classifyModuleRoute(
+  rule: RouteRule,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined>,
+): Stage1SurfaceDecision {
+  if (rule.access === "machine") return { kind: "notFound" }
+  if (rule.capability && !getCapability(rule.capability, env).enabled) {
+    return { kind: "notFound", feature: rule.capability }
+  }
+  if (rule.access === "public") return allow()
+  if (rule.access === "authenticated") return allow(ALL_ROLES)
+  return allow([...rule.access])
+}
+
+export function getStage1Surface(
+  pathname: string,
+  method: string,
+  options: {
+    env?: NodeJS.ProcessEnv | Record<string, string | undefined>
+    moduleRoutes?: readonly RouteRule[]
+  } = {},
+): Stage1SurfaceDecision {
   const normalizedPath = normalizePathname(pathname)
   const normalizedMethod = normalizeMethod(method)
 
-  if (normalizedPath.startsWith("/api/")) {
-    return classifyApi(normalizedPath, normalizedMethod)
-  }
+  const stage1 = normalizedPath.startsWith("/api/")
+    ? classifyApi(normalizedPath, normalizedMethod)
+    : classifyPage(normalizedPath, normalizedMethod)
+  if (stage1.kind !== "notFound" || isPlatformReserved(normalizedPath)) return stage1
 
-  return classifyPage(normalizedPath, normalizedMethod)
+  const rule = findRouteRule(options.moduleRoutes ?? allModuleRoutes(), normalizedPath, normalizedMethod)
+  return rule ? classifyModuleRoute(rule, options.env ?? process.env) : stage1
 }
 
 export function canRenderStage1Surface(

@@ -74,10 +74,10 @@ export function createProxy(deps: {
     const env = deps.env ?? process.env
     const pathname = request.nextUrl.pathname
     const method = request.method.toUpperCase()
-    const decision = getStage1Surface(pathname, method)
+    const decision = getStage1Surface(pathname, method, { env })
 
     if (decision.kind === "notFound") {
-      return withResetHeaders(pathname, featureDisabled("unknown"))
+      return withResetHeaders(pathname, featureDisabled(decision.feature ?? "unknown"))
     }
 
     if (isApiMutation(method, pathname)) {
@@ -182,6 +182,7 @@ export const config = {
   matcher: [
     "/dashboard/:path*",
     "/admin/:path*",
+    "/employee/:path*",
     "/landlord/:path*",
     // /api/ingest/* — machine-поверхность: проверки в withMachine (lib/api/with-machine.ts), без обрезки тела.
     "/api/((?!ingest/).*)",
