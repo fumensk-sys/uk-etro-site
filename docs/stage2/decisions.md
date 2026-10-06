@@ -42,3 +42,5 @@
 | 06.10 | Чат 7 → чат 1 | #10: сужения прав DEPT_HEAD и CONTRACT_OFFICER ещё нет (видят и меняют все заявки), нужны `lib/access/*` и тесты «чужое подразделение → 404»; `withAuth` отвечает 403 вместо 404 для невидимого | 12.10 | открыт |
 | 06.10 | Чат 3 → чат 1 | `transition()` принимает `pauseReason` рядом с `reason`; проверка обязательных фото через `registerTransitionGuard("complete", …)`; `lib/employee/platform.ts` переключается на `lib/requests/state-machine.ts` после PR-3 | 12.10 | открыт |
 | 06.10 | Чат 3 → чаты 2 и 7 | `Request.workTypeId` в #6: фикстурам `Request` нужно `workTypeId: null` после слияния #6 | — | передано |
+| 06.10 | Чат 2 → чат 1 | Пункты меню «Обращения» → `/admin/inquiries` (ADMIN, EMPLOYEE, позже DEPT_HEAD, CONTRACT_OFFICER) и «Услуги» → `/admin/services` (ADMIN) с учётом флагов `inquiries` и `services` | 12.10 | открыт |
+| 06.10 | Чат 7 → чат 3 | #6 повторно без блокеров; тесты «просмотр ≠ принятие», «завершение без обязательного фото отклоняется» (код ошибки), `data-testid` на кнопках действий | — | открыт |
