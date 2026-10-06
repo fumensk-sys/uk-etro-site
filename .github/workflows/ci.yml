@@ -93,6 +93,9 @@ jobs:
       - name: Unit-тесты
         run: npm test
 
+      - name: Интеграционные тесты на PostgreSQL
+        run: npm run test:integration
+
       - name: Кэш сборки Next.js
         uses: actions/cache@v4
         with:
