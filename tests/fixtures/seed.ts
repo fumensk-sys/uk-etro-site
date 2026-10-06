@@ -64,6 +64,11 @@ export async function seedDatabase(prisma: PrismaClient) {
   const passwordHash = await hashPassword(E2E_PASSWORD)
   const now = Date.now()
 
+  // Подразделения до пользователей: User.departmentId ссылается на Department, а руководитель
+  // (Department.headId) проставляется после создания пользователей.
+  await prisma.department.create({ data: { id: IDS.departmentA, name: TEXT.departmentA, kind: "MAINTENANCE" } })
+  await prisma.department.create({ data: { id: IDS.departmentB, name: TEXT.departmentB, kind: "CONTRACTS" } })
+
   for (const account of Object.values(ACCOUNTS)) {
     await prisma.user.create({
       data: {
@@ -77,9 +82,11 @@ export async function seedDatabase(prisma: PrismaClient) {
         companyName: account.companyName ?? "",
         inn: account.inn ?? "",
         isActive: account.isActive,
+        departmentId: account.departmentId ?? null,
       },
     })
   }
+  await prisma.department.update({ where: { id: IDS.departmentA }, data: { headId: ACCOUNTS.deptHead.id } })
 
   await prisma.building.create({
     data: {
@@ -181,6 +188,7 @@ export async function seedDatabase(prisma: PrismaClient) {
   await prisma.request.create({
     data: {
       id: IDS.requestA,
+      departmentId: IDS.departmentA,
       premiseId: IDS.premiseTenantA,
       authorId: ACCOUNTS.tenantA.id,
       type: "PLUMBING",
@@ -195,6 +203,7 @@ export async function seedDatabase(prisma: PrismaClient) {
   await prisma.request.create({
     data: {
       id: IDS.requestADone,
+      departmentId: IDS.departmentA,
       premiseId: IDS.premiseTenantA,
       authorId: ACCOUNTS.tenantA.id,
       assignedToId: ACCOUNTS.employee.id,
@@ -211,6 +220,7 @@ export async function seedDatabase(prisma: PrismaClient) {
   await prisma.request.create({
     data: {
       id: IDS.requestB,
+      departmentId: IDS.departmentB,
       premiseId: IDS.premiseTenantB,
       authorId: ACCOUNTS.tenantB.id,
       assignedToId: ACCOUNTS.employee.id,
@@ -226,6 +236,7 @@ export async function seedDatabase(prisma: PrismaClient) {
   await prisma.request.create({
     data: {
       id: IDS.requestPlanned,
+      departmentId: IDS.departmentA,
       premiseId: IDS.premiseTenantA,
       authorId: ACCOUNTS.admin.id,
       assignedToId: ACCOUNTS.employee.id,

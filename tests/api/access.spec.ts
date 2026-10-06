@@ -146,6 +146,15 @@ test.describe("разделы администратора закрыты для
     { account: "employee", method: "get", path: "/api/admin/properties" },
     { account: "employee", method: "post", path: "/api/request-templates" },
     { account: "employee", method: "get", path: "/api/tenant-documents" },
+    // Роли Этапа 2 (ТЗ 2.3, PR #3): персонал без управления учётными записями и разделов администратора.
+    ...(["deptHead", "contractOfficer"] as const).flatMap((account) => [
+      { account, method: "get", path: "/api/users" },
+      { account, method: "get", path: "/api/admin/reports" },
+      { account, method: "get", path: "/api/admin/properties" },
+      { account, method: "get", path: "/api/admin/contracts" },
+      { account, method: "post", path: "/api/request-templates" },
+      { account, method: "get", path: "/api/tenant-documents" },
+    ] as const),
   ] as const
 
   for (const { account, method, path } of cases) {
@@ -210,6 +219,33 @@ test.describe("обратная связь", () => {
 })
 
 test.describe("Этап 2: права по контракту платформы", () => {
+  test("DEPT_HEAD и CONTRACT_OFFICER входят как персонал (ТЗ 2.3)", async ({ apiAs }) => {
+    for (const account of ["deptHead", "contractOfficer"] as const) {
+      const client = await apiAs(account)
+      const me = await client.get("/api/users/me")
+      expect(me.status(), account).toBe(200)
+      expect(JSON.stringify(await me.json()), account).toContain(ACCOUNTS[account].role)
+      expect((await client.get("/api/admin/overview")).status(), account).toBe(200)
+    }
+  })
+
+  test("договорной отдел и руководитель не видят заявки чужого подразделения (ТЗ 2.3–2.4)", async ({ apiAs }) => {
+    pendingStage2("Сужение прав по подразделению — lib/access/requests.ts из PR #10 чата 1; в main новые роли видят все заявки.")
+    // requestA — подразделение «Альфа» (руководитель deptHead), requestB — «Бета» (contractOfficer).
+    const officer = await apiAs("contractOfficer")
+    await expectJsonError(await officer.get(`/api/requests/${IDS.requestA}`), [404])
+    await expectJsonError(await officer.get(`/api/requests/${IDS.requestA}/attachments/${IDS.attachmentA}`), [404])
+    expect((await officer.get(`/api/requests/${IDS.requestB}`)).status()).toBe(200)
+
+    const head = await apiAs("deptHead")
+    await expectJsonError(await head.get(`/api/requests/${IDS.requestB}`), [404])
+    await expectJsonError(
+      await head.patch(`/api/requests/${IDS.requestB}/status`, { headers: JSON_HEADERS, data: { status: "DONE" } }),
+      [404],
+    )
+    expect((await head.get(`/api/requests/${IDS.requestA}`)).status()).toBe(200)
+  })
+
   test("мастер видит только назначенные ему заявки (ТЗ 2.3)", async ({ apiAs }) => {
     pendingStage2("EMPLOYEE пока видит все заявки (lib/helpdesk-history.ts). Ждём requestAccessWhere из PR «Фундамент» чата 1 и правки чата 2.")
     const employee = await apiAs("employee")

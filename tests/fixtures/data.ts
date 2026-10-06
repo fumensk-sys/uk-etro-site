@@ -6,7 +6,16 @@
 
 export const E2E_PASSWORD = process.env.E2E_PASSWORD || "E2e-Local-Only-2026"
 
-export type AccountKey = "admin" | "employee" | "tenantA" | "tenantB" | "tenantBlocked" | "landlord" | "lead"
+export type AccountKey =
+  | "admin"
+  | "employee"
+  | "deptHead"
+  | "contractOfficer"
+  | "tenantA"
+  | "tenantB"
+  | "tenantBlocked"
+  | "landlord"
+  | "lead"
 
 export type Account = {
   id: string
@@ -14,7 +23,9 @@ export type Account = {
   firstName: string
   lastName: string
   phone: string
-  role: "ADMIN" | "EMPLOYEE" | "TENANT" | "LANDLORD" | "LEAD"
+  role: "ADMIN" | "DEPT_HEAD" | "CONTRACT_OFFICER" | "EMPLOYEE" | "TENANT" | "LANDLORD" | "LEAD"
+  /** Подразделение персонала (ТЗ 2.3, PR #3): IDS.departmentA или IDS.departmentB. */
+  departmentId?: string
   companyName?: string
   inn?: string
   isActive: boolean
@@ -40,6 +51,29 @@ export const ACCOUNTS: Record<AccountKey, Account> = {
     lastName: "Мастеров",
     phone: "+7 900 000-00-02",
     role: "EMPLOYEE",
+    isActive: true,
+    canLogin: true,
+  },
+  // Роли Этапа 2 (ТЗ 2.3): руководитель эксплуатации «Альфа» и договорной отдел «Бета».
+  deptHead: {
+    id: "e2e-user-dept-head",
+    email: "e2e.dept.head@uketro.test",
+    firstName: "Дмитрий",
+    lastName: "Начальников",
+    phone: "+7 900 000-00-08",
+    role: "DEPT_HEAD",
+    departmentId: "e2e-dep-alfa",
+    isActive: true,
+    canLogin: true,
+  },
+  contractOfficer: {
+    id: "e2e-user-contract-officer",
+    email: "e2e.contracts@uketro.test",
+    firstName: "Ксения",
+    lastName: "Договорова",
+    phone: "+7 900 000-00-09",
+    role: "CONTRACT_OFFICER",
+    departmentId: "e2e-dep-beta",
     isActive: true,
     canLogin: true,
   },
@@ -101,10 +135,12 @@ export const ACCOUNTS: Record<AccountKey, Account> = {
 }
 
 /** Учётные записи, для которых сетап сохраняет сессию в .e2e/auth/<key>.json. */
-export const SESSION_ACCOUNTS = ["admin", "employee", "tenantA", "tenantB"] as const
+export const SESSION_ACCOUNTS = ["admin", "employee", "deptHead", "contractOfficer", "tenantA", "tenantB"] as const
 export type SessionAccount = (typeof SESSION_ACCOUNTS)[number]
 
 export const IDS = {
+  departmentA: "e2e-dep-alfa",
+  departmentB: "e2e-dep-beta",
   buildingA: "e2e-bld-alfa",
   buildingB: "e2e-bld-beta",
   premiseFree: "e2e-prm-a101",
@@ -127,6 +163,8 @@ export const IDS = {
 } as const
 
 export const TEXT = {
+  departmentA: "E2E Эксплуатация «Альфа»",
+  departmentB: "E2E Договорной отдел «Бета»",
   buildingA: "БЦ «Альфа-Тест»",
   buildingB: "Склад «Бета-Тест»",
   addressA: "Новосибирск, ул. Тестовая, 1",
