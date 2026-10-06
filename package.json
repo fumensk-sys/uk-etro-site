@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "test": "tsx --test \"tests/**/*.test.ts\"",
     "typecheck": "next typegen && tsc --noEmit --incremental false --pretty false",
+    "db:dev": "bash scripts/dev-db.sh start",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:bootstrap-admin": "tsx prisma/bootstrap-admin.ts",

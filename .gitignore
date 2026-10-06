@@ -31,3 +31,6 @@ uploads/*
 
 # Лиды формы обратной связи (ТЗ: точка интеграции с CRM/SMTP)
 /data
+
+# Локальный кластер PostgreSQL (scripts/dev-db.sh)
+.pgdata/

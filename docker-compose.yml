@@ -1,0 +1,23 @@
+# Локальный PostgreSQL 16 для разработки, если PostgreSQL не установлен на машине.
+# Обычно его поднимает scripts/dev-db.sh. Только для разработки: в production не используется.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: uketro
+      # Пароль локального стенда, не секрет: порт открыт только на 127.0.0.1.
+      POSTGRES_PASSWORD: uketro_dev
+      POSTGRES_DB: uk_etro_dev
+    ports:
+      - "127.0.0.1:${DEV_DB_PORT:-5433}:5432"
+    volumes:
+      - uketro-pgdata:/var/lib/postgresql/data
+      - ./scripts/dev-db-init.sql:/docker-entrypoint-initdb.d/10-test-database.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U uketro -d uk_etro_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  uketro-pgdata:
