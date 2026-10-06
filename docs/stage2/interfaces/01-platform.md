@@ -1,6 +1,8 @@
 # Контракт платформы (чат 1 «Техлид и платформа»)
 
-Версия 1.2 от 06.10.2026. Владелец: чат 1. Код — PR #1 «Dev-стенд и CI» (ветка `claude/stage2-platform-foundation-4wpuda`), PR #3 «Роли, подразделения, поверхность и флаги» (ветка `claude/stage2-01-platform`), затем PR «Права, журнал, машина состояний, файлы» (ветка `claude/stage2-01-platform-pr3`). Пока PR не слит, пишите код под эти сигнатуры со стабом в своей зоне; после слияния уберите стаб и влейте `main`.
+Версия 1.3 от 06.10.2026. Владелец: чат 1. Код — PR #1 «Dev-стенд и CI» (ветка `claude/stage2-platform-foundation-4wpuda`), PR #3 «Роли, подразделения, поверхность и флаги» (ветка `claude/stage2-01-platform`), затем PR «Права, журнал, машина состояний, файлы» (ветка `claude/stage2-01-platform-pr3`). Пока PR не слит, пишите код под эти сигнатуры со стабом в своей зоне; после слияния уберите стаб и влейте `main`.
+
+Изменения 1.3 (код в PR #3): `getStage1Surface` с модульными таблицами, зарезервированные пути платформы и `matcher` (раздел 8); `.env.example` — шаблон production, флаги Этапа 2 в нём выключены, тесты и CI идут с выключенными флагами (раздел 10); `lib/api/errors.ts` уже есть (раздел 3); пункты меню модулей под флагом (раздел 1).
 
 Изменения 1.2: модель `AuditLog` и функция `audit()` переезжают в PR-2, экран `/admin/audit` остаётся в PR-3 (раздел 5); `STAFF_ROLES` и `isStaffRole` (раздел 1); ключ договора для импорта из двух баз 1С (раздел 12).
 
@@ -34,6 +36,8 @@ TEAM.md и план писались по старому коммиту `1f2d730
 Замещающий (`Department.deputyId`) получает права руководителя этого подразделения, даже если его роль `EMPLOYEE`.
 
 Персонал УК — `STAFF_ROLES = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"]`, проверка `isStaffRole(role)` из `lib/role-policy.ts` (PR #3). Новый код не пишет `role === "ADMIN" || role === "EMPLOYEE"`, а берёт `isStaffRole` или, когда нужен объект, `assertCanAccess`. До PR-3 у `DEPT_HEAD` и `CONTRACT_OFFICER` в коде Этапа 1 те же права, что у `EMPLOYEE`; сужение по подразделению делает PR-3. Подписи ролей по-русски — `ROLE_LABELS`.
+
+Пункты меню — `getStage1NavItems(role, options)` в `lib/role-policy.ts`. Пункт модуля Этапа 2 показывается только при включённом флаге: флаг добавляется в `NavOptions`, значение передаёт `app/admin/layout.tsx` через `getCapability()`, пункт ставит владелец модуля вместе с ожиданием в тесте (`departments` — образец).
 
 ## 2. Подразделение (`Department`)
 
@@ -94,6 +98,7 @@ export function withPublic<P …>(handler: (ctx: { request; params; clientIp }) 
 - Нет сессии → 401, роль не из списка → 403, флаг выключен → 404 `FEATURE_DISABLED`.
 - Ответ по умолчанию с `Cache-Control: no-store`.
 - Единый формат ошибки: `{ "error": "Текст для человека по-русски", "code": "MACHINE_CODE", "details"?: … }`.
+- `lib/api/errors.ts` уже в PR #3: `ApiError`, `errorResponse(status, code, message, { details?, headers? })`, `apiErrorResponse`. В PR-3 добавятся помощники ниже.
 - `throw new ApiError(status, code, message, details?)` и помощники `badRequest`, `forbidden`, `notFound`, `conflict`, `tooManyRequests` из `lib/api/errors.ts`. Неожиданная ошибка → 500 `INTERNAL` с id в логе, без персональных данных.
 - Валидация zod: `const body = await parseJson(request, schema)`, `parseQuery(request, schema)` → 400 `VALIDATION_ERROR` с `details` (список полей).
 - Пагинация (`lib/api/pagination.ts`): `parsePagination(request)` → `{ page, pageSize, skip, take }` (по умолчанию 20, максимум 100); ответ `{ items, total, page, pageSize }`.
@@ -217,7 +222,11 @@ export const routes: RouteRule[] = [
 ]
 ```
 
-`:param` — один сегмент, `/*` в конце — всё ниже. `access`: `"public"`, `"authenticated"`, список ролей или `"machine"`. Это грубый фильтр в `proxy.ts`; права на объект всё равно проверяет обработчик через `withAuth` и `assertCanAccess`.
+`:param` — один сегмент, `/*` в конце — сам префикс и всё ниже. Тип `RouteRule` и матчер — `lib/surface/types.ts`, реестр — `lib/surface/registry.ts`.
+
+Как это работает в `proxy.ts` (PR #3): `getStage1Surface(path, method, { env })` сначала смотрит маршруты Этапа 1. Они главнее, модуль не может поменять их роли или открыть на их пути другой метод. Затем смотрит таблицы модулей. Выключенный флаг правила даёт 404 `{ error: "FEATURE_DISABLED", feature: "<флаг>" }`. Пути платформы `/api/auth`, `/api/users`, `/api/health`, `/api/departments`, `/api/ingest`, `/admin/users`, `/admin/departments`, `/admin/audit` описывает только `lib/surface/modules/platform.ts`, контрактный тест это проверяет. Роль не из списка — тоже 404, как в Этапе 1.
+
+`matcher` в `proxy.ts` перечисляет префиксы: `/dashboard`, `/admin`, `/employee`, `/landlord`, `/api` (кроме `/api/ingest/`) и страницы входа. Страница вне этих префиксов (например, публичная `/services`) мимо proxy не проверяется: её закрывает флагом сам модуль через `requireCapability`. Новый закрытый префикс страниц — малым PR в зону чата 1. `access`: `"public"`, `"authenticated"`, список ролей или `"machine"`. Это грубый фильтр в `proxy.ts`; права на объект всё равно проверяет обработчик через `withAuth` и `assertCanAccess`.
 
 `"machine"` — API для серверов без сессии и без проверки `Origin`. Сейчас это только `/api/ingest/*` (чат 6). Префикс `/api/ingest/` исключён из matcher в `proxy.ts`, чтобы большие тела не обрезались (раздел 6), поэтому все проверки делает обёртка в обработчике:
 
@@ -248,7 +257,8 @@ export function withMachine<P extends Record<string, string> = Record<string, ne
 - `lib/logger.ts`: `logger.info|warn|error(msg, fields)`, `logger.child({ module })`; JSON в stdout; email, телефон, ФИО, токены и пароли маскируются. `console.log` в новом коде не используем.
 - Локальная БД: `npm run db:dev` (`scripts/dev-db.sh start`) поднимает PostgreSQL 16 на порту 5433 в `./.pgdata` (или через `docker compose up -d db`) и печатает `DATABASE_URL`. Затем `npx prisma generate`, `npx prisma migrate deploy` и `npm run db:seed`. Строки подключения лежат в `.env`, адрес приложения и флаги — в `.env.development.local`: клиент Prisma подгружает `.env` и во время `npm test`, поэтому флагов `UKETRO_FEATURE_*` в `.env` быть не должно. Подробно — `docs/DEV-SETUP.md`.
 - `prisma/seed.ts` (`npm run db:seed`): идемпотентные демо-данные — подразделения, по пользователю каждой роли, здания, помещения, договоры, заявки во всех статусах. Пароль демо-пользователей из `SEED_DEMO_PASSWORD`. В production запуск запрещён.
-- Флаги модулей Этапа 2 в `lib/capabilities.ts` (в `.env.example` выключены, в dev и CI включены): `services`, `inquiries`, `employeeCabinet`, `paidWorks`, `notifications`, `meters`, `premiseAvailability`, `mail`, `ingest`, `migration`, `departments`, `audit`. Имя переменной — `UKETRO_FEATURE_` и имя флага в верхнем регистре через подчёркивание: `employeeCabinet` → `UKETRO_FEATURE_EMPLOYEE_CABINET`.
+- Флаги (решение 1.3). `.env.example` — шаблон production, поэтому флаги Этапа 2 в нём `false`, и контрактный тест это проверяет. Для разработки их включает `.env.development.local`, который создаёт `npm run db:dev`; его читает только `next dev`. `npm test` и CI идут с выключенными флагами: тест модуля передаёт окружение явно (`getCapability(name, env)`, `getStage1Surface(path, method, { env })`). Строку TEAM.md (раздел 4) «`.env.example` (true для разработки)» читать так: true — в `.env.development.local`.
+- Флаги модулей Этапа 2 в `lib/capabilities.ts` (список — `STAGE2_CAPABILITIES`): `services`, `inquiries`, `employeeCabinet`, `paidWorks`, `notifications`, `meters`, `premiseAvailability`, `mail`, `ingest`, `migration`, `departments`, `audit`. Имя переменной — `UKETRO_FEATURE_` и имя флага в верхнем регистре через подчёркивание: `employeeCabinet` → `UKETRO_FEATURE_EMPLOYEE_CABINET`.
 
 ## 11. CI
 
