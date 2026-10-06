@@ -10,14 +10,16 @@
 - Планировщик `lib/scheduler/*`: cron по Новосибирску, `registerJob()`, аренда ведущего экземпляра в БД (blue/green), `ScheduledJobRun` с повтором слота, запуск из `instrumentation.ts`.
 - Лента: `GET /api/notifications`, `GET /api/notifications/unread-count`, `POST /api/notifications/read` за флагом `UKETRO_FEATURE_NOTIFICATIONS` (добавлен в ветке до PR-2 техлида), маршруты в поверхности.
 - Миграция `20261006132230_notifications_core` — только добавление таблиц и столбцов.
-- Проверки: typecheck, lint, `npm test` 297/297.
+- Лента `/dashboard/notifications` и колокольчик `components/notifications/notification-bell.tsx` на реальных данных (`0bd60b2`); при выключенном флаге — заглушка Этапа 1.
+- Unit-тесты: notify(), очередь писем, планировщик, API ленты (38 новых, `35198e6`). Найдена и исправлена ошибка: тайм-аут задачи записывался как SUCCEEDED (`a57ead6`).
+- Проверки: typecheck, lint, `npm test` 335/335, `npm run build`.
 
 ## В работе
-- Интерфейс ленты на реальных данных (`app/dashboard/notifications`, `components/notifications/*`).
-- Unit-тесты notify(), очереди и планировщика; черновик PR в `main`.
+- Черновик PR в `main` («Зависит от #1»): текст готов, ждёт подтверждения пользователя на открытие.
+- Далее по плану Н2: админка правил `/admin/notification-rules`, демо писем через локальный Mailpit; Н3 — напоминания за 2 часа, эскалации, просрочка.
 
 ## PR
-- Черновик PR — после тестов модуля (цель стаба интерфейса 10.10).
+- Черновик PR — после подтверждения пользователя; стаб интерфейса уже в ветке (цель 10.10).
 
 ## Блокеры
 - Нет.
