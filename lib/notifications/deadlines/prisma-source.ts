@@ -16,7 +16,7 @@ export function createPrismaDeadlineSource(db: PrismaClient): DeadlineSource {
           status: { notIn: [...CLOSED_REQUEST_STATUSES] as never[] },
           slaDeadline: { gte: dueAfter, lte: dueBefore },
         },
-        select: { id: true, status: true, assignedToId: true, slaDeadline: true },
+        select: { id: true, status: true, assignedToId: true, departmentId: true, slaDeadline: true },
         orderBy: { slaDeadline: "asc" },
         take: 1000,
       })
@@ -25,7 +25,7 @@ export function createPrismaDeadlineSource(db: PrismaClient): DeadlineSource {
           id: row.id,
           status: row.status,
           assigneeId: row.assignedToId,
-          departmentId: null,
+          departmentId: row.departmentId,
           dueAt: row.slaDeadline,
           assignedAt: null,
           accepted: row.status !== "NEW",

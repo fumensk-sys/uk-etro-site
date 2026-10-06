@@ -75,6 +75,7 @@ export function createPrismaNotificationStore(db: PrismaDb): NotificationStore {
           subject: true,
           authorId: true,
           assignedToId: true,
+          departmentId: true,
           slaDeadline: true,
           status: true,
           assignedTo: { select: { firstName: true, lastName: true } },
@@ -91,8 +92,7 @@ export function createPrismaNotificationStore(db: PrismaDb): NotificationStore {
         authorId: request.authorId,
         assigneeId: request.assignedToId,
         assigneeName,
-        // Request.departmentId появится в PR платформы; до этого — из события.
-        departmentId: null,
+        departmentId: request.departmentId,
         dueAt: request.slaDeadline,
         status: request.status,
         premiseLabel: premiseLabel(request.premise),

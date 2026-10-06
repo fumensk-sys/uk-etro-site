@@ -24,7 +24,9 @@ export type AccessChecker = (user: RecipientUser, entity: NotificationEntity) =>
 
 export const canRecipientAccess: AccessChecker = async () => true
 
+/** Руководитель и замещающий подразделения (ТЗ 2.3) — из справочника платформы. */
 export async function departmentHeadIds(departmentId: string): Promise<string[]> {
-  void departmentId
-  return []
+  const { departmentHeads } = await import("@/lib/access/departments")
+  const { headId, deputyId } = await departmentHeads(departmentId)
+  return [...new Set([headId, deputyId].filter((id): id is string => Boolean(id)))]
 }
