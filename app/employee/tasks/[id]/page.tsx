@@ -4,7 +4,7 @@ import { ArrowLeft, Building2, CalendarClock, Flag, MapPin, Paperclip, Phone, St
 import { StatusPill } from "@/components/employee/status-pill"
 import { TaskActions } from "@/components/employee/task-actions"
 import { availableActions } from "@/lib/employee/actions"
-import { recordRequestEvent } from "@/lib/employee/platform"
+import { registerTaskView } from "@/lib/employee/view"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { cn } from "@/lib/utils"
 import { getAssignedTask } from "@/lib/employee/queries"
@@ -33,8 +33,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
   const task = await getAssignedTask(currentUser.id, id)
   if (!task) notFound()
 
-  // Просмотр регистрируется отдельно от принятия (ТЗ 3.2.2); дубли отсекает платформа.
-  await recordRequestEvent(task.id, { id: currentUser.id, role: currentUser.role }, "view").catch(() => undefined)
+  await registerTaskView(task.id, { id: currentUser.id, role: currentUser.role })
 
   const now = new Date()
   const active = isActiveStage(taskStage(task.status))
@@ -54,7 +53,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
         <p className="text-base font-semibold">Задание № {taskNumber(task.number)}</p>
       </header>
 
-      <main className="flex flex-col gap-4 px-4 py-4">
+      <main data-testid="task-card" data-status={task.status} className="flex flex-col gap-4 px-4 py-4">
         <section className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <StatusPill status={task.status} />

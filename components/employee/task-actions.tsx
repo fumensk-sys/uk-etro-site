@@ -141,13 +141,13 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
 
   return (
     <>
-      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-border bg-background/95 px-4 py-3 backdrop-blur">
+      <div data-testid="task-actions" className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-border bg-background/95 px-4 py-3 backdrop-blur">
         {error && !open && (
           <p role="alert" className="mb-2 text-sm text-destructive">
             {error}
           </p>
         )}
-        <Button type="button" className="h-12 w-full text-base" disabled={busy !== null} onClick={() => start(primary)}>
+        <Button type="button" data-testid={`task-action-${primary}`} className="h-12 w-full text-base" disabled={busy !== null} onClick={() => start(primary)}>
           {busy === primary && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
           {error && !open && pending?.action === primary ? "Повторить" : ACTION_LABELS[primary]}
         </Button>
@@ -157,6 +157,7 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
               <Button
                 key={action}
                 type="button"
+                data-testid={`task-action-${action}`}
                 variant="outline"
                 className="h-auto min-h-11 min-w-0 whitespace-normal px-2 py-2 leading-tight"
                 disabled={busy !== null}
@@ -273,7 +274,7 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
                 </p>
               )}
               {missing.length > 0 && <p className="text-sm text-muted-foreground">Осталось: {missing.join(", ")}.</p>}
-              <Button type="submit" className="h-12 text-base" disabled={missing.length > 0 || busy !== null}>
+              <Button type="submit" data-testid="task-action-submit" className="h-12 text-base" disabled={missing.length > 0 || busy !== null}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
                 {busy ? "Отправляется…" : error ? "Повторить отправку" : ACTION_LABELS[open]}
               </Button>
