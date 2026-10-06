@@ -6,4 +6,7 @@ export const routes: RouteRule[] = [
   { path: "/admin/departments", methods: ["GET"], access: ["ADMIN"], capability: "departments" },
   { path: "/api/departments", methods: ["GET", "POST"], access: ["ADMIN"], capability: "departments" },
   { path: "/api/departments/:id", methods: ["PATCH"], access: ["ADMIN"], capability: "departments" },
+  // Журнал действий (контракт платформы, раздел 5): только ADMIN.
+  { path: "/admin/audit", methods: ["GET"], access: ["ADMIN"], capability: "audit" },
+  { path: "/api/audit", methods: ["GET"], access: ["ADMIN"], capability: "audit" },
 ]
