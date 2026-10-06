@@ -13,6 +13,7 @@
     "db:dev": "bash scripts/dev-db.sh start",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:check-drift": "node scripts/check-migration-drift.mjs",
     "prisma:bootstrap-admin": "tsx prisma/bootstrap-admin.ts",
     "catalog:verify": "node scripts/verify-production-catalog.mjs",
     "catalog:import": "node scripts/import-production-catalog.mjs",

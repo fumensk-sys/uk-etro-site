@@ -1,0 +1,92 @@
+# Проверки каждого PR в main и каждого коммита в main. Ничего не разворачивает:
+# деплой на сервер заказчика выполняется вручную по docs/DEPLOY.md.
+name: CI
+
+# Репозиторий приватный: минуты Actions ограничены тарифом GitHub, поэтому
+# правки только в Markdown и docs/ CI не запускают.
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Сборка, тесты, миграции
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: uketro
+          POSTGRES_PASSWORD: uketro_ci
+          POSTGRES_DB: uk_etro_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U uketro -d uk_etro_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://uketro:uketro_ci@127.0.0.1:5432/uk_etro_ci?schema=public
+      TEST_DATABASE_URL: postgresql://uketro:uketro_ci@127.0.0.1:5432/uk_etro_test?schema=public
+      APP_BASE_URL: http://127.0.0.1:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Установка зависимостей
+        run: npm ci --no-audit --no-fund
+
+      - name: База для интеграционных тестов
+        run: docker exec ${{ job.services.postgres.id }} psql -U uketro -d uk_etro_ci -c "CREATE DATABASE uk_etro_test"
+
+      - name: Проверка схемы Prisma
+        run: npx prisma validate
+
+      - name: Клиент Prisma
+        run: npx prisma generate
+
+      - name: Миграции на чистой базе
+        run: npx prisma migrate deploy
+
+      - name: Схема совпадает с миграциями
+        run: npm run prisma:check-drift
+
+      - name: Типы
+        run: npm run typecheck
+
+      - name: Линтер
+        run: npm run lint
+
+      - name: Unit-тесты
+        run: npm test
+
+      - name: Кэш сборки Next.js
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'proxy.ts', 'next.config.mjs') }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+
+      - name: Сборка
+        run: npm run build
+
+  # Место для e2e на Playwright: задачу добавляет чат 7 (QA) малым PR в .github/.
