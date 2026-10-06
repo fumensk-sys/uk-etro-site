@@ -29,7 +29,7 @@ TEAM.md и план писались по старому коммиту `1f2d730
 - PostgreSQL и Prisma Migrate уже работают: 9 миграций применены в проде. Существующие миграции не трогаем никогда. Новая миграция — только `npx prisma migrate dev --name <модуль>_<slug>`.
 - Сессии хранятся в БД (`AuthSession`, cookie `uketro_session`, в БД sha256 токена, `User.sessionVersion`). JWT нет, `JWT_SECRET` не нужен.
 - Вместо `middleware.ts` — `proxy.ts` (Next 16). Через него идёт каждый запрос, и он пропускает только маршруты из списка разрешённых. Незарегистрированный маршрут отдаёт 404 `FEATURE_DISABLED`. Регистрация маршрутов — раздел 8.
-- Все мутации `/api/*` требуют `Origin` = `APP_BASE_URL` и ограничены 60 запросами в минуту на пользователя и IP (проверка в `proxy.ts`).
+- Все мутации `/api/*` требуют `Origin` = `APP_BASE_URL` и ограничены 60 запросами в минуту на пользователя и IP (проверка в `proxy.ts`). Исключение (1.4): публичные формы `/api/feedback` и `/api/inquiries` proxy не ограничивает. Лимит `feedback-ip` считает их обработчик; для обращений это `withPublic({ rateLimit: RATE_LIMITS.feedbackIp })`, иначе одна отправка расходовала бы лимит дважды.
 - Флаги возможностей `UKETRO_FEATURE_*` (`lib/capabilities.ts`). Код модуля может лежать в `main` выключенным, пока модуль не готов.
 - Тесты: `npm test` = `tsx --test "tests/**/*.test.ts"` (node:test, 297 зелёных). Vitest не используем. Интеграционные тесты на PostgreSQL: `npm run test:integration` (`tests/integration/**/*.itest.ts`). e2e — Playwright (чат 7).
 - Ошибки в UI выводятся из поля `error` ответа, поэтому `error` — это русский текст для человека (раздел 3).
@@ -239,6 +239,11 @@ recordRequestEvent(requestId: string, actor: Actor, action: "view" | string, pay
 - Отказ проверки модуля внутри `registerTransitionGuard` (throw `ApiError`) откатывает переход целиком. Функция возвращает отмену регистрации.
 - `recordRequestEvent(id, actor, "view")` пишет просмотр, только если актор — текущий исполнитель. Для действий из таблицы переходов он бросает ошибку.
 - Таблицу `TRANSITIONS` и чистую `planTransition` можно импортировать для подсказок в интерфейсе: какие кнопки показать.
+- `CONTRACT_OFFICER` заявку не ведёт (ТЗ 3.4).
+  - Из таблицы ему доступны только `approve`, `decline_approval` и `reject`. Оплату он отмечает через `paidWorkStatus` (чат 2).
+  - `canManageRequest` для него `false`, даже если он записан руководителем подразделения.
+  - Старый маршрут статуса отвечает ему 403 для видимой заявки и 404 для невидимой.
+- `pause` принимает необязательный `pauseReason` (код причины из справочника, до 100 символов) рядом с текстом `reason`. Оба пишутся в событие.
 
 ## 8. Регистрация маршрутов (`lib/surface/*`)
 
