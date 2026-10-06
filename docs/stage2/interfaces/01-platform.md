@@ -1,6 +1,20 @@
 # Контракт платформы (чат 1 «Техлид и платформа»)
 
-Версия 1.3 от 06.10.2026. Владелец: чат 1. Код — PR #1 «Dev-стенд и CI» (ветка `claude/stage2-platform-foundation-4wpuda`), PR #3 «Роли, подразделения, поверхность и флаги» (ветка `claude/stage2-01-platform`), затем PR «Права, журнал, машина состояний, файлы» (ветка `claude/stage2-01-platform-pr3`). Пока PR не слит, пишите код под эти сигнатуры со стабом в своей зоне; после слияния уберите стаб и влейте `main`.
+Версия 1.4 от 06.10.2026. Владелец: чат 1. Код — PR #1 «Dev-стенд и CI» (ветка `claude/stage2-platform-foundation-4wpuda`), PR #3 «Роли, подразделения, поверхность и флаги» (ветка `claude/stage2-01-platform`), затем PR «Права, журнал, машина состояний, файлы» (ветка `claude/stage2-01-platform-pr3`). Пока PR не слит, пишите код под эти сигнатуры со стабом в своей зоне; после слияния уберите стаб и влейте `main`.
+
+Изменения 1.4 (код в PR #10, ветка `claude/stage2-01-platform-pr3`):
+- `withAuth`: роль не из списка → 404, как в proxy (раздел 3).
+- Видимость заявок `lib/access/requests.ts` (раздел 4):
+  - сужение `EMPLOYEE` включается флагом `departments`;
+  - `CONTRACT_OFFICER` видит заявки `ON_APPROVAL`;
+  - вид `request` регистрирует платформа.
+- Файлы (раздел 6): типы ошибок 413, 415 и 400; файл без владельца; лимиты `FILE_POLICIES`.
+- Машина состояний (раздел 7):
+  - данные заявок миграцией не переводятся;
+  - `approve` после смены исполнителя ведёт в `ASSIGNED`;
+  - `setDomainEventHandler` для чата 4.
+- Ключ договора сделан (раздел 12).
+- `npm run test:integration` (раздел 11).
 
 Изменения 1.3 (код в PR #3): `getStage1Surface` с модульными таблицами, зарезервированные пути платформы и `matcher` (раздел 8); `.env.example` — шаблон production, флаги Этапа 2 в нём выключены, тесты и CI идут с выключенными флагами (раздел 10); `lib/api/errors.ts` уже есть (раздел 3); пункты меню модулей под флагом (раздел 1).
 
@@ -95,7 +109,7 @@ export function withPublic<P …>(handler: (ctx: { request; params; clientIp }) 
   options?: { capability?: Capability; rateLimit?: { scope: string; limit: number; windowSeconds: number } })
 ```
 
-- Нет сессии → 401, роль не из списка → 403, флаг выключен → 404 `FEATURE_DISABLED`.
+- Нет сессии → 401, роль не из списка → 404 `NOT_FOUND` (как в proxy, не раскрываем маршрут), флаг выключен → 404 `FEATURE_DISABLED`.
 - Ответ по умолчанию с `Cache-Control: no-store`.
 - Единый формат ошибки: `{ "error": "Текст для человека по-русски", "code": "MACHINE_CODE", "details"?: … }`.
 - `lib/api/errors.ts` уже в PR #3: `ApiError`, `errorResponse(status, code, message, { details?, headers? })`, `apiErrorResponse`. В PR-3 добавятся помощники ниже.
@@ -116,6 +130,10 @@ registerResource(kind: string, check: (actor: Actor, id: string, action: AccessA
 - Объект, который актор не может видеть → 404 (не раскрываем, что он существует). Видит, но не может выполнить действие → 403.
 - Каждый модуль регистрирует свои виды объектов в своём файле `lib/access/resources/<модуль>.ts`; файлы создаются в «Фундаменте» пустыми: `requests.ts` (чаты 2 и 3), `inquiries.ts` (чат 2), `employee.ts` (чат 3), `notifications.ts` (чат 4), `billing.ts` (чат 5), `mail.ts` (чат 6). Общий реестр не правим.
 - Списки, поиск и выгрузка используют те же правила через фильтр Prisma, например `requestAccessWhere(actor)` из `lib/access/requests.ts`. Список без фильтра прав не пишем.
+- Заявки (PR #10). Одно правило в двух видах: `requestWhereForScope(actor, scope)` для списков и `canSeeRequest(actor, request, scope)` для загруженной заявки, `scope = await loadRequestScope(actor)`. Назначать исполнителя может только тот, для кого `canManageRequest`: ADMIN, руководитель или замещающий подразделения заявки.
+  - `CONTRACT_OFFICER` дополнительно видит все заявки `ON_APPROVAL`, иначе он не может их согласовать; чат 2 может сузить это своим правилом.
+  - Сужение `EMPLOYEE` («только назначенные и подразделения, где замещает») включается флагом `departments`. Пока флаг выключен, сотрудник видит и назначает всё, как в Этапе 1. `DEPT_HEAD` и `CONTRACT_OFFICER` сужены всегда.
+  - Вид `request` регистрирует платформа (`lib/access/resources/platform.ts`): `view`, `download`, `comment`, `transition` — тем, кто видит заявку; `assign` и `update` — по `canManageRequest`. Чаты 2 и 3 добавляют свои виды в `resources/requests.ts`, а не переопределяют `request`.
 
 ## 5. Журнал действий (`lib/audit/log.ts`)
 
@@ -168,6 +186,12 @@ deleteFile(id: string): Promise<void>
 - Скачивание только через `/api/files/<id>`: `PUBLIC` отдаётся всем, `PRIVATE` — после `assertCanAccess(actor, { kind: ownerKind, id: ownerId, action: "download" })`. Отдаются только файлы со статусом `READY`. Заголовки: `private, no-store`, `nosniff`, имя по RFC 5987.
 - Поэтому для своего `ownerKind` модуль обязан зарегистрировать проверку (раздел 4) с действием `download`. Без регистрации файл не отдаётся никому, кроме `ADMIN`.
 - Если модулю нужен свой адрес файла (например, вложение внутри заявки), он отдаёт файл в своём маршруте через `serveStoredFile(file, { disposition?: "inline" | "attachment" })` с теми же заголовками, а права проверяет сам через `assertCanAccess`.
+- `FILE_POLICIES` (PR #10): `images` (JPEG, PNG, WebP, до 15 МБ), `documents` (PDF, DOCX, XLSX, до 30 МБ), `imagesAndDocuments` (до 30 МБ). Ошибки `saveFile`:
+  - 413 `FILE_TOO_LARGE`;
+  - 415 `FILE_TYPE_NOT_ALLOWED`;
+  - 400 `FILE_EMPTY`;
+  - `attachFiles` → 400 `FILE_NOT_ATTACHABLE`, если файл уже привязан или другого вида.
+  Файл без владельца (`ownerId = null`, загружен до создания объекта) видят только загрузивший и ADMIN. Файлы лежат в `UPLOAD_DIR/stored/<год>/<месяц>/<uuid>.<расширение>`.
 - Лимит тела запроса. Next 16 копирует тело для `proxy.ts` с лимитом `experimental.proxyClientMaxBodySize` (по умолчанию 10 МБ) и молча обрезает остальное. В «Фундаменте» лимит станет 32 МБ, а `FILE_POLICIES` не превышают 30 МБ на файл. Загрузки больше — только через `machine`-маршруты (раздел 8). В шаблоне nginx большие тела разрешаются только маршрутам загрузки.
 
 ## 7. Машина состояний заявки (`lib/requests/state-machine.ts`, `RequestEvent`)
@@ -209,6 +233,13 @@ recordRequestEvent(requestId: string, actor: Actor, action: "view" | string, pay
 
 `RequestEvent`: `id, requestId, actorId?, action, fromStatus?, toStatus?, payload Json?, idempotencyKey?, createdAt`; уникальность `(requestId, idempotencyKey)`.
 
+Уточнения 1.4 (PR #10):
+- Миграции заявки в новые статусы не переводят (заявки `NEW` с исполнителем остаются `NEW`), историю задним числом не заполняют. Экран Этапа 1 работает, как раньше. Новые статусы появляются, только когда модуль вызывает `transition()`.
+- Действие `assign` из `NEW` ведёт в `ASSIGNED`. Если исполнителя сменили во время согласования, `approve` ведёт в `ASSIGNED`: новый исполнитель принимает заявку заново.
+- Отказ проверки модуля внутри `registerTransitionGuard` (throw `ApiError`) откатывает переход целиком. Функция возвращает отмену регистрации.
+- `recordRequestEvent(id, actor, "view")` пишет просмотр, только если актор — текущий исполнитель. Для действий из таблицы переходов он бросает ошибку.
+- Таблицу `TRANSITIONS` и чистую `planTransition` можно импортировать для подсказок в интерфейсе: какие кнопки показать.
+
 ## 8. Регистрация маршрутов (`lib/surface/*`)
 
 Общий файл `lib/stage1-surface.ts` уходит. Каждый модуль описывает свои страницы и API в своём файле `lib/surface/modules/<модуль>.ts`; файлы создаются в «Фундаменте» пустыми, общий реестр не правим.
@@ -247,7 +278,7 @@ export function withMachine<P extends Record<string, string> = Record<string, ne
 
 ## 9. События для уведомлений
 
-`transition()` после фиксации вызывает `publishDomainEvent(event)` из `lib/events/publish.ts` (зона чата 1). До PR чата 4 это заглушка. Чат 4 подключает `notify()` одной строкой в этом файле. Тип `DomainEvent` для заявок: `request.created`, `request.assigned`, `request.reassigned`, `request.accepted`, `request.started`, `request.approvalRequested`, `request.approved`, `request.approvalDeclined`, `request.paused`, `request.resumed`, `request.completed`, `request.returned`, `request.cancelled`, `request.rejected`, `request.reopened` с полями `requestId`, `actorId`, `fromStatus`, `toStatus`, `assigneeId`, `previousAssigneeId`, `departmentId`, `occurredAt`.
+`transition()` после фиксации вызывает `publishDomainEvent(event)` из `lib/events/publish.ts` (зона чата 1). До PR чата 4 это заглушка, которая пишет в лог. Чат 4 подключает `notify()` одной строкой: `setDomainEventHandler(notify)`. Ошибка обработчика не откатывает переход. Тип `DomainEvent` для заявок: `request.created`, `request.assigned`, `request.reassigned`, `request.accepted`, `request.started`, `request.approvalRequested`, `request.approved`, `request.approvalDeclined`, `request.paused`, `request.resumed`, `request.completed`, `request.returned`, `request.cancelled`, `request.rejected`, `request.reopened` с полями `requestId`, `actorId`, `fromStatus`, `toStatus`, `assigneeId`, `previousAssigneeId`, `departmentId`, `occurredAt`.
 
 `request.completed` дополнительно несёт `acceptance` (`"ACCEPTED"` | `"ABSENT"` | `"REFUSED"`) и `acceptanceReason`. Если `acceptance` не `ACCEPTED`, результат передаётся ответственному сотруднику УК (ТЗ 3.2.5): по умолчанию руководителю и замещающему подразделения заявки (`departmentId`), без подразделения — администраторам. Правила получателей ведёт чат 4.
 
@@ -262,11 +293,13 @@ export function withMachine<P extends Record<string, string> = Record<string, ne
 
 ## 11. CI
 
+`npm run test:integration` (PR #3) применяет миграции к `TEST_DATABASE_URL` (база `*_test`, `*_ci` или `*_e2e`) и запускает `tests/integration/**/*.itest.ts` через node:test. Тест сам создаёт и удаляет свои записи, сессии заводит через `createUserSession`. Пример — `tests/integration/request-access.itest.ts`.
+
 `.github/workflows/ci.yml` на каждый PR в `main`: `npm ci`, `prisma validate`, `prisma migrate deploy` на PostgreSQL 16, проверка, что схема совпадает с миграциями, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run build`. Если в репозитории есть `playwright.config.ts`, отдельная задача запускает e2e (чат 7).
 
 Каталог `services/` исключён из корневых `tsconfig.json` и ESLint. Пакет коннектора `services/exchange-connector` (чат 6) держит свои `package.json`, `package-lock.json`, `tsconfig.json` и скрипты `typecheck`, `test` (и `lint`, если нужен); `.github/workflows/connector.yml` запускает их на Node 22 только при изменениях в пакете.
 
-## 12. Ключи импорта: договоры из двух баз 1С (решение 1.2)
+## 12. Ключи импорта: договоры из двух баз 1С (решение 1.2, сделано в PR #10)
 
 `Contract.contractNumber` сейчас уникален по всей таблице, а две базы 1С могут выдать одинаковые номера (вопрос чата 6). Решение:
 
