@@ -95,7 +95,7 @@ test("lib/mailer.ts loads the queue and Prisma only lazily, behind the notificat
     "@/lib/notifications/email/legacy",
   ])
   assert.match(source, /import type \{[^}]*\} from "@\/lib\/notifications\/email\/legacy"/)
-  assert.match(source, /if \(!useQueue\(\)\) return direct\.sendMailSafe\(message\)/)
+  assert.match(source, /if \(!queueEnabled\(\)\) return direct\.sendMailSafe\(message\)/)
   assert.match(source, /getCapability\("notifications"\)\.enabled/)
 })
 

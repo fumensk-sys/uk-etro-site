@@ -24,7 +24,7 @@ export const isSmtpConfigured = isDirectSmtpConfigured
 
 const direct = createDirectMailer()
 
-function useQueue() {
+function queueEnabled() {
   return getCapability("notifications").enabled
 }
 
@@ -34,18 +34,18 @@ async function queued() {
 
 /** Отправляет письмо, не прерывая основную бизнес-операцию. */
 export async function sendMailSafe(message: MailMessage, options: MailOptions = {}): Promise<MailDeliveryResult> {
-  if (!useQueue()) return direct.sendMailSafe(message)
+  if (!queueEnabled()) return direct.sendMailSafe(message)
   return (await queued()).sendMailSafe(message, options)
 }
 
 export async function sendPasswordResetMail(input: { to: string; resetLink: string }) {
-  if (!useQueue()) return direct.sendPasswordResetMail(input)
+  if (!queueEnabled()) return direct.sendPasswordResetMail(input)
   return (await queued()).sendPasswordResetMail(input)
 }
 
 /** Письмо без ожидания отправки. */
 export function sendMailBackground(message: MailMessage, options: MailOptions = {}) {
-  if (!useQueue()) {
+  if (!queueEnabled()) {
     direct.sendMailBackground(message)
     return
   }
