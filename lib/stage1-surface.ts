@@ -49,6 +49,10 @@ const ADMIN_PLACEHOLDERS: Array<{
   { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: ["ADMIN", "EMPLOYEE"] },
 ]
 
+// Кабинет сотрудника (чат 3). После PR техлида переезжает в lib/surface/modules/employee.ts;
+// ADMIN заменяет DEPT_HEAD, пока этой роли нет.
+const EMPLOYEE_CABINET = { prefix: "/employee", capability: "employeeCabinet", requiredRoles: ["EMPLOYEE", "ADMIN"] } as const
+
 function normalizePathname(pathname: string): string {
   const withoutHash = pathname.split("#", 1)[0] ?? pathname
   const withoutQuery = withoutHash.split("?", 1)[0] ?? withoutHash
@@ -204,6 +208,10 @@ function classifyPage(pathname: string, method: string): Stage1SurfaceDecision {
     if (matchesPrefix(pathname, rule.prefix, rule.exact)) {
       return placeholder(rule.capability, ["TENANT"])
     }
+  }
+
+  if (matchesPrefix(pathname, EMPLOYEE_CABINET.prefix)) {
+    return placeholder(EMPLOYEE_CABINET.capability, [...EMPLOYEE_CABINET.requiredRoles])
   }
 
   for (const rule of ADMIN_PLACEHOLDERS) {

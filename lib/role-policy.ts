@@ -47,7 +47,10 @@ export function isCreatableRole(role: string): role is "ADMIN" | "EMPLOYEE" | "T
   return role === "ADMIN" || role === "EMPLOYEE" || role === "TENANT"
 }
 
-export function getStage1NavItems(role: ProductionRole): Array<{ name: string; href: string }> {
+export function getStage1NavItems(
+  role: ProductionRole,
+  options: { employeeCabinet?: boolean } = {},
+): Array<{ name: string; href: string }> {
   if (role === "ADMIN") {
     return [
       { name: "Кабинет", href: "/admin" },
@@ -61,7 +64,8 @@ export function getStage1NavItems(role: ProductionRole): Array<{ name: string; h
     ]
   }
   if (role === "EMPLOYEE") {
-    return [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
+    const items = [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
+    return options.employeeCabinet ? [...items, { name: "Мои задания", href: "/employee" }] : items
   }
   return [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
 }

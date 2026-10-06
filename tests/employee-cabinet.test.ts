@@ -1,0 +1,166 @@
+import assert from "node:assert/strict"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import test from "node:test"
+import { NextRequest } from "next/server"
+import { createProxy } from "../proxy"
+import { getCapability } from "../lib/capabilities"
+import { getStage1Surface } from "../lib/stage1-surface"
+import {
+  canUseEmployeeCabinet,
+  countTasks,
+  dueState,
+  dueText,
+  filterTasks,
+  filtersQuery,
+  parseTaskFilters,
+  taskStage,
+  taskStatusLabel,
+  type TaskListItem,
+} from "../lib/employee/tasks"
+
+const root = process.cwd()
+
+// 2026-10-06 11:20 по Новосибирску (UTC+7)
+const NOW = new Date("2026-10-06T04:20:00Z")
+
+function task(id: string, status: string, deadline: string | null, createdAt = "2026-10-01T03:00:00Z"): TaskListItem {
+  return {
+    id,
+    number: id,
+    subject: id,
+    status,
+    priority: "MEDIUM",
+    deadline: deadline ? new Date(deadline) : null,
+    createdAt: new Date(createdAt),
+  }
+}
+
+test("employee cabinet is a flagged surface for EMPLOYEE and ADMIN only", () => {
+  for (const path of ["/employee", "/employee/", "/employee/tasks/abc", "/employee/profile"]) {
+    assert.deepEqual(getStage1Surface(path, "GET"), {
+      kind: "placeholder",
+      requiredRoles: ["EMPLOYEE", "ADMIN"],
+      capability: "employeeCabinet",
+    }, path)
+  }
+  assert.equal(getStage1Surface("/employee", "POST").kind, "notFound")
+  assert.equal(getStage1Surface("/employees", "GET").kind, "notFound")
+  assert.equal(getCapability("employeeCabinet", {}).enabled, false)
+  assert.equal(getCapability("employeeCabinet", { UKETRO_FEATURE_EMPLOYEE_CABINET: "true" }).enabled, true)
+  assert.equal(canUseEmployeeCabinet("EMPLOYEE"), true)
+  assert.equal(canUseEmployeeCabinet("ADMIN"), true)
+  assert.equal(canUseEmployeeCabinet("TENANT"), false)
+  assert.equal(canUseEmployeeCabinet(null), false)
+})
+
+test("proxy sends anonymous users to login and keeps tenants out of /employee", async () => {
+  const env = { APP_BASE_URL: "https://uketro.ru" } as unknown as NodeJS.ProcessEnv
+  const anonymous = createProxy({ env, async readSession() { return null } })
+  const login = await anonymous(new NextRequest("http://localhost/employee/tasks/abc"))
+  const location = login.headers.get("location")
+  assert.ok(location)
+  assert.equal(new URL(location).pathname, "/login")
+  assert.equal(new URL(location).searchParams.get("next"), "/employee/tasks/abc")
+
+  const tenant = createProxy({ env, async readSession() { return { userId: "t1", role: "TENANT", sessionId: "s" } } })
+  const denied = await tenant(new NextRequest("http://localhost/employee"))
+  assert.equal(denied.status, 404)
+
+  const employee = createProxy({ env, async readSession() { return { userId: "e1", role: "EMPLOYEE", sessionId: "s" } } })
+  const allowed = await employee(new NextRequest("http://localhost/employee"))
+  assert.equal(allowed.status, 200)
+})
+
+test("proxy matcher covers the employee cabinet", () => {
+  const source = readFileSync(join(root, "proxy.ts"), "utf8")
+  assert.match(source, /"\/employee"/)
+  assert.match(source, /"\/employee\/:path\*"/)
+})
+
+test("statuses of stage 1 and of the platform state machine map to cabinet stages", () => {
+  assert.equal(taskStage("NEW"), "new")
+  assert.equal(taskStage("ASSIGNED"), "new")
+  assert.equal(taskStage("IN_PROGRESS"), "progress")
+  assert.equal(taskStage("CLARIFICATION"), "paused")
+  assert.equal(taskStage("ON_APPROVAL"), "approval")
+  assert.equal(taskStage("DONE"), "done")
+  assert.equal(taskStage("REJECTED"), "closed")
+  assert.equal(taskStatusLabel("CLARIFICATION"), "Уточнение")
+  assert.equal(taskStatusLabel("ASSIGNED"), "Назначена")
+})
+
+test("due state uses the Novosibirsk calendar day", () => {
+  assert.equal(dueState(new Date("2026-10-06T04:00:00Z"), NOW), "overdue")
+  assert.equal(dueState(new Date("2026-10-06T16:59:00Z"), NOW), "today") // 23:59 местного
+  assert.equal(dueState(new Date("2026-10-06T17:00:00Z"), NOW), "tomorrow") // 00:00 7 октября
+  assert.equal(dueState(new Date("2026-10-07T17:00:00Z"), NOW), "later")
+  assert.equal(dueState(new Date("2026-10-06T04:00:00Z"), NOW, false), "none")
+  assert.equal(dueState(null, NOW), "none")
+  assert.equal(dueText(new Date("2026-10-06T03:00:00Z"), NOW), "просрочено на 1 ч 20 мин")
+  assert.equal(dueText(new Date("2026-10-06T07:00:00Z"), NOW), "сегодня до 14:00")
+})
+
+test("list shows active tasks by default, overdue and nearest first", () => {
+  const tasks = [
+    task("later", "IN_PROGRESS", "2026-10-09T04:00:00Z"),
+    task("done", "DONE", "2026-10-05T04:00:00Z"),
+    task("today", "NEW", "2026-10-06T07:00:00Z"),
+    task("none", "NEW", null),
+    task("overdue", "CLARIFICATION", "2026-10-06T03:00:00Z"),
+  ]
+  const ids = (list: TaskListItem[]) => list.map((item) => item.id)
+  assert.deepEqual(ids(filterTasks(tasks, parseTaskFilters({}), NOW)), ["overdue", "today", "later", "none"])
+  assert.deepEqual(ids(filterTasks(tasks, parseTaskFilters({ due: "today" }), NOW)), ["today"])
+  assert.deepEqual(ids(filterTasks(tasks, parseTaskFilters({ state: "done" }), NOW)), ["done"])
+  assert.deepEqual(ids(filterTasks(tasks, parseTaskFilters({ state: "new", due: "overdue" }), NOW)), [])
+
+  const counts = countTasks(tasks, NOW)
+  assert.equal(counts.active, 4)
+  assert.equal(counts.overdue, 1)
+  assert.equal(counts.fresh, 2)
+  assert.equal(counts.done, 1)
+})
+
+test("unknown filter values fall back to defaults and default filters stay out of the URL", () => {
+  assert.deepEqual(parseTaskFilters({ state: "hacked", due: ["today", "x"] }), { state: "active", due: "today" })
+  assert.equal(filtersQuery({ state: "active", due: "any" }), "")
+  assert.equal(filtersQuery({ state: "done", due: "overdue" }), "?state=done&due=overdue")
+})
+
+test("PWA manifest is scoped to the cabinet and has installable icons", () => {
+  const manifest = JSON.parse(readFileSync(join(root, "public/manifest.webmanifest"), "utf8"))
+  assert.equal(manifest.start_url, "/employee")
+  assert.equal(manifest.scope, "/employee")
+  assert.equal(manifest.display, "standalone")
+  assert.equal(manifest.lang, "ru")
+  const sizes = manifest.icons.map((icon: { sizes: string; purpose: string }) => `${icon.sizes}:${icon.purpose}`)
+  assert.ok(sizes.includes("192x192:any"))
+  assert.ok(sizes.includes("512x512:any"))
+  assert.ok(sizes.includes("512x512:maskable"))
+  for (const icon of manifest.icons) {
+    assert.ok(existsSync(join(root, "public", icon.src)), icon.src)
+  }
+  assert.ok(existsSync(join(root, "public/icons/employee-180.png")))
+  // Жёлтого в интерфейсе нет
+  assert.doesNotMatch(`${manifest.theme_color} ${manifest.background_color}`, /#ff[cd]|#fe[0-9a-f]{4}|yellow/i)
+})
+
+test("service worker is a shell only: no caching of task data, push hook is optional", () => {
+  const sw = readFileSync(join(root, "public/sw.js"), "utf8")
+  assert.match(sw, /try\s*\{\s*importScripts\("\/sw-push\.js"\)/)
+  assert.doesNotMatch(sw, /caches\./)
+  assert.doesNotMatch(sw, /addEventListener\("fetch"/)
+  const register = readFileSync(join(root, "components/employee/sw-register.tsx"), "utf8")
+  assert.match(register, /register\("\/sw\.js", \{ scope: "\/employee" \}\)/)
+})
+
+test("cabinet pages read only tasks assigned to the current user", () => {
+  const queries = readFileSync(join(root, "lib/employee/queries.ts"), "utf8")
+  const wheres = [...queries.matchAll(/where: \{([^}]*)\}/g)].map((match) => match[1])
+  assert.equal(wheres.length, 2)
+  for (const where of wheres) assert.match(where, /assignedToId: userId/)
+  const card = readFileSync(join(root, "app/employee/tasks/[id]/page.tsx"), "utf8")
+  assert.match(card, /getAssignedTask\(currentUser\.id, id\)/)
+  assert.match(card, /notFound\(\)/)
+})

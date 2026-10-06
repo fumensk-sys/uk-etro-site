@@ -17,6 +17,7 @@ const envNames = {
   tenantNotifications: "UKETRO_FEATURE_TENANT_NOTIFICATIONS",
   tenantSettings: "UKETRO_FEATURE_TENANT_SETTINGS",
   adminSettings: "UKETRO_FEATURE_ADMIN_SETTINGS",
+  employeeCabinet: "UKETRO_FEATURE_EMPLOYEE_CABINET",
 } as const
 
 export type Capability = keyof typeof envNames

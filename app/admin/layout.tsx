@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation"
 import { DashboardSidebar } from "@/components/dashboard/sidebar"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
+import { getCapability } from "@/lib/capabilities"
 
 export default async function AdminLayout({
   children,
@@ -19,6 +20,7 @@ export default async function AdminLayout({
         role={currentUser.role === "EMPLOYEE" ? "employee" : "admin"}
         userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}
         userEmail={currentUser.email}
+        employeeCabinet={getCapability("employeeCabinet").enabled}
       />
       <main className="lg:pl-64">
         <div className="p-4 sm:p-6 lg:p-8">{children}</div>

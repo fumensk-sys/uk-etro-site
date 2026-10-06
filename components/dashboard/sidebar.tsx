@@ -18,6 +18,7 @@ import {
   Gauge,
   Menu,
   X,
+  Smartphone,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -53,12 +54,13 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/admin/templates": ClipboardList,
   "/dashboard": LayoutDashboard,
   "/dashboard/requests": MessageSquare,
+  "/employee": Smartphone,
 }
 
-function navItemsForRole(role: UserRole): NavItem[] {
+function navItemsForRole(role: UserRole, employeeCabinet: boolean): NavItem[] {
   const productionRole = normalizeUiRole(role)
   if (!productionRole) return []
-  return getStage1NavItems(productionRole).map((item) => ({
+  return getStage1NavItems(productionRole, { employeeCabinet }).map((item) => ({
     ...item,
     icon: iconsByHref[item.href] ?? LayoutDashboard,
   }))
@@ -69,6 +71,7 @@ interface DashboardSidebarProps {
   userName?: string
   userEmail?: string
   leadCount?: number
+  employeeCabinet?: boolean
 }
 
 interface SidebarContentProps {
@@ -170,11 +173,12 @@ export function DashboardSidebar({
   userName = "Иван Петров",
   userEmail = "ivan@company.ru",
   leadCount = 0,
+  employeeCabinet = false,
 }: DashboardSidebarProps) {
   const pathname = usePathname()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
-  const navItems = navItemsForRole(role)
+  const navItems = navItemsForRole(role, employeeCabinet)
   const roleLabel = role === "admin" ? "Администратор" : role === "employee" ? "Сотрудник" : "Арендатор"
 
   return (

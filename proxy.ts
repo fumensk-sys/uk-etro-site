@@ -180,6 +180,8 @@ export const config = {
   matcher: [
     "/dashboard/:path*",
     "/admin/:path*",
+    "/employee",
+    "/employee/:path*",
     "/landlord/:path*",
     "/api/:path*",
     "/register",
