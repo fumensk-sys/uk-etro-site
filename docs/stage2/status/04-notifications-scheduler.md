@@ -12,11 +12,13 @@
 - Миграция `20261006132230_notifications_core` — только добавление таблиц и столбцов.
 - Лента `/dashboard/notifications` и колокольчик `components/notifications/notification-bell.tsx` на реальных данных (`0bd60b2`); при выключенном флаге — заглушка Этапа 1.
 - Unit-тесты: notify(), очередь писем, планировщик, API ленты (38 новых, `35198e6`). Найдена и исправлена ошибка: тайм-аут задачи записывался как SUCCEEDED (`a57ead6`).
-- Проверки: typecheck, lint, `npm test` 335/335, `npm run build`.
+- Админка правил `/admin/notification-rules` (`f13b319`).
+- Сквозной тест SMTP (письма из очереди в локальный приёмник) и раздел о Mailpit в `docs/SMTP-ACTIVATION.md` (`2881c11`).
+- Web Push (`372c882`): `PushSubscription` (миграция `notifications_push`), задача `notifications.push`, `/api/push/*`, `public/sw-push.js`, подписка в ленте, отвязка при выходе и блокировке, `docs/PUSH-GUIDE.md`.
+- Проверки: typecheck, lint, `npm test` 358/358, `npm run build`.
 
 ## В работе
-- Админка правил `/admin/notification-rules`.
-- Далее по плану Н2: админка правил `/admin/notification-rules`, демо писем через локальный Mailpit; Н3 — напоминания за 2 часа, эскалации, просрочка.
+- Н3: напоминание за 2 часа и при назначении, эскалация непринятия, просрочка → руководитель, рабочее время.
 
 ## PR
 - #9 «feat(notifications): события, notify(), очередь писем, планировщик и лента» — черновик, `main` влит.
@@ -24,7 +26,11 @@
 ## Блокеры
 - Нет.
 
+## Нужно от чата 3
+- Если у PWA сотрудника свой service worker: подключить `importScripts("/sw-push.js")` вместо отдельной регистрации, иначе два worker-а на одной области конфликтуют.
+
 ## Нужно от чата 1
+- PR-3: после появления `audit()` подключу его к правкам правил уведомлений.
 - В PR-2 — флаг `notifications` / `UKETRO_FEATURE_NOTIFICATIONS` в `lib/capabilities.ts` (в моей ветке добавлен временно, при слиянии возьму вашу версию).
 
 ## История
