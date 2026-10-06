@@ -243,6 +243,10 @@ recordRequestEvent(requestId: string, actor: Actor, action: "view" | string, pay
   - Из таблицы ему доступны только `approve`, `decline_approval` и `reject`. Оплату он отмечает через `paidWorkStatus` (чат 2).
   - `canManageRequest` для него `false`, даже если он записан руководителем подразделения.
   - Старый маршрут статуса отвечает ему 403 для видимой заявки и 404 для невидимой.
+- Платные работы (ТЗ 3.4, PR чата 2):
+  - Разрешение. Когда `paidWorkStatus` стал `APPROVED_PAID` или `APPROVED_BEFORE_PAYMENT`, чат 2 вызывает `transition(id, "approve", actor, {}, { idempotencyKey: "paid-work:<id решения>:approve" })`. Заявка возвращается исполнителю (ТЗ 3.4.3): `ACCEPTED`, а если исполнителя сменили — `ASSIGNED`.
+  - Отказ. При `DECLINED` вызывается `decline_approval` с причиной: заявка возвращается в `ACCEPTED`, участники получают `request.approvalDeclined`. «Отказ завершает соответствующий маршрут» (ТЗ 3.4.4) читаем как завершение маршрута платных работ, а не заявки. Если заявка состояла только из платной работы, руководитель или автор отменяет её отдельно действием `cancel`.
+  - Согласованность. Сначала пишется `paidWorkStatus`, затем `transition`. Чат 2 вешает `registerTransitionGuard("approve" | "decline_approval", …)` с проверкой, что решение по платным работам записано: без него переход не пройдёт.
 - `pause` принимает необязательный `pauseReason` (код причины из справочника, до 100 символов) рядом с текстом `reason`. Оба пишутся в событие.
 
 ## 8. Регистрация маршрутов (`lib/surface/*`)
