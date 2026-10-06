@@ -47,6 +47,7 @@ const ADMIN_PLACEHOLDERS: Array<{
   { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/settings", exact: true, capability: "adminSettings", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: ["ADMIN", "EMPLOYEE"] },
+  { prefix: "/admin/notification-rules", exact: true, capability: "notifications", requiredRoles: ["ADMIN"] },
 ]
 
 function normalizePathname(pathname: string): string {
@@ -112,6 +113,10 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (pathname === "/api/notifications" && method === "GET") return allow(["TENANT", "ADMIN", "EMPLOYEE"])
   if (pathname === "/api/notifications/unread-count" && method === "GET") return allow(["TENANT", "ADMIN", "EMPLOYEE"])
   if (pathname === "/api/notifications/read" && method === "POST") return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+  if (pathname === "/api/admin/notification-rules" && method === "GET") return allow(["ADMIN"])
+  if (/^\/api\/admin\/notification-rules\/[^/]+$/.test(pathname) && (method === "PUT" || method === "DELETE")) {
+    return allow(["ADMIN"])
+  }
   if (pathname === "/api/helpdesk/premises" && method === "GET") {
     return allow(["TENANT", "ADMIN", "EMPLOYEE"])
   }
