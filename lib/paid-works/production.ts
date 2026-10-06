@@ -82,10 +82,12 @@ export const paidWorkHandlers = createPaidWorkHandlers({
       paidAmount: fields.paidAmount === undefined ? undefined : new Prisma.Decimal(fields.paidAmount),
     }
     return prisma.$transaction(async (tx) => {
-      // Условие по статусу отсекает параллельное решение по той же заявке.
+      // Условие по статусу отсекает параллельное решение по той же заявке. Действие без
+      // смены статуса записывает прежнее значение: updateMany с пустыми данными
+      // возвращает count 0 и выглядел бы как гонка.
       const updated = await tx.request.updateMany({
         where: { id: requestId, paidWorkStatus: expectedStatus },
-        data: status ? { paidWorkStatus: status as PaidWorkStatusValue } : {},
+        data: { paidWorkStatus: (status ?? expectedStatus) as PaidWorkStatusValue },
       })
       if (updated.count === 0) return false
       const approval = await tx.paidWorkApproval.upsert({

@@ -50,6 +50,8 @@ const ADMIN_PLACEHOLDERS: Array<{
   // 3.1 витрина услуг и обращения
   { prefix: "/admin/inquiries", capability: "inquiries", requiredRoles: ["ADMIN", "EMPLOYEE"] },
   { prefix: "/admin/services", exact: true, capability: "services", requiredRoles: ["ADMIN"] },
+  // 3.4 платные работы (CONTRACT_OFFICER — после PR-2 платформы)
+  { prefix: "/admin/paid-works", exact: true, capability: "paidWorks", requiredRoles: ["ADMIN"] },
 ]
 
 function normalizePathname(pathname: string): string {
