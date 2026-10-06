@@ -34,3 +34,9 @@ uploads/*
 
 # Локальный кластер PostgreSQL (scripts/dev-db.sh)
 .pgdata/
+
+# e2e Playwright (чат 7 QA): база, загрузки и сессии тестового стенда, отчёты
+.e2e/
+test-results/
+playwright-report/
+blob-report/
