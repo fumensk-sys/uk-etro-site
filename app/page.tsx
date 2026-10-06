@@ -17,6 +17,8 @@ import { PropertyCard } from "@/components/marketing/property-card"
 import { LeadForm } from "@/components/marketing/lead-form"
 import { Reveal } from "@/components/marketing/reveal"
 import { HomeHeroImage, HomeHeroIntro } from "@/components/marketing/home-hero-brand"
+import { HomeServices } from "@/components/marketing/home-services"
+import { getCapability } from "@/lib/capabilities"
 import { getCatalogStats, getFeaturedPremises } from "@/lib/catalog"
 import { siteConfig } from "@/lib/site-config"
 import { pluralRu } from "@/lib/plural"
@@ -252,6 +254,9 @@ export default async function HomePage() {
             ))}
           </div>
         </section>
+
+        {/* Переходы к витрине услуг ТЗ 3.1.1 */}
+        <HomeServices enabled={getCapability("services").enabled} />
 
         {/* Свободные помещения */}
         <section className="py-20 sm:py-28">
