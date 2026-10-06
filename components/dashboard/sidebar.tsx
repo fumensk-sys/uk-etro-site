@@ -20,6 +20,7 @@ import {
   X,
   Network,
   Smartphone,
+  Wrench,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -48,6 +49,7 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/admin/users": Users,
   "/admin/departments": Network,
   "/employee": Smartphone,
+  "/admin/work-types": Wrench,
   "/admin/properties": Building,
   "/admin/contracts": FileText,
   "/dashboard/contracts": FileText,
