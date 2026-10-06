@@ -1,0 +1,26 @@
+{
+  "connectorId": "etro-connector-01",
+  "source": { "key": "exchange-main", "kind": "EXCHANGE_MAILBOX" },
+  "platform": {
+    "baseUrl": "https://platform.example.ru",
+    "tokenFile": "${CREDENTIALS_DIRECTORY}/platform-token",
+    "timeoutMs": 30000
+  },
+  "ews": {
+    "url": "https://mail.example.ru/EWS/Exchange.asmx",
+    "username": "EXAMPLE\\svc-connector",
+    "passwordFile": "${CREDENTIALS_DIRECTORY}/ews-password",
+    "mailbox": "connector-copy@example.ru",
+    "folder": "inbox",
+    "pageSize": 100,
+    "caFile": "/etc/exchange-connector/ca-chain.pem"
+  },
+  "pollSeconds": 60,
+  "heartbeatSeconds": 60,
+  "internalDomains": ["example.ru"],
+  "excludedAddresses": [],
+  "queue": { "path": "/var/lib/exchange-connector/queue.sqlite" },
+  "quarantineDir": "/var/lib/exchange-connector/quarantine",
+  "scan": { "mode": "command", "engine": "ClamAV", "command": ["/usr/bin/clamdscan", "--no-summary", "--fdpass"] },
+  "maxAttachmentBytes": 47185920
+}
