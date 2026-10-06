@@ -1,0 +1,68 @@
+import type { Actor } from "@/lib/api/with-auth"
+import { decideAccess as decideProductionAccess, type AccessDecision } from "@/lib/access/policy"
+import { readSessionFromRequest } from "@/lib/auth/session-service"
+import { prisma } from "@/lib/prisma"
+import { isProductionRole } from "@/lib/role-policy"
+import { serveStoredFile } from "./serve"
+import { readStoredFileBytes, type StoredFileRecord } from "./store"
+
+// GET /api/files/<id> (контракт платформы, раздел 6). PUBLIC — всем; PRIVATE — после проверки
+// права download на объект-владелец (assertCanAccess). Файл без владельца видят загрузивший и ADMIN.
+// Невидимый файл отвечает 404, как несуществующий.
+
+type FileActor = Pick<Actor, "id" | "role" | "departmentId">
+
+export type FileRouteDeps = {
+  loadActor?: (request: Request) => Promise<FileActor | null>
+  findFile?: (id: string) => Promise<StoredFileRecord | null>
+  decideAccess?: (actor: FileActor, target: { kind: string; id: string; action: string }) => Promise<AccessDecision>
+  readBytes?: typeof readStoredFileBytes
+}
+
+async function loadSessionActor(request: Request): Promise<FileActor | null> {
+  const principal = await readSessionFromRequest(request)
+  if (!principal) return null
+  const user = await prisma.user.findUnique({
+    where: { id: principal.userId },
+    select: { id: true, role: true, departmentId: true, isActive: true },
+  })
+  if (!user || !user.isActive || !isProductionRole(user.role)) return null
+  return { id: user.id, role: user.role, departmentId: user.departmentId }
+}
+
+function notFound() {
+  return Response.json({ error: "Файл не найден.", code: "NOT_FOUND" }, { status: 404, headers: { "Cache-Control": "no-store" } })
+}
+
+export function createFileHandlers(deps: FileRouteDeps = {}) {
+  const findFile = deps.findFile ?? ((id: string) => prisma.storedFile.findUnique({ where: { id } }))
+  async function GET(request: Request, context: { params: Promise<{ id: string }> }): Promise<Response> {
+    const { id } = await context.params
+    const file = id ? await findFile(id) : null
+    if (!file || file.status !== "READY") return notFound()
+    if (file.visibility !== "PUBLIC") {
+      const actor = await (deps.loadActor ?? loadSessionActor)(request)
+      if (!actor) return notFound()
+      if (!file.ownerId) {
+        if (actor.role !== "ADMIN" && actor.id !== file.uploadedById) return notFound()
+      } else {
+        const decision = await (deps.decideAccess ?? decideProductionAccess)(actor, {
+          kind: file.ownerKind,
+          id: file.ownerId,
+          action: "download",
+        })
+        if (decision === "not_found") return notFound()
+        if (decision === "forbidden") {
+          return Response.json(
+            { error: "Недостаточно прав для скачивания файла.", code: "FORBIDDEN" },
+            { status: 403, headers: { "Cache-Control": "no-store" } },
+          )
+        }
+      }
+    }
+    return serveStoredFile(file, { readBytes: deps.readBytes })
+  }
+  return { GET }
+}
+
+export const { GET } = createFileHandlers()
