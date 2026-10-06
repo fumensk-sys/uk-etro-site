@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import type { Prisma } from "@prisma/client"
 import { canViewInquiry, inquiryAccessWhere } from "../lib/inquiries/access"
+import { consumeWindowLimit } from "../lib/inquiries/antispam"
 import type { CreatedInquiry, NewInquiry } from "../lib/inquiries/create"
 import { createFormTokens } from "../lib/inquiries/form-token"
 import { getStage1Surface } from "../lib/stage1-surface"
@@ -586,4 +587,34 @@ test("with flags on: the form is public, inquiries are staff-only, routing rules
   assert.deepEqual(getStage1Surface("/api/services/abc", "PATCH", { env }), { kind: "allow", requiredRoles: ["ADMIN"] })
   assert.deepEqual(getStage1Surface("/admin/services", "GET", { env }), { kind: "allow", requiredRoles: ["ADMIN"] })
   assert.deepEqual(getStage1Surface("/api/inquiries/abc", "DELETE", { env }).kind, "notFound")
+})
+
+test("public form: the sixth inquiry from one IP within 15 minutes gets 429, without proxy limits", async () => {
+  const buckets = new Map<string, number>()
+  const repository = {
+    async increment(input: { scope: string; keyHash: string; windowStart: Date }) {
+      const key = `${input.scope}:${input.keyHash}:${input.windowStart.toISOString()}`
+      const count = (buckets.get(key) ?? 0) + 1
+      buckets.set(key, count)
+      return count
+    },
+  }
+  let nonce = 0
+  const h = harness({
+    consumeLimit: (input) => consumeWindowLimit(repository as never, input, new Date(h.clock.now)),
+  })
+  // Каждый токен формы со своим nonce: повторное предъявление отсекается отдельно (тест выше).
+  h.deps.formTokens = createFormTokens({
+    secret: SECRET,
+    now: () => h.clock.now,
+    random: (size) => Buffer.alloc(size, (nonce += 1)),
+  })
+  const handlers = createInquiryHandlers(h.deps)
+  const statuses: number[] = []
+  for (let i = 1; i <= 6; i += 1) {
+    const response = await handlers.POST(post(validForm(h, { phone: `+7 383 000-00-0${i}`, email: `a${i}@example.org` })))
+    statuses.push(response.status)
+  }
+  assert.deepEqual(statuses, [201, 201, 201, 201, 201, 429])
+  assert.equal(h.created.length, 5)
 })
