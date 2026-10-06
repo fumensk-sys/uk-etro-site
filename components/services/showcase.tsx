@@ -61,7 +61,7 @@ export function ServicesShowcase({
         </section>
 
         <section className="py-16 sm:py-24">
-          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:px-8 [&>*]:min-w-0">
             {sections.map((section) => (
               <div key={section.category} id={section.category.toLowerCase()}>
                 <div className="max-w-2xl">
@@ -94,7 +94,7 @@ export function ServicesShowcase({
         </section>
 
         <section id="inquiry" className="scroll-mt-24 border-t border-border/70 bg-background-secondary py-16 sm:py-24">
-          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:px-8">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:px-8 [&>*]:min-w-0">
             <div>
               <p className="eyebrow-rule">Обращение</p>
               <h2 className="mt-3 font-display text-3xl tracking-tight sm:text-4xl">Заказать услугу</h2>

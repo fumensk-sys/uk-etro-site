@@ -375,7 +375,7 @@ export default async function HomePage() {
         {/* Форма обратной связи (ТЗ 3.1) */}
         <section className="py-20 sm:py-28">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <Reveal className="grid gap-12 rounded-[2.5rem] bg-secondary px-6 py-14 ring-1 ring-border/60 sm:px-12 sm:py-16 lg:grid-cols-[1fr_1.2fr] lg:items-center">
+            <Reveal className="grid gap-12 rounded-[2.5rem] bg-secondary px-6 py-14 ring-1 ring-border/60 sm:px-12 sm:py-16 lg:grid-cols-[1fr_1.2fr] lg:items-center [&>*]:min-w-0">
               <div>
                 <p className="eyebrow-rule">Свяжитесь с нами</p>
                 <h2 className="mt-4 font-display text-3xl tracking-tight text-balance sm:text-4xl">

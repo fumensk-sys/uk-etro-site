@@ -233,7 +233,7 @@ export default function AdminInquiryPage() {
             </select>
             <Label htmlFor="inquiry-note">{closing ? "Причина отказа или закрытия" : "Комментарий"}</Label>
             <Textarea id="inquiry-note" value={note} onChange={(event) => setNote(event.target.value)} rows={3} />
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               <Button
                 type="button"
                 disabled={saving || !nextStatus}
@@ -319,7 +319,7 @@ export default function AdminInquiryPage() {
                   </option>
                 ))}
               </select>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                 <Button
                   type="button"
                   variant="outline"

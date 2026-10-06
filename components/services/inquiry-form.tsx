@@ -346,7 +346,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
             className="mt-0.5"
             {...invalid("consent")}
           />
-          <Label htmlFor={id("consent")} className="text-sm font-normal leading-relaxed">
+          <Label htmlFor={id("consent")} className="block min-w-0 text-sm font-normal leading-relaxed">
             Согласен на обработку персональных данных согласно{" "}
             <Link href={INQUIRY_CONSENT.policyHref} target="_blank" className="text-primary underline underline-offset-4">
               политике конфиденциальности

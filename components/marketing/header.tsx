@@ -77,7 +77,7 @@ export function Header() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative rounded-full px-4 py-2 text-sm font-medium transition-colors",
+                  "relative rounded-full px-2.5 py-2 text-sm font-medium transition-colors lg:px-4",
                   isActive
                     ? "text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -86,7 +86,7 @@ export function Header() {
                 {item.label}
                 <span
                   className={cn(
-                    "absolute inset-x-4 -bottom-0.5 h-px origin-left bg-brass transition-transform duration-300",
+                    "absolute inset-x-2.5 -bottom-0.5 h-px origin-left bg-brass transition-transform duration-300 lg:inset-x-4",
                     isActive ? "scale-x-100" : "scale-x-0",
                   )}
                 />

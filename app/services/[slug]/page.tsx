@@ -65,13 +65,13 @@ export default async function ServicePage({ params }: ServicePageProps) {
         </section>
 
         <section className="py-16 sm:py-24">
-          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[1.2fr_1fr] lg:px-8">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[1.2fr_1fr] lg:px-8 [&>*]:min-w-0">
             <div className="min-w-0">
-              <dl className="grid gap-4 sm:grid-cols-2">
+              <dl className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
                 {details.map((item) => (
                   <div key={item.label} className="rounded-2xl bg-card p-5 ring-1 ring-border">
                     <dt className="text-sm text-muted-foreground">{item.label}</dt>
-                    <dd className="mt-1 font-medium">{item.value}</dd>
+                    <dd className="mt-1 break-words font-medium">{item.value}</dd>
                   </div>
                 ))}
               </dl>
