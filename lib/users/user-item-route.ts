@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import type { UserRole } from "@prisma/client"
+import type { Prisma, PrismaClient, UserRole } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { hashPassword } from "@/lib/auth"
@@ -55,11 +55,16 @@ function auditAction(existing: StoredUser, patch: UserUpdatePatch): string | nul
 export function createUserItemHandlers(deps: {
   requireCurrentUser: (request: Request) => Promise<Actor | null>
   findUserById: (id: string) => Promise<StoredUser | null>
-  updateUser: (id: string, patch: UserUpdatePatch) => Promise<StoredUser | null>
+  // Изменение пользователя, помещения и запись AuditLog — одна транзакция: если журнал не записался,
+  // роль, подразделение и привязка помещения не меняются (контракт платформы, раздел 5).
+  updateUser: (
+    id: string,
+    patch: UserUpdatePatch,
+    auditFor?: (updated: StoredUser) => AuditEntry | null,
+  ) => Promise<StoredUser | null>
   findPremiseById: (id: string) => Promise<{ id: string } | null>
   findUserByEmail?: (email: string) => Promise<{ id: string } | null>
   findActiveDepartmentById?: (id: string) => Promise<{ id: string } | null>
-  audit?: (entry: AuditEntry) => Promise<void>
   revokeAllUserSessions: typeof revokeAllUserSessions
   writeSecurityAudit: typeof writeSecurityAudit
 }) {
@@ -109,20 +114,20 @@ export function createUserItemHandlers(deps: {
     // Снимок «до» и вид действия — до записи: хранилище может вернуть тот же объект.
     const action = auditAction(existing, parsed.patch)
     const before = { role: existing.role, departmentId: existing.departmentId ?? null, isActive: existing.isActive }
-    const updated = await deps.updateUser(id, parsed.patch)
+    const updated = await deps.updateUser(id, parsed.patch, (row) =>
+      action
+        ? {
+            actorId: currentUser.id,
+            action,
+            entity: "User",
+            entityId: id,
+            before,
+            after: { role: row.role, departmentId: row.departmentId ?? null, isActive: row.isActive },
+          }
+        : null,
+    )
     if (!updated) {
       return NextResponse.json({ error: "Пользователь не найден." }, { status: 404 })
-    }
-
-    if (action && deps.audit) {
-      await deps.audit({
-        actorId: currentUser.id,
-        action,
-        entity: "User",
-        entityId: id,
-        before,
-        after: { role: updated.role, departmentId: updated.departmentId ?? null, isActive: updated.isActive },
-      })
     }
 
     if (parsed.patch.newPassword) {
@@ -167,6 +172,50 @@ export function createUserItemHandlers(deps: {
   return { PUT }
 }
 
+export async function updateUserInTransaction(
+  db: PrismaClient,
+  id: string,
+  patch: UserUpdatePatch,
+  auditFor?: (updated: StoredUser) => AuditEntry | null,
+): Promise<StoredUser | null> {
+  const data: Prisma.UserUpdateInput = {}
+  if (patch.role !== undefined) data.role = patch.role
+  if (patch.departmentId !== undefined) {
+    data.department = patch.departmentId ? { connect: { id: patch.departmentId } } : { disconnect: true }
+  }
+  if (patch.firstName !== undefined) data.firstName = patch.firstName
+  if (patch.lastName !== undefined) data.lastName = patch.lastName
+  if (patch.phone !== undefined) data.phone = patch.phone
+  if (patch.email !== undefined) data.email = patch.email
+  if (patch.newPassword !== undefined) {
+    data.password = await hashPassword(patch.newPassword)
+    data.sessionVersion = { increment: 1 }
+  }
+  if (patch.isActive !== undefined) {
+    data.isActive = patch.isActive
+    if (patch.isActive === false) data.sessionVersion = { increment: 1 }
+  }
+
+  return db.$transaction(async (tx) => {
+    const exists = await tx.user.findUnique({ where: { id }, select: { id: true } })
+    if (!exists) return null
+    const user = Object.keys(data).length
+      ? await tx.user.update({ where: { id }, data, select: userRequisiteSelect })
+      : await tx.user.findUniqueOrThrow({ where: { id }, select: userRequisiteSelect })
+    if (patch.premiseId !== undefined) {
+      await tx.premise.updateMany({ where: { tenantId: id }, data: { tenantId: null, status: "FREE" } })
+      if (patch.premiseId) {
+        await tx.premise.update({ where: { id: patch.premiseId }, data: { tenantId: id, status: "OCCUPIED" } })
+      }
+    }
+    const bound = await tx.premise.findFirst({ where: { tenantId: id }, select: { id: true } })
+    const updated: StoredUser = { ...user, premiseId: bound?.id ?? null }
+    const entry = auditFor?.(updated)
+    if (entry) await writeAudit(entry, tx)
+    return updated
+  })
+}
+
 const production = createUserItemHandlers({
   requireCurrentUser,
   async findUserById(id) {
@@ -175,59 +224,10 @@ const production = createUserItemHandlers({
     const bound = await prisma.premise.findFirst({ where: { tenantId: id }, select: { id: true } })
     return { ...user, premiseId: bound?.id ?? null }
   },
-  async updateUser(id, patch) {
-    const data: {
-      firstName?: string
-      lastName?: string
-      phone?: string
-      email?: string
-      passwordHash?: string
-      isActive?: boolean
-      sessionVersion?: { increment: number }
-      role?: UserRole
-      departmentId?: string | null
-    } = {}
-    if (patch.role !== undefined) data.role = patch.role
-    if (patch.departmentId !== undefined) data.departmentId = patch.departmentId
-    if (patch.firstName !== undefined) data.firstName = patch.firstName
-    if (patch.lastName !== undefined) data.lastName = patch.lastName
-    if (patch.phone !== undefined) data.phone = patch.phone
-    if (patch.email !== undefined) data.email = patch.email
-    if (patch.newPassword !== undefined) {
-      data.passwordHash = await hashPassword(patch.newPassword)
-      data.sessionVersion = { increment: 1 }
-    }
-    if (patch.isActive !== undefined) {
-      data.isActive = patch.isActive
-      if (patch.isActive === false) data.sessionVersion = { increment: 1 }
-    }
-    const user = Object.keys(data).length
-      ? await prisma.user.update({
-          where: { id },
-          data,
-          select: userRequisiteSelect,
-        })
-      : await prisma.user.findUnique({
-          where: { id },
-          select: userRequisiteSelect,
-        })
-    if (!user) return null
-    if (patch.premiseId !== undefined) {
-      await prisma.premise.updateMany({ where: { tenantId: id }, data: { tenantId: null, status: "FREE" } })
-      if (patch.premiseId) {
-        await prisma.premise.update({
-          where: { id: patch.premiseId },
-          data: { tenantId: id, status: "OCCUPIED" },
-        })
-      }
-    }
-    const bound = await prisma.premise.findFirst({ where: { tenantId: id }, select: { id: true } })
-    return { ...user, premiseId: bound?.id ?? null }
-  },
+  updateUser: (id, patch, auditFor) => updateUserInTransaction(prisma, id, patch, auditFor),
   findPremiseById: (id) => prisma.premise.findFirst({ where: { id, isArchived: false }, select: { id: true } }),
   findUserByEmail: (email) => prisma.user.findFirst({ where: { email }, select: { id: true } }),
   findActiveDepartmentById: (id) => prisma.department.findFirst({ where: { id, isActive: true }, select: { id: true } }),
-  audit: (entry) => writeAudit(entry),
   revokeAllUserSessions,
   writeSecurityAudit,
 })
