@@ -63,7 +63,7 @@ test("stage-1 cabinet pages keep their role policy", () => {
   })
   assert.deepEqual(decision("/admin"), {
     kind: "allow",
-    requiredRoles: ["ADMIN", "EMPLOYEE"],
+    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"],
   })
   assert.deepEqual(decision("/admin/users"), {
     kind: "allow",
@@ -89,7 +89,7 @@ test("approved auth users and feedback APIs stay allow", () => {
   assert.deepEqual(requireAllow("/api/users", "GET").requiredRoles, ["ADMIN"])
   assert.deepEqual(requireAllow("/api/users", "POST").requiredRoles, ["ADMIN"])
   assert.deepEqual(requireAllow("/api/users/user-1", "PUT").requiredRoles, ["ADMIN"])
-  assert.deepEqual(requireAllow("/api/users/me", "GET").requiredRoles, ["TENANT", "ADMIN", "EMPLOYEE"])
+  assert.deepEqual(requireAllow("/api/users/me", "GET").requiredRoles, ["TENANT", "ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"])
 })
 
 test("known next-stage UI pages are placeholders with required roles", () => {
@@ -135,12 +135,12 @@ test("known next-stage UI pages are placeholders with required roles", () => {
   })
   assert.deepEqual(decision("/admin/requests"), {
     kind: "placeholder",
-    requiredRoles: ["ADMIN", "EMPLOYEE"],
+    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"],
     capability: "helpdesk",
   })
   assert.deepEqual(decision("/admin/requests/req-1"), {
     kind: "placeholder",
-    requiredRoles: ["ADMIN", "EMPLOYEE"],
+    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"],
     capability: "helpdesk",
   })
   assert.deepEqual(decision("/admin/reports"), {
@@ -155,7 +155,7 @@ test("known next-stage UI pages are placeholders with required roles", () => {
   })
   assert.deepEqual(decision("/admin/leads"), {
     kind: "placeholder",
-    requiredRoles: ["ADMIN", "EMPLOYEE"],
+    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"],
     capability: "leads",
   })
   assert.deepEqual(decision("/rate-request"), {

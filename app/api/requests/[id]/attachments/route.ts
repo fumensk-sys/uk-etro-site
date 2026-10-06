@@ -4,6 +4,7 @@ import { requireCurrentUser } from "@/lib/auth-server"
 import { saveUploadFile } from "@/lib/file-storage"
 import { requireCapability } from "@/lib/route-guards"
 import { getRequestAttachmentUrl } from "@/lib/request-attachments"
+import { isStaffRole } from "@/lib/role-policy"
 
 export const runtime = "nodejs"
 
@@ -38,7 +39,7 @@ export async function POST(
     return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
   }
 
-  const isStaff = user.role === "ADMIN" || user.role === "EMPLOYEE"
+  const isStaff = isStaffRole(user.role)
 
   if (!isStaff && existingRequest.authorId !== user.id) {
     return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })

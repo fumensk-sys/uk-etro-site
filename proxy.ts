@@ -14,6 +14,7 @@ import {
   requireSameOrigin,
   type RateLimitScope,
 } from "@/lib/security/request-security"
+import { isStaffRole } from "@/lib/role-policy"
 
 function redirectToLogin(request: NextRequest, env: NodeJS.ProcessEnv) {
   const loginUrl = new URL("/login", getPublicOrigin(request, env))
@@ -144,7 +145,7 @@ export function createProxy(deps: {
 
     if (!requiredRoles.includes(session.role)) {
       if (
-        (session.role === "ADMIN" || session.role === "EMPLOYEE") &&
+        isStaffRole(session.role) &&
         pathname.startsWith("/dashboard/requests/")
       ) {
         const id = pathname.slice("/dashboard/requests/".length).split("/")[0]

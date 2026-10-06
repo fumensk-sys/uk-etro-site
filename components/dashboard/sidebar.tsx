@@ -32,7 +32,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { useState } from "react"
 import type { UserRole } from "@/lib/types"
-import { getStage1NavItems, normalizeUiRole } from "@/lib/role-policy"
+import { getStage1NavItems, normalizeUiRole, ROLE_LABELS } from "@/lib/role-policy"
 
 interface NavItem {
   name: string
@@ -175,7 +175,8 @@ export function DashboardSidebar({
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
   const navItems = navItemsForRole(role)
-  const roleLabel = role === "admin" ? "Администратор" : role === "employee" ? "Сотрудник" : "Арендатор"
+  const productionRole = normalizeUiRole(role)
+  const roleLabel = productionRole ? ROLE_LABELS[productionRole] : "Арендатор"
 
   return (
     <>

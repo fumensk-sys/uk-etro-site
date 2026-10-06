@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import type { UserRole } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { hashPassword } from "@/lib/auth"
@@ -113,7 +114,7 @@ export function createUserItemHandlers(deps: {
     return NextResponse.json({
       user: serializeUser({
         ...updated,
-        role: updated.role as "ADMIN" | "EMPLOYEE" | "TENANT" | "LANDLORD" | "LEAD",
+        role: updated.role as UserRole,
         companyName: updated.companyName ?? "",
         inn: updated.inn ?? "",
         kpp: updated.kpp ?? "",

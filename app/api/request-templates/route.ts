@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeTemplate, type TemplateField } from "@/lib/request-templates"
 import { requireCapability } from "@/lib/route-guards"
+import { isStaffRole } from "@/lib/role-policy"
 
 /** Список шаблонов заявок: арендатору — только активные, админу — все. */
 export async function GET(request: Request) {
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
   }
 
-  const isStaff = user.role === "ADMIN" || user.role === "EMPLOYEE"
+  const isStaff = isStaffRole(user.role)
   const templates = await prisma.requestTemplate.findMany({
     where: isStaff ? {} : { isActive: true },
     orderBy: { createdAt: "asc" },

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PRODUCTION_ROLES, ROLE_LABELS, type ProductionRole } from "@/lib/role-policy"
 
 type UserRecord = {
   id: string
@@ -11,9 +12,17 @@ type UserRecord = {
   firstName: string
   lastName: string
   phone?: string
-  role: "ADMIN" | "EMPLOYEE" | "TENANT"
+  role: ProductionRole
   isActive: boolean
   premiseId?: string | null
+}
+
+const ROLE_HINTS: Record<ProductionRole, string> = {
+  ADMIN: "Администратор: полный доступ к кабинету УК.",
+  DEPT_HEAD: "Руководитель подразделения: заявки и входящие; без пользователей, объектов, отчётов.",
+  CONTRACT_OFFICER: "Договорной отдел: заявки и входящие; без пользователей, объектов, отчётов.",
+  EMPLOYEE: "Сотрудник: заявки и комментарии; без пользователей, объектов, отчётов.",
+  TENANT: "",
 }
 
 type PremiseOption = { id: string; title: string }
@@ -23,7 +32,7 @@ const emptyForm = {
   lastName: "",
   email: "",
   phone: "",
-  role: "TENANT" as "ADMIN" | "EMPLOYEE" | "TENANT",
+  role: "TENANT" as ProductionRole,
   password: "",
   premiseId: "",
   contractNumber: "",
@@ -248,9 +257,9 @@ export default function AdminUsersPage() {
             value={form.role}
             onChange={(e) => setForm({ ...form, role: e.target.value as typeof form.role })}
           >
-            <option value="TENANT">Арендатор</option>
-            <option value="EMPLOYEE">Сотрудник</option>
-            <option value="ADMIN">Администратор</option>
+            {PRODUCTION_ROLES.map((role) => (
+              <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+            ))}
           </select>
         </div>
         <div className="grid gap-2">
@@ -278,9 +287,7 @@ export default function AdminUsersPage() {
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {form.role === "EMPLOYEE"
-              ? "EMPLOYEE: заявки и комментарии; без пользователей, объектов, отчётов."
-              : "ADMIN: полный доступ к кабинету УК."}
+            {ROLE_HINTS[form.role]}
           </p>
         )}
         <Button type="submit" disabled={isSaving} className="w-full sm:w-auto">Создать</Button>
@@ -294,7 +301,7 @@ export default function AdminUsersPage() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="font-medium">{user.firstName} {user.lastName}</p>
-                <p className="text-sm text-muted-foreground">{user.email} · {user.role}</p>
+                <p className="text-sm text-muted-foreground">{user.email} · {ROLE_LABELS[user.role] ?? user.role}</p>
               </div>
               <div className="flex gap-2">
                 <Button type="button" variant="outline" asChild>

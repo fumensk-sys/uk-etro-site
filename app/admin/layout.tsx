@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation"
 import { DashboardSidebar } from "@/components/dashboard/sidebar"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
+import { isStaffRole } from "@/lib/role-policy"
+import type { UserRole } from "@/lib/types"
 
 export default async function AdminLayout({
   children,
@@ -9,14 +11,14 @@ export default async function AdminLayout({
 }) {
   const currentUser = await getCurrentUserFromCookies()
 
-  if (!currentUser || (currentUser.role !== "ADMIN" && currentUser.role !== "EMPLOYEE")) {
+  if (!currentUser || !isStaffRole(currentUser.role)) {
     redirect("/login")
   }
 
   return (
     <div className="min-h-screen bg-muted/30">
       <DashboardSidebar
-        role={currentUser.role === "EMPLOYEE" ? "employee" : "admin"}
+        role={currentUser.role.toLowerCase() as UserRole}
         userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}
         userEmail={currentUser.email}
       />
