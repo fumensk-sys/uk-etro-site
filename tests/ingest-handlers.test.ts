@@ -255,3 +255,33 @@ test("heartbeat хранит последнее состояние, errors об�
   assert.equal(memory.errors.size, 1)
   assert.equal([...memory.errors.values()][0].resolvedAt?.toISOString(), "2026-10-06T03:30:00.000Z")
 })
+
+test("JSON без Content-Length (chunked) больше 10 МБ обрывается на лимите: 413 без Nginx", async () => {
+  const { handlers, memory } = setup()
+  const chunk = new Uint8Array(1024 * 1024).fill(0x20)
+  let sent = 0
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent >= 12) return controller.close()
+      sent += 1
+      controller.enqueue(chunk)
+    },
+  })
+  const request = new Request("https://p.test/api/ingest/v1/messages", { method: "POST", body, duplex: "half" } as RequestInit)
+  assert.equal(request.headers.get("content-length"), null)
+  const response = await handlers.postMessage({ request, params: noParams })
+  assert.equal(response.status, 413)
+  assert.equal((await response.json()).code, "PAYLOAD_TOO_LARGE")
+  assert.ok(sent <= 12)
+  assert.equal(memory.messages.size, 0)
+})
+
+test("ссылки в письме открываются в новой вкладке с rel=noopener noreferrer, javascript: вырезается", async () => {
+  const { handlers, memory } = setup()
+  const request = sample()
+  request.message.html = '<p><a href="https://bank.example.ru/pay" target="_self" rel="opener">оплата</a> <a href="javascript:alert(1)">x</a></p>'
+  await handlers.postMessage(post(request))
+  const html = [...memory.messages.values()][0].htmlSanitized ?? ""
+  assert.match(html, /<a href="https:\/\/bank\.example\.ru\/pay" target="_blank" rel="noopener noreferrer nofollow">/)
+  assert.doesNotMatch(html, /javascript:/)
+})
