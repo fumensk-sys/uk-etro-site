@@ -57,6 +57,13 @@ enum RequestStatus {
   DONE
   CLARIFICATION
   REJECTED
+  // ТЗ 3.2.2: машина состояний заявки (контракт платформы, раздел 7)
+  ASSIGNED
+  ACCEPTED
+  ON_APPROVAL
+  PAUSED
+  RETURNED
+  CANCELLED
 }
 
 // Повторяемость плановых задач (обходы, регламентное ТО)
@@ -110,6 +117,7 @@ model User {
   headOfDepartments   Department[]         @relation("DepartmentHead")
   deputyOfDepartments Department[]         @relation("DepartmentDeputy")
   auditEntries        AuditLog[]
+  requestEvents       RequestEvent[]
 
   @@index([departmentId])
 }
@@ -239,6 +247,8 @@ model Request {
   assignedTo           User?               @relation("RequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   comments             RequestComment[]
   attachments          RequestAttachment[]
+  // relation for 3.2.2: история переходов (контракт платформы, раздел 7, чат 1)
+  events               RequestEvent[]
   // relation for 2.3: ответственное подразделение (контракт платформы, чат 1)
   departmentId         String?
   department           Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
@@ -434,4 +444,25 @@ model AuditLog {
   @@index([entity, entityId, createdAt])
   @@index([actorId, createdAt])
   @@index([action, createdAt])
+}
+
+// ===== 3.2.2 История заявки (владелец: чат 1) =====
+// Каждое действие с заявкой: переход статуса, назначение, просмотр, старый маршрут статуса.
+// Повтор с тем же idempotencyKey по той же заявке не создаёт второй записи.
+model RequestEvent {
+  id             String         @id @default(cuid())
+  requestId      String
+  actorId        String?
+  action         String
+  fromStatus     RequestStatus?
+  toStatus       RequestStatus?
+  payload        Json?
+  idempotencyKey String?
+  createdAt      DateTime       @default(now())
+  request        Request        @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor          User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@unique([requestId, idempotencyKey])
+  @@index([requestId, createdAt])
+  @@index([actorId, createdAt])
 }

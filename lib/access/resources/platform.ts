@@ -12,6 +12,7 @@ registerResource("request", async (actor, id, action) => {
       assignedToId: true,
       departmentId: true,
       isPlanned: true,
+      status: true,
       premise: { select: { building: { select: { landlordId: true } } } },
     },
   })

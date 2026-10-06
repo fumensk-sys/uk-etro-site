@@ -9,6 +9,8 @@ import { createFirstCompletionTransition } from "@/lib/request-rating"
 import { requireCapability } from "@/lib/route-guards"
 import { isStaffRole } from "@/lib/role-policy"
 import { requestAccessWhere } from "@/lib/access/requests"
+import { ApiError, apiErrorResponse } from "@/lib/api/errors"
+import { assertLegacyStatusAllowed, recordLegacyStatus } from "@/lib/requests/state-machine"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -98,35 +100,60 @@ export async function PATCH(
   const { id } = await params
   const existingRequest = await prisma.request.findFirst({
     where: { AND: [{ id }, await requestAccessWhere(user)] },
-    select: { id: true },
+    select: { id: true, status: true },
   })
 
   if (!existingRequest) {
     return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
   }
 
+  // Машина состояний (контракт платформы, раздел 7): заявку на согласовании этот маршрут не меняет,
+  // каждое изменение пишет RequestEvent «legacy_status» и AuditLog в той же транзакции.
+  try {
+    assertLegacyStatusAllowed(existingRequest.status)
+  } catch (error) {
+    if (error instanceof ApiError) return apiErrorResponse(error)
+    throw error
+  }
+
   const firstCompletion =
     nextStatus === RequestStatus.DONE
       ? createFirstCompletionTransition(new Date())
       : null
-  const firstCompletionResult = firstCompletion
-    ? await prisma.request.updateMany({
-        where: { id, ...firstCompletion.where },
-        data: { status: nextStatus, ...firstCompletion.data },
-      })
-    : null
-  const completedForFirstTime = firstCompletionResult?.count === 1
 
-  const updatedRequest = completedForFirstTime
-    ? await prisma.request.findUnique({
-        where: { id },
-        include: requestInclude,
-      })
-    : await prisma.request.update({
-        where: { id },
+  const transitionResult = await prisma.$transaction(async (tx) => {
+    const firstCompletionResult = firstCompletion
+      ? await tx.request.updateMany({
+          where: { id, status: existingRequest.status, ...firstCompletion.where },
+          data: { status: nextStatus, ...firstCompletion.data },
+        })
+      : null
+    const completedForFirstTime = firstCompletionResult?.count === 1
+
+    if (!completedForFirstTime) {
+      const changed = await tx.request.updateMany({
+        where: { id, status: existingRequest.status },
         data: { status: nextStatus },
-        include: requestInclude,
       })
+      if (changed.count !== 1) return null
+    }
+    await recordLegacyStatus(tx, {
+      requestId: id,
+      actorId: user.id,
+      fromStatus: existingRequest.status,
+      toStatus: nextStatus,
+    })
+    const updatedRequest = await tx.request.findUnique({ where: { id }, include: requestInclude })
+    return { updatedRequest, completedForFirstTime }
+  })
+
+  if (!transitionResult) {
+    return NextResponse.json(
+      { error: "Заявку только что изменил кто-то другой. Обновите страницу.", code: "STATE_CONFLICT" },
+      { status: 409 },
+    )
+  }
+  const { updatedRequest, completedForFirstTime } = transitionResult
 
   if (!updatedRequest) {
     return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })

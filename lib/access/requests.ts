@@ -6,7 +6,8 @@ import { managedDepartmentIds, type DepartmentActor } from "./departments"
 // фильтр Prisma для списков (requestWhereForScope) и проверка загруженной заявки (canSeeRequest).
 //
 // ADMIN — все. DEPT_HEAD — заявки подразделений, которыми руководит или где замещает, и назначенные
-// ему. CONTRACT_OFFICER — заявки своего подразделения, созданные им и назначенные ему. EMPLOYEE —
+// ему. CONTRACT_OFFICER — заявки своего подразделения, созданные им, назначенные ему и все заявки
+// на согласовании (ON_APPROVAL), иначе он не может их согласовать; уточняет чат 2. EMPLOYEE —
 // назначенные ему сейчас и заявки подразделений, где он замещающий. TENANT — свои, кроме плановых.
 //
 // Пока флаг departments выключен (линия Этапа 1 в production), EMPLOYEE видит все заявки, как раньше:
@@ -19,6 +20,7 @@ export type RequestVisibilityFields = {
   assignedToId: string | null
   departmentId: string | null
   isPlanned: boolean
+  status?: string
   premise?: { building?: { landlordId?: string | null } | null } | null
 }
 
@@ -58,7 +60,7 @@ export function requestWhereForScope(actor: DepartmentActor, scope: RequestScope
   const or: Prisma.RequestWhereInput[] = [{ assignedToId: actor.id }]
   const departments = new Set(scope.managedDepartmentIds)
   if (actor.role === "CONTRACT_OFFICER") {
-    or.push({ authorId: actor.id })
+    or.push({ authorId: actor.id }, { status: "ON_APPROVAL" })
     if (actor.departmentId) departments.add(actor.departmentId)
   }
   if (departments.size > 0) or.push({ departmentId: { in: [...departments] } })
@@ -85,7 +87,7 @@ export function canSeeRequest(actor: DepartmentActor, request: RequestVisibility
   if (request.assignedToId === actor.id) return true
   if (request.departmentId && scope.managedDepartmentIds.includes(request.departmentId)) return true
   if (actor.role === "CONTRACT_OFFICER") {
-    if (request.authorId === actor.id) return true
+    if (request.authorId === actor.id || request.status === "ON_APPROVAL") return true
     if (request.departmentId && request.departmentId === actor.departmentId) return true
   }
   return false

@@ -23,7 +23,7 @@ test("filter and in-memory check agree for every role", () => {
     OR: [{ assignedToId: "u1" }, { departmentId: { in: ["d1"] } }],
   })
   assert.deepEqual(requestWhereForScope(actor("CONTRACT_OFFICER", "u1", "dc"), lineOne), {
-    OR: [{ assignedToId: "u1" }, { authorId: "u1" }, { departmentId: { in: ["dc"] } }],
+    OR: [{ assignedToId: "u1" }, { authorId: "u1" }, { status: "ON_APPROVAL" }, { departmentId: { in: ["dc"] } }],
   })
   assert.deepEqual(requestWhereForScope(actor("LEAD"), narrowed()), { id: { in: [] } })
 
@@ -33,6 +33,7 @@ test("filter and in-memory check agree for every role", () => {
   assert.equal(canSeeRequest(actor("CONTRACT_OFFICER", "u1", "dc"), req({ departmentId: "dc" }), lineOne), true)
   assert.equal(canSeeRequest(actor("CONTRACT_OFFICER", "u1", "dc"), req({ departmentId: "d2" }), lineOne), false)
   assert.equal(canSeeRequest(actor("CONTRACT_OFFICER", "u1", "dc"), req({ authorId: "u1" }), lineOne), true)
+  assert.equal(canSeeRequest(actor("CONTRACT_OFFICER", "u1", "dc"), { ...req({ departmentId: "d2" }), status: "ON_APPROVAL" }, lineOne), true)
   assert.equal(canSeeRequest(actor("EMPLOYEE"), req(), lineOne), true)
   assert.equal(canSeeRequest(actor("EMPLOYEE"), req(), narrowed()), false)
   assert.equal(canSeeRequest(actor("EMPLOYEE"), req({ departmentId: "d1" }), narrowed(["d1"])), true, "deputy sees the department")
