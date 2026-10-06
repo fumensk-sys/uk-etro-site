@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { ACTION_LABELS, OTHER_REASON, PAUSE_REASONS, type EmployeeAction } from "@/lib/employee/actions"
 import { cn } from "@/lib/utils"
+import { useOnline } from "./use-online"
 
 type Acceptance = "ACCEPTED" | "ABSENT" | "REFUSED"
 
@@ -89,6 +90,7 @@ async function readError(response: Response) {
 
 export function TaskActions({ taskId, actions, completionHint }: { taskId: string; actions: EmployeeAction[]; completionHint?: string }) {
   const router = useRouter()
+  const online = useOnline()
   const [open, setOpen] = useState<EmployeeAction | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm)
   const [busy, setBusy] = useState<EmployeeAction | null>(null)
@@ -142,12 +144,13 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
   return (
     <>
       <div data-testid="task-actions" className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-border bg-background/95 px-4 py-3 backdrop-blur">
+        {!online && <p className="mb-2 text-sm text-muted-foreground">Нет связи: действия станут доступны, когда сеть вернётся.</p>}
         {error && !open && (
           <p role="alert" className="mb-2 text-sm text-destructive">
             {error}
           </p>
         )}
-        <Button type="button" data-testid={`task-action-${primary}`} className="h-12 w-full text-base" disabled={busy !== null} onClick={() => start(primary)}>
+        <Button type="button" data-testid={`task-action-${primary}`} className="h-12 w-full text-base" disabled={busy !== null || !online} onClick={() => start(primary)}>
           {busy === primary && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
           {error && !open && pending?.action === primary ? "Повторить" : ACTION_LABELS[primary]}
         </Button>
@@ -160,7 +163,7 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
                 data-testid={`task-action-${action}`}
                 variant="outline"
                 className="h-auto min-h-11 min-w-0 whitespace-normal px-2 py-2 leading-tight"
-                disabled={busy !== null}
+                disabled={busy !== null || !online}
                 onClick={() => start(action)}
               >
                 {busy === action && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
@@ -274,7 +277,8 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
                 </p>
               )}
               {missing.length > 0 && <p className="text-sm text-muted-foreground">Осталось: {missing.join(", ")}.</p>}
-              <Button type="submit" data-testid="task-action-submit" className="h-12 text-base" disabled={missing.length > 0 || busy !== null}>
+              {!online && <p className="text-sm text-destructive">Нет связи. Введённые данные сохранятся в форме, отправьте их, когда сеть вернётся.</p>}
+              <Button type="submit" data-testid="task-action-submit" className="h-12 text-base" disabled={missing.length > 0 || busy !== null || !online}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
                 {busy ? "Отправляется…" : error ? "Повторить отправку" : ACTION_LABELS[open]}
               </Button>

@@ -19,6 +19,8 @@ const files = [
   "components/employee/task-actions.tsx",
   "components/employee/assign-sheet.tsx",
   "app/employee/team/page.tsx",
+  "components/employee/offline-banner.tsx",
+  "app/admin/work-types/page.tsx",
 ]
 
 test("object pages do not lock grids or widths above 320px", () => {

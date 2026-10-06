@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import { FeaturePlaceholder } from "@/components/stage1/feature-placeholder"
 import { EmployeeBottomNav } from "@/components/employee/bottom-nav"
 import { ServiceWorkerRegister } from "@/components/employee/sw-register"
+import { OfflineBanner } from "@/components/employee/offline-banner"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
 import { canUseEmployeeCabinet } from "@/lib/employee/tasks"
@@ -42,6 +43,7 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
+      <OfflineBanner />
       <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
         {children}
       </div>

@@ -168,3 +168,17 @@ test("cabinet pages read only tasks assigned to the current user", () => {
   assert.match(card, /getAssignedTask\(currentUser\.id, id\)/)
   assert.match(card, /notFound\(\)/)
 })
+
+test("without network the cabinet warns and blocks actions; nothing is cached", () => {
+  const layout = readFileSync(join(root, "app/employee/layout.tsx"), "utf8")
+  assert.match(layout, /<OfflineBanner \/>/)
+  const banner = readFileSync(join(root, "components/employee/offline-banner.tsx"), "utf8")
+  assert.match(banner, /Нет связи/)
+  for (const file of ["components/employee/task-actions.tsx", "components/employee/assign-sheet.tsx"]) {
+    const source = readFileSync(join(root, file), "utf8")
+    assert.match(source, /useOnline\(\)/, file)
+    assert.match(source, /\|\| !online/, file)
+  }
+  const sw = readFileSync(join(root, "public/sw.js"), "utf8")
+  assert.doesNotMatch(sw, /caches\.|addEventListener\("fetch"/)
+})

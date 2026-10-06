@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { cn } from "@/lib/utils"
+import { useOnline } from "./use-online"
 
 const REASONS = ["Сотрудник отсутствует", "Перераспределение нагрузки", "Нужна другая квалификация", "Другая причина"]
 
@@ -20,6 +21,7 @@ function newKey() {
 
 export function AssignSheet({ taskId, subject, currentAssigneeId, members }: { taskId: string; subject: string; currentAssigneeId: string | null; members: Member[] }) {
   const router = useRouter()
+  const online = useOnline()
   const [open, setOpen] = useState(false)
   const [assigneeId, setAssigneeId] = useState("")
   const [reason, setReason] = useState("")
@@ -130,7 +132,8 @@ export function AssignSheet({ taskId, subject, currentAssigneeId, members }: { t
               </p>
             )}
             {missing.length > 0 && <p className="text-sm text-muted-foreground">Осталось: {missing.join(", ")}.</p>}
-            <Button type="submit" className="h-12 text-base" disabled={missing.length > 0 || busy}>
+            {!online && <p className="text-sm text-destructive">Нет связи. Отправьте, когда сеть вернётся.</p>}
+            <Button type="submit" className="h-12 text-base" disabled={missing.length > 0 || busy || !online}>
               {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
               {busy ? "Отправляется…" : error ? "Повторить отправку" : reassign ? "Переназначить" : "Назначить"}
             </Button>
