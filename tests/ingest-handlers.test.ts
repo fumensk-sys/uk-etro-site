@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, existsSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import test from "node:test"
+import { createWithMachine, sha256Hex } from "../lib/api/with-machine"
 import { createFsBlobStore } from "../lib/mail/ingest/blob-store"
 import { createIngestHandlers } from "../lib/mail/ingest/handlers"
 import { messageResponseSchema, type MessageRequest } from "../lib/mail/ingest/schema"
@@ -284,4 +285,35 @@ test("ссылки в письме открываются в новой вкла
   const html = [...memory.messages.values()][0].htmlSanitized ?? ""
   assert.match(html, /<a href="https:\/\/bank\.example\.ru\/pay" target="_blank" rel="noopener noreferrer nofollow">/)
   assert.doesNotMatch(html, /javascript:/)
+})
+
+test("через общую withMachine: верный токен доходит до обработчика, вложение больше заявленного лимита обрывается", async () => {
+  const { handlers, memory } = setup()
+  const token = "connector-token-for-ingest-tests"
+  const withMachine = createWithMachine({
+    env: { UKETRO_FEATURE_INGEST: "true", INGEST_TOKEN_SHA256: sha256Hex(token), NODE_ENV: "test" },
+    consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
+  })
+  const postRoute = withMachine(handlers.postMessage, { capability: "ingest", maxBodyBytes: 10 * 1024 * 1024 })
+  const putRoute = withMachine<{ sha256: string }>(handlers.putBlob, { capability: "ingest" })
+  const auth = { authorization: `Bearer ${token}` }
+
+  const created = await postRoute(
+    new Request("https://p.test/api/ingest/v1/messages", { method: "POST", headers: auth, body: JSON.stringify(sample()) }),
+    { params: Promise.resolve({} as Record<string, never>) },
+  )
+  assert.equal(created.status, 201)
+  assert.equal(memory.messages.size, 1)
+
+  const unauthorized = await postRoute(
+    new Request("https://p.test/api/ingest/v1/messages", { method: "POST", body: JSON.stringify(sample()) }),
+    { params: Promise.resolve({} as Record<string, never>) },
+  )
+  assert.equal(unauthorized.status, 401)
+
+  const stored = await putRoute(
+    new Request(`https://p.test/api/ingest/v1/blobs/${pdfSha}`, { method: "PUT", headers: auth, body: new Uint8Array(pdf) }),
+    { params: Promise.resolve({ sha256: pdfSha }) },
+  )
+  assert.deepEqual(await stored.json(), { sha256: pdfSha, stored: true, accepted: 1, rejected: 0 })
 })

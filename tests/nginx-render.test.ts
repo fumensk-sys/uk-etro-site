@@ -24,6 +24,8 @@ test("nginx renderer accepts only an inventoried loopback port and fills every m
   assert.match(text, /location @uketro_app \{[\s\S]*proxy_pass http:\/\/127\.0\.0\.1:3001;/)
   assert.doesNotMatch(text, /location \/properties\/ \{[\s\S]*alias \/var\/lib\/uketro\/catalog-assets\/20260824\/properties\//)
   assert.match(text, /max-age=31536000, immutable/)
+  assert.match(text, /server_name uketro\.ru;[\s\S]*\n  client_max_body_size 32m;/)
+  assert.match(text, /location \/api\/ingest\/ \{[\s\S]*client_max_body_size 64m;[\s\S]*proxy_pass http:\/\/127\.0\.0\.1:3001;/)
   assert.doesNotMatch(text, /__/)
   assert.ok(dest.startsWith(staging))
 })

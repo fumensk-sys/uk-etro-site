@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { requireCapability } from "@/lib/route-guards"
+import { isStaffRole } from "@/lib/role-policy"
 
 const noStore = { "Cache-Control": "no-store" }
 
@@ -88,7 +89,7 @@ export function createLeadHandlers(deps: {
     if (disabled) return disabled
     const user = await deps.requireUser(request)
     if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore })
-    if (user.role !== "ADMIN" && user.role !== "EMPLOYEE") {
+    if (!isStaffRole(user.role)) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
     }
     const leads = (await deps.listLeads()).map(serialize)
@@ -125,7 +126,7 @@ export function createLeadHandlers(deps: {
     if (disabled) return disabled
     const user = await deps.requireUser(request)
     if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore })
-    if (user.role !== "ADMIN" && user.role !== "EMPLOYEE") {
+    if (!isStaffRole(user.role)) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
     }
     if (!deps.convertLead) {

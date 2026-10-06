@@ -207,3 +207,4 @@ ALTER TABLE "MailMessageOrigin" ADD CONSTRAINT "MailMessageOrigin_sourceId_fkey"
 
 -- AddForeignKey
 ALTER TABLE "MailAttachment" ADD CONSTRAINT "MailAttachment_messageId_fkey" FOREIGN KEY ("messageId") REFERENCES "MailMessage"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+

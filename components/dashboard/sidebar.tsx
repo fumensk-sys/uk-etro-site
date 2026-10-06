@@ -18,6 +18,7 @@ import {
   Gauge,
   Menu,
   X,
+  Network,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -32,7 +33,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { useState } from "react"
 import type { UserRole } from "@/lib/types"
-import { getStage1NavItems, normalizeUiRole } from "@/lib/role-policy"
+import { getStage1NavItems, normalizeUiRole, ROLE_LABELS, type NavOptions } from "@/lib/role-policy"
 
 interface NavItem {
   name: string
@@ -44,6 +45,7 @@ interface NavItem {
 const iconsByHref: Record<string, React.ElementType> = {
   "/admin": LayoutDashboard,
   "/admin/users": Users,
+  "/admin/departments": Network,
   "/admin/properties": Building,
   "/admin/contracts": FileText,
   "/dashboard/contracts": FileText,
@@ -55,10 +57,10 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/dashboard/requests": MessageSquare,
 }
 
-function navItemsForRole(role: UserRole): NavItem[] {
+function navItemsForRole(role: UserRole, navOptions: NavOptions): NavItem[] {
   const productionRole = normalizeUiRole(role)
   if (!productionRole) return []
-  return getStage1NavItems(productionRole).map((item) => ({
+  return getStage1NavItems(productionRole, navOptions).map((item) => ({
     ...item,
     icon: iconsByHref[item.href] ?? LayoutDashboard,
   }))
@@ -69,6 +71,7 @@ interface DashboardSidebarProps {
   userName?: string
   userEmail?: string
   leadCount?: number
+  navOptions?: NavOptions
 }
 
 interface SidebarContentProps {
@@ -170,12 +173,14 @@ export function DashboardSidebar({
   userName = "Иван Петров",
   userEmail = "ivan@company.ru",
   leadCount = 0,
+  navOptions = {},
 }: DashboardSidebarProps) {
   const pathname = usePathname()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
-  const navItems = navItemsForRole(role)
-  const roleLabel = role === "admin" ? "Администратор" : role === "employee" ? "Сотрудник" : "Арендатор"
+  const navItems = navItemsForRole(role, navOptions)
+  const productionRole = normalizeUiRole(role)
+  const roleLabel = productionRole ? ROLE_LABELS[productionRole] : "Арендатор"
 
   return (
     <>
