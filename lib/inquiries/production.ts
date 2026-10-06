@@ -2,10 +2,12 @@ import { after } from "next/server"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { isSmtpConfigured, sendMailSafe } from "@/lib/mailer"
 import { prisma } from "@/lib/prisma"
+import { managedDepartmentIds } from "@/lib/access/departments"
+import { audit } from "@/lib/audit/log"
+import { isStaffRole } from "@/lib/role-policy"
 import { writeSecurityAudit } from "@/lib/security/audit-log"
 import { createPrismaRateLimitRepository } from "@/lib/security/rate-limit-repository"
 import { getClientAddress, requireSameOrigin } from "@/lib/security/request-security"
-import { isInquiryStaff } from "./access"
 import { claimFormToken, consumeWindowLimit } from "./antispam"
 import { createInquiry, type InquiryCreateStore } from "./create"
 import { inquiryCreatedEvent } from "./events"
@@ -24,7 +26,10 @@ export const inquiryStore: InquiryCreateStore = {
   async loadRoutingCandidates() {
     const rules = await prisma.routingRule.findMany({
       where: { isActive: true },
-      include: { assignee: { select: { isActive: true, role: true } } },
+      include: {
+        assignee: { select: { isActive: true, role: true } },
+        department: { select: { isActive: true } },
+      },
     })
     return rules.map((rule) => ({
       id: rule.id,
@@ -36,9 +41,8 @@ export const inquiryStore: InquiryCreateStore = {
       assigneeId: rule.assigneeId,
       isActive: rule.isActive,
       createdAt: rule.createdAt,
-      assigneeEligible: Boolean(rule.assignee?.isActive && isInquiryStaff(rule.assignee.role)),
-      // Подразделения и их активность появятся с моделью Department (PR платформы).
-      departmentEligible: true,
+      assigneeEligible: Boolean(rule.assignee?.isActive && isStaffRole(rule.assignee.role)),
+      departmentEligible: Boolean(rule.department?.isActive),
     }))
   },
   async insert(data, events) {
@@ -59,15 +63,21 @@ export const inquiryStore: InquiryCreateStore = {
   },
 }
 
-/** До lib/audit/log.ts платформы действия администратора пишутся в журнал модуля. */
-async function auditStub(entry: AuditEntry) {
-  log.info("audit", { ...entry })
+/** Бизнес-журнал платформы (lib/audit/log.ts). */
+async function auditEntry(entry: AuditEntry) {
+  await audit(entry)
 }
 
+/** Сотрудник с подразделением: в сессии его нет, берём из базы. */
 async function staffUser(request: Request): Promise<StaffUser | null> {
   const user = await requireCurrentUser(request)
-  return user ? { id: user.id, role: user.role, departmentId: null } : null
+  if (!user) return null
+  const row = await prisma.user.findUnique({ where: { id: user.id }, select: { departmentId: true } })
+  return { id: user.id, role: user.role, departmentId: row?.departmentId ?? null }
 }
+
+const managedDepartments = (user: StaffUser) =>
+  managedDepartmentIds({ id: user.id, role: user.role, departmentId: user.departmentId ?? null })
 
 export const inquiryHandlers = createInquiryHandlers({
   log,
@@ -102,6 +112,7 @@ export const inquiryHandlers = createInquiryHandlers({
     ),
   mailEnabled: () => isSmtpConfigured(),
   requireUser: staffUser,
+  managedDepartmentIds: managedDepartments,
   async listInquiries(where, page) {
     const [items, total] = await prisma.$transaction([
       prisma.lead.findMany({
@@ -144,18 +155,20 @@ export const routingRuleHandlers = createRoutingRuleHandlers({
   },
   findOffer: (id) =>
     prisma.serviceOffer.findUnique({ where: { id }, select: { id: true, title: true, category: true, scope: true } }),
-  // Модели Department ещё нет: правило с подразделением принимается после PR платформы.
-  departmentExists: async () => false,
+  async departmentExists(id) {
+    return (await prisma.department.count({ where: { id, isActive: true } })) > 0
+  },
   async isEligibleAssignee(userId) {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, role: true } })
-    return Boolean(user?.isActive && isInquiryStaff(user.role))
+    return Boolean(user?.isActive && isStaffRole(user.role))
   },
-  audit: auditStub,
+  audit: auditEntry,
 })
 
 export const inquiryUpdateHandler = createInquiryUpdateHandler({
   requireSameOrigin: (request) => requireSameOrigin(request),
   requireUser: staffUser,
+  managedDepartmentIds: managedDepartments,
   findState: (id) =>
     prisma.lead.findUnique({
       where: { id },
@@ -187,7 +200,7 @@ export const inquiryUpdateHandler = createInquiryUpdateHandler({
   },
   async isEligibleAssignee(userId) {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, role: true } })
-    return Boolean(user?.isActive && isInquiryStaff(user.role))
+    return Boolean(user?.isActive && isStaffRole(user.role))
   },
   async isCounterparty(userId) {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } })
@@ -207,5 +220,5 @@ export const inquiryUpdateHandler = createInquiryUpdateHandler({
         },
       },
     }),
-  audit: auditStub,
+  audit: auditEntry,
 })

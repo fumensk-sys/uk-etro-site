@@ -155,7 +155,7 @@ export function createUsersCollectionHandlers(deps: {
 
     return NextResponse.json({ user: serializeUser({
       ...created,
-      role: created.role as "ADMIN" | "EMPLOYEE" | "TENANT" | "LANDLORD" | "LEAD",
+      role: created.role as UserRole,
       companyName: created.companyName ?? "",
       inn: created.inn ?? "",
       kpp: created.kpp ?? "",

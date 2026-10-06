@@ -19,12 +19,15 @@ type StoredUser = {
   sessionVersion: number
   createdAt: Date
   premiseId: string | null
+  departmentId?: string | null
 }
 
 function memoryUsers() {
   const users = new Map<string, StoredUser>()
   const revoked: string[] = []
   const audits: Array<Record<string, unknown>> = []
+  const journal: Array<Record<string, unknown>> = []
+  const failAudit = { value: false }
   let seq = 1
 
   const collection = createUsersCollectionHandlers({
@@ -72,9 +75,11 @@ function memoryUsers() {
     findUserById: async (id) => users.get(id) ?? null,
     findPremiseById: async (id) => (id === "p1" ? { id } : null),
     findUserByEmail: async (email) => [...users.values()].find((user) => user.email === email) ?? null,
-    updateUser: async (id, patch) => {
+    updateUser: async (id, patch, auditFor) => {
       const user = users.get(id)
       if (!user) return null
+      // Как транзакция в production: при ошибке журнала пользователь остаётся прежним.
+      const snapshot = { ...user }
       if (patch.firstName !== undefined) user.firstName = patch.firstName
       if (patch.lastName !== undefined) user.lastName = patch.lastName
       if (patch.phone !== undefined) user.phone = patch.phone
@@ -84,12 +89,25 @@ function memoryUsers() {
       }
       if (patch.premiseId !== undefined) user.premiseId = patch.premiseId
       if (patch.email !== undefined) user.email = patch.email
+      if (patch.role !== undefined) user.role = patch.role
+      if (patch.departmentId !== undefined) user.departmentId = patch.departmentId
       if (patch.newPassword !== undefined) {
         user.password = patch.newPassword
         user.sessionVersion += 1
       }
+      try {
+        const entry = auditFor?.(user)
+        if (entry) {
+          if (failAudit.value) throw new Error("audit write failed")
+          journal.push(entry as unknown as Record<string, unknown>)
+        }
+      } catch (error) {
+        users.set(id, snapshot)
+        throw error
+      }
       return user
     },
+    findActiveDepartmentById: async (id) => (id === "d1" ? { id } : null),
     revokeAllUserSessions: async (userId) => {
       revoked.push(userId)
     },
@@ -98,7 +116,7 @@ function memoryUsers() {
     },
   })
 
-  return { users, revoked, audits, collection, item }
+  return { users, revoked, audits, journal, failAudit, collection, item }
 }
 
 function request(path: string, init: { method?: string; role?: string; headers?: HeadersInit; body?: string } = {}) {
@@ -474,4 +492,83 @@ test("POST binds TENANT with premise and contract and rejects staff binding", as
     }),
   )
   assert.equal(staff.status, 422)
+})
+
+
+test("ADMIN moves an employee to DEPT_HEAD with a department and the change is journaled", async () => {
+  const api = memoryUsers()
+  api.users.set("emp-9", {
+    id: "emp-9",
+    email: "emp9@uketro.ru",
+    firstName: "Иван",
+    lastName: "Мастер",
+    phone: "+70000000009",
+    role: "EMPLOYEE",
+    password: "x",
+    isActive: true,
+    sessionVersion: 1,
+    createdAt: new Date("2026-08-24T00:00:00.000Z"),
+    premiseId: null,
+    departmentId: null,
+  })
+  const put = (body: unknown, id = "emp-9") =>
+    api.item.PUT(
+      request(`/api/users/${id}`, {
+        method: "PUT",
+        role: "ADMIN",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+
+  assert.equal((await put({ departmentId: "missing" })).status, 422)
+  const response = await put({ role: "DEPT_HEAD", departmentId: "d1" })
+  assert.equal(response.status, 200)
+  const user = ((await response.json()) as { user: { role: string; departmentId: string | null } }).user
+  assert.equal(user.role, "DEPT_HEAD")
+  assert.equal(user.departmentId, "d1")
+  assert.equal(api.journal.length, 1)
+  assert.equal(api.journal[0].action, "user.roleChange")
+  assert.equal(api.journal[0].actorId, "actor-1")
+  assert.deepEqual(api.journal[0].after, { role: "DEPT_HEAD", departmentId: "d1", isActive: true })
+
+  api.users.set("actor-1", { ...api.users.get("emp-9")!, id: "actor-1", role: "ADMIN", email: "actor@uketro.ru" })
+  const self = await put({ role: "EMPLOYEE" }, "actor-1")
+  assert.equal(self.status, 400)
+  assert.equal(((await self.json()) as { error: string }).error, "SELF_ROLE_CHANGE")
+})
+
+test("role change is rolled back when the journal entry cannot be written", async () => {
+  const api = memoryUsers()
+  api.users.set("emp-7", {
+    id: "emp-7",
+    email: "emp7@uketro.ru",
+    firstName: "Пётр",
+    lastName: "Мастер",
+    phone: "+70000000007",
+    role: "EMPLOYEE",
+    password: "x",
+    isActive: true,
+    sessionVersion: 1,
+    createdAt: new Date("2026-08-24T00:00:00.000Z"),
+    premiseId: null,
+    departmentId: null,
+  })
+  api.failAudit.value = true
+  await assert.rejects(
+    api.item.PUT(
+      request("/api/users/emp-7", {
+        method: "PUT",
+        role: "ADMIN",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ role: "DEPT_HEAD", departmentId: "d1" }),
+      }),
+      { params: Promise.resolve({ id: "emp-7" }) },
+    ),
+    /audit write failed/,
+  )
+  assert.equal(api.users.get("emp-7")?.role, "EMPLOYEE")
+  assert.equal(api.users.get("emp-7")?.departmentId, null)
+  assert.equal(api.journal.length, 0)
 })

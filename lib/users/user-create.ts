@@ -1,4 +1,4 @@
-import { isCreatableRole } from "@/lib/role-policy"
+import { isCreatableRole, type ProductionRole } from "@/lib/role-policy"
 
 const ALLOWED = new Set(["firstName", "lastName", "email", "phone", "role", "password", "name", "premiseId", "contract"])
 
@@ -14,7 +14,7 @@ export type UserCreateValue = {
   name?: string
   email: string
   phone: string
-  role: "ADMIN" | "EMPLOYEE" | "TENANT"
+  role: ProductionRole
   password: string
   premiseId?: string
   contract?: UserCreateContract

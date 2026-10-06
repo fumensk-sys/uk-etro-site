@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client"
 import { canViewInquiry, inquiryAccessWhere } from "../lib/inquiries/access"
 import type { CreatedInquiry, NewInquiry } from "../lib/inquiries/create"
 import { createFormTokens } from "../lib/inquiries/form-token"
+import { getStage1Surface } from "../lib/stage1-surface"
 import { createLeadHandlers, type LeadRow } from "../lib/leads-route"
 import { createInquiryHandlers, type InquiryHandlersDeps } from "../lib/inquiries/route"
 import { routeInquiry, type RoutingRuleCandidate } from "../lib/inquiries/routing"
@@ -534,4 +535,40 @@ test("with inquiries on, converting a foreign lead is 404 for an employee", asyn
 test("with inquiries off, /api/leads keeps Stage 1 behaviour for employees", async () => {
   const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, false)
   assert.equal((await (await api.GET(new Request(leadsUrl))).json()).leads.length, 2)
+})
+
+// ===== поверхность модулей services и inquiries (lib/surface/modules) =====
+
+
+test("services and inquiries routes are hidden while their flags are off", () => {
+  for (const [path, method] of [
+    ["/api/inquiries", "POST"],
+    ["/api/inquiries/form-token", "GET"],
+    ["/api/inquiries/abc", "PATCH"],
+    ["/admin/inquiries", "GET"],
+  ] as const) {
+    assert.deepEqual(getStage1Surface(path, method, { env: {} }), { kind: "notFound", feature: "inquiries" }, path)
+  }
+  for (const [path, method] of [
+    ["/api/services", "POST"],
+    ["/admin/services", "GET"],
+    ["/services/external", "GET"],
+  ] as const) {
+    assert.deepEqual(getStage1Surface(path, method, { env: {} }), { kind: "notFound", feature: "services" }, path)
+  }
+})
+
+test("with flags on: the form is public, inquiries are staff-only, routing rules and services admin-only", () => {
+  const env = { UKETRO_FEATURE_INQUIRIES: "true", UKETRO_FEATURE_SERVICES: "true" }
+  const staff = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"]
+  assert.deepEqual(getStage1Surface("/api/inquiries", "POST", { env }), { kind: "allow" })
+  assert.deepEqual(getStage1Surface("/api/inquiries/form-token", "GET", { env }), { kind: "allow" })
+  assert.deepEqual(getStage1Surface("/api/inquiries", "GET", { env }), { kind: "allow", requiredRoles: staff })
+  assert.deepEqual(getStage1Surface("/api/inquiries/abc", "PATCH", { env }), { kind: "allow", requiredRoles: staff })
+  assert.deepEqual(getStage1Surface("/admin/inquiries/abc", "GET", { env }), { kind: "allow", requiredRoles: staff })
+  // Точное правило раньше общего /api/inquiries/:id
+  assert.deepEqual(getStage1Surface("/api/inquiries/routing-rules", "GET", { env }), { kind: "allow", requiredRoles: ["ADMIN"] })
+  assert.deepEqual(getStage1Surface("/api/services/abc", "PATCH", { env }), { kind: "allow", requiredRoles: ["ADMIN"] })
+  assert.deepEqual(getStage1Surface("/admin/services", "GET", { env }), { kind: "allow", requiredRoles: ["ADMIN"] })
+  assert.deepEqual(getStage1Surface("/api/inquiries/abc", "DELETE", { env }).kind, "notFound")
 })

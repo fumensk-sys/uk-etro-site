@@ -17,12 +17,39 @@ const envNames = {
   tenantNotifications: "UKETRO_FEATURE_TENANT_NOTIFICATIONS",
   tenantSettings: "UKETRO_FEATURE_TENANT_SETTINGS",
   adminSettings: "UKETRO_FEATURE_ADMIN_SETTINGS",
-  // 3.1 витрина услуг и обращения
+  // Этап 2: модули ТЗ № 2, выключены в production до приёмки модуля (контракт платформы, раздел 10).
   services: "UKETRO_FEATURE_SERVICES",
   inquiries: "UKETRO_FEATURE_INQUIRIES",
+  employeeCabinet: "UKETRO_FEATURE_EMPLOYEE_CABINET",
+  paidWorks: "UKETRO_FEATURE_PAID_WORKS",
+  notifications: "UKETRO_FEATURE_NOTIFICATIONS",
+  premiseAvailability: "UKETRO_FEATURE_PREMISE_AVAILABILITY",
+  mail: "UKETRO_FEATURE_MAIL",
+  ingest: "UKETRO_FEATURE_INGEST",
+  migration: "UKETRO_FEATURE_MIGRATION",
+  departments: "UKETRO_FEATURE_DEPARTMENTS",
+  audit: "UKETRO_FEATURE_AUDIT",
 } as const
 
 export type Capability = keyof typeof envNames
+
+export const STAGE2_CAPABILITIES = [
+  "services",
+  "inquiries",
+  "employeeCabinet",
+  "paidWorks",
+  "notifications",
+  "premiseAvailability",
+  "mail",
+  "ingest",
+  "migration",
+  "departments",
+  "audit",
+] as const satisfies readonly Capability[]
+
+export function capabilityEnvName(name: Capability): string {
+  return envNames[name]
+}
 export type CapabilityState = Readonly<{ enabled: boolean; reason: "stage-1" | "next-stage" }>
 
 export function getCapability(
