@@ -20,7 +20,6 @@ const ALL_CAPABILITIES: Capability[] = [
   "tenantNotifications",
   "tenantSettings",
   "adminSettings",
-  "notifications",
 ]
 
 test("missing stage-2 flag is fail-closed", () => {

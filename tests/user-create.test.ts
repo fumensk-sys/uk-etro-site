@@ -32,8 +32,8 @@ test("TENANT may include premise and optional contract", () => {
   }
 })
 
-test("EMPLOYEE and ADMIN reject premise or contract with 422", () => {
-  for (const role of ["EMPLOYEE", "ADMIN"]) {
+test("staff roles reject premise or contract with 422", () => {
+  for (const role of ["EMPLOYEE", "ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"]) {
     const parsed = parseUserCreate({ ...base, role, premiseId: "p1" })
     assert.equal(parsed.ok, false)
     if (!parsed.ok) assert.equal(parsed.status, 422)

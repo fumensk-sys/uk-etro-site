@@ -19,6 +19,7 @@ export type RateLimitScope =
   | "reset-ip"
   | "mutation"
   | "feedback-ip"
+  | "machine-token"
 
 export const RATE_LIMITS = {
   loginEmail: { scope: "login-email", limit: 5, windowSeconds: 15 * 60 },
@@ -27,6 +28,8 @@ export const RATE_LIMITS = {
   resetIp: { scope: "reset-ip", limit: 10, windowSeconds: 60 * 60 },
   mutation: { scope: "mutation", limit: 60, windowSeconds: 60 },
   feedbackIp: { scope: "feedback-ip", limit: 5, windowSeconds: 15 * 60 },
+  // machine-поверхность (/api/ingest/*): ключ — sha256 токена, не пользователь и IP.
+  machineToken: { scope: "machine-token", limit: 600, windowSeconds: 60 },
 } as const
 
 function isSingleAddress(value: string) {

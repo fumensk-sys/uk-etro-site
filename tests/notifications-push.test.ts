@@ -275,6 +275,10 @@ test("push API: flag off → 404, no session → 401, config exposes only the pu
   assert.equal((await subscriptionApi(memory.store, { env: {} }).config(request)).status, 404)
   assert.equal((await subscriptionApi(memory.store, { session: null }).config(request)).status, 401)
   assert.deepEqual(await (await subscriptionApi(memory.store).config(request)).json(), { enabled: true, publicKey: "PUBLIC" })
-  assert.deepEqual(getStage1Surface("/api/push/subscribe", "POST"), { kind: "allow", requiredRoles: ["TENANT", "ADMIN", "EMPLOYEE"] })
-  assert.deepEqual(getStage1Surface("/api/push/subscribe", "GET"), { kind: "notFound" })
+  const env = { UKETRO_FEATURE_NOTIFICATIONS: "true" }
+  const subscribe = getStage1Surface("/api/push/subscribe", "POST", { env })
+  assert.equal(subscribe.kind, "allow")
+  assert.ok(subscribe.kind === "allow" && ["DEPT_HEAD", "CONTRACT_OFFICER", "TENANT"].every((role) => subscribe.requiredRoles?.includes(role as never)))
+  assert.deepEqual(getStage1Surface("/api/push/subscribe", "GET", { env }), { kind: "notFound" })
+  assert.deepEqual(getStage1Surface("/api/push/subscribe", "POST", { env: {} }), { kind: "notFound", feature: "notifications" })
 })

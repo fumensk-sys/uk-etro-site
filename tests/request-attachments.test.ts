@@ -29,6 +29,7 @@ test("serializeRequest maps attachment fileUrl to scoped helpdesk attachment rou
     recurrence: "NONE" as const,
     resolutionNote: null,
     contractId: null,
+    departmentId: null,
     assignedToId: null,
     createdAt: new Date("2026-09-01T10:00:00.000Z"),
     updatedAt: new Date("2026-09-01T10:00:00.000Z"),
@@ -145,7 +146,7 @@ test("helpdesk disabled returns 404 FEATURE_DISABLED even with DOCUMENTS=true", 
 
 test("staff (ADMIN and EMPLOYEE) can access request attachments", async () => {
   const imageBytes = Buffer.from("admin-image")
-  for (const role of ["ADMIN", "EMPLOYEE"]) {
+  for (const role of ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"]) {
     const handlers = createRequestAttachmentHandlers({
       env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
       requireUser: async () => ({ id: `staff-${role}`, role }),
@@ -274,7 +275,7 @@ test("generic /api/uploads/[filename] route stays guarded by documents capabilit
 test("stage 1 surface classification permits attachment subroute for cabinet roles", () => {
   const getDecision = getStage1Surface("/api/requests/req-1/attachments/att-1", "GET")
   assert.equal(getDecision.kind, "allow")
-  assert.deepEqual(getDecision.requiredRoles, ["TENANT", "ADMIN", "EMPLOYEE"])
+  assert.deepEqual(getDecision.requiredRoles, ["TENANT", "ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"])
 
   const postDecision = getStage1Surface("/api/requests/req-1/attachments/att-1", "POST")
   assert.equal(postDecision.kind, "notFound")

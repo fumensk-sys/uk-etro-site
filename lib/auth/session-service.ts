@@ -3,9 +3,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto"
 export const SESSION_COOKIE_NAME = "uketro_session"
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7
 
-const SUPPORTED_ROLES = new Set(["TENANT", "ADMIN", "EMPLOYEE"])
+const SUPPORTED_ROLES = new Set(["TENANT", "ADMIN", "EMPLOYEE", "DEPT_HEAD", "CONTRACT_OFFICER"])
 
-export type SupportedAuthRole = "TENANT" | "ADMIN" | "EMPLOYEE"
+export type SupportedAuthRole = "TENANT" | "ADMIN" | "EMPLOYEE" | "DEPT_HEAD" | "CONTRACT_OFFICER"
 
 export function isSupportedAuthRole(role: string): role is SupportedAuthRole {
   return SUPPORTED_ROLES.has(role)

@@ -13,6 +13,8 @@ enum UserRole {
   LANDLORD
   EMPLOYEE
   LEAD
+  DEPT_HEAD // ТЗ 2.3: руководитель подразделения
+  CONTRACT_OFFICER // ТЗ 2.3: сотрудник договорного / арендного подразделения
 }
 
 enum PremiseStatus {
@@ -74,34 +76,42 @@ enum MeterType {
 }
 
 model User {
-  id                String           @id @default(cuid())
-  email             String           @unique
-  password          String
-  firstName         String
-  lastName          String
-  phone             String
-  role              UserRole
+  id                  String               @id @default(cuid())
+  email               String               @unique
+  password            String
+  firstName           String
+  lastName            String
+  phone               String
+  role                UserRole
   // Реквизиты контрагента — ключ связи для биллинга 1С и ЭДО СБИС
-  companyName       String           @default("")
-  inn               String           @default("")
-  kpp               String           @default("")
-  legalAddress      String           @default("")
-  isActive          Boolean          @default(true)
-  lastSeenAt        DateTime?
-  sessionVersion    Int              @default(1)
-  createdAt         DateTime         @default(now())
-  buildings         Building[]       @relation("LandlordBuildings")
-  tenantContracts   Contract[]       @relation("TenantContracts")
-  authoredRequests  Request[]        @relation("RequestAuthor")
-  assignedRequests  Request[]        @relation("RequestAssignee")
-  requestComments   RequestComment[]
-  notifications     Notification[]
-  recordedReadings  MeterReading[]   @relation("MeterRecorder")
-  sessions          AuthSession[]
-  passwordResets    PasswordResetToken[]
-  securityEvents    SecurityAuditEvent[]
-  tenantPremises    Premise[]           @relation("PremiseTenant")
-  tenantDocuments   TenantDocument[]
+  companyName         String               @default("")
+  inn                 String               @default("")
+  kpp                 String               @default("")
+  legalAddress        String               @default("")
+  isActive            Boolean              @default(true)
+  lastSeenAt          DateTime?
+  sessionVersion      Int                  @default(1)
+  createdAt           DateTime             @default(now())
+  buildings           Building[]           @relation("LandlordBuildings")
+  tenantContracts     Contract[]           @relation("TenantContracts")
+  authoredRequests    Request[]            @relation("RequestAuthor")
+  assignedRequests    Request[]            @relation("RequestAssignee")
+  requestComments     RequestComment[]
+  notifications       Notification[]
+  recordedReadings    MeterReading[]       @relation("MeterRecorder")
+  sessions            AuthSession[]
+  passwordResets      PasswordResetToken[]
+  securityEvents      SecurityAuditEvent[]
+  tenantPremises      Premise[]            @relation("PremiseTenant")
+  tenantDocuments     TenantDocument[]
+  // ТЗ 2.3: основное подразделение сотрудника
+  departmentId        String?
+  department          Department?          @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
+  headOfDepartments   Department[]         @relation("DepartmentHead")
+  deputyOfDepartments Department[]         @relation("DepartmentDeputy")
+  auditEntries        AuditLog[]
+
+  @@index([departmentId])
 }
 
 model Building {
@@ -116,17 +126,17 @@ model Building {
 }
 
 model Premise {
-  id          String         @id @default(cuid())
-  buildingId  String
-  number      String
-  title       String         @default("")
-  floor       Int
-  area        Float
-  status      PremiseStatus
-  monthlyRent Float
-  description String         @default("")
+  id            String         @id @default(cuid())
+  buildingId    String
+  number        String
+  title         String         @default("")
+  floor         Int
+  area          Float
+  status        PremiseStatus
+  monthlyRent   Float
+  description   String         @default("")
   // ТЗ 4.3: «архивирование карточек помещений» — архив скрыт из публичного каталога
-  isArchived  Boolean        @default(false)
+  isArchived    Boolean        @default(false)
   tenantId      String?
   building      Building       @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   tenant        User?          @relation("PremiseTenant", fields: [tenantId], references: [id], onDelete: SetNull)
@@ -181,47 +191,52 @@ model Contract {
 }
 
 model Document {
-  id            String       @id @default(cuid())
-  contractId    String
-  type          DocumentType
-  title         String
-  fileUrl       String
-  sbisStatus    SbisStatus
+  id             String       @id @default(cuid())
+  contractId     String
+  type           DocumentType
+  title          String
+  fileUrl        String
+  sbisStatus     SbisStatus
   // Поля ЭДО СБИС — заполняются при отправке/подписании (Этап 2)
   sbisDocumentId String?
-  signedPdfUrl  String?
-  signedAt      DateTime?
-  createdAt     DateTime     @default(now())
-  contract      Contract     @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  signedPdfUrl   String?
+  signedAt       DateTime?
+  createdAt      DateTime     @default(now())
+  contract       Contract     @relation(fields: [contractId], references: [id], onDelete: Cascade)
 }
 
 model Request {
-  id                    String           @id @default(cuid())
-  premiseId             String
-  authorId              String
-  assignedToId          String?
-  type                  String
-  priority              RequestPriority
-  subject               String
-  description           String
-  status                RequestStatus
-  slaDeadline           DateTime
-  completedAt           DateTime?
-  rating                Int?
-  ratingComment         String?
-  ratedAt               DateTime?
-  ratingTokenHash       String?
-  ratingTokenExpiresAt  DateTime?
-  ratingTokenUsedAt     DateTime?
+  id                   String              @id @default(cuid())
+  premiseId            String
+  authorId             String
+  assignedToId         String?
+  type                 String
+  priority             RequestPriority
+  subject              String
+  description          String
+  status               RequestStatus
+  slaDeadline          DateTime
+  completedAt          DateTime?
+  rating               Int?
+  ratingComment        String?
+  ratedAt              DateTime?
+  ratingTokenHash      String?
+  ratingTokenExpiresAt DateTime?
+  ratingTokenUsedAt    DateTime?
   // Плановая (служебная) задача — создаётся администратором, а не арендатором
-  isPlanned             Boolean          @default(false)
-  recurrence            RequestRecurrence @default(NONE)
-  createdAt             DateTime         @default(now())
-  premise               Premise          @relation(fields: [premiseId], references: [id], onDelete: Restrict)
-  author                User             @relation("RequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)
-  assignedTo            User?            @relation("RequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  comments              RequestComment[]
-  attachments           RequestAttachment[]
+  isPlanned            Boolean             @default(false)
+  recurrence           RequestRecurrence   @default(NONE)
+  createdAt            DateTime            @default(now())
+  premise              Premise             @relation(fields: [premiseId], references: [id], onDelete: Restrict)
+  author               User                @relation("RequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  assignedTo           User?               @relation("RequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  comments             RequestComment[]
+  attachments          RequestAttachment[]
+  // relation for 2.3: ответственное подразделение (контракт платформы, чат 1)
+  departmentId         String?
+  department           Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@index([departmentId])
 }
 
 model RequestComment {
@@ -349,6 +364,59 @@ model TenantDocument {
   tenant     User         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
+}
+
+// ===== 2.3 Подразделения и журнал действий (владелец: чат 1) =====
+
+enum DepartmentKind {
+  MAINTENANCE // эксплуатация, инженерная служба, мастера
+  CONTRACTS // договорное / арендное подразделение, согласование платных работ
+  CLEANING
+  SECURITY
+  IT // интернет и связь
+  MANAGEMENT // руководство
+  OTHER
+}
+
+// Подразделение не удаляется, а деактивируется (isActive = false).
+model Department {
+  id        String         @id @default(cuid())
+  name      String         @unique
+  kind      DepartmentKind
+  email     String?
+  headId    String?
+  deputyId  String?
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  head      User?          @relation("DepartmentHead", fields: [headId], references: [id], onDelete: SetNull)
+  deputy    User?          @relation("DepartmentDeputy", fields: [deputyId], references: [id], onDelete: SetNull)
+  members   User[]         @relation("DepartmentMembers")
+  requests  Request[]
+
+  @@index([headId])
+  @@index([deputyId])
+}
+
+// Бизнес-журнал: кто, что и когда изменил (before/after без секретов).
+// События входа и сессий остаются в SecurityAuditEvent.
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  reason    String?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
 }
 
 // ===== 3.3 Уведомления и планировщик (владелец: чат 4) =====

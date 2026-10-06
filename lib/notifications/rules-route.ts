@@ -34,9 +34,10 @@ export type StoredRuleRow = StoredRule & { eventType: string; updatedAt: Date; u
 
 export interface RuleAdminStore {
   list(): Promise<StoredRuleRow[]>
+  /** Сохраняет правило и запись журнала действий в одной транзакции. */
   upsert(eventType: NotificationEventType, rule: StoredRule, updatedById: string): Promise<StoredRuleRow>
-  /** true — правило было и удалено. */
-  remove(eventType: NotificationEventType): Promise<boolean>
+  /** true — правило было и удалено; удаление тоже пишется в журнал. */
+  remove(eventType: NotificationEventType, actorId: string): Promise<boolean>
 }
 
 export type RuleHandlerDeps = {
@@ -173,7 +174,7 @@ export function createRuleHandlers(deps: RuleHandlerDeps) {
     if (user instanceof Response) return user
     const eventType = await eventTypeFrom(context)
     if (!eventType) return failure(404, "NOT_FOUND", "Такого события нет.")
-    const removed = await deps.store().remove(eventType)
+    const removed = await deps.store().remove(eventType, user.id)
     if (removed) log.info("rules.reset", { eventType, userId: user.id })
     return json({ rule: serializeRule(eventType, null) })
   }

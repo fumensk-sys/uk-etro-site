@@ -11,6 +11,8 @@
     "test": "tsx --test \"tests/**/*.test.ts\"",
     "typecheck": "next typegen && tsc --noEmit --incremental false --pretty false",
     "db:dev": "bash scripts/dev-db.sh start",
+    "db:seed": "tsx prisma/seed.ts",
+    "test:integration": "bash scripts/test-integration.sh",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:check-drift": "node scripts/check-migration-drift.mjs",

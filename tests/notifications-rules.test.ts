@@ -10,6 +10,7 @@ const NOW = new Date("2026-10-06T08:00:00.000Z")
 
 function memoryRules() {
   const rows = new Map<string, StoredRuleRow>()
+  const removedBy: string[] = []
   const store: RuleAdminStore = {
     async list() {
       return [...rows.values()]
@@ -19,11 +20,12 @@ function memoryRules() {
       rows.set(eventType, row)
       return row
     },
-    async remove(eventType) {
+    async remove(eventType, actorId) {
+      removedBy.push(actorId)
       return rows.delete(eventType)
     },
   }
-  return { store, rows }
+  return { store, rows, removedBy }
 }
 
 function handlers(store: RuleAdminStore, options: { role?: string | null; env?: Record<string, string>; origin?: boolean } = {}) {
@@ -123,17 +125,23 @@ test("reset removes the stored rule and returns defaults", async () => {
   const { rule } = await response.json()
   assert.equal(rule.customized, false)
   assert.equal(memory.rows.size, 0)
+  assert.deepEqual(memory.removedBy, ["admin1"], "автор сброса уходит в журнал действий")
 })
 
-test("surface: rules API and page are ADMIN-only", () => {
-  assert.deepEqual(getStage1Surface("/api/admin/notification-rules", "GET"), { kind: "allow", requiredRoles: ["ADMIN"] })
-  assert.deepEqual(getStage1Surface("/api/admin/notification-rules/request.created", "PUT"), { kind: "allow", requiredRoles: ["ADMIN"] })
-  assert.deepEqual(getStage1Surface("/api/admin/notification-rules/request.created", "DELETE"), { kind: "allow", requiredRoles: ["ADMIN"] })
-  assert.deepEqual(getStage1Surface("/api/admin/notification-rules", "POST"), { kind: "notFound" })
-  assert.deepEqual(getStage1Surface("/admin/notification-rules", "GET"), {
-    kind: "placeholder",
-    requiredRoles: ["ADMIN"],
-    capability: "notifications",
-  })
-  assert.deepEqual(getStage1Surface("/api/notifications", "GET"), { kind: "allow", requiredRoles: ["TENANT", "ADMIN", "EMPLOYEE"] })
+test("surface: rules API and page are ADMIN-only; the feed is open to every cabinet role", () => {
+  const env = { UKETRO_FEATURE_NOTIFICATIONS: "true" }
+  const admin = { kind: "allow", requiredRoles: ["ADMIN"] }
+  assert.deepEqual(getStage1Surface("/api/admin/notification-rules", "GET", { env }), admin)
+  assert.deepEqual(getStage1Surface("/api/admin/notification-rules/request.created", "PUT", { env }), admin)
+  assert.deepEqual(getStage1Surface("/api/admin/notification-rules/request.created", "DELETE", { env }), admin)
+  assert.deepEqual(getStage1Surface("/admin/notification-rules", "GET", { env }), admin)
+  assert.deepEqual(getStage1Surface("/api/admin/notification-rules", "POST", { env }), { kind: "notFound" })
+  for (const path of ["/api/notifications", "/api/notifications/unread-count"]) {
+    const decision = getStage1Surface(path, "GET", { env })
+    assert.equal(decision.kind, "allow", path)
+    for (const role of ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE", "TENANT"]) {
+      assert.ok(decision.kind === "allow" && decision.requiredRoles?.includes(role as never), `${path} ${role}`)
+    }
+  }
+  assert.deepEqual(getStage1Surface("/api/notifications", "GET", { env: {} }), { kind: "notFound", feature: "notifications" })
 })

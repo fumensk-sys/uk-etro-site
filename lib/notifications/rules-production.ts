@@ -1,5 +1,6 @@
 /** Правила уведомлений в рабочем окружении: Prisma и сессия из cookie. */
 import type { NotificationChannel } from "@prisma/client"
+import { audit } from "@/lib/audit/log"
 import { getCurrentUserFromRequest } from "@/lib/auth-server"
 import { prisma } from "@/lib/prisma"
 import { requireSameOrigin } from "@/lib/security/request-security"
@@ -17,6 +18,14 @@ const ruleSelect = {
   updatedById: true,
 } as const
 
+const auditSelect = {
+  enabled: true,
+  audiences: true,
+  channels: true,
+  titleTemplate: true,
+  bodyTemplate: true,
+} as const
+
 export function createPrismaRuleStore(db = prisma): RuleAdminStore {
   return {
     list() {
@@ -31,16 +40,39 @@ export function createPrismaRuleStore(db = prisma): RuleAdminStore {
         bodyTemplate: rule.bodyTemplate,
         updatedById,
       }
-      return db.notificationRule.upsert({
-        where: { eventType },
-        create: { eventType, ...data },
-        update: data,
-        select: ruleSelect,
+      return db.$transaction(async (tx) => {
+        const before = await tx.notificationRule.findUnique({ where: { eventType }, select: auditSelect })
+        const saved = await tx.notificationRule.upsert({
+          where: { eventType },
+          create: { eventType, ...data },
+          update: data,
+          select: ruleSelect,
+        })
+        await audit(
+          {
+            actorId: updatedById,
+            action: "notificationRule.update",
+            entity: "NotificationRule",
+            entityId: eventType,
+            before: before ?? null,
+            after: { enabled: saved.enabled, audiences: saved.audiences, channels: saved.channels, titleTemplate: saved.titleTemplate, bodyTemplate: saved.bodyTemplate },
+          },
+          tx,
+        )
+        return saved
       })
     },
-    async remove(eventType) {
-      const result = await db.notificationRule.deleteMany({ where: { eventType } })
-      return result.count > 0
+    remove(eventType, actorId) {
+      return db.$transaction(async (tx) => {
+        const before = await tx.notificationRule.findUnique({ where: { eventType }, select: auditSelect })
+        if (!before) return false
+        await tx.notificationRule.delete({ where: { eventType } })
+        await audit(
+          { actorId, action: "notificationRule.reset", entity: "NotificationRule", entityId: eventType, before, after: null },
+          tx,
+        )
+        return true
+      })
     },
   }
 }
