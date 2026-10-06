@@ -2,6 +2,9 @@ import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { ArrowLeft, Building2, CalendarClock, Flag, MapPin, Paperclip, Phone, Store, UserRound } from "lucide-react"
 import { StatusPill } from "@/components/employee/status-pill"
+import { TaskActions } from "@/components/employee/task-actions"
+import { availableActions } from "@/lib/employee/actions"
+import { recordRequestEvent } from "@/lib/employee/platform"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { cn } from "@/lib/utils"
 import { getAssignedTask } from "@/lib/employee/queries"
@@ -30,9 +33,17 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
   const task = await getAssignedTask(currentUser.id, id)
   if (!task) notFound()
 
+  // Просмотр регистрируется отдельно от принятия (ТЗ 3.2.2); дубли отсекает платформа.
+  await recordRequestEvent(task.id, { id: currentUser.id, role: currentUser.role }, "view").catch(() => undefined)
+
   const now = new Date()
   const active = isActiveStage(taskStage(task.status))
   const due = dueState(task.deadline, now, active)
+  const actions = availableActions(task.status)
+  const photoNeeds = [
+    task.photoRule?.photosBeforeRequired ? "до начала работ" : null,
+    task.photoRule?.photosAfterRequired ? "после выполнения" : null,
+  ].filter(Boolean)
 
   return (
     <>
@@ -123,6 +134,14 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
           </section>
         )}
 
+        <section aria-labelledby="photos" className="rounded-2xl border border-dashed border-border p-4">
+          <h2 id="photos" className="text-sm font-semibold">Фотоотчёт</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {photoNeeds.length > 0 ? `Обязательные фото: ${photoNeeds.join(" и ")}.` : "Фото по этому виду работ не обязательны."}{" "}
+            Загрузка фото с камеры появится в следующей версии кабинета.
+          </p>
+        </section>
+
         <section aria-labelledby="history">
           <h2 id="history" className="text-sm font-semibold text-muted-foreground">История</h2>
           <ol className="mt-1.5 flex flex-col gap-3 border-l-2 border-border pl-4">
@@ -140,6 +159,11 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
             ))}
           </ol>
         </section>
+        <TaskActions
+          taskId={task.id}
+          actions={actions}
+          completionHint={photoNeeds.length > 0 ? `Без фото ${photoNeeds.join(" и ")} задание не завершить.` : undefined}
+        />
       </main>
     </>
   )

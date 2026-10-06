@@ -5,6 +5,8 @@ import type { RouteRule } from "../types"
 export const routes: RouteRule[] = [
   // Кабинет сотрудника (ТЗ 3.2): мастер и руководитель подразделения.
   { path: "/employee/*", methods: ["GET"], access: ["EMPLOYEE", "DEPT_HEAD"], capability: "employeeCabinet" },
+  // Действия исполнителя над своим заданием (ТЗ 3.2.2–3.2.5).
+  { path: "/api/employee/tasks/:id/actions", methods: ["POST"], access: ["EMPLOYEE", "DEPT_HEAD"], capability: "employeeCabinet" },
   // Справочник видов работ (ТЗ 3.2.4): читает персонал УК, ведёт администратор.
   { path: "/admin/work-types", methods: ["GET"], access: ["ADMIN"], capability: "employeeCabinet" },
   { path: "/api/work-types", methods: ["GET"], access: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"], capability: "employeeCabinet" },

@@ -12,6 +12,7 @@ export type EmployeeTaskCard = TaskListItem & {
   workType: string
   description: string
   isPlanned: boolean
+  photoRule: { photosBeforeRequired: boolean; photosAfterRequired: boolean } | null
   building: { name: string; address: string }
   floor: number
   premise: string
@@ -52,6 +53,7 @@ export async function listAssignedTasks(userId: string): Promise<EmployeeTaskRow
       type: true,
       slaDeadline: true,
       createdAt: true,
+      workType: { select: { name: true } },
       premise: {
         select: {
           number: true,
@@ -73,7 +75,7 @@ export async function listAssignedTasks(userId: string): Promise<EmployeeTaskRow
     priority: row.priority,
     deadline: row.slaDeadline,
     createdAt: row.createdAt,
-    workType: getRequestCategoryLabel(row.type),
+    workType: row.workType?.name ?? getRequestCategoryLabel(row.type),
     buildingName: row.premise.building.name,
     floor: row.premise.floor,
     premise: premiseLabel(row.premise),
@@ -94,6 +96,7 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
       type: true,
       isPlanned: true,
       slaDeadline: true,
+      workType: { select: { name: true, photosBeforeRequired: true, photosAfterRequired: true } },
       createdAt: true,
       premise: {
         select: {
@@ -124,7 +127,10 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
     deadline: row.slaDeadline,
     createdAt: row.createdAt,
     isPlanned: row.isPlanned,
-    workType: getRequestCategoryLabel(row.type),
+    workType: row.workType?.name ?? getRequestCategoryLabel(row.type),
+    photoRule: row.workType
+      ? { photosBeforeRequired: row.workType.photosBeforeRequired, photosAfterRequired: row.workType.photosAfterRequired }
+      : null,
     building: row.premise.building,
     floor: row.premise.floor,
     premise: premiseLabel(row.premise),
