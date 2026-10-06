@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtempSync } from "node:fs"
+import { existsSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import test from "node:test"
@@ -68,7 +68,7 @@ async function drain(connector: Connector, advance: (ms: number) => void, rounds
   }
 }
 
-test("письма из ящика доходят до платформы с вложениями, повторная синхронизация не создаёт дублей", async (t) => {
+test("сценарий 9: повторная обработка ящика не создаёт дубликатов (письма с вложениями, полная пересинхронизация)", async (t) => {
   const { ews, platform, make, advance } = await setup(t)
   ews.addItem(mail({ id: 1, attachments: [{ name: "Счёт.pdf", type: "application/pdf", content: PDF }] }))
   ews.addItem(mail({ id: 2, attachments: [{ name: "акт.pdf", type: "application/pdf", content: EICAR }] }))
@@ -88,7 +88,7 @@ test("письма из ящика доходят до платформы с в�
   queue.close()
 })
 
-test("обрыв после приёма письма платформой: коннектор сверяется через lookup и не шлёт письмо повторно", async (t) => {
+test("сценарий 9: обрыв связи во время отправки — без потерь и без дублей после повтора (сверка через lookup)", async (t) => {
   const { ews, platform, make, advance } = await setup(t)
   ews.addItem(mail({ id: 1, attachments: [{ name: "Счёт.pdf", type: "application/pdf", content: PDF }] }))
   platform.faults.push({ path: /\/messages$/, kind: "drop-after" })
@@ -105,7 +105,7 @@ test("обрыв после приёма письма платформой: ко
   queue.close()
 })
 
-test("перезапуск службы посреди обработки: ничего не теряется и не дублируется", async (t) => {
+test("сценарий 9: перезапуск процесса посреди очереди — подтверждённые не теряются и не дублируются", async (t) => {
   const { ews, platform, make, advance } = await setup(t, 1)
   for (let id = 1; id <= 4; id += 1) ews.addItem(mail({ id, attachments: [{ name: `doc-${id}.pdf`, type: "application/pdf", content: Buffer.concat([PDF, Buffer.from(String(id))]) }] }))
 
@@ -125,7 +125,7 @@ test("перезапуск службы посреди обработки: ни�
   second.queue.close()
 })
 
-test("сбои EWS (занят, 500, обрыв) и недоступность платформы откладывают элементы, затем обмен восстанавливается", async (t) => {
+test("сценарий 9: обрыв связи с Exchange и недоступность платформы — ошибка видна, затем обмен восстанавливается", async (t) => {
   const { ews, platform, make, advance } = await setup(t)
   ews.addItem(mail({ id: 1 }))
   ews.addItem(mail({ id: 2 }))
@@ -148,7 +148,7 @@ test("сбои EWS (занят, 500, обрыв) и недоступность �
   queue.close()
 })
 
-test("неверный токен останавливает отправку, heartbeat сообщает состояние очереди", async (t) => {
+test("сценарий 9: неверный токен останавливает отправку, состояние очереди видно на платформе", async (t) => {
   const { ews, platform, make, advance } = await setup(t)
   ews.addItem(mail({ id: 1 }))
   const wrong = make("wrong-token-0123456789")
@@ -168,7 +168,7 @@ test("неверный токен останавливает отправку, h
   right.queue.close()
 })
 
-test("платформа отклонила письмо: элемент в очереди ошибок, retry возвращает его в обработку", async (t) => {
+test("сценарий 9: ошибка видна в очереди ошибок на платформе, команда retry возвращает элемент в обработку", async (t) => {
   const { ews, platform, make, advance } = await setup(t)
   ews.addItem(mail({ id: 1 }))
   platform.faults.push({ path: /\/messages$/, kind: "status", status: 400, code: "VALIDATION_ERROR" })
@@ -182,6 +182,26 @@ test("платформа отклонила письмо: элемент в оч
 
   assert.equal(queue.retryFailed(), 1)
   await drain(connector, advance, 2)
+  assert.equal(queue.counts().acked, 1)
+  queue.close()
+})
+
+test("сценарий 9: файл с ошибкой (заражён) уходит в карантин на VM и виден на платформе", async (t) => {
+  const { ews, platform, make, advance, config } = await setup(t)
+  ews.addItem(mail({ id: 1, attachments: [
+    { name: "Счёт.pdf", type: "application/pdf", content: PDF },
+    { name: "акт.pdf", type: "application/pdf", content: EICAR },
+  ] }))
+  const { queue, connector } = make()
+  await drain(connector, advance, 2)
+  await connector.report()
+
+  const [message] = platform.messages
+  assert.deepEqual(message?.attachments.map((a) => [a.partKey, a.state, a.reason]), [["1", "STORED", null], ["2", "QUARANTINED", "INFECTED"]])
+  const infected = message!.attachments[1]!.sha256
+  assert.equal(platform.blobs.has(infected), false)
+  assert.equal(existsSync(path.join(config.quarantineDir, infected)), true)
+  assert.equal((platform.heartbeats.at(-1) as { queue: { quarantined: number } }).queue.quarantined, 1)
   assert.equal(queue.counts().acked, 1)
   queue.close()
 })
