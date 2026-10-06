@@ -282,9 +282,9 @@ flowchart LR
 | Очистка HTML | `lib/mail/ingest/sanitize.ts` |
 | Хранение содержимого в `UPLOAD_DIR/mail/` | `lib/mail/ingest/blob-store.ts` |
 | Доступ к базе | `lib/mail/ingest/prisma-repository.ts` |
-| Маршруты | `app/api/ingest/v1/**/route.ts` |
+| Маршруты | `app/api/ingest/v1/**/route.ts`, регистрация — `lib/surface/modules/mail.ts` |
 | Тесты | `tests/ingest-*.test.ts` |
 
 Разрешённые вложения: `pdf`, `jpg`/`jpeg`, `png`, `docx`, `xlsx`, `pptx`, `doc`, `xls`. Тип проверяется по сигнатуре: для `docx`/`xlsx`/`pptx` пока только по признаку ZIP-контейнера, разбор состава контейнера добавится вместе с общим модулем файлов.
 
-До слияния PR-2 чата 1 маршруты обёрнуты временной `lib/mail/ingest/with-machine.ts` с той же сигнатурой и правилами, что `withMachine` в контракте платформы (раздел 8). Лимит частоты в ней считается в памяти процесса. Пока `/api/ingest/` не исключён из matcher в `proxy.ts`, proxy отвечает на эти адреса 404, так что маршруты недоступны снаружи даже при включённом флаге. После PR-2 маршруты переходят на общую обёртку, регистрируются в `lib/surface/modules/mail.ts`, а временный файл удаляется.
+Маршруты обёрнуты общей `withMachine` (`lib/api/with-machine.ts`, контракт платформы, раздел 8) и зарегистрированы в `lib/surface/modules/mail.ts` с `access: "machine"`. Префикс `/api/ingest/` исключён из matcher в `proxy.ts`. JSON-запросы ограничены 10 МБ, тело читается потоком и обрывается на лимите и без `Content-Length`; содержимое вложений ограничено заявленным размером вложения.

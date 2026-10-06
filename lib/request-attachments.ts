@@ -4,6 +4,7 @@ import { requireCapability } from "@/lib/route-guards"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { readStoredFile } from "@/lib/file-storage"
+import { isStaffRole } from "@/lib/role-policy"
 
 const noStore = { "Cache-Control": "no-store" }
 
@@ -49,7 +50,7 @@ export function canActorAccessRequest(
   actor: { id: string; role: string },
   request: RequestMeta,
 ): boolean {
-  if (actor.role === "ADMIN" || actor.role === "EMPLOYEE") {
+  if (isStaffRole(actor.role)) {
     return true
   }
   if (actor.role === "LANDLORD") {

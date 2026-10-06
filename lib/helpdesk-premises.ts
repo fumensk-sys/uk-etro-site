@@ -1,3 +1,5 @@
+import { isStaffRole } from "@/lib/role-policy"
+
 export type HelpdeskPremise = {
   id: string
   title: string
@@ -31,7 +33,7 @@ export function serializeHelpdeskPremise(input: {
 }
 
 export function canListAllHelpdeskPremises(role: string) {
-  return role === "ADMIN" || role === "EMPLOYEE"
+  return isStaffRole(role)
 }
 
 export function isAssignedToTenant(premise: { tenantId?: string | null }, userId: string) {
