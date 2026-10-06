@@ -114,8 +114,9 @@ export function createScheduler(deps: SchedulerDeps) {
         job.run({ key: job.key, scheduledFor, now, runId, signal: controller.signal, log }),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => {
-            controller.abort()
+            // Сначала reject: задача, остановившаяся по сигналу, не должна выиграть гонку как SUCCEEDED.
             reject(new JobTimeoutError(job.key, job.timeoutMs))
+            controller.abort()
           }, job.timeoutMs)
           timeout.unref?.()
         }),
