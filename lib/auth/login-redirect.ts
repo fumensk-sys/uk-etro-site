@@ -1,8 +1,8 @@
-import { getRoleAccess, type ProductionRole } from "@/lib/role-policy"
+import { getRoleAccess, isStaffRole, type ProductionRole } from "@/lib/role-policy"
 
 export function getAuthenticatedLoginRedirect(role: string): "/admin" | "/dashboard" {
   const access = getRoleAccess(role)
-  if (access.users || role === "EMPLOYEE") return "/admin"
+  if (access.users || isStaffRole(role)) return "/admin"
   return "/dashboard"
 }
 

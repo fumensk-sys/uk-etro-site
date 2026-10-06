@@ -7,6 +7,7 @@ import { sendMailSafe } from "@/lib/mailer"
 import { getRequestStatusLabel } from "@/lib/labels"
 import { createFirstCompletionTransition } from "@/lib/request-rating"
 import { requireCapability } from "@/lib/route-guards"
+import { isStaffRole } from "@/lib/role-policy"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -83,7 +84,7 @@ export async function PATCH(
   const user = await requireCurrentUser(request)
 
   if (!user) return unauthorized()
-  if (user.role !== "ADMIN" && user.role !== "EMPLOYEE") return forbidden()
+  if (!isStaffRole(user.role)) return forbidden()
 
   const body = await request.json().catch(() => null)
   const nextStatus =

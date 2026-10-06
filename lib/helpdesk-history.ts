@@ -1,3 +1,5 @@
+import { isStaffRole } from "@/lib/role-policy"
+
 export const HELPDESK_STATUS_FILTERS = [
   { value: "all", label: "Все" },
   { value: "new", label: "Новые" },
@@ -12,7 +14,7 @@ export function filterHelpdeskHistory<T extends { status: string }>(rows: T[], s
 }
 
 export function helpdeskRequestAccessWhere(userId: string, role: string) {
-  if (role === "ADMIN" || role === "EMPLOYEE") return {}
+  if (isStaffRole(role)) return {}
   if (role === "LANDLORD") {
     return { premise: { building: { landlordId: userId } } }
   }
