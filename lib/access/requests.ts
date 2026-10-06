@@ -1,0 +1,108 @@
+import type { Prisma } from "@prisma/client"
+import { getCapability } from "@/lib/capabilities"
+import { managedDepartmentIds, type DepartmentActor } from "./departments"
+
+// Кто какие заявки видит (контракт платформы, раздел 1; ТЗ 2.4). Одно правило в двух видах:
+// фильтр Prisma для списков (requestWhereForScope) и проверка загруженной заявки (canSeeRequest).
+//
+// ADMIN — все. DEPT_HEAD — заявки подразделений, которыми руководит или где замещает, и назначенные
+// ему. CONTRACT_OFFICER — заявки своего подразделения, созданные им и назначенные ему. EMPLOYEE —
+// назначенные ему сейчас и заявки подразделений, где он замещающий. TENANT — свои, кроме плановых.
+//
+// Пока флаг departments выключен (линия Этапа 1 в production), EMPLOYEE видит все заявки, как раньше:
+// сужение включается вместе с подразделениями, чтобы не менять работу сотрудников до релиза Этапа 2.
+
+export type RequestScope = { managedDepartmentIds: string[]; narrowEmployees: boolean }
+
+export type RequestVisibilityFields = {
+  authorId: string
+  assignedToId: string | null
+  departmentId: string | null
+  isPlanned: boolean
+  premise?: { building?: { landlordId?: string | null } | null } | null
+}
+
+const NOTHING: Prisma.RequestWhereInput = { id: { in: [] } }
+
+export async function loadRequestScope(
+  actor: DepartmentActor,
+  deps: {
+    managedDepartmentIds?: (actor: DepartmentActor) => Promise<string[]>
+    env?: NodeJS.ProcessEnv | Record<string, string | undefined>
+  } = {},
+): Promise<RequestScope> {
+  const narrowEmployees = getCapability("departments", deps.env ?? process.env).enabled
+  if (actor.role === "ADMIN" || actor.role === "TENANT" || actor.role === "LANDLORD") {
+    return { managedDepartmentIds: [], narrowEmployees }
+  }
+  return { managedDepartmentIds: await (deps.managedDepartmentIds ?? managedDepartmentIds)(actor), narrowEmployees }
+}
+
+export function requestWhereForScope(actor: DepartmentActor, scope: RequestScope): Prisma.RequestWhereInput {
+  switch (actor.role) {
+    case "ADMIN":
+      return {}
+    case "TENANT":
+      return { authorId: actor.id, isPlanned: false }
+    case "LANDLORD":
+      return { premise: { building: { landlordId: actor.id } } }
+    case "EMPLOYEE":
+      if (!scope.narrowEmployees) return {}
+      break
+    case "DEPT_HEAD":
+    case "CONTRACT_OFFICER":
+      break
+    default:
+      return NOTHING
+  }
+  const or: Prisma.RequestWhereInput[] = [{ assignedToId: actor.id }]
+  const departments = new Set(scope.managedDepartmentIds)
+  if (actor.role === "CONTRACT_OFFICER") {
+    or.push({ authorId: actor.id })
+    if (actor.departmentId) departments.add(actor.departmentId)
+  }
+  if (departments.size > 0) or.push({ departmentId: { in: [...departments] } })
+  return { OR: or }
+}
+
+export function canSeeRequest(actor: DepartmentActor, request: RequestVisibilityFields, scope: RequestScope): boolean {
+  switch (actor.role) {
+    case "ADMIN":
+      return true
+    case "TENANT":
+      return request.authorId === actor.id && !request.isPlanned
+    case "LANDLORD":
+      return request.premise?.building?.landlordId === actor.id
+    case "EMPLOYEE":
+      if (!scope.narrowEmployees) return true
+      break
+    case "DEPT_HEAD":
+    case "CONTRACT_OFFICER":
+      break
+    default:
+      return false
+  }
+  if (request.assignedToId === actor.id) return true
+  if (request.departmentId && scope.managedDepartmentIds.includes(request.departmentId)) return true
+  if (actor.role === "CONTRACT_OFFICER") {
+    if (request.authorId === actor.id) return true
+    if (request.departmentId && request.departmentId === actor.departmentId) return true
+  }
+  return false
+}
+
+// Назначать исполнителя и менять срок: ADMIN и руководитель или замещающий подразделения заявки.
+// Пока флаг departments выключен, сотрудник Этапа 1 назначает, как раньше.
+export function canManageRequest(
+  actor: DepartmentActor,
+  request: { departmentId: string | null },
+  scope: RequestScope,
+): boolean {
+  if (actor.role === "ADMIN") return true
+  if (actor.role === "EMPLOYEE" && !scope.narrowEmployees) return true
+  return Boolean(request.departmentId && scope.managedDepartmentIds.includes(request.departmentId))
+}
+
+export async function requestAccessWhere(actor: DepartmentActor): Promise<Prisma.RequestWhereInput> {
+  return requestWhereForScope(actor, await loadRequestScope(actor))
+}
