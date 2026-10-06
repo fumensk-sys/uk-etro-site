@@ -25,7 +25,7 @@ export interface Building {
 }
 
 // User types
-export type UserRole = 'guest' | 'tenant' | 'landlord' | 'employee' | 'admin'
+export type UserRole = 'guest' | 'tenant' | 'landlord' | 'employee' | 'admin' | 'dept_head' | 'contract_officer'
 
 export interface User {
   id: string

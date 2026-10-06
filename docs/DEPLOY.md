@@ -21,3 +21,33 @@ Windows-сборка как Linux runtime, переписывание истор
 ## Переменные
 См. `.env.example`. HOSTNAME=127.0.0.1, абсолютные UPLOAD_DIR / FEEDBACK_DIR /
 CACHE_DIR / CATALOG_ASSET_DIR, RELEASE_ID.
+
+## Этап 2
+
+Ничего из этого раздела команда разработки на сервере не выполняет. Применяет пользователь при релизе.
+
+### Миграции
+`prisma migrate deploy` применяет миграции Этапа 2 по порядку. Первая —
+`platform_user_roles`: в ней только `ALTER TYPE "UserRole" ADD VALUE`, потому что
+новое значение enum нельзя использовать в той же транзакции. Все миграции Этапа 2
+только добавляют таблицы, столбцы и значения enum; существующие данные не меняются.
+
+### Флаги Этапа 2
+В production выключены, пока модуль не принят: `UKETRO_FEATURE_SERVICES`,
+`INQUIRIES`, `EMPLOYEE_CABINET`, `PAID_WORKS`, `NOTIFICATIONS`,
+`PREMISE_AVAILABILITY`, `MAIL`, `INGEST`, `MIGRATION`, `DEPARTMENTS`, `AUDIT`
+(полное имя — с префиксом `UKETRO_FEATURE_`). Выключенный флаг даёт 404 на страницах
+и API модуля и прячет пункт меню. Включать по одному после приёмки модуля.
+
+### Лимит тела запроса в nginx
+В шаблоне `deploy/nginx/uketro-site.conf.template` появился `client_max_body_size 32m`
+для сайта и `64m` для `/api/ingest/`. Раньше директивы не было, и nginx принимал
+тело только до 1 МБ: фото с телефона и PDF больше 1 МБ получали 413.
+
+Проверить текущий сервер: `sudo nginx -T | grep client_max_body_size`. Пустой вывод
+означает лимит 1 МБ. После выкладки нового шаблона: `nginx -t`, затем reload.
+
+### Коннектор Exchange
+`INGEST_TOKEN_SHA256` — sha256 токена коннектора в hex (не сам токен), `INGEST_MAX_BODY_MB`
+(по умолчанию 50). Без `INGEST_TOKEN_SHA256` приём отвечает 503 даже при включённом
+флаге `UKETRO_FEATURE_INGEST`.

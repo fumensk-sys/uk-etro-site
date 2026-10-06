@@ -43,6 +43,7 @@ import {
   getRequestStatusLabel,
   plannedTaskCategories,
 } from "@/lib/labels"
+import { isStaffRole } from "@/lib/role-policy"
 
 type RequestItem = {
   id: string
@@ -158,7 +159,7 @@ export default function AdminRequestsPage() {
       if (usersResponse.ok) {
         const allUsers = (usersData.users ?? []) as { id: string; name?: string; firstName?: string; lastName?: string; role: string; isActive?: boolean }[]
         const staff = allUsers
-          .filter((item) => (item.role === "ADMIN" || item.role === "EMPLOYEE") && item.isActive !== false)
+          .filter((item) => isStaffRole(item.role) && item.isActive !== false)
           .map((item) => ({ id: item.id, name: item.name || `${item.firstName ?? ""} ${item.lastName ?? ""}`.trim(), role: item.role }))
         setEmployees(staff)
         setTenants(
@@ -256,7 +257,7 @@ export default function AdminRequestsPage() {
         const response = await fetch("/api/users", { credentials: "include", cache: "no-store" })
         const data = await response.json().catch(() => ({}))
         const staff = ((data.users ?? []) as { id: string; name: string; role: string; isActive?: boolean }[])
-          .filter((item) => (item.role === "ADMIN" || item.role === "EMPLOYEE") && item.isActive !== false)
+          .filter((item) => isStaffRole(item.role) && item.isActive !== false)
           .map((item) => ({ id: item.id, name: item.name, role: item.role }))
         setEmployees(staff)
       } catch {

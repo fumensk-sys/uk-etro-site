@@ -1,5 +1,7 @@
-const ALLOWED = new Set(["isActive", "firstName", "lastName", "phone", "premiseId", "email", "newPassword"])
-const FORBIDDEN = new Set(["role", "password", "passwordHash"])
+import { isStaffRole, type StaffRole } from "@/lib/role-policy"
+
+const ALLOWED = new Set(["isActive", "firstName", "lastName", "phone", "premiseId", "email", "newPassword", "role", "departmentId"])
+const FORBIDDEN = new Set(["password", "passwordHash"])
 
 export type UserUpdatePatch = {
   isActive?: boolean
@@ -9,6 +11,10 @@ export type UserUpdatePatch = {
   premiseId?: string | null
   email?: string
   newPassword?: string
+  // Роль меняется только внутри персонала (ТЗ 2.3); арендатор остаётся арендатором:
+  // у него помещения и договоры, у персонала — подразделение.
+  role?: StaffRole
+  departmentId?: string | null
 }
 
 function normalizeEmail(value: string) {
@@ -55,6 +61,21 @@ export function parseUserUpdate(
       return { ok: false, status: 400, error: "INVALID_PREMISE" }
     }
     patch.premiseId = body.premiseId as string | null
+  }
+  if ("role" in body) {
+    if (typeof body.role !== "string" || !isStaffRole(body.role) || !isStaffRole(targetRole)) {
+      return { ok: false, status: 400, error: "ROLE_CHANGE_FORBIDDEN" }
+    }
+    patch.role = body.role
+  }
+  if ("departmentId" in body) {
+    if (!isStaffRole(patch.role ?? targetRole)) {
+      return { ok: false, status: 422, error: "DEPARTMENT_ONLY_FOR_STAFF" }
+    }
+    if (body.departmentId !== null && (typeof body.departmentId !== "string" || !body.departmentId.trim())) {
+      return { ok: false, status: 400, error: "INVALID_DEPARTMENT" }
+    }
+    patch.departmentId = body.departmentId === null ? null : String(body.departmentId).trim()
   }
   return { ok: true, patch }
 }

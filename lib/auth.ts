@@ -1,6 +1,8 @@
 import type { UserRole } from "@prisma/client"
 import bcrypt from "bcrypt"
 
+import { isStaffRole } from "@/lib/role-policy"
+
 import {
   isSupportedAuthRole,
   SESSION_COOKIE_NAME,
@@ -61,7 +63,7 @@ export async function authenticate(
 }
 
 export function getDefaultRouteForRole(role: UserRole | string) {
-  if (role === "ADMIN" || role === "EMPLOYEE") return "/admin"
+  if (isStaffRole(role)) return "/admin"
   if (role === "TENANT") return "/dashboard"
   return "/login"
 }
