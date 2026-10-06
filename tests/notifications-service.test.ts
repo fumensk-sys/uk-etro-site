@@ -243,3 +243,17 @@ test("accepted completion produces no extra event", async () => {
   await notifier(memory.store)({ type: "request.completed", requestId: "r1", actorId: "worker", acceptance: "ACCEPTED" })
   assert.deepEqual(memory.events.map((row) => row.type), ["request.completed"])
 })
+
+test("with VAPID configured the push delivery waits for the push job", async () => {
+  const memory = memoryStore()
+  let counter = 0
+  const notify = createNotifier({
+    store: memory.store,
+    clock: () => NOW,
+    pushConfigured: () => true,
+    newId: () => `id${++counter}`,
+  })
+  await notify({ type: "request.assigned", requestId: "r1", assigneeId: "worker", actorId: "head" })
+  const push = memory.deliveries.find((row) => row.channel === "PUSH")
+  assert.deepEqual([push?.status, push?.error], ["CREATED", null])
+})

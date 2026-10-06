@@ -20,6 +20,7 @@ import { getConfiguredPublicOrigin } from "@/lib/public-url"
 import { isSmtpConfigured, readOutboxLimits, readSmtpConfig } from "./email/config"
 import type { DomainEvent } from "./events"
 import { getNotificationTimezone } from "./format"
+import { isPushConfigured } from "./push/config"
 import { errorCode, notificationsLog } from "./log"
 import { createPrismaNotificationStore } from "./prisma-store"
 import { createNotifier, type EmailChannelState, type NotifyResult } from "./service"
@@ -68,6 +69,7 @@ export async function notify(event: DomainEvent, options: NotifyOptions = {}): P
     store: createPrismaNotificationStore(options.tx ?? prisma),
     logger: notificationsLog,
     email: emailChannelState,
+    pushConfigured: () => isPushConfigured(),
     publicOrigin,
     timezone: () => getNotificationTimezone(),
   })

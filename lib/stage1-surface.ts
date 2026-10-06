@@ -113,6 +113,10 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (pathname === "/api/notifications" && method === "GET") return allow(["TENANT", "ADMIN", "EMPLOYEE"])
   if (pathname === "/api/notifications/unread-count" && method === "GET") return allow(["TENANT", "ADMIN", "EMPLOYEE"])
   if (pathname === "/api/notifications/read" && method === "POST") return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+  if (pathname === "/api/push/config" && method === "GET") return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+  if ((pathname === "/api/push/subscribe" || pathname === "/api/push/unsubscribe") && method === "POST") {
+    return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+  }
   if (pathname === "/api/admin/notification-rules" && method === "GET") return allow(["ADMIN"])
   if (/^\/api\/admin\/notification-rules\/[^/]+$/.test(pathname) && (method === "PUT" || method === "DELETE")) {
     return allow(["ADMIN"])

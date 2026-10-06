@@ -60,6 +60,8 @@ export type NotifierDeps = {
   logger?: NotificationLogger
   canAccess?: AccessChecker
   email?: () => EmailChannelState
+  /** Настроен ли Web Push (ключи VAPID); подписки проверяются при отправке. */
+  pushConfigured?: () => boolean
   publicOrigin?: () => string | null
   timezone?: () => string
   newId?: () => string
@@ -224,6 +226,7 @@ export function createNotifier(deps: NotifierDeps) {
     const body = renderTemplate(rule.body, variables, BODY_MAX_LENGTH)
     const email = rule.channels.includes("EMAIL") ? emailState() : null
     const origin = email ? publicOrigin() : null
+    const pushReady = rule.channels.includes("PUSH") && (deps.pushConfigured?.() ?? false)
 
     const eventId = newId()
     const notifications: NewNotification[] = []
@@ -270,8 +273,12 @@ export function createNotifier(deps: NotifierDeps) {
         }
       }
       if (rule.channels.includes("PUSH")) {
-        // Web Push подключается в Н5 (ТЗ 3.3.4); до этого канал честно «пропущен».
-        deliveries.push({ id: newId(), notificationId, channel: "PUSH", status: "SKIPPED", error: "PUSH_NOT_CONFIGURED" })
+        // Отправляет задача `notifications.push`; без ключей VAPID канал честно «пропущен».
+        deliveries.push(
+          pushReady
+            ? { id: newId(), notificationId, channel: "PUSH", status: "CREATED", error: null }
+            : { id: newId(), notificationId, channel: "PUSH", status: "SKIPPED", error: "PUSH_NOT_CONFIGURED" },
+        )
       }
     }
 

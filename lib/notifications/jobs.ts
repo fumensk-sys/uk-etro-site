@@ -6,6 +6,7 @@ import type { PrismaClient } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { registerJob } from "@/lib/scheduler/registry"
 import { getOutboxRuntime } from "./email"
+import { getPushRuntime } from "./push"
 
 const DAY_MS = 86_400_000
 /** Журнал писем хранится 180 дней (ТЗ 3.3.6: журнал ошибок). */
@@ -29,6 +30,15 @@ export function registerNotificationJobs() {
     timeoutMs: 4 * 60_000,
     async run({ signal }) {
       return { ...(await getOutboxRuntime().processBatch({ signal })) }
+    },
+  })
+  registerJob({
+    key: "notifications.push",
+    description: "Отправка веб-уведомлений на действующие подписки",
+    schedule: { every: "30s" },
+    timeoutMs: 4 * 60_000,
+    async run({ signal }) {
+      return { ...(await getPushRuntime().processBatch({ signal })) }
     },
   })
   registerJob({

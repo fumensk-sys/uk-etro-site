@@ -508,3 +508,24 @@ model SchedulerLease {
   acquiredAt      DateTime
   expiresAt       DateTime
 }
+
+// Подписка браузера на веб-уведомления (ТЗ 3.3.4). Привязана к сеансу входа:
+// при выходе, истечении сеанса или блокировке пользователя отправка прекращается
+// и подписка отзывается (проверяется перед каждой отправкой).
+model PushSubscription {
+  id            String    @id @default(cuid())
+  userId        String
+  sessionId     String
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  userAgent     String?
+  createdAt     DateTime  @default(now())
+  lastSuccessAt DateTime?
+  failures      Int       @default(0)
+  revokedAt     DateTime?
+  revokeReason  String?
+
+  @@index([userId, revokedAt])
+  @@index([sessionId])
+}
