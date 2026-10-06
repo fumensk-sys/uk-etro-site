@@ -46,6 +46,8 @@ test("tenant and admin request cards always render the comment feed and form", (
 
 test("employee and admin share helpdesk request access; tenant is author-only", () => {
   assert.deepEqual(helpdeskRequestAccessWhere("emp-1", "EMPLOYEE"), {})
+  assert.deepEqual(helpdeskRequestAccessWhere("head-1", "DEPT_HEAD"), {})
+  assert.deepEqual(helpdeskRequestAccessWhere("co-1", "CONTRACT_OFFICER"), {})
   assert.deepEqual(helpdeskRequestAccessWhere("adm-1", "ADMIN"), {})
   assert.deepEqual(helpdeskRequestAccessWhere("ten-1", "TENANT"), { authorId: "ten-1", isPlanned: false })
 })
@@ -55,7 +57,7 @@ test("admin request card is on the helpdesk surface", () => {
   assert.equal(decision.kind, "placeholder")
   if (decision.kind === "placeholder") {
     assert.equal(decision.capability, "helpdesk")
-    assert.deepEqual(decision.requiredRoles, ["ADMIN", "EMPLOYEE"])
+    assert.deepEqual(decision.requiredRoles, ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"])
   }
 })
 

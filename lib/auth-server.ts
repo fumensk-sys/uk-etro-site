@@ -2,6 +2,7 @@ import { cookies } from "next/headers"
 import { prisma } from "@/lib/prisma"
 import { SESSION_COOKIE_NAME } from "@/lib/auth"
 import { readSessionFromCookieValue, readSessionFromRequest } from "@/lib/auth/session-service"
+import { isStaffRole } from "@/lib/role-policy"
 
 export type ContractLookup = {
   contract: {
@@ -46,7 +47,7 @@ export async function canAuthorCreateRequestOnPremise(
   author: { id: string; role: string },
   premise: { id: string; landlordId: string | null },
 ): Promise<boolean> {
-  if (author.role === "ADMIN" || author.role === "EMPLOYEE") return true
+  if (isStaffRole(author.role)) return true
   if (author.role === "LANDLORD") return premise.landlordId === author.id
   return Boolean(await db.contract.findFirst({
     where: { premiseId: premise.id, tenantId: author.id, status: "ACTIVE" },

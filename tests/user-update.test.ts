@@ -37,3 +37,23 @@ test("admin users card has edit action with premise binding for tenants", () => 
   assert.match(source, /\/api\/helpdesk\/premises/)
   assert.match(source, /premiseId/)
 })
+
+test("role changes stay inside staff and department is only for staff", () => {
+  const staff = parseUserUpdate({ role: "DEPT_HEAD", departmentId: "d1" }, "EMPLOYEE")
+  assert.deepEqual(staff, { ok: true, patch: { role: "DEPT_HEAD", departmentId: "d1" } })
+  assert.deepEqual(parseUserUpdate({ departmentId: null }, "CONTRACT_OFFICER"), { ok: true, patch: { departmentId: null } })
+  for (const [body, role] of [
+    [{ role: "TENANT" }, "EMPLOYEE"],
+    [{ role: "ADMIN" }, "TENANT"],
+    [{ role: "LANDLORD" }, "ADMIN"],
+    [{ role: 7 }, "ADMIN"],
+  ] as const) {
+    const parsed = parseUserUpdate(body, role)
+    assert.equal(parsed.ok, false)
+    if (!parsed.ok) assert.equal(parsed.status, 400)
+  }
+  const tenant = parseUserUpdate({ departmentId: "d1" }, "TENANT")
+  assert.equal(tenant.ok, false)
+  if (!tenant.ok) assert.equal(tenant.status, 422)
+  assert.equal(parseUserUpdate({ departmentId: "" }, "EMPLOYEE").ok, false)
+})

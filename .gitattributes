@@ -1,2 +1,3 @@
 data/catalog/* text eol=lf
 *.pdf binary
+prisma/seed.ts export-ignore

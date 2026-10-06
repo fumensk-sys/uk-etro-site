@@ -66,7 +66,7 @@ function toData(data: ServiceOfferData) {
 export const serviceOfferHandlers = createServiceOfferHandlers({
   async requireUser(request) {
     const user = await requireCurrentUser(request)
-    return user ? { id: user.id, role: user.role, departmentId: null } : null
+    return user ? { id: user.id, role: user.role } : null
   },
   async listOffers() {
     const rows = await prisma.serviceOffer.findMany({ orderBy: [{ scope: "asc" }, ...order] })

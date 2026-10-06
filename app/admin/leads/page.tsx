@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { LEASE_LEAD_TEMPLATE } from "@/lib/lead-task"
 import { legacyLeadStatusLabel, type LeadStatusValue } from "@/lib/inquiries/labels"
+import { isStaffRole } from "@/lib/role-policy"
 
 type Lead = {
   id: string
@@ -54,7 +55,7 @@ export default function AdminLeadsPage() {
       const users = ((await usersRes.json()) as { users?: { id: string; firstName?: string; lastName?: string; role: string; isActive?: boolean }[] }).users ?? []
       setStaff(
         users
-          .filter((user) => (user.role === "ADMIN" || user.role === "EMPLOYEE") && user.isActive !== false)
+          .filter((user) => isStaffRole(user.role) && user.isActive !== false)
           .map((user) => ({ id: user.id, name: `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim(), role: user.role })),
       )
     }

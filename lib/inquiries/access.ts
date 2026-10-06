@@ -8,8 +8,8 @@ import type { Prisma } from "@prisma/client"
  * - EMPLOYEE — только назначенные ему;
  * - остальные роли и посетители сайта — никакие.
  *
- * Роли DEPT_HEAD и CONTRACT_OFFICER и подразделения появляются в PR платформы;
- * до него у актора нет подразделения и правила сводятся к ADMIN и EMPLOYEE.
+ * Персонал — isStaffRole из lib/role-policy.ts; подразделения руководителя —
+ * managedDepartmentIds из lib/access/departments.ts (руководитель и замещающий).
  */
 
 export type InquiryActor = {
@@ -17,12 +17,6 @@ export type InquiryActor = {
   role: string
   departmentId?: string | null
   managedDepartmentIds?: string[]
-}
-
-export const INQUIRY_STAFF_ROLES = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"] as const
-
-export function isInquiryStaff(role: string): boolean {
-  return (INQUIRY_STAFF_ROLES as readonly string[]).includes(role)
 }
 
 export function inquiryAccessWhere(actor: InquiryActor): Prisma.LeadWhereInput | null {

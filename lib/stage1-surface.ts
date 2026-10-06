@@ -1,6 +1,13 @@
-import type { Capability } from "./capabilities"
+import { getCapability, type Capability } from "./capabilities"
+import { STAFF_ROLES, type ProductionRole } from "./role-policy"
+import { MODULE_ROUTES, allModuleRoutes } from "./surface/registry"
+import { findRouteRule, type RouteRule } from "./surface/types"
 
-export type Stage1Role = "TENANT" | "ADMIN" | "EMPLOYEE"
+export type Stage1Role = ProductionRole
+
+// Персонал УК: ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE (контракт платформы, раздел 1).
+const STAFF: Stage1Role[] = [...STAFF_ROLES]
+const ALL_ROLES: Stage1Role[] = ["TENANT", ...STAFF_ROLES]
 
 export type Stage1SurfaceDecision =
   | {
@@ -14,6 +21,7 @@ export type Stage1SurfaceDecision =
     }
   | {
       kind: "notFound"
+      feature?: Capability
     }
 
 const PUBLIC_PAGES = new Set([
@@ -42,16 +50,11 @@ const ADMIN_PLACEHOLDERS: Array<{
 }> = [
   { prefix: "/admin/properties", capability: "adminProperties", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/contracts", exact: true, capability: "adminDocuments", requiredRoles: ["ADMIN"] },
-  { prefix: "/admin/requests", capability: "helpdesk", requiredRoles: ["ADMIN", "EMPLOYEE"] },
+  { prefix: "/admin/requests", capability: "helpdesk", requiredRoles: STAFF },
   { prefix: "/admin/reports", exact: true, capability: "reports", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/settings", exact: true, capability: "adminSettings", requiredRoles: ["ADMIN"] },
-  { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: ["ADMIN", "EMPLOYEE"] },
-  // 3.1 витрина услуг и обращения
-  { prefix: "/admin/inquiries", capability: "inquiries", requiredRoles: ["ADMIN", "EMPLOYEE"] },
-  { prefix: "/admin/services", exact: true, capability: "services", requiredRoles: ["ADMIN"] },
-  // 3.4 платные работы (CONTRACT_OFFICER — после PR-2 платформы)
-  { prefix: "/admin/paid-works", exact: true, capability: "paidWorks", requiredRoles: ["ADMIN"] },
+  { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: STAFF },
 ]
 
 function normalizePathname(pathname: string): string {
@@ -98,24 +101,9 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (pathname === "/api/auth/password-reset/confirm" && method === "POST") return allow()
   if (pathname === "/api/feedback" && method === "POST") return allow()
   if (pathname === "/api/leads" && method === "POST") return allow()
-  if (pathname === "/api/leads" && method === "GET") return allow(["ADMIN", "EMPLOYEE"])
-  if (/^\/api\/leads\/[^/]+$/.test(pathname) && method === "PATCH") return allow(["ADMIN", "EMPLOYEE"])
-  if (/^\/api\/leads\/[^/]+\/convert$/.test(pathname) && method === "POST") return allow(["ADMIN", "EMPLOYEE"])
-  // 3.1 витрина услуг и обращения: точные пути раньше общего /api/inquiries/:id
-  if (pathname === "/api/inquiries/form-token" && method === "GET") return allow()
-  if (pathname === "/api/inquiries/routing-rules" && (method === "GET" || method === "POST")) return allow(["ADMIN"])
-  if (/^\/api\/inquiries\/routing-rules\/[^/]+$/.test(pathname) && (method === "PATCH" || method === "DELETE")) {
-    return allow(["ADMIN"])
-  }
-  if (/^\/api\/inquiries\/[^/]+\/request$/.test(pathname) && method === "POST") return allow(["ADMIN", "EMPLOYEE"])
-  if (pathname === "/api/inquiries" && method === "POST") return allow()
-  if (pathname === "/api/inquiries" && method === "GET") return allow(["ADMIN", "EMPLOYEE"])
-  if (/^\/api\/inquiries\/[^/]+$/.test(pathname) && (method === "GET" || method === "PATCH")) return allow(["ADMIN", "EMPLOYEE"])
-  if (pathname === "/api/services" && (method === "GET" || method === "POST")) return allow(["ADMIN"])
-  // 3.4 платные работы: суммы видят только ADMIN (и CONTRACT_OFFICER после PR-2 платформы)
-  if (pathname === "/api/paid-works" && method === "GET") return allow(["ADMIN"])
-  if (/^\/api\/paid-works\/[^/]+$/.test(pathname) && (method === "GET" || method === "PATCH")) return allow(["ADMIN"])
-  if (/^\/api\/services\/[^/]+$/.test(pathname) && method === "PATCH") return allow(["ADMIN"])
+  if (pathname === "/api/leads" && method === "GET") return allow(STAFF)
+  if (/^\/api\/leads\/[^/]+$/.test(pathname) && method === "PATCH") return allow(STAFF)
+  if (/^\/api\/leads\/[^/]+\/convert$/.test(pathname) && method === "POST") return allow(STAFF)
   if (/^\/api\/public\/catalog-photos\/[^/]+$/.test(pathname) && method === "GET") return allow()
   if (pathname === "/api/health/live" && method === "GET") return allow()
   if (pathname === "/api/health/ready" && method === "GET") return allow()
@@ -123,14 +111,14 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
     return allow(["ADMIN"])
   }
   if (pathname === "/api/users/me") {
-    if (method === "GET") return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+    if (method === "GET") return allow(ALL_ROLES)
     return { kind: "notFound" }
   }
   if (/^\/api\/users\/[^/]+$/.test(pathname) && (method === "GET" || method === "PUT")) {
     return allow(["ADMIN"])
   }
   if (pathname === "/api/helpdesk/premises" && method === "GET") {
-    return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+    return allow(ALL_ROLES)
   }
   if (pathname === "/api/tenant-documents" && (method === "GET" || method === "POST")) {
     return allow(["ADMIN", "TENANT"])
@@ -154,19 +142,19 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
     return allow(["ADMIN"])
   }
   if (pathname === "/api/requests" && (method === "GET" || method === "POST")) {
-    return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+    return allow(ALL_ROLES)
   }
   if (/^\/api\/requests\/[^/]+$/.test(pathname) && (method === "GET" || method === "PUT" || method === "PATCH")) {
-    return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+    return allow(ALL_ROLES)
   }
   if (/^\/api\/requests\/[^/]+\/(comments|attachments|status|rating)$/.test(pathname)) {
-    return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+    return allow(ALL_ROLES)
   }
   if (/^\/api\/requests\/[^/]+\/attachments\/[^/]+$/.test(pathname) && method === "GET") {
-    return allow(["TENANT", "ADMIN", "EMPLOYEE"])
+    return allow(ALL_ROLES)
   }
   if (pathname === "/api/request-templates" && method === "GET") {
-    return allow(["ADMIN", "EMPLOYEE", "TENANT"])
+    return allow(ALL_ROLES)
   }
   if (pathname === "/api/request-templates" && method === "POST") {
     return allow(["ADMIN"])
@@ -175,7 +163,7 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
     return allow(["ADMIN"])
   }
   if (pathname === "/api/admin/overview" && method === "GET") {
-    return allow(["ADMIN", "EMPLOYEE"])
+    return allow(STAFF)
   }
   if (pathname === "/api/admin/contracts" && (method === "GET" || method === "POST")) {
     return allow(["ADMIN"])
@@ -190,7 +178,7 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
     return allow(["ADMIN"])
   }
   if (/^\/api\/request-templates\/[^/]+$/.test(pathname)) {
-    return allow(["ADMIN", "EMPLOYEE"])
+    return allow(STAFF)
   }
   return { kind: "notFound" }
 }
@@ -200,12 +188,10 @@ function classifyPage(pathname: string, method: string): Stage1SurfaceDecision {
 
   if (PUBLIC_PAGES.has(pathname)) return allow()
   if (pathname === "/properties" || pathname.startsWith("/properties/")) return allow()
-  // 3.1 витрина услуг: страница сама отдаёт 404, пока выключен флаг services
-  if (pathname === "/services" || pathname.startsWith("/services/")) return allow()
   if (pathname === "/logout") return allow()
 
   if (pathname === "/dashboard") return allow(["TENANT"])
-  if (pathname === "/admin") return allow(["ADMIN", "EMPLOYEE"])
+  if (pathname === "/admin") return allow(STAFF)
   if (pathname === "/admin/users" || pathname.startsWith("/admin/users/")) {
     return allow(["ADMIN"])
   }
@@ -237,15 +223,60 @@ function classifyPage(pathname: string, method: string): Stage1SurfaceDecision {
   return { kind: "notFound" }
 }
 
-export function getStage1Surface(pathname: string, method: string): Stage1SurfaceDecision {
+// Пути платформы (чат 1): модульные таблицы их не открывают, даже другим методом.
+export const PLATFORM_RESERVED_PREFIXES = [
+  "/api/auth",
+  "/api/users",
+  "/api/health",
+  "/api/departments",
+  "/api/ingest",
+  "/admin/users",
+  "/admin/departments",
+  "/admin/audit",
+] as const
+
+function isPlatformReserved(pathname: string): boolean {
+  return PLATFORM_RESERVED_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))
+}
+
+// Модульные таблицы Этапа 2 (lib/surface/modules/*). Маршруты Этапа 1 выше имеют приоритет:
+// модуль не может переопределить их роли. machine-маршруты сюда не попадают — /api/ingest/
+// исключён из matcher proxy.ts и проверяется в withMachine.
+function classifyModuleRoute(
+  rule: RouteRule,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined>,
+): Stage1SurfaceDecision {
+  if (rule.access === "machine") return { kind: "notFound" }
+  if (rule.capability && !getCapability(rule.capability, env).enabled) {
+    return { kind: "notFound", feature: rule.capability }
+  }
+  if (rule.access === "public") return allow()
+  if (rule.access === "authenticated") return allow(ALL_ROLES)
+  return allow([...rule.access])
+}
+
+export function getStage1Surface(
+  pathname: string,
+  method: string,
+  options: {
+    env?: NodeJS.ProcessEnv | Record<string, string | undefined>
+    moduleRoutes?: readonly RouteRule[]
+  } = {},
+): Stage1SurfaceDecision {
   const normalizedPath = normalizePathname(pathname)
   const normalizedMethod = normalizeMethod(method)
 
-  if (normalizedPath.startsWith("/api/")) {
-    return classifyApi(normalizedPath, normalizedMethod)
-  }
+  const stage1 = normalizedPath.startsWith("/api/")
+    ? classifyApi(normalizedPath, normalizedMethod)
+    : classifyPage(normalizedPath, normalizedMethod)
+  if (stage1.kind !== "notFound") return stage1
 
-  return classifyPage(normalizedPath, normalizedMethod)
+  // Зарезервированные пути описывает только модуль платформы (lib/surface/modules/platform.ts).
+  const candidates = isPlatformReserved(normalizedPath)
+    ? MODULE_ROUTES.platform
+    : options.moduleRoutes ?? allModuleRoutes()
+  const rule = findRouteRule(candidates, normalizedPath, normalizedMethod)
+  return rule ? classifyModuleRoute(rule, options.env ?? process.env) : stage1
 }
 
 export function canRenderStage1Surface(

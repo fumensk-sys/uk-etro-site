@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { getStage1Surface } from "../lib/stage1-surface"
 import { createInquiryToRequestHandler, type InquiryForRequest, type NewWorkRequest } from "../lib/inquiries/to-request"
 import { createPaidWorkHandlers, type PaidWorkDeps, type PaidWorkRow } from "../lib/paid-works/route"
 import { canExecutePaidWork, paidWorkForAssignee, PAID_WORK_STATUSES } from "../lib/paid-works/status"
@@ -276,4 +277,16 @@ test("work request needs an agreed inquiry with an address, visible to the actor
   assert.equal((await toRequestHarness(null).call()).status, 401)
   const past = await toRequestHarness({ id: "admin", role: "ADMIN" }).call({ slaDeadline: "2026-01-01T00:00:00Z" })
   assert.equal((await past.json()).details[0].field, "slaDeadline")
+})
+
+test("paid works surface: hidden without the flag, open only to ADMIN and CONTRACT_OFFICER", () => {
+  assert.deepEqual(getStage1Surface("/api/paid-works", "GET", { env: {} }), { kind: "notFound", feature: "paidWorks" })
+  const env = { UKETRO_FEATURE_PAID_WORKS: "true", UKETRO_FEATURE_INQUIRIES: "true" }
+  const officers = { kind: "allow", requiredRoles: ["ADMIN", "CONTRACT_OFFICER"] }
+  assert.deepEqual(getStage1Surface("/api/paid-works/req-1", "PATCH", { env }), officers)
+  assert.deepEqual(getStage1Surface("/admin/paid-works", "GET", { env }), officers)
+  assert.deepEqual(getStage1Surface("/api/inquiries/lead-1/request", "POST", { env }), {
+    kind: "allow",
+    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"],
+  })
 })

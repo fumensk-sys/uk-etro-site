@@ -6,7 +6,7 @@ import {
   getSessionCookieOptions,
   type AuthLookupUser,
 } from "@/lib/auth"
-import { createUserSession } from "@/lib/auth/session-service"
+import { createUserSession, type SupportedAuthRole } from "@/lib/auth/session-service"
 import { writeSecurityAudit } from "@/lib/security/audit-log"
 import {
   RATE_LIMITS,
@@ -125,7 +125,7 @@ export function createLoginHandler(deps: {
 
     const session = await deps.createUserSession({
       userId: user.id,
-      role: authenticated.role as "TENANT" | "ADMIN" | "EMPLOYEE",
+      role: authenticated.role as SupportedAuthRole,
       sessionVersion: user.sessionVersion,
       ipAddress,
       userAgent,
