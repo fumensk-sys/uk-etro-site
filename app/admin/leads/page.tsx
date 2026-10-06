@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { LEASE_LEAD_TEMPLATE } from "@/lib/lead-task"
+import { legacyLeadStatusLabel, type LeadStatusValue } from "@/lib/inquiries/labels"
 
 type Lead = {
   id: string
@@ -14,7 +15,7 @@ type Lead = {
   email: string
   premiseId: string
   comment: string
-  status: "NEW" | "PROCESSED"
+  status: LeadStatusValue
   createdAt: string
   requestId?: string | null
 }
@@ -141,7 +142,7 @@ export default function AdminLeadsPage() {
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {lead.email || "—"} · {lead.premiseId || "без объекта"} · {new Date(lead.createdAt).toLocaleString("ru-RU")} ·{" "}
-                  {lead.status === "PROCESSED" ? "Обработано" : "Новая"}
+                  {legacyLeadStatusLabel(lead.status)}
                 </p>
                 {lead.requestId ? (
                   <p className="mt-1 text-sm">
@@ -151,7 +152,7 @@ export default function AdminLeadsPage() {
                   </p>
                 ) : null}
               </div>
-              {lead.status !== "PROCESSED" ? (
+              {lead.status === "NEW" && !lead.requestId ? (
                 <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => openConvert(lead)}>
                   В обработку
                 </Button>

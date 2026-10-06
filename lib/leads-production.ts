@@ -58,7 +58,8 @@ export const leadHandlers = createLeadHandlers({
   },
   async convertLead(input) {
     const lead = await prisma.lead.findUnique({ where: { id: input.leadId } })
-    if (!lead || lead.status === "PROCESSED") return null
+    // В задачу переводится только новое обращение, ещё не связанное с заявкой
+    if (!lead || lead.status !== "NEW" || lead.requestId) return null
     const premiseId = input.premiseId || lead.premiseId
     if (!premiseId) throw new Error("PREMISE_REQUIRED")
     let template = input.templateId

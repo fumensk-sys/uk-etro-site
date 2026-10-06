@@ -96,6 +96,17 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (pathname === "/api/leads" && method === "GET") return allow(["ADMIN", "EMPLOYEE"])
   if (/^\/api\/leads\/[^/]+$/.test(pathname) && method === "PATCH") return allow(["ADMIN", "EMPLOYEE"])
   if (/^\/api\/leads\/[^/]+\/convert$/.test(pathname) && method === "POST") return allow(["ADMIN", "EMPLOYEE"])
+  // 3.1 витрина услуг и обращения: точные пути раньше общего /api/inquiries/:id
+  if (pathname === "/api/inquiries/form-token" && method === "GET") return allow()
+  if (pathname === "/api/inquiries/routing-rules" && (method === "GET" || method === "POST")) return allow(["ADMIN"])
+  if (/^\/api\/inquiries\/routing-rules\/[^/]+$/.test(pathname) && (method === "PATCH" || method === "DELETE")) {
+    return allow(["ADMIN"])
+  }
+  if (pathname === "/api/inquiries" && method === "POST") return allow()
+  if (pathname === "/api/inquiries" && method === "GET") return allow(["ADMIN", "EMPLOYEE"])
+  if (/^\/api\/inquiries\/[^/]+$/.test(pathname) && method === "GET") return allow(["ADMIN", "EMPLOYEE"])
+  if (pathname === "/api/services" && (method === "GET" || method === "POST")) return allow(["ADMIN"])
+  if (/^\/api\/services\/[^/]+$/.test(pathname) && method === "PATCH") return allow(["ADMIN"])
   if (/^\/api\/public\/catalog-photos\/[^/]+$/.test(pathname) && method === "GET") return allow()
   if (pathname === "/api/health/live" && method === "GET") return allow()
   if (pathname === "/api/health/ready" && method === "GET") return allow()
@@ -180,6 +191,8 @@ function classifyPage(pathname: string, method: string): Stage1SurfaceDecision {
 
   if (PUBLIC_PAGES.has(pathname)) return allow()
   if (pathname === "/properties" || pathname.startsWith("/properties/")) return allow()
+  // 3.1 витрина услуг: страница сама отдаёт 404, пока выключен флаг services
+  if (pathname === "/services" || pathname.startsWith("/services/")) return allow()
   if (pathname === "/logout") return allow()
 
   if (pathname === "/dashboard") return allow(["TENANT"])

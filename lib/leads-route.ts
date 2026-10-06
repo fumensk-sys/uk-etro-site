@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { requireCapability } from "@/lib/route-guards"
+import type { LeadStatusValue } from "@/lib/inquiries/labels"
 
 const noStore = { "Cache-Control": "no-store" }
 
@@ -10,7 +11,7 @@ export type LeadRow = {
   email?: string | null
   premiseId?: string | null
   comment?: string | null
-  status: "NEW" | "PROCESSED"
+  status: LeadStatusValue
   createdAt: Date
   processedAt?: Date | null
   requestId?: string | null

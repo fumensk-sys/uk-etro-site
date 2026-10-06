@@ -17,6 +17,9 @@ const envNames = {
   tenantNotifications: "UKETRO_FEATURE_TENANT_NOTIFICATIONS",
   tenantSettings: "UKETRO_FEATURE_TENANT_SETTINGS",
   adminSettings: "UKETRO_FEATURE_ADMIN_SETTINGS",
+  // 3.1 витрина услуг и обращения
+  services: "UKETRO_FEATURE_SERVICES",
+  inquiries: "UKETRO_FEATURE_INQUIRIES",
 } as const
 
 export type Capability = keyof typeof envNames

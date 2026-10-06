@@ -7,12 +7,19 @@ import { Menu, X, Phone, ArrowUpRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { siteConfig } from "@/lib/site-config"
+import { usePublicFeatures, type PublicFeatures } from "./public-features"
 
-const navItems = [
+const baseNavItems = [
   { href: "/properties", label: "Объекты" },
   { href: "/about", label: "О компании" },
   { href: "/contacts", label: "Контакты" },
 ]
+
+/** «Услуги» появляются в меню вместе с витриной (флаг services). */
+export function getMarketingNavItems(features: PublicFeatures) {
+  if (!features.services) return baseNavItems
+  return [baseNavItems[0], { href: "/services", label: "Услуги" }, ...baseNavItems.slice(1)]
+}
 
 export function Logo({ className, tone = "default" }: { className?: string; tone?: "default" | "invert" }) {
   return (
@@ -36,6 +43,7 @@ export function Header() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const pathname = usePathname()
+  const navItems = getMarketingNavItems(usePublicFeatures())
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 16)
