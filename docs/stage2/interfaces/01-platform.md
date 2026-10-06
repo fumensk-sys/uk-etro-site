@@ -1,6 +1,8 @@
 # Контракт платформы (чат 1 «Техлид и платформа»)
 
-Версия 1.1 от 06.10.2026. Владелец: чат 1. Код — в PR «Фундамент» (ветка `claude/stage2-platform-foundation-4wpuda`). Пока PR не слит, пишите код под эти сигнатуры со стабом в своей зоне; после слияния уберите стаб и влейте `main`.
+Версия 1.2 от 06.10.2026. Владелец: чат 1. Код — PR #1 «Dev-стенд и CI» (ветка `claude/stage2-platform-foundation-4wpuda`), PR #3 «Роли, подразделения, поверхность и флаги» (ветка `claude/stage2-01-platform`), затем PR «Права, журнал, машина состояний, файлы» (ветка `claude/stage2-01-platform-pr3`). Пока PR не слит, пишите код под эти сигнатуры со стабом в своей зоне; после слияния уберите стаб и влейте `main`.
+
+Изменения 1.2: модель `AuditLog` и функция `audit()` переезжают в PR-2, экран `/admin/audit` остаётся в PR-3 (раздел 5); `STAFF_ROLES` и `isStaffRole` (раздел 1); ключ договора для импорта из двух баз 1С (раздел 12).
 
 Изменения 1.1: `CLARIFICATION` сохраняется (раздел 7); поля приёмки в `complete` и `request.completed` (разделы 7 и 9); просмотр без дублей (раздел 7); вид доступа `machine` и `withMachine` для `/api/ingest/*` (раздел 8); лимиты тела запроса и `serveStoredFile` (раздел 6); флаг `migration` и файлы окружения стенда (раздел 10); пакеты в `services/` и их CI (раздел 11).
 
@@ -30,6 +32,8 @@ TEAM.md и план писались по старому коммиту `1f2d730
 Посетитель сайта аккаунта не имеет. Права проверяются на сервере при каждом запросе: роль, `isActive` и подразделение читаются из БД, поэтому смена роли, блокировка или перевод в другое подразделение действуют сразу.
 
 Замещающий (`Department.deputyId`) получает права руководителя этого подразделения, даже если его роль `EMPLOYEE`.
+
+Персонал УК — `STAFF_ROLES = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"]`, проверка `isStaffRole(role)` из `lib/role-policy.ts` (PR #3). Новый код не пишет `role === "ADMIN" || role === "EMPLOYEE"`, а берёт `isStaffRole` или, когда нужен объект, `assertCanAccess`. До PR-3 у `DEPT_HEAD` и `CONTRACT_OFFICER` в коде Этапа 1 те же права, что у `EMPLOYEE`; сужение по подразделению делает PR-3. Подписи ролей по-русски — `ROLE_LABELS`.
 
 ## 2. Подразделение (`Department`)
 
@@ -126,6 +130,7 @@ audit(entry: {
 - Пишите внутри той же транзакции, что и изменение: `prisma.$transaction(async (tx) => { …; await audit({...}, tx) })`.
 - Ключи `password`, `token`, `secret`, `cookie`, `authorization` и подобные вырезаются. Если переданы `before` и `after`, сохраняются только изменившиеся поля.
 - Просмотр: `/admin/audit` (только `ADMIN`). Журнал входов `SecurityAuditEvent` остаётся отдельно.
+- Сроки (решение 1.2). Модель `AuditLog` и `audit()` входят в PR-2 (#3), а не в PR-3. Причина: в PR-2 появляются смена роли, перевод в подразделение и CRUD подразделений, и ТЗ 2.4 требует журналировать их сразу. Через `SecurityAuditEvent` такие изменения не пишем: у него закрытый список событий без before и after, а перенос записей потом пришлось бы делать миграцией данных. Экран `/admin/audit` и запись из `transition()` — в PR-3. Модули могут вызывать `audit()`, как только #3 будет слит.
 
 ## 6. Файлы (`lib/files/*`, `GET /api/files/[id]`)
 
@@ -250,3 +255,23 @@ export function withMachine<P extends Record<string, string> = Record<string, ne
 `.github/workflows/ci.yml` на каждый PR в `main`: `npm ci`, `prisma validate`, `prisma migrate deploy` на PostgreSQL 16, проверка, что схема совпадает с миграциями, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run build`. Если в репозитории есть `playwright.config.ts`, отдельная задача запускает e2e (чат 7).
 
 Каталог `services/` исключён из корневых `tsconfig.json` и ESLint. Пакет коннектора `services/exchange-connector` (чат 6) держит свои `package.json`, `package-lock.json`, `tsconfig.json` и скрипты `typecheck`, `test` (и `lint`, если нужен); `.github/workflows/connector.yml` запускает их на Node 22 только при изменениях в пакете.
+
+## 12. Ключи импорта: договоры из двух баз 1С (решение 1.2)
+
+`Contract.contractNumber` сейчас уникален по всей таблице, а две базы 1С могут выдать одинаковые номера (вопрос чата 6). Решение:
+
+```prisma
+model Contract {
+  // …
+  contractNumber String
+  source         String  @default("manual") // "manual" — создан в админке; "1c:<код базы>" — импорт (чат 6)
+  externalId     String?                    // id договора в источнике (GUID 1С)
+  @@unique([source, contractNumber])
+  @@unique([source, externalId])
+}
+```
+
+- Миграция делает три вещи: снимает глобальный `@unique` с `contractNumber`, добавляет `source` со значением по умолчанию `manual`, создаёт оба составных индекса. Данные production подходят без правок: у всех текущих договоров будет `source = "manual"`, а номера среди них уже уникальны.
+- Ручное создание в админке, как и раньше, не даёт повторить номер: уникальность проверяется среди `manual`. Код Этапа 1, который ищет договор по номеру (`findUnique({ where: { contractNumber } })`), переходит на `findFirst` или на составной ключ в той же миграции.
+- Загрузчик чата 6 делает upsert по `(source, externalId)`. Если `externalId` в выгрузке нет, upsert идёт по `(source, contractNumber)`. Коды баз (`1c:etro`, `1c:<вторая>`) чат 6 фиксирует в `docs/MIGRATION.md`.
+- Срок: миграция в PR-3 (цель 12.10), до загрузчика договоров (26–30.10). На экранах номер договора показывается как есть; если номера совпали, рядом выводится источник.
