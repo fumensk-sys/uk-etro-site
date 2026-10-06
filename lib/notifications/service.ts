@@ -19,12 +19,14 @@ import {
   derivedEvents,
   domainEventSchema,
   eventEntity,
+  notificationKey,
   resolveIdempotencyKey,
   type DomainEvent,
   type NotificationEntity,
   type NotificationEventType,
   type ParsedDomainEvent,
 } from "./events"
+import { reminderDueOnAssignment } from "./deadlines/planner"
 import { formatDateTime, formatPeriod, DEFAULT_TIMEZONE } from "./format"
 import { absoluteLink, notificationLink } from "./links"
 import { silentLog, type NotificationLogger } from "./log"
@@ -60,6 +62,8 @@ export type NotifierDeps = {
   logger?: NotificationLogger
   canAccess?: AccessChecker
   email?: () => EmailChannelState
+  /** За сколько до срока напоминать исполнителю (ТЗ 3.3.3), по умолчанию 2 часа. */
+  reminderLeadMs?: () => number
   /** Настроен ли Web Push (ключи VAPID); подписки проверяются при отправке. */
   pushConfigured?: () => boolean
   publicOrigin?: () => string | null
@@ -314,6 +318,29 @@ export function createNotifier(deps: NotifierDeps) {
     return { status: "created", eventId, recipients: recipients.length }
   }
 
+  /**
+   * ТЗ 3.3.3: если при назначении до срока меньше порога — напоминание сразу.
+   * Ключ тот же, что у задачи `notifications.deadlines`, поэтому дубля не будет.
+   */
+  async function remindOnAssignment(event: ParsedDomainEvent, result: NotifyResult) {
+    if (result.status !== "created") return
+    if (event.type !== "request.assigned" && event.type !== "request.reassigned") return
+    const request = await store.findRequestContext(event.requestId)
+    const dueAt = request?.dueAt ?? null
+    if (!dueAt || !reminderDueOnAssignment(dueAt, clock(), { reminderLeadMs: deps.reminderLeadMs?.() ?? 2 * 3_600_000 })) return
+    const reminder = await notifyParsed({
+      type: "request.deadlineApproaching",
+      requestId: event.requestId,
+      assigneeId: event.assigneeId,
+      departmentId: event.departmentId,
+      dueAt,
+      idempotencyKey: notificationKey("request.deadlineApproaching", event.requestId, dueAt),
+    })
+    if (reminder.status !== "created" && reminder.status !== "duplicate") {
+      log.warn("notify.assignmentReminderSkipped", { status: reminder.status })
+    }
+  }
+
   return async function notify(input: DomainEvent): Promise<NotifyResult> {
     if (deps.enabled && !deps.enabled()) return { status: "skipped", reason: "FEATURE_DISABLED" }
     const parsed = domainEventSchema.safeParse(input)
@@ -326,6 +353,7 @@ export function createNotifier(deps: NotifierDeps) {
       return { status: "invalid", issues }
     }
     const result = await notifyParsed(parsed.data)
+    await remindOnAssignment(parsed.data, result)
     for (const derived of derivedEvents(parsed.data)) {
       const extra = await notifyParsed(derived)
       if (extra.status !== "created" && extra.status !== "duplicate") {

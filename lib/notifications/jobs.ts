@@ -7,6 +7,11 @@ import { prisma } from "@/lib/prisma"
 import { registerJob } from "@/lib/scheduler/registry"
 import { getOutboxRuntime } from "./email"
 import { getPushRuntime } from "./push"
+import { notify } from "./index"
+import { runDeadlineCheck } from "./deadlines/job"
+import { createPrismaDeadlineSource } from "./deadlines/prisma-source"
+import { readDeadlineSettings } from "./deadlines/settings"
+import { notificationsLog } from "./log"
 
 const DAY_MS = 86_400_000
 /** Журнал писем хранится 180 дней (ТЗ 3.3.6: журнал ошибок). */
@@ -30,6 +35,21 @@ export function registerNotificationJobs() {
     timeoutMs: 4 * 60_000,
     async run({ signal }) {
       return { ...(await getOutboxRuntime().processBatch({ signal })) }
+    },
+  })
+  registerJob({
+    key: "notifications.deadlines",
+    description: "Напоминания о сроке, эскалация непринятых и просроченных заявок (ТЗ 3.3.3)",
+    schedule: { every: "1m" },
+    timeoutMs: 4 * 60_000,
+    async run({ now, signal }) {
+      return {
+        ...(await runDeadlineCheck(
+          { source: createPrismaDeadlineSource(prisma), notify, settings: () => readDeadlineSettings(), logger: notificationsLog },
+          now,
+          signal,
+        )),
+      }
     },
   })
   registerJob({
