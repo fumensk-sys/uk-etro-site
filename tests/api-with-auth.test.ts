@@ -17,6 +17,7 @@ const admin: Actor = {
   sessionId: "s1",
 }
 const ctx = { params: Promise.resolve({ id: "7" }) }
+const noParams = { params: Promise.resolve({} as Record<string, never>) }
 const req = (body?: unknown, url = "http://localhost/api/x") =>
   new Request(url, body === undefined ? {} : { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) })
 
@@ -44,7 +45,7 @@ test("withAuth: ApiError keeps its status, unexpected error is 500 INTERNAL with
   const wrap = createWithAuth({ loadActor: async () => admin })
   const known = await wrap(async () => {
     throw conflict("Заявка уже изменена.", "STATE_CONFLICT")
-  })(req(), ctx)
+  })(req(), noParams)
   assert.equal(known.status, 409)
   assert.deepEqual(await known.json(), { error: "Заявка уже изменена.", code: "STATE_CONFLICT" })
 
@@ -57,7 +58,7 @@ test("withAuth: ApiError keeps its status, unexpected error is 500 INTERNAL with
   try {
     const crash = await wrap(async () => {
       throw new Error("db password=secret failed for ivan@example.test")
-    })(req(), ctx)
+    })(req(), noParams)
     assert.equal(crash.status, 500)
     const body = await crash.json()
     assert.equal(body.code, "INTERNAL")
@@ -71,12 +72,12 @@ test("withAuth: ApiError keeps its status, unexpected error is 500 INTERNAL with
 
 test("withPublic: flag and rate limit by client address", async () => {
   const handler = async () => Response.json({ ok: true })
-  assert.equal((await createWithPublic({ env: {} })(handler, { capability: "inquiries" })(req(), ctx)).status, 404)
+  assert.equal((await createWithPublic({ env: {} })(handler, { capability: "inquiries" })(req(), noParams)).status, 404)
   const limited = createWithPublic({
     env: {},
     consumeRateLimit: async () => ({ allowed: false, retryAfterSeconds: 9 }),
   })(handler, { rateLimit: { scope: "feedback-ip", limit: 5, windowSeconds: 900 } })
-  const res = await limited(req(), ctx)
+  const res = await limited(req(), noParams)
   assert.equal(res.status, 429)
   assert.equal(res.headers.get("retry-after"), "9")
 })
