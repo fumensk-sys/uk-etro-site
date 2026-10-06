@@ -56,7 +56,8 @@ function mutationPolicy(pathname: string): { scope: RateLimitScope; limit: numbe
   if (pathname === "/api/auth/login" || pathname.startsWith("/api/auth/password-reset/")) {
     return null
   }
-  if (pathname === "/api/feedback") {
+  // Публичные формы (обратная связь, обращения ТЗ 3.1.3): лимит по IP без сессии.
+  if (pathname === "/api/feedback" || pathname === "/api/inquiries") {
     return RATE_LIMITS.feedbackIp
   }
   return RATE_LIMITS.mutation
@@ -182,7 +183,8 @@ export const config = {
     "/dashboard/:path*",
     "/admin/:path*",
     "/landlord/:path*",
-    "/api/:path*",
+    // /api/ingest/* — machine-поверхность: проверки в withMachine (lib/api/with-machine.ts), без обрезки тела.
+    "/api/((?!ingest/).*)",
     "/register",
     "/register/:path*",
     "/rate-request",
