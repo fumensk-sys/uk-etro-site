@@ -36,45 +36,48 @@ function task(id: string, status: string, deadline: string | null, createdAt = "
   }
 }
 
-test("employee cabinet is a flagged surface for EMPLOYEE and ADMIN only", () => {
+const ON = { UKETRO_FEATURE_EMPLOYEE_CABINET: "true", APP_BASE_URL: "https://uketro.ru" }
+
+test("employee cabinet is a flagged module surface for EMPLOYEE and DEPT_HEAD", () => {
   for (const path of ["/employee", "/employee/", "/employee/tasks/abc", "/employee/profile"]) {
-    assert.deepEqual(getStage1Surface(path, "GET"), {
-      kind: "placeholder",
-      requiredRoles: ["EMPLOYEE", "ADMIN"],
-      capability: "employeeCabinet",
-    }, path)
+    assert.deepEqual(getStage1Surface(path, "GET", { env: ON }), { kind: "allow", requiredRoles: ["EMPLOYEE", "DEPT_HEAD"] }, path)
+    assert.deepEqual(getStage1Surface(path, "GET", { env: {} }), { kind: "notFound", feature: "employeeCabinet" }, path)
   }
-  assert.equal(getStage1Surface("/employee", "POST").kind, "notFound")
-  assert.equal(getStage1Surface("/employees", "GET").kind, "notFound")
+  assert.equal(getStage1Surface("/employee", "POST", { env: ON }).kind, "notFound")
+  assert.equal(getStage1Surface("/employees", "GET", { env: ON }).kind, "notFound")
   assert.equal(getCapability("employeeCabinet", {}).enabled, false)
-  assert.equal(getCapability("employeeCabinet", { UKETRO_FEATURE_EMPLOYEE_CABINET: "true" }).enabled, true)
+  assert.equal(getCapability("employeeCabinet", ON).enabled, true)
   assert.equal(canUseEmployeeCabinet("EMPLOYEE"), true)
-  assert.equal(canUseEmployeeCabinet("ADMIN"), true)
+  assert.equal(canUseEmployeeCabinet("DEPT_HEAD"), true)
+  assert.equal(canUseEmployeeCabinet("ADMIN"), false)
   assert.equal(canUseEmployeeCabinet("TENANT"), false)
   assert.equal(canUseEmployeeCabinet(null), false)
 })
 
-test("proxy sends anonymous users to login and keeps tenants out of /employee", async () => {
-  const env = { APP_BASE_URL: "https://uketro.ru" } as unknown as NodeJS.ProcessEnv
-  const anonymous = createProxy({ env, async readSession() { return null } })
-  const login = await anonymous(new NextRequest("http://localhost/employee/tasks/abc"))
+test("proxy: login for anonymous, 404 for other roles and when the flag is off", async () => {
+  const env = ON as unknown as NodeJS.ProcessEnv
+  const as = (role: string | null, e = env) =>
+    createProxy({ env: e, async readSession() { return role ? ({ userId: "u1", role, sessionId: "s" } as never) : null } })
+
+  const login = await as(null)(new NextRequest("http://localhost/employee/tasks/abc"))
   const location = login.headers.get("location")
   assert.ok(location)
   assert.equal(new URL(location).pathname, "/login")
   assert.equal(new URL(location).searchParams.get("next"), "/employee/tasks/abc")
 
-  const tenant = createProxy({ env, async readSession() { return { userId: "t1", role: "TENANT", sessionId: "s" } } })
-  const denied = await tenant(new NextRequest("http://localhost/employee"))
-  assert.equal(denied.status, 404)
-
-  const employee = createProxy({ env, async readSession() { return { userId: "e1", role: "EMPLOYEE", sessionId: "s" } } })
-  const allowed = await employee(new NextRequest("http://localhost/employee"))
-  assert.equal(allowed.status, 200)
+  for (const role of ["TENANT", "ADMIN", "CONTRACT_OFFICER"]) {
+    assert.equal((await as(role)(new NextRequest("http://localhost/employee"))).status, 404, role)
+  }
+  for (const role of ["EMPLOYEE", "DEPT_HEAD"]) {
+    assert.equal((await as(role)(new NextRequest("http://localhost/employee"))).status, 200, role)
+  }
+  const off = await as("EMPLOYEE", { APP_BASE_URL: "https://uketro.ru" } as unknown as NodeJS.ProcessEnv)(new NextRequest("http://localhost/employee"))
+  assert.equal(off.status, 404)
+  assert.equal((await off.json()).feature, "employeeCabinet")
 })
 
 test("proxy matcher covers the employee cabinet", () => {
   const source = readFileSync(join(root, "proxy.ts"), "utf8")
-  assert.match(source, /"\/employee"/)
   assert.match(source, /"\/employee\/:path\*"/)
 })
 

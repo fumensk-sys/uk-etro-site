@@ -18,6 +18,7 @@ import {
   Gauge,
   Menu,
   X,
+  Network,
   Smartphone,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -33,7 +34,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { useState } from "react"
 import type { UserRole } from "@/lib/types"
-import { getStage1NavItems, normalizeUiRole } from "@/lib/role-policy"
+import { getStage1NavItems, normalizeUiRole, ROLE_LABELS, type NavOptions } from "@/lib/role-policy"
 
 interface NavItem {
   name: string
@@ -45,6 +46,8 @@ interface NavItem {
 const iconsByHref: Record<string, React.ElementType> = {
   "/admin": LayoutDashboard,
   "/admin/users": Users,
+  "/admin/departments": Network,
+  "/employee": Smartphone,
   "/admin/properties": Building,
   "/admin/contracts": FileText,
   "/dashboard/contracts": FileText,
@@ -54,13 +57,12 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/admin/templates": ClipboardList,
   "/dashboard": LayoutDashboard,
   "/dashboard/requests": MessageSquare,
-  "/employee": Smartphone,
 }
 
-function navItemsForRole(role: UserRole, employeeCabinet: boolean): NavItem[] {
+function navItemsForRole(role: UserRole, navOptions: NavOptions): NavItem[] {
   const productionRole = normalizeUiRole(role)
   if (!productionRole) return []
-  return getStage1NavItems(productionRole, { employeeCabinet }).map((item) => ({
+  return getStage1NavItems(productionRole, navOptions).map((item) => ({
     ...item,
     icon: iconsByHref[item.href] ?? LayoutDashboard,
   }))
@@ -71,7 +73,7 @@ interface DashboardSidebarProps {
   userName?: string
   userEmail?: string
   leadCount?: number
-  employeeCabinet?: boolean
+  navOptions?: NavOptions
 }
 
 interface SidebarContentProps {
@@ -173,13 +175,14 @@ export function DashboardSidebar({
   userName = "Иван Петров",
   userEmail = "ivan@company.ru",
   leadCount = 0,
-  employeeCabinet = false,
+  navOptions = {},
 }: DashboardSidebarProps) {
   const pathname = usePathname()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
-  const navItems = navItemsForRole(role, employeeCabinet)
-  const roleLabel = role === "admin" ? "Администратор" : role === "employee" ? "Сотрудник" : "Арендатор"
+  const navItems = navItemsForRole(role, navOptions)
+  const productionRole = normalizeUiRole(role)
+  const roleLabel = productionRole ? ROLE_LABELS[productionRole] : "Арендатор"
 
   return (
     <>

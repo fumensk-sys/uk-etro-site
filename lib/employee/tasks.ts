@@ -9,8 +9,8 @@
 
 export const EMPLOYEE_TIME_ZONE = "Asia/Novosibirsk"
 
-/** Роли, которым открыт кабинет. DEPT_HEAD добавится с PR #3 чата 1, до этого его заменяет ADMIN. */
-export const EMPLOYEE_CABINET_ROLES = ["EMPLOYEE", "ADMIN"] as const
+/** Роли, которым открыт кабинет (совпадает с lib/surface/modules/employee.ts). */
+export const EMPLOYEE_CABINET_ROLES = ["EMPLOYEE", "DEPT_HEAD"] as const
 export type EmployeeCabinetRole = (typeof EMPLOYEE_CABINET_ROLES)[number]
 
 export function canUseEmployeeCabinet(role: string | null | undefined): role is EmployeeCabinetRole {

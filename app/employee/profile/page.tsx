@@ -4,7 +4,7 @@ import { getCurrentUserFromCookies } from "@/lib/auth-server"
 
 const ROLE_LABELS: Record<string, string> = {
   EMPLOYEE: "Сотрудник",
-  ADMIN: "Администратор",
+  DEPT_HEAD: "Руководитель подразделения",
 }
 
 export default async function EmployeeProfilePage() {
