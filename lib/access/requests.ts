@@ -101,6 +101,8 @@ export function canManageRequest(
   scope: RequestScope,
 ): boolean {
   if (actor.role === "ADMIN") return true
+  // Договорной отдел заявку не ведёт: только согласование, отказ и оплата (ТЗ 3.4, контракт, раздел 7).
+  if (actor.role === "CONTRACT_OFFICER") return false
   if (actor.role === "EMPLOYEE" && !scope.narrowEmployees) return true
   return Boolean(request.departmentId && scope.managedDepartmentIds.includes(request.departmentId))
 }

@@ -89,7 +89,13 @@ const completeSchema = z
     }
   })
 
-export type TransitionPayload = { assigneeId?: string; reason?: string; comment?: string; [key: string]: unknown }
+export type TransitionPayload = {
+  assigneeId?: string
+  reason?: string
+  pauseReason?: string
+  comment?: string
+  [key: string]: unknown
+}
 
 export type PlannedRequest = {
   status: RequestStatus
@@ -207,9 +213,13 @@ export function planTransition(input: {
     case "decline_approval":
       toStatus = "ACCEPTED"
       break
-    case "pause":
+    case "pause": {
+      // Код причины из справочника кабинета сотрудника (чат 3) рядом с текстом reason.
+      const pauseReason = typeof payload.pauseReason === "string" ? payload.pauseReason.trim().slice(0, 100) : ""
+      if (pauseReason) eventPayload.pauseReason = pauseReason
       toStatus = "PAUSED"
       break
+    }
     case "complete": {
       const parsed = completeSchema.safeParse(payload)
       if (!parsed.success) throw validationError(parsed.error)

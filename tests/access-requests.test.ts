@@ -46,6 +46,7 @@ test("assigning: ADMIN, head or deputy of the request department; Stage 1 employ
   assert.equal(canManageRequest(actor("DEPT_HEAD"), { departmentId: "d1" }, narrowed(["d1"])), true)
   assert.equal(canManageRequest(actor("DEPT_HEAD"), { departmentId: null }, narrowed(["d1"])), false)
   assert.equal(canManageRequest(actor("CONTRACT_OFFICER", "u1", "dc"), { departmentId: "dc" }, lineOne), false)
+  assert.equal(canManageRequest(actor("CONTRACT_OFFICER", "u1", "dc"), { departmentId: "dc" }, narrowed(["dc"])), false, "even as head of the department")
   assert.equal(canManageRequest(actor("EMPLOYEE"), { departmentId: null }, lineOne), true)
   assert.equal(canManageRequest(actor("EMPLOYEE"), { departmentId: null }, narrowed()), false)
 })

@@ -112,6 +112,9 @@ test("CONTRACT_OFFICER: foreign request GET, PATCH and status → 404; own depar
   assert.equal((await setStatus("officer", ids.reqMaintenance)).status, 404)
   assert.equal((await get("officer", ids.reqContracts)).status, 200)
   assert.deepEqual(await listedIds("officer"), [ids.reqContracts])
+  // Свою заявку договорной отдел видит, но статус не меняет и исполнителя не назначает.
+  assert.equal((await setStatus("officer", ids.reqContracts)).status, 403)
+  assert.equal((await assign("officer", ids.reqContracts, ids.master)).status, 403)
 })
 
 test("DEPT_HEAD: other department → 404, own department → 200 and can assign", async () => {

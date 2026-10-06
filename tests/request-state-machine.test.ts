@@ -103,6 +103,10 @@ test("wrong status is 409 INVALID_TRANSITION, wrong role is 403 TRANSITION_FORBI
 test("pause needs a reason; CLARIFICATION resumes like PAUSED", () => {
   assert.equal(code(() => plan("master", "IN_PROGRESS", "pause", { reason: "  " })), "VALIDATION_ERROR")
   assert.equal(plan("head", "IN_PROGRESS", "pause", { reason: "Ждём запчасть" }).eventPayload.reason, "Ждём запчасть")
+  assert.deepEqual(plan("master", "IN_PROGRESS", "pause", { reason: "Ждём запчасть", pauseReason: "PARTS" }).eventPayload, {
+    reason: "Ждём запчасть",
+    pauseReason: "PARTS",
+  })
   assert.equal(plan("master", "CLARIFICATION", "resume").toStatus, "IN_PROGRESS")
   assert.equal(plan("master", "PAUSED", "resume").toStatus, "IN_PROGRESS")
 })
@@ -132,5 +136,16 @@ test("transition table covers exactly the contract actions and never targets CLA
   ])
   for (const [action, rule] of Object.entries(TRANSITIONS)) {
     assert.ok(rule.from.length > 0, action)
+  }
+})
+
+test("CONTRACT_OFFICER only decides approvals and rejects, never drives the request", () => {
+  const officerActions = Object.entries(TRANSITIONS)
+    .filter(([, rule]) => rule.who.includes("approver") || rule.who.includes("contracts"))
+    .map(([action]) => action)
+    .sort()
+  assert.deepEqual(officerActions, ["approve", "decline_approval", "reject"])
+  for (const [action, status] of [["accept", "ASSIGNED"], ["start", "ACCEPTED"], ["pause", "IN_PROGRESS"], ["return_for_rework", "DONE"], ["cancel", "NEW"]] as const) {
+    assert.equal(code(() => plan("officer", status, action, { reason: "Причина" }, { departmentId: "dc", assignedToId: "master" }, { scope: scope(["dc"]) })), "TRANSITION_FORBIDDEN", action)
   }
 })
