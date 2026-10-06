@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client"
 import { canViewInquiry, inquiryAccessWhere } from "../lib/inquiries/access"
 import type { CreatedInquiry, NewInquiry } from "../lib/inquiries/create"
 import { createFormTokens } from "../lib/inquiries/form-token"
+import { createLeadHandlers, type LeadRow } from "../lib/leads-route"
 import { createInquiryHandlers, type InquiryHandlersDeps } from "../lib/inquiries/route"
 import { routeInquiry, type RoutingRuleCandidate } from "../lib/inquiries/routing"
 import type { InquiryDetailRow } from "../lib/inquiries/serializers"
@@ -472,4 +473,65 @@ test("concurrent change of an inquiry answers 409 and unknown actions 400", asyn
   assert.equal(response.status, 409)
   assert.equal((await response.json()).code, "CONFLICT")
   assert.equal((await h.patch(patch({ action: "delete" }), params())).status, 400)
+})
+
+// ===== старый API лидов Этапа 1 при включённых обращениях =====
+
+function legacyLeads(user: { id: string; role: string }, inquiries: boolean) {
+  const rows: Array<LeadRow & { assigneeId: string | null }> = [
+    { id: "mine", name: "Своё", phone: "+70000000001", status: "NEW", createdAt: new Date(T0), assigneeId: "emp-1" },
+    { id: "foreign", name: "Чужое", phone: "+70000000002", email: "x@example.org", status: "NEW", createdAt: new Date(T0), assigneeId: "emp-2" },
+  ]
+  const matches = (row: (typeof rows)[number], where: Prisma.LeadWhereInput) =>
+    !("assigneeId" in where) || row.assigneeId === where.assigneeId
+  const converted: string[] = []
+  const api = createLeadHandlers({
+    env: { UKETRO_FEATURE_LEADS: "true", ...(inquiries ? ON : {}) },
+    requireSameOrigin() {},
+    consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
+    createLead: async () => ({ id: "new" }),
+    appendJournal: async () => {},
+    sendMail: async () => {},
+    smtpConfigured: false,
+    listLeads: async (where) => rows.filter((row) => matches(row, where)),
+    findVisibleLead: async (id, where) => rows.find((row) => row.id === id && matches(row, where)) ?? null,
+    markProcessed: async () => null,
+    async convertLead({ leadId }) {
+      converted.push(leadId)
+      return { lead: rows.find((row) => row.id === leadId)!, requestId: "req-1" }
+    },
+    requireUser: async () => user,
+    writeAudit: async () => {},
+  })
+  return { api, converted }
+}
+
+const leadsUrl = "http://127.0.0.1:3000/api/leads"
+
+test("with inquiries on, /api/leads shows an employee only assigned leads, also in CSV", async () => {
+  const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, true)
+  const list = await (await api.GET(new Request(leadsUrl))).json()
+  assert.deepEqual(list.leads.map((lead: { id: string }) => lead.id), ["mine"])
+  const csv = await (await api.GET(new Request(`${leadsUrl}?format=csv`))).text()
+  assert.doesNotMatch(csv, /Чужое|x@example\.org/)
+
+  const admin = legacyLeads({ id: "admin", role: "ADMIN" }, true)
+  assert.equal((await (await admin.api.GET(new Request(leadsUrl))).json()).leads.length, 2)
+})
+
+test("with inquiries on, converting a foreign lead is 404 for an employee", async () => {
+  const { api, converted } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, true)
+  const convert = (id: string) =>
+    api.POST_CONVERT(
+      new Request(`${leadsUrl}/${id}/convert`, { method: "POST", body: "{}", headers: { "content-type": "application/json" } }),
+      { params: Promise.resolve({ id }) },
+    )
+  assert.equal((await convert("foreign")).status, 404)
+  assert.deepEqual(converted, [])
+  assert.equal((await convert("mine")).status, 201)
+})
+
+test("with inquiries off, /api/leads keeps Stage 1 behaviour for employees", async () => {
+  const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, false)
+  assert.equal((await (await api.GET(new Request(leadsUrl))).json()).leads.length, 2)
 })

@@ -1,4 +1,7 @@
+import type { Prisma } from "@prisma/client"
 import { NextResponse } from "next/server"
+import { getCapability } from "@/lib/capabilities"
+import { inquiryAccessWhere } from "@/lib/inquiries/access"
 import { requireCapability } from "@/lib/route-guards"
 import type { LeadStatusValue } from "@/lib/inquiries/labels"
 
@@ -40,7 +43,9 @@ export function createLeadHandlers(deps: {
   appendJournal: (input: Record<string, unknown>) => Promise<void>
   sendMail: (message: { subject: string }) => Promise<void>
   smtpConfigured: boolean
-  listLeads: () => Promise<LeadRow[]>
+  listLeads: (where: Prisma.LeadWhereInput) => Promise<LeadRow[]>
+  /** Обращение, которое пользователь видит по правилам доступа, иначе null. */
+  findVisibleLead?: (id: string, where: Prisma.LeadWhereInput) => Promise<{ id: string } | null>
   markProcessed: (id: string) => Promise<LeadRow | null>
   convertLead?: (input: {
     leadId: string
@@ -53,6 +58,16 @@ export function createLeadHandlers(deps: {
   requireUser: (request: Request) => Promise<{ id: string; role: string } | null>
   writeAudit: (event: { type: string; success: boolean }) => Promise<void>
 }) {
+  /**
+   * С модулем обращений (ТЗ 3.1.3) в Lead лежат и обращения с витрины: сотрудник
+   * видит только назначенные ему (lib/inquiries/access.ts). Без модуля — как в
+   * Этапе 1: все лиды аренды видят ADMIN и EMPLOYEE.
+   */
+  function leadScope(user: { id: string; role: string }): Prisma.LeadWhereInput {
+    if (!getCapability("inquiries", deps.env).enabled) return {}
+    return inquiryAccessWhere({ id: user.id, role: user.role }) ?? { id: { in: [] } }
+  }
+
   async function POST(request: Request): Promise<NextResponse> {
     const disabled = requireCapability("leads", deps.env)
     if (disabled) return disabled
@@ -92,7 +107,7 @@ export function createLeadHandlers(deps: {
     if (user.role !== "ADMIN" && user.role !== "EMPLOYEE") {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
     }
-    const leads = (await deps.listLeads()).map(serialize)
+    const leads = (await deps.listLeads(leadScope(user))).map(serialize)
     const format = new URL(request.url).searchParams.get("format")
     if (format === "csv") {
       const header = "id,name,phone,email,premiseId,comment,status,createdAt"
@@ -133,6 +148,11 @@ export function createLeadHandlers(deps: {
       return NextResponse.json({ error: "UNAVAILABLE" }, { status: 422, headers: noStore })
     }
     const { id } = await context.params
+    const scope = leadScope(user)
+    // Чужое обращение неотличимо от несуществующего.
+    if (Object.keys(scope).length > 0 && !(await deps.findVisibleLead?.(id, scope))) {
+      return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    }
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
     const assignedToId = String(body.assignedToId || user.id)
     try {
