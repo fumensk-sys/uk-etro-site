@@ -1,49 +1,70 @@
 /**
- * Почта Этапа 1 — совместимая обёртка над очередью писем (ТЗ 3.3.6, п. 1.4 ДС).
+ * Почта Этапа 1 (ТЗ 5.3, п. 1.4 ДС): прежние функции и сигнатуры.
  *
- * Новый код уведомляет через `notify()` из `@/lib/notifications`. Здесь
- * остаются прежние функции, чтобы не ломать вызовы; все они идут через
- * `EmailOutbox` (повторы, журнал ошибок, лимиты, разрешённый отправитель).
+ * - Флаг `notifications` выключен (production по умолчанию) — прежняя прямая
+ *   отправка через SMTP без очереди, поведение Этапа 1 не меняется
+ *   (`lib/notifications/email/direct.ts`).
+ * - Флаг включён — письма идут через очередь `EmailOutbox`: повторы, журнал
+ *   ошибок, лимиты, разрешённый отправитель (`lib/notifications/email/legacy.ts`).
+ *   Включать флаг — только после миграций модуля (docs/SMTP-ACTIVATION.md).
+ *
+ * Новый код уведомляет через `notify()` из `@/lib/notifications`.
  *
  * SMTP-реквизиты Заказчика задаются переменными окружения:
  *   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_SECURE
- * Пока их нет, результат — `not-configured`, а в журнале очереди — «пропущено».
  */
-import { prisma } from "@/lib/prisma"
-import { isSmtpConfigured } from "@/lib/notifications/email/config"
-import { enqueueEmail, getOutboxRuntime } from "@/lib/notifications/email"
-import { createLegacyMailer } from "@/lib/notifications/email/legacy"
-import { notificationsLog } from "@/lib/notifications/log"
+import { getCapability } from "@/lib/capabilities"
+import { createDirectMailer, isDirectSmtpConfigured } from "@/lib/notifications/email/direct"
+import type { MailDeliveryResult, MailMessage, MailOptions } from "@/lib/notifications/email/legacy"
 
-export { isSmtpConfigured }
 export type { MailDeliveryResult, MailMessage, MailOptions } from "@/lib/notifications/email/legacy"
 
-const mailer = createLegacyMailer({
-  isConfigured: () => isSmtpConfigured(),
-  hasDatabase: () => Boolean(process.env.DATABASE_URL?.trim()),
-  enqueue: enqueueEmail,
-  deliverNow: (id) => getOutboxRuntime().deliverNow(id),
-  logger: notificationsLog,
-})
+/** SMTP считается настроенным при `SMTP_HOST` и `SMTP_FROM` (как на Этапе 1). */
+export const isSmtpConfigured = isDirectSmtpConfigured
 
-/** Письмо через очередь с немедленной попыткой; бизнес-операцию не прерывает. */
-export const sendMailSafe = mailer.sendMailSafe
+const direct = createDirectMailer()
 
-/** Письмо в очередь без ожидания отправки. */
-export const sendMailBackground = mailer.sendMailBackground
+function useQueue() {
+  return getCapability("notifications").enabled
+}
 
-export const sendPasswordResetMail = mailer.sendPasswordResetMail
+async function queued() {
+  return (await import("@/lib/notifications/email/queued-mailer")).queuedMailer
+}
 
-/** Email всех активных администраторов. */
+/** Отправляет письмо, не прерывая основную бизнес-операцию. */
+export async function sendMailSafe(message: MailMessage, options: MailOptions = {}): Promise<MailDeliveryResult> {
+  if (!useQueue()) return direct.sendMailSafe(message)
+  return (await queued()).sendMailSafe(message, options)
+}
+
+export async function sendPasswordResetMail(input: { to: string; resetLink: string }) {
+  if (!useQueue()) return direct.sendPasswordResetMail(input)
+  return (await queued()).sendPasswordResetMail(input)
+}
+
+/** Письмо без ожидания отправки. */
+export function sendMailBackground(message: MailMessage, options: MailOptions = {}) {
+  if (!useQueue()) {
+    direct.sendMailBackground(message)
+    return
+  }
+  void queued()
+    .then((mailer) => mailer.sendMailBackground(message, options))
+    .catch(() => console.error("[mailer] queue unavailable"))
+}
+
+/** Email всех активных администраторов — для уведомлений о новых заявках. */
 export async function getAdminEmails(): Promise<string[]> {
   try {
+    const { prisma } = await import("@/lib/prisma")
     const admins = await prisma.user.findMany({
       where: { role: "ADMIN", isActive: true },
       select: { email: true },
     })
     return admins.map((admin) => admin.email)
-  } catch {
-    notificationsLog.error("mail.adminEmailsFailed")
+  } catch (error) {
+    console.error("[mailer] getAdminEmails failed", error)
     return []
   }
 }

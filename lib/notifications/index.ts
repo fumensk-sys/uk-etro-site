@@ -5,6 +5,8 @@
  *
  *   await notify({ type: "request.assigned", requestId, assigneeId, actorId })
  *
+ * - Флаг `notifications` выключен — `notify()` возвращает
+ *   `{ status: "skipped", reason: "FEATURE_DISABLED" }` и ничего не пишет.
  * - Вне транзакции `notify()` не бросает исключений: сбой уведомления не
  *   ломает бизнес-операцию, результат и код ошибки возвращаются и пишутся в журнал.
  * - Внутри транзакции передайте `{ tx }`: уведомления зафиксируются вместе с
@@ -15,6 +17,7 @@
  *   которую разбирает планировщик с повторами и журналом ошибок (ТЗ 3.3.6).
  */
 import type { Prisma } from "@prisma/client"
+import { getCapability } from "@/lib/capabilities"
 import { prisma } from "@/lib/prisma"
 import { getConfiguredPublicOrigin } from "@/lib/public-url"
 import { isSmtpConfigured, readOutboxLimits, readSmtpConfig } from "./email/config"
@@ -67,6 +70,8 @@ function publicOrigin(): string | null {
 export async function notify(event: DomainEvent, options: NotifyOptions = {}): Promise<NotifyResult> {
   const notifier = createNotifier({
     store: createPrismaNotificationStore(options.tx ?? prisma),
+    // Флаг выключен — notify() ничего не пишет: новые таблицы не нужны, пока модуль не включён.
+    enabled: () => getCapability("notifications").enabled,
     logger: notificationsLog,
     email: emailChannelState,
     pushConfigured: () => isPushConfigured(),
