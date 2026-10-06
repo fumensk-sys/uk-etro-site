@@ -20,6 +20,7 @@ const userSelect = {
   lastName: true,
   role: true,
   isActive: true,
+  departmentId: true,
 } as const
 
 async function loadActiveUser(userId: string) {
