@@ -3,6 +3,7 @@ import { getUploadsDirectory } from "@/lib/file-storage"
 import { createFsBlobStore } from "./blob-store"
 import { createIngestHandlers } from "./handlers"
 import { createPrismaIngestRepository } from "./prisma-repository"
+import { MAX_JSON_BYTES } from "./http"
 import { withMachine } from "./with-machine"
 
 const handlers = createIngestHandlers({
@@ -10,7 +11,7 @@ const handlers = createIngestHandlers({
   blobs: createFsBlobStore(getUploadsDirectory),
 })
 
-const JSON_BODY_BYTES = 10 * 1024 * 1024
+const JSON_BODY_BYTES = MAX_JSON_BYTES
 
 export const ingestRoutes = {
   postMessage: withMachine(handlers.postMessage, { capability: "ingest", maxBodyBytes: JSON_BODY_BYTES }),

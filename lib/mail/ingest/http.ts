@@ -14,11 +14,34 @@ export function ingestError(
   return ingestJson(body, status, options.headers)
 }
 
-export async function readJson(request: Request): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
+// JSON-запросы API приёма — до 10 МБ. Тело читается потоком и обрывается на лимите, поэтому лимит
+// соблюдается и без Content-Length (chunked), независимо от Nginx.
+export const MAX_JSON_BYTES = 10 * 1024 * 1024
+
+export async function readJson(
+  request: Request,
+  maxBytes = MAX_JSON_BYTES,
+): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
+  const tooLarge = () => ({ ok: false as const, response: ingestError(413, "PAYLOAD_TOO_LARGE", "Тело запроса больше допустимого.") })
+  const notJson = () => ({ ok: false as const, response: ingestError(400, "VALIDATION_ERROR", "Тело запроса не является JSON.") })
+  if (!request.body) return notJson()
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => undefined)
+      return tooLarge()
+    }
+    chunks.push(value)
+  }
   try {
-    return { ok: true, value: await request.json() }
+    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString("utf8")) }
   } catch {
-    return { ok: false, response: ingestError(400, "VALIDATION_ERROR", "Тело запроса не является JSON.") }
+    return notJson()
   }
 }
 
