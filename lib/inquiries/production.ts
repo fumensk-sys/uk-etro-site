@@ -1,3 +1,4 @@
+import { RequestPriority, RequestStatus } from "@prisma/client"
 import { after } from "next/server"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { isSmtpConfigured, sendMailSafe } from "@/lib/mailer"
@@ -14,6 +15,7 @@ import { moduleLog } from "./log"
 import { sendInquiryConfirmation } from "./notify"
 import { createInquiryHandlers, type StaffUser } from "./route"
 import { createRoutingRuleHandlers, type AuditEntry } from "./routing-rules-route"
+import { createInquiryToRequestHandler } from "./to-request"
 import { createInquiryUpdateHandler } from "./update-route"
 
 const log = moduleLog("inquiries")
@@ -208,4 +210,92 @@ export const inquiryUpdateHandler = createInquiryUpdateHandler({
       },
     }),
   audit: auditStub,
+})
+
+class InquiryAlreadyLinked extends Error {}
+
+export const inquiryToRequestHandler = createInquiryToRequestHandler({
+  requireSameOrigin: (request) => requireSameOrigin(request),
+  requireUser: staffUser,
+  findInquiry: (id) =>
+    prisma.lead.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        number: true,
+        status: true,
+        assigneeId: true,
+        departmentId: true,
+        requestId: true,
+        premiseId: true,
+        scope: true,
+        category: true,
+        serviceTitle: true,
+        name: true,
+        organization: true,
+        phone: true,
+        email: true,
+        objectAddress: true,
+        comment: true,
+      },
+    }),
+  async createWorkRequest(input, expectedStatus) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        const request = await tx.request.create({
+          data: {
+            premiseId: input.premiseId,
+            authorId: input.authorId,
+            type: input.type,
+            priority: RequestPriority.MEDIUM,
+            subject: input.subject,
+            description: input.description,
+            status: RequestStatus.NEW,
+            slaDeadline: input.slaDeadline,
+            externalAddress: input.externalAddress,
+            externalAddressNote: input.externalAddressNote,
+            inquiryId: input.inquiryId,
+            paidWorkStatus: input.paidWork ? "PENDING" : "NOT_REQUIRED",
+            paidWork: input.paidWork
+              ? {
+                  create: {
+                    basis: input.paidWork.basis,
+                    requiredById: input.authorId,
+                    events: {
+                      create: {
+                        type: "REQUIRED",
+                        actorId: input.authorId,
+                        fromStatus: "NOT_REQUIRED",
+                        toStatus: "PENDING",
+                        comment: input.paidWork.basis,
+                      },
+                    },
+                  },
+                }
+              : undefined,
+          },
+          select: { id: true },
+        })
+        // Обращение связывается, только если оно всё ещё согласовано и без заявки.
+        const linked = await tx.lead.updateMany({
+          where: { id: input.inquiryId, status: expectedStatus, requestId: null },
+          data: { requestId: request.id },
+        })
+        if (linked.count === 0) throw new InquiryAlreadyLinked()
+        await tx.leadEvent.create({
+          data: {
+            leadId: input.inquiryId,
+            type: "LINKED",
+            actorId: input.authorId,
+            comment: "Создана рабочая заявка",
+            metadata: { requestId: request.id },
+          },
+        })
+        return { requestId: request.id }
+      })
+    } catch (error) {
+      if (error instanceof InquiryAlreadyLinked) return null
+      throw error
+    }
+  },
 })

@@ -107,6 +107,7 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (/^\/api\/inquiries\/routing-rules\/[^/]+$/.test(pathname) && (method === "PATCH" || method === "DELETE")) {
     return allow(["ADMIN"])
   }
+  if (/^\/api\/inquiries\/[^/]+\/request$/.test(pathname) && method === "POST") return allow(["ADMIN", "EMPLOYEE"])
   if (pathname === "/api/inquiries" && method === "POST") return allow()
   if (pathname === "/api/inquiries" && method === "GET") return allow(["ADMIN", "EMPLOYEE"])
   if (/^\/api\/inquiries\/[^/]+$/.test(pathname) && (method === "GET" || method === "PATCH")) return allow(["ADMIN", "EMPLOYEE"])

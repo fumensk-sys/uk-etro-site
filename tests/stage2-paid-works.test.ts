@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { createInquiryToRequestHandler, type InquiryForRequest, type NewWorkRequest } from "../lib/inquiries/to-request"
 import { createPaidWorkHandlers, type PaidWorkDeps, type PaidWorkRow } from "../lib/paid-works/route"
 import { canExecutePaidWork, paidWorkForAssignee, PAID_WORK_STATUSES } from "../lib/paid-works/status"
 
@@ -187,4 +188,92 @@ test("queue lists requests waiting for a paid work decision", async () => {
   const body = await (await h.api.GET(new Request("http://127.0.0.1:3000/api/paid-works"))).json()
   assert.equal(body.items.length, 1)
   assert.equal(body.items[0].canExecute, false)
+})
+
+// ===== рабочая заявка из согласованного обращения (сценарий 6) =====
+
+
+function toRequestHarness(user: { id: string; role: string } | null, inquiry: Partial<InquiryForRequest> = {}) {
+  const current: InquiryForRequest = {
+    id: "lead-9",
+    number: 9,
+    status: "AGREED",
+    assigneeId: "emp-1",
+    departmentId: null,
+    requestId: null,
+    premiseId: null,
+    scope: "EXTERNAL",
+    category: "SECURITY",
+    serviceTitle: "Охрана склада",
+    name: "Иван",
+    organization: "ООО Склад",
+    phone: "+73830000000",
+    email: null,
+    objectAddress: "Новосибирск, Станционная, 1",
+    comment: "Пост охраны на ночь",
+    ...inquiry,
+  }
+  const created: NewWorkRequest[] = []
+  const handler = createInquiryToRequestHandler({
+    env: { UKETRO_FEATURE_INQUIRIES: "true" },
+    now: () => NOW,
+    requireSameOrigin() {},
+    requireUser: async () => user,
+    findInquiry: async (id) => (id === current.id ? { ...current } : null),
+    async createWorkRequest(input) {
+      if (current.requestId) return null
+      created.push(input)
+      current.requestId = "req-new"
+      return { requestId: "req-new" }
+    },
+  })
+  const call = (body: unknown = {}) =>
+    handler(
+      new Request("http://127.0.0.1:3000/api/inquiries/lead-9/request", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://127.0.0.1:3000" },
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ id: "lead-9" }) },
+    )
+  return { call, created, current }
+}
+
+test("agreed external inquiry becomes a work request at the object address that needs paid work approval", async () => {
+  const h = toRequestHarness({ id: "emp-1", role: "EMPLOYEE" })
+  const response = await h.call()
+  assert.equal(response.status, 201)
+  assert.equal((await response.json()).requestId, "req-new")
+  const input = h.created[0]
+  assert.equal(input.premiseId, null)
+  assert.equal(input.externalAddress, "Новосибирск, Станционная, 1")
+  assert.equal(input.type, "SECURITY")
+  assert.equal(input.inquiryId, "lead-9")
+  assert.ok(input.paidWork, "external service goes the paid work route")
+  assert.match(input.description, /№ 9.*Охрана склада/)
+  assert.match(input.description, /ООО Склад/)
+  assert.equal(input.slaDeadline.getTime(), NOW.getTime() + 72 * 3600 * 1000)
+
+  const again = await h.call()
+  assert.equal((await again.json()).code, "REQUEST_EXISTS")
+})
+
+test("work request on the territory keeps the premise and needs no paid work approval", async () => {
+  const h = toRequestHarness({ id: "admin", role: "ADMIN" }, { scope: "TERRITORY", premiseId: "premise-1", category: "CLEANING" })
+  assert.equal((await h.call({ subject: "Генеральная уборка" })).status, 201)
+  assert.equal(h.created[0].premiseId, "premise-1")
+  assert.equal(h.created[0].externalAddress, "")
+  assert.equal(h.created[0].paidWork, null)
+  assert.equal(h.created[0].subject, "Генеральная уборка")
+})
+
+test("work request needs an agreed inquiry with an address, visible to the actor", async () => {
+  assert.equal((await (await toRequestHarness({ id: "admin", role: "ADMIN" }, { status: "PROPOSAL" }).call()).json()).code, "INQUIRY_NOT_AGREED")
+  const noAddress = await toRequestHarness({ id: "admin", role: "ADMIN" }, { objectAddress: " " }).call()
+  assert.equal((await noAddress.json()).details[0].field, "objectAddress")
+  assert.equal((await toRequestHarness({ id: "emp-2", role: "EMPLOYEE" }).call()).status, 404)
+  assert.equal((await toRequestHarness({ id: "t", role: "TENANT" }).call()).status, 403)
+  assert.equal((await toRequestHarness(null).call()).status, 401)
+  const past = await toRequestHarness({ id: "admin", role: "ADMIN" }).call({ slaDeadline: "2026-01-01T00:00:00Z" })
+  assert.equal((await past.json()).details[0].field, "slaDeadline")
 })
