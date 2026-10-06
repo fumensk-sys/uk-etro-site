@@ -26,3 +26,4 @@
 | 06.10 | Чат 4 → чат 1 | Флаг `notifications` / `UKETRO_FEATURE_NOTIFICATIONS` в PR-2; `*.tsbuildinfo` в `.gitignore`; контрактный тест флагов не позволяет `true` для модулей Этапа 2 в `.env.example` — расходится с TEAM.md | 09.10 | открыт |
 | 06.10 | Чат 7 → чат 1 | Жёлтые и янтарные цвета: `app/admin/reports/reports-client.tsx:65` (`#d97706`), `styles/globals.css:29,30,64`; проверку `check:no-yellow` добавить в CI | 12.10 | открыт |
 | 06.10 | Чат 6 | PR коннектора — из второй ветки `claude/stage2-06-integrations-connector`, ingest API платформы — в `claude/stage2-06-integrations` | — | закрыт по ответу пользователя |
+| 06.10 | Пользователь | PR #1 «Dev-стенд и CI» слит в `main` (`8523b4d`); все ветки вливают `main` | — | закрыт |
