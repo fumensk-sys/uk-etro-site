@@ -4,7 +4,7 @@ import { requireCapability } from "@/lib/route-guards"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { readStoredFile } from "@/lib/file-storage"
-import { isStaffRole } from "@/lib/role-policy"
+import { canSeeRequest, loadRequestScope, type RequestScope } from "@/lib/access/requests"
 
 const noStore = { "Cache-Control": "no-store" }
 
@@ -12,11 +12,13 @@ export function getRequestAttachmentUrl(requestId: string, attachmentId: string)
   return `/api/requests/${requestId}/attachments/${attachmentId}`
 }
 
-export type RequestAttachmentActor = { id: string; role: string } | null
+export type RequestAttachmentActor = { id: string; role: string; departmentId?: string | null } | null
 
 export type RequestMeta = {
   id: string
   authorId: string
+  assignedToId?: string | null
+  departmentId?: string | null
   isPlanned: boolean
   premise?: {
     building?: {
@@ -44,22 +46,27 @@ export type RequestAttachmentDeps = {
   findRequest?: (requestId: string) => Promise<RequestMeta | null>
   findAttachment?: (requestId: string, attachmentId: string) => Promise<AttachmentMeta | null>
   readStoredFile?: (filename: string) => Promise<StoredFileResult | null>
+  loadScope?: (actor: { id: string; role: string; departmentId: string | null }) => Promise<RequestScope>
 }
 
+// Видимость — общее правило lib/access/requests.ts. Без scope — правило линии Этапа 1
+// (персонал видит все заявки), им пользуются только старые тесты.
 export function canActorAccessRequest(
-  actor: { id: string; role: string },
+  actor: { id: string; role: string; departmentId?: string | null },
   request: RequestMeta,
+  scope: RequestScope = { managedDepartmentIds: [], narrowEmployees: false },
 ): boolean {
-  if (isStaffRole(actor.role)) {
-    return true
-  }
-  if (actor.role === "LANDLORD") {
-    return request.premise?.building?.landlordId === actor.id
-  }
-  if (actor.role === "TENANT") {
-    return request.authorId === actor.id && !request.isPlanned
-  }
-  return false
+  return canSeeRequest(
+    { id: actor.id, role: actor.role, departmentId: actor.departmentId ?? null },
+    {
+      authorId: request.authorId,
+      assignedToId: request.assignedToId ?? null,
+      departmentId: request.departmentId ?? null,
+      isPlanned: request.isPlanned,
+      premise: request.premise,
+    },
+    scope,
+  )
 }
 
 export function createRequestAttachmentHandlers(deps?: RequestAttachmentDeps) {
@@ -73,6 +80,8 @@ export function createRequestAttachmentHandlers(deps?: RequestAttachmentDeps) {
         select: {
           id: true,
           authorId: true,
+          assignedToId: true,
+          departmentId: true,
           isPlanned: true,
           premise: {
             select: {
@@ -140,10 +149,13 @@ export function createRequestAttachmentHandlers(deps?: RequestAttachmentDeps) {
       )
     }
 
-    if (!canActorAccessRequest(user, req)) {
+    // Невидимую заявку не раскрываем: 404, как для несуществующей (контракт платформы, раздел 4).
+    const actor = { id: user.id, role: user.role, departmentId: user.departmentId ?? null }
+    const scope = await (deps?.loadScope ?? loadRequestScope)(actor)
+    if (!canActorAccessRequest(actor, req, scope)) {
       return NextResponse.json(
-        { error: "Доступ запрещен." },
-        { status: 403, headers: noStore },
+        { error: "Заявка не найдена." },
+        { status: 404, headers: noStore },
       )
     }
 

@@ -76,8 +76,9 @@ export function createWithAuth(deps: AuthDeps = {}) {
         }
         const actor = await (deps.loadActor ?? loadActorFromSession)(request)
         if (!actor) return errorResponse(401, "UNAUTHORIZED", "Требуется авторизация.")
+        // Роль не из списка — 404, как в proxy.ts: не раскрываем, что маршрут существует.
         if (options.roles && !options.roles.includes(actor.role)) {
-          return errorResponse(403, "FORBIDDEN", "Доступ запрещён.")
+          return errorResponse(404, "NOT_FOUND", "Не найдено.")
         }
         const params = ((await context?.params) ?? {}) as P
         return withNoStore(await handler({ request, actor, params }))

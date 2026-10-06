@@ -3,18 +3,20 @@ import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
 import { requireCapability } from "@/lib/route-guards"
-import { helpdeskRequestAccessWhere } from "@/lib/helpdesk-history"
+import { canManageRequest, loadRequestScope, requestWhereForScope } from "@/lib/access/requests"
 import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
 }
 
-async function findAccessibleRequest(id: string, userId: string, role: string) {
+type RequestUser = { id: string; role: string; departmentId: string | null }
+
+async function findAccessibleRequest(id: string, user: RequestUser) {
+  const scope = await loadRequestScope(user)
   return prisma.request.findFirst({
     where: {
-      id,
-      ...helpdeskRequestAccessWhere(userId, role),
+      AND: [{ id }, requestWhereForScope(user, scope)],
     },
     include: {
       author: {
@@ -79,7 +81,7 @@ export async function GET(
   if (!user) return unauthorized()
 
   const { id } = await params
-  const foundRequest = await findAccessibleRequest(id, user.id, user.role)
+  const foundRequest = await findAccessibleRequest(id, user)
 
   if (!foundRequest) {
     return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
@@ -157,15 +159,23 @@ export async function PATCH(
     data.slaDeadline = deadline
   }
 
-  const existing = await prisma.request.findUnique({ where: { id }, select: { id: true } })
+  // Чужую заявку не раскрываем (404); видимую, но не своего подразделения, назначать нельзя (403).
+  const scope = await loadRequestScope(user)
+  const existing = await prisma.request.findFirst({
+    where: { AND: [{ id }, requestWhereForScope(user, scope)] },
+    select: { id: true, departmentId: true },
+  })
 
   if (!existing) {
     return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
   }
+  if (!canManageRequest(user, existing, scope)) {
+    return NextResponse.json({ error: "Назначать исполнителя может руководитель подразделения заявки." }, { status: 403 })
+  }
 
   await prisma.request.update({ where: { id }, data })
 
-  const updated = await findAccessibleRequest(id, user.id, user.role)
+  const updated = await findAccessibleRequest(id, user)
 
   return NextResponse.json({
     request: updated ? serializeRequest(updated) : null,

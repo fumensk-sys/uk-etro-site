@@ -33,7 +33,7 @@ test("withAuth: flag, session, role, params and no-store", async () => {
   assert.equal((await anonRes.json()).code, "UNAUTHORIZED")
 
   const employee = createWithAuth({ loadActor: async () => ({ ...admin, role: "EMPLOYEE" }) })(handler, { roles: ["ADMIN"] })
-  assert.equal((await employee(req(), ctx)).status, 403)
+  assert.equal((await employee(req(), ctx)).status, 404)
 
   const ok = await createWithAuth({ loadActor: async () => admin })(handler, { roles: ["ADMIN"] })(req(), ctx)
   assert.equal(ok.status, 200)

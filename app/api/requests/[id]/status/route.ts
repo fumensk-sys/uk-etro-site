@@ -8,6 +8,7 @@ import { getRequestStatusLabel } from "@/lib/labels"
 import { createFirstCompletionTransition } from "@/lib/request-rating"
 import { requireCapability } from "@/lib/route-guards"
 import { isStaffRole } from "@/lib/role-policy"
+import { requestAccessWhere } from "@/lib/access/requests"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -95,8 +96,8 @@ export async function PATCH(
   }
 
   const { id } = await params
-  const existingRequest = await prisma.request.findUnique({
-    where: { id },
+  const existingRequest = await prisma.request.findFirst({
+    where: { AND: [{ id }, await requestAccessWhere(user)] },
     select: { id: true },
   })
 
