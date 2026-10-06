@@ -20,6 +20,8 @@ const envNames = {
   // 3.1 витрина услуг и обращения
   services: "UKETRO_FEATURE_SERVICES",
   inquiries: "UKETRO_FEATURE_INQUIRIES",
+  // 3.4 платные дополнительные работы
+  paidWorks: "UKETRO_FEATURE_PAID_WORKS",
 } as const
 
 export type Capability = keyof typeof envNames
