@@ -48,6 +48,15 @@ test("production refuses invalid bind address, port, proxy mode, release and fea
   assert.equal(withReports.port, 3001)
 })
 
+test("production accepts modules of stage 2, meters included, and still refuses stage 1 stubs", () => {
+  // Модуль приборов готов в Этапе 2 (ТЗ 3.5): флаг включают после приёмки, запуск его не запрещает.
+  const withMeters = validateRuntimeConfig({ ...valid, UKETRO_FEATURE_METERS: "true" })
+  assert.equal(withMeters.port, 3001)
+  for (const key of ["UKETRO_FEATURE_ONE_C", "UKETRO_FEATURE_SBIS", "UKETRO_FEATURE_TENANT_SETTINGS"]) {
+    assert.throws(() => validateRuntimeConfig({ ...valid, [key]: "true" }), RuntimeConfigError, key)
+  }
+})
+
 test("SMTP absence does not fail runtime validation", () => {
   const config = validateRuntimeConfig(valid)
   assert.equal(config.smtpConfigured, false)
