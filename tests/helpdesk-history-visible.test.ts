@@ -66,7 +66,8 @@ test("comment POST is same-origin, rate-limited and audited without PII", () => 
   assert.match(source, /requireSameOrigin/)
   assert.match(source, /consumeRateLimit/)
   assert.match(source, /COMMENT_ADDED/)
-  assert.match(source, /helpdeskRequestAccessWhere/)
+  // Доступ — общее правило видимости заявок (lib/access/requests.ts).
+  assert.match(source, /requestAccessWhere/)
   assert.match(source, /requestId: id/)
   assert.doesNotMatch(source, /type: \"COMMENT_ADDED\"[\\s\\S]{0,120}comment:/)
 })

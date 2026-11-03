@@ -1,0 +1,529 @@
+import { Prisma, type PrismaClient, type RequestStatus } from "@prisma/client"
+import { z } from "zod"
+import { canManageRequest, canSeeRequest, loadRequestScope, type RequestScope } from "@/lib/access/requests"
+import { ApiError } from "@/lib/api/errors"
+import { audit } from "@/lib/audit/log"
+import { publishDomainEvent, type DomainEvent, type RequestEventType } from "@/lib/events/publish"
+import { prisma } from "@/lib/prisma"
+import { isStaffRole } from "@/lib/role-policy"
+
+// Машина состояний заявки (контракт платформы, раздел 7; ТЗ 3.2.2–3.2.5).
+// Таблицу переходов меняет чат 1 малым PR; модули добавляют проверки через registerTransitionGuard.
+
+export type RequestAction =
+  | "assign"
+  | "accept"
+  | "start"
+  | "submit_for_approval"
+  | "approve"
+  | "decline_approval"
+  | "pause"
+  | "resume"
+  | "complete"
+  | "return_for_rework"
+  | "cancel"
+  | "reject"
+  | "reopen"
+
+export type TransitionActor = { id: string; role: string; departmentId: string | null }
+
+// Кто выполняет действие: manager — ADMIN, руководитель или замещающий подразделения заявки;
+// assignee — назначенный исполнитель; approver — ADMIN и CONTRACT_OFFICER; contracts — CONTRACT_OFFICER;
+// tenantAuthor — автор-арендатор, пока заявка NEW или ASSIGNED; admin — только ADMIN.
+type Who = "manager" | "assignee" | "approver" | "contracts" | "tenantAuthor" | "admin"
+
+type Rule = {
+  from: readonly RequestStatus[]
+  who: readonly Who[]
+  event: RequestEventType
+  reasonRequired?: boolean
+}
+
+export const TRANSITIONS: Record<RequestAction, Rule> = {
+  assign: {
+    from: ["NEW", "ASSIGNED", "ACCEPTED", "IN_PROGRESS", "PAUSED", "CLARIFICATION", "RETURNED", "ON_APPROVAL"],
+    who: ["manager"],
+    event: "request.assigned",
+  },
+  accept: { from: ["ASSIGNED"], who: ["assignee"], event: "request.accepted" },
+  start: { from: ["ACCEPTED", "RETURNED"], who: ["assignee"], event: "request.started" },
+  submit_for_approval: { from: ["ACCEPTED", "IN_PROGRESS"], who: ["assignee"], event: "request.approvalRequested" },
+  approve: { from: ["ON_APPROVAL"], who: ["approver"], event: "request.approved" },
+  decline_approval: { from: ["ON_APPROVAL"], who: ["approver"], event: "request.approvalDeclined", reasonRequired: true },
+  pause: { from: ["ACCEPTED", "IN_PROGRESS"], who: ["assignee", "manager"], event: "request.paused", reasonRequired: true },
+  resume: { from: ["PAUSED", "CLARIFICATION"], who: ["assignee", "manager"], event: "request.resumed" },
+  complete: { from: ["IN_PROGRESS"], who: ["assignee"], event: "request.completed" },
+  return_for_rework: { from: ["DONE"], who: ["manager"], event: "request.returned", reasonRequired: true },
+  cancel: {
+    from: ["NEW", "ASSIGNED", "ACCEPTED", "PAUSED", "CLARIFICATION"],
+    who: ["manager", "tenantAuthor"],
+    event: "request.cancelled",
+    reasonRequired: true,
+  },
+  reject: { from: ["NEW", "ASSIGNED"], who: ["manager", "contracts"], event: "request.rejected", reasonRequired: true },
+  reopen: { from: ["CANCELLED", "REJECTED"], who: ["admin"], event: "request.reopened" },
+}
+
+export const REQUEST_ACTIONS = Object.keys(TRANSITIONS) as RequestAction[]
+
+const reason = z.string().trim().min(3, "Укажите причину (не короче 3 символов).").max(2000)
+const comment = z.string().trim().max(2000).optional()
+
+const completeSchema = z
+  .object({
+    acceptance: z.enum(["ACCEPTED", "ABSENT", "REFUSED"], {
+      errorMap: () => ({ message: "Укажите результат приёмки: ACCEPTED, ABSENT или REFUSED." }),
+    }),
+    acceptedByName: z.string().trim().max(200).optional(),
+    acceptedAt: z.string().datetime({ offset: true }).optional(),
+    acceptanceReason: z.string().trim().max(2000).optional(),
+    comment,
+  })
+  .passthrough()
+  .superRefine((value, ctx) => {
+    if (value.acceptance === "ACCEPTED" && !value.acceptedByName) {
+      ctx.addIssue({ code: "custom", path: ["acceptedByName"], message: "Укажите, кто принял работу." })
+    }
+    if (value.acceptance !== "ACCEPTED" && !value.acceptanceReason) {
+      ctx.addIssue({ code: "custom", path: ["acceptanceReason"], message: "Укажите причину, почему работу не приняли." })
+    }
+  })
+
+export type TransitionPayload = {
+  assigneeId?: string
+  reason?: string
+  pauseReason?: string
+  comment?: string
+  [key: string]: unknown
+}
+
+export type PlannedRequest = {
+  status: RequestStatus
+  assignedToId: string | null
+  authorId: string
+  departmentId: string | null
+}
+
+export type TransitionPlan = {
+  toStatus: RequestStatus
+  assignedToId: string | null
+  eventType: RequestEventType
+  eventPayload: Record<string, unknown>
+}
+
+function validationError(error: z.ZodError): ApiError {
+  return new ApiError(
+    400,
+    "VALIDATION_ERROR",
+    "Проверьте данные действия.",
+    error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+  )
+}
+
+function actorCan(who: Who, actor: TransitionActor, request: PlannedRequest, scope: RequestScope): boolean {
+  switch (who) {
+    case "manager":
+      return isStaffRole(actor.role) && canManageRequest(actor, request, scope)
+    case "assignee":
+      return request.assignedToId !== null && request.assignedToId === actor.id
+    case "approver":
+      return actor.role === "ADMIN" || actor.role === "CONTRACT_OFFICER"
+    case "contracts":
+      return actor.role === "CONTRACT_OFFICER"
+    case "tenantAuthor":
+      return actor.role === "TENANT" && request.authorId === actor.id && (request.status === "NEW" || request.status === "ASSIGNED")
+    case "admin":
+      return actor.role === "ADMIN"
+  }
+}
+
+// Решение без БД: куда переходит заявка и что пишется в событие. Бросает ApiError:
+// 403 TRANSITION_FORBIDDEN — действие не для этой роли, 409 INVALID_TRANSITION — неподходящий статус,
+// 400 VALIDATION_ERROR — нет причины, исполнителя или данных приёмки.
+export function planTransition(input: {
+  request: PlannedRequest
+  action: string
+  actor: TransitionActor
+  scope: RequestScope
+  payload?: TransitionPayload
+  // исполнитель в момент отправки на согласование (для approve)
+  assigneeAtSubmission?: string | null
+}): TransitionPlan {
+  const rule = TRANSITIONS[input.action as RequestAction]
+  if (!rule) throw new ApiError(403, "TRANSITION_FORBIDDEN", "Такое действие с заявкой недоступно.")
+  const { request, actor, scope } = input
+  const payload = input.payload ?? {}
+  const action = input.action as RequestAction
+
+  if (!rule.from.includes(request.status)) {
+    throw new ApiError(409, "INVALID_TRANSITION", "Это действие недоступно в текущем статусе заявки.", {
+      status: request.status,
+      action,
+    })
+  }
+  if (!rule.who.some((who) => actorCan(who, actor, request, scope))) {
+    throw new ApiError(403, "TRANSITION_FORBIDDEN", "Недостаточно прав для этого действия с заявкой.")
+  }
+
+  const eventPayload: Record<string, unknown> = {}
+  if (rule.reasonRequired) {
+    const parsed = reason.safeParse(payload.reason)
+    if (!parsed.success) throw validationError(new z.ZodError(parsed.error.issues.map((issue) => ({ ...issue, path: ["reason"] }))))
+    eventPayload.reason = parsed.data
+  }
+  const parsedComment = comment.safeParse(payload.comment)
+  if (parsedComment.success && parsedComment.data) eventPayload.comment = parsedComment.data
+
+  let toStatus: RequestStatus
+  let assignedToId = request.assignedToId
+  let eventType = rule.event
+
+  switch (action) {
+    case "assign": {
+      const assigneeId = typeof payload.assigneeId === "string" ? payload.assigneeId.trim() : ""
+      if (!assigneeId) {
+        throw new ApiError(400, "VALIDATION_ERROR", "Укажите исполнителя.", [{ path: "assigneeId", message: "Обязательное поле." }])
+      }
+      eventPayload.assigneeId = assigneeId
+      eventPayload.previousAssigneeId = request.assignedToId
+      if (request.assignedToId) eventType = "request.reassigned"
+      assignedToId = assigneeId
+      // Во время согласования назначение не снимает его (ТЗ 3.2.3).
+      toStatus = request.status === "ON_APPROVAL" ? "ON_APPROVAL" : "ASSIGNED"
+      break
+    }
+    case "accept":
+      toStatus = "ACCEPTED"
+      break
+    case "start":
+    case "resume":
+      toStatus = "IN_PROGRESS"
+      break
+    case "submit_for_approval":
+      eventPayload.assigneeId = request.assignedToId
+      toStatus = "ON_APPROVAL"
+      break
+    case "approve":
+      // Если исполнителя сменили во время согласования, новый должен принять заявку заново.
+      toStatus =
+        input.assigneeAtSubmission !== undefined && input.assigneeAtSubmission !== request.assignedToId
+          ? "ASSIGNED"
+          : "ACCEPTED"
+      break
+    case "decline_approval":
+      toStatus = "ACCEPTED"
+      break
+    case "pause": {
+      // Код причины из справочника кабинета сотрудника (чат 3) рядом с текстом reason.
+      const pauseReason = typeof payload.pauseReason === "string" ? payload.pauseReason.trim().slice(0, 100) : ""
+      if (pauseReason) eventPayload.pauseReason = pauseReason
+      toStatus = "PAUSED"
+      break
+    }
+    case "complete": {
+      const parsed = completeSchema.safeParse(payload)
+      if (!parsed.success) throw validationError(parsed.error)
+      eventPayload.acceptance = parsed.data.acceptance
+      if (parsed.data.acceptedByName) eventPayload.acceptedByName = parsed.data.acceptedByName
+      if (parsed.data.acceptanceReason) eventPayload.acceptanceReason = parsed.data.acceptanceReason
+      eventPayload.acceptedAt = parsed.data.acceptedAt ?? null
+      toStatus = "DONE"
+      break
+    }
+    case "return_for_rework":
+      toStatus = "RETURNED"
+      break
+    case "cancel":
+      toStatus = "CANCELLED"
+      break
+    case "reject":
+      toStatus = "REJECTED"
+      break
+    case "reopen":
+      toStatus = "NEW"
+      break
+  }
+
+  return { toStatus, assignedToId, eventType, eventPayload }
+}
+
+// ===== Проверки модулей =====
+
+export type TransitionGuardContext = {
+  requestId: string
+  action: RequestAction
+  actor: TransitionActor
+  request: PlannedRequest
+  plan: TransitionPlan
+  payload: TransitionPayload
+  tx: Prisma.TransactionClient
+}
+export type TransitionGuard = (ctx: TransitionGuardContext) => Promise<void> | void
+
+const guards = new Map<RequestAction, TransitionGuard[]>()
+
+// Проверка модуля перед переходом (например, обязательные фото, чат 3). Отказ — throw ApiError.
+export function registerTransitionGuard(action: RequestAction, guard: TransitionGuard): () => void {
+  const list = guards.get(action) ?? []
+  list.push(guard)
+  guards.set(action, list)
+  return () => guards.set(action, (guards.get(action) ?? []).filter((item) => item !== guard))
+}
+
+// ===== Транзакция =====
+
+export type TransitionResult = {
+  request: { id: string; status: RequestStatus; assignedToId: string | null }
+  event: { id: string; action: string }
+  replayed: boolean
+}
+
+type Meta = { ip?: string | null; userAgent?: string | null }
+
+export type StateMachineDeps = {
+  db?: PrismaClient
+  loadScope?: (actor: TransitionActor) => Promise<RequestScope>
+  publish?: (event: DomainEvent) => Promise<void>
+  now?: () => Date
+}
+
+const requestSelect = {
+  id: true,
+  status: true,
+  assignedToId: true,
+  authorId: true,
+  departmentId: true,
+  isPlanned: true,
+  premise: { select: { building: { select: { landlordId: true } } } },
+} as const
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+}
+
+async function replay(db: PrismaClient, requestId: string, idempotencyKey: string): Promise<TransitionResult | null> {
+  const event = await db.requestEvent.findUnique({
+    where: { requestId_idempotencyKey: { requestId, idempotencyKey } },
+    select: { id: true, action: true },
+  })
+  if (!event) return null
+  const request = await db.request.findUniqueOrThrow({
+    where: { id: requestId },
+    select: { id: true, status: true, assignedToId: true },
+  })
+  return { request, event, replayed: true }
+}
+
+export async function transition(
+  requestId: string,
+  action: RequestAction,
+  actor: TransitionActor,
+  payload: TransitionPayload = {},
+  options: { idempotencyKey?: string; meta?: Meta } = {},
+  deps: StateMachineDeps = {},
+): Promise<TransitionResult> {
+  const db = deps.db ?? prisma
+  const key = options.idempotencyKey?.trim() || undefined
+  if (key) {
+    const previous = await replay(db, requestId, key)
+    if (previous) return previous
+  }
+  const scope = await (deps.loadScope ?? loadRequestScope)(actor)
+  const now = (deps.now ?? (() => new Date()))()
+
+  let committed: { result: TransitionResult; domainEvent: DomainEvent }
+  try {
+    committed = await db.$transaction(async (tx) => {
+      const request = await tx.request.findUnique({ where: { id: requestId }, select: requestSelect })
+      if (!request || !canSeeRequest(actor, request, scope)) {
+        throw new ApiError(404, "NOT_FOUND", "Заявка не найдена.")
+      }
+
+      let assigneeAtSubmission: string | null | undefined
+      if (action === "approve" && request.status === "ON_APPROVAL") {
+        const submitted = await tx.requestEvent.findFirst({
+          where: { requestId, action: "submit_for_approval" },
+          orderBy: { createdAt: "desc" },
+          select: { payload: true },
+        })
+        const value = (submitted?.payload as { assigneeId?: string | null } | null)?.assigneeId
+        assigneeAtSubmission = value === undefined ? undefined : value
+      }
+
+      const plan = planTransition({ request, action, actor, scope, payload, assigneeAtSubmission })
+
+      if (action === "assign" && plan.assignedToId) {
+        const assignee = await tx.user.findFirst({
+          where: { id: plan.assignedToId, isActive: true, role: { in: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"] } },
+          select: { id: true },
+        })
+        if (!assignee) {
+          throw new ApiError(400, "VALIDATION_ERROR", "Исполнитель не найден среди сотрудников.", [
+            { path: "assigneeId", message: "Нужен активный сотрудник УК." },
+          ])
+        }
+      }
+
+      for (const guard of guards.get(action) ?? []) {
+        await guard({ requestId, action, actor, request, plan, payload, tx })
+      }
+
+      // Гонка: статус или исполнитель изменились после чтения → 409 STATE_CONFLICT.
+      const updated = await tx.request.updateMany({
+        where: { id: requestId, status: request.status, assignedToId: request.assignedToId },
+        data: {
+          status: plan.toStatus,
+          assignedToId: plan.assignedToId,
+          ...(plan.toStatus === "DONE" ? { completedAt: now } : {}),
+        },
+      })
+      if (updated.count !== 1) {
+        throw new ApiError(409, "STATE_CONFLICT", "Заявку только что изменил кто-то другой. Обновите страницу.")
+      }
+
+      const event = await tx.requestEvent.create({
+        data: {
+          requestId,
+          actorId: actor.id,
+          action,
+          fromStatus: request.status,
+          toStatus: plan.toStatus,
+          payload: plan.eventPayload as Prisma.InputJsonValue,
+          idempotencyKey: key,
+          createdAt: now,
+        },
+        select: { id: true, action: true },
+      })
+
+      await audit(
+        {
+          actorId: actor.id,
+          action: `request.${action}`,
+          entity: "Request",
+          entityId: requestId,
+          before: { status: request.status, assignedToId: request.assignedToId },
+          after: { status: plan.toStatus, assignedToId: plan.assignedToId },
+          reason: typeof plan.eventPayload.reason === "string" ? plan.eventPayload.reason : null,
+          meta: options.meta,
+        },
+        tx,
+      )
+
+      const domainEvent: DomainEvent = {
+        type: plan.eventType,
+        requestId,
+        actorId: actor.id,
+        fromStatus: request.status,
+        toStatus: plan.toStatus,
+        assigneeId: plan.assignedToId,
+        previousAssigneeId: request.assignedToId,
+        departmentId: request.departmentId,
+        occurredAt: now.toISOString(),
+        ...(action === "complete"
+          ? {
+              acceptance: plan.eventPayload.acceptance as DomainEvent["acceptance"],
+              acceptanceReason: (plan.eventPayload.acceptanceReason as string | undefined) ?? null,
+            }
+          : {}),
+      }
+      return {
+        result: {
+          request: { id: requestId, status: plan.toStatus, assignedToId: plan.assignedToId },
+          event,
+          replayed: false,
+        },
+        domainEvent,
+      }
+    })
+  } catch (error) {
+    // Параллельный повтор с тем же ключом: вторая транзакция упала на уникальном индексе.
+    if (key && isUniqueViolation(error)) {
+      const previous = await replay(db, requestId, key)
+      if (previous) return previous
+    }
+    throw error
+  }
+
+  await (deps.publish ?? publishDomainEvent)(committed.domainEvent)
+  return committed.result
+}
+
+// Событие без смены статуса. "view" — просмотр карточки исполнителем (ТЗ 3.2.2): не больше одного
+// на исполнителя после каждого назначения, поэтому вызывать можно при каждом открытии карточки.
+export async function recordRequestEvent(
+  requestId: string,
+  actor: TransitionActor,
+  action: "view" | (string & {}),
+  payload: Record<string, unknown> = {},
+  deps: Pick<StateMachineDeps, "db" | "loadScope"> = {},
+): Promise<void> {
+  const db = deps.db ?? prisma
+  if (REQUEST_ACTIONS.includes(action as RequestAction) || action === "legacy_status") {
+    throw new Error(`Действие «${action}» меняет статус: используйте transition()`)
+  }
+  const request = await db.request.findUnique({ where: { id: requestId }, select: requestSelect })
+  const scope = await (deps.loadScope ?? loadRequestScope)(actor)
+  if (!request || !canSeeRequest(actor, request, scope)) throw new ApiError(404, "NOT_FOUND", "Заявка не найдена.")
+
+  let idempotencyKey: string | undefined
+  if (action === "view") {
+    if (request.assignedToId !== actor.id) return
+    const assigned = await db.requestEvent.findFirst({
+      where: { requestId, action: "assign" },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    })
+    idempotencyKey = `view:${assigned?.id ?? "initial"}:${actor.id}`
+  }
+  try {
+    await db.requestEvent.create({
+      data: {
+        requestId,
+        actorId: actor.id,
+        action,
+        fromStatus: request.status,
+        toStatus: request.status,
+        payload: payload as Prisma.InputJsonValue,
+        idempotencyKey,
+      },
+    })
+  } catch (error) {
+    if (idempotencyKey && isUniqueViolation(error)) return
+    throw error
+  }
+}
+
+// Старый маршрут PATCH /api/requests/[id]/status (экран заявок Этапа 1): пишет историю и журнал
+// в той же транзакции, что и смену статуса. Заявку на согласовании он не меняет (409).
+export function assertLegacyStatusAllowed(current: RequestStatus): void {
+  if (current === "ON_APPROVAL") {
+    throw new ApiError(409, "INVALID_TRANSITION", "Заявка на согласовании: статус меняется после решения по согласованию.")
+  }
+}
+
+export async function recordLegacyStatus(
+  tx: Prisma.TransactionClient,
+  input: { requestId: string; actorId: string; fromStatus: RequestStatus; toStatus: RequestStatus; meta?: Meta },
+): Promise<void> {
+  await tx.requestEvent.create({
+    data: {
+      requestId: input.requestId,
+      actorId: input.actorId,
+      action: "legacy_status",
+      fromStatus: input.fromStatus,
+      toStatus: input.toStatus,
+    },
+  })
+  await audit(
+    {
+      actorId: input.actorId,
+      action: "request.legacyStatus",
+      entity: "Request",
+      entityId: input.requestId,
+      before: { status: input.fromStatus },
+      after: { status: input.toStatus },
+      meta: input.meta,
+    },
+    tx,
+  )
+}
