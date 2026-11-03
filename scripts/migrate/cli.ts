@@ -105,7 +105,7 @@ function main(argv: string[]): number {
       console.log(`Пакетов: ${summary.packages.length}, прочитано: ${summary.packages.filter((item) => item.status === "ok").length}`)
       for (const row of summary.entities) console.log(`${row.label}: записей ${row.records}, на платформе ${row.entities}, в двух базах ${row.inTwoSources}`)
       console.log(`Договоров аренды: ${summary.contracts.rental}, загрузятся: ${summary.contracts.loadable}; арендаторов: ${summary.tenants}`)
-      console.log(`Неоднозначных пар (решает Заказчик): ${result.match.conflicts.length}, неподтверждённых связей: ${result.match.links.length}`)
+      console.log(`Неоднозначных групп (решает Заказчик): ${result.match.conflicts.length}, неподтверждённых связей: ${result.match.links.length}`)
       console.log(`Ошибок в строках: ${summary.errors}, предупреждений: ${summary.warnings}`)
       for (const warning of result.warnings) console.log(`Внимание: ${warning}`)
       console.log("")

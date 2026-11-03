@@ -11,6 +11,7 @@ import { escapesRoot, insideDir, parseLinks, sniffFile } from "../scripts/migrat
 import {
   addressKey,
   excelSerialToIso,
+  isPlaceholderNumber,
   isValidInn,
   nameKey,
   normalizeInn,
@@ -127,6 +128,10 @@ test("числа, телефоны, ключи, наименования, адр
     addressKey("630000, Российская Федерация, г. Тестоград, ул. Заводская, д. 1"),
     addressKey("г Тестоград, улица Заводская, дом 1"),
   )
+  for (const value of ["б/н", "Б. Н.", "без номера", "Без №", "нет", "н/д", "-", "—", "0", "00", "", null]) {
+    assert.equal(isPlaceholderNumber(value), true, `«${value}» — номер-заглушка`)
+  }
+  for (const value of ["101", "0А", "1-2", "Б-1"]) assert.equal(isPlaceholderNumber(value), false, value)
 })
 
 test("CSV: кавычки, переводы строк внутри поля, кодировки, незакрытая кавычка", () => {
@@ -173,6 +178,12 @@ test("реестр: вид «Иное» с пояснением, ссылки н
     { field: "Контрагент", packageId: "P-021" },
     { field: "Договор", packageId: "P-005" },
   ])
+  const unparsed = { count: 0 }
+  assert.deepEqual(parseLinks("Контрагент → P-001 (S1); Владелец (контрагент) -> P-002; нет; Помещения из P-003", unparsed), [
+    { field: "Контрагент", packageId: "P-001" },
+    { field: "Владелец", packageId: "P-002" },
+  ])
+  assert.equal(unparsed.count, 1, "«Помещения из P-003» не разобрано — предупреждение, а не молчание")
   assert.equal(escapesRoot("..reports"), false, "папка «..reports» — внутри")
   assert.equal(escapesRoot(join("..", "x")), true)
   const dir = tempDir()
@@ -241,10 +252,10 @@ test("проверочный прогон на контрольных данны
 
     const types = match.conflicts.map((conflict) => conflict.type).sort()
     assert.deepEqual(types, ["BUILDING_ADDRESS_ONLY", "INN_KPP_MISMATCH", "NAME_ONLY", "PREMISE_NUMBER"])
-    for (const conflict of match.conflicts) assert.equal(conflict.groups.length, 2, "каждый вопрос — о паре")
+    for (const conflict of match.conflicts) assert.equal(conflict.sides.length, 2, "в контрольных данных каждая группа — пара")
     const building = match.conflicts.find((conflict) => conflict.type === "BUILDING_ADDRESS_ONLY")
     assert.deepEqual(
-      building?.groups.map((side) => side.map((member) => member.key)),
+      building?.sides.map((side) => side.members.map((member) => member.key)),
       [[CONTROL_GUIDS.b2], [CONTROL_GUIDS.storeS2]],
       "«Корпус 1» обеих баз уже сопоставлен, вопрос только о «Корпус 2» и «Склад»",
     )
@@ -304,7 +315,7 @@ test("проверочный прогон на контрольных данны
   }
 })
 
-test("решения Заказчика по парам: выпадающий список, точный разбор, «Объединить» сводит только пару", () => {
+test("решения Заказчика: выпадающий список, точный разбор, «Объединить» сводит только свою группу", () => {
   const dir = tempDir()
   try {
     const { registryPath } = writeControlData(join(dir, "exports"))
@@ -341,8 +352,9 @@ test("решения Заказчика по парам: выпадающий с
     const second = runCheck({ registry: registryPath, out: join(dir, "report-2"), decisions: decisionsPath })
     assert.equal(second.summary.entities[0].entities, 6, "два «Дельта-Тест» стали одним контрагентом")
     assert.equal(second.summary.entities[1].entities, 2, "«Корпус 2» и «Склад» — одно здание, «Корпус 1» отдельно")
-    assert.equal(second.match.conflicts.find((item) => item.id === name.id)?.decision, "merge")
-    assert.equal(second.match.conflicts.find((item) => item.id === premise.id)?.decision ?? null, null, "«Объединять не нужно» — не «Объединить»")
+    const decisionsOf = (id: string) => second.match.conflicts.find((item) => item.id === id)?.sides.map((side) => side.decision)
+    assert.deepEqual(decisionsOf(name.id), ["merge", null], "решение одной строки пары")
+    assert.deepEqual(decisionsOf(premise.id), [null, null], "«Объединять не нужно» — не «Объединить»")
     assert.notEqual(second.manifest.fingerprint, first.manifest.fingerprint, "решения входят в отпечаток")
     const problem = second.warnings.find((warning) => warning.includes("не распознано"))
     assert.ok(problem, "нераспознанное решение отмечено")
@@ -374,25 +386,130 @@ test("«Раздельно» важнее «Объединить», разные
     const inn = first.match.conflicts.filter((item) => item.type === "INN_KPP_MISMATCH")
     const names = first.match.conflicts.filter((item) => item.type === "NAME_ONLY")
     assert.equal(inn.length, 1)
-    assert.equal(names.length, 2, "запись без ИНН — пара с каждой из двух")
+    assert.equal(names.length, 1, "одна группа на наименование, а не пара с каждой записью")
+    assert.deepEqual(
+      names[0].sides.map((side) => side.members.map((member) => member.key)),
+      [["00000000-0000-4000-8000-000000000901"], ["00000000-0000-4000-8000-000000000902"], ["00000000-0000-4000-8000-000000000903"]],
+    )
 
+    // «Объединить» для всей группы: третья сторона сводится с первой, вторую не даёт свести «Раздельно» по ИНН
     const separatePath = join(dir, "раздельно.xlsx")
-    decisionsFile(separatePath, [[inn[0].id, "Раздельно"], [names[0].id, "Объединить"], [names[1].id, "Объединить"]])
+    decisionsFile(separatePath, [[inn[0].id, "Раздельно"], [names[0].id, "Объединить"]])
     const second = runCheck({ dir: exports, out: join(dir, "report-2"), decisions: separatePath })
-    const applied = second.match.conflicts.filter((item) => item.type === "NAME_ONLY" && item.applied)
-    const refused = second.match.conflicts.filter((item) => item.decisionProblem)
-    assert.equal(applied.length, 1)
-    assert.equal(refused.length, 1)
-    assert.match(refused[0].decisionProblem ?? "", new RegExp(`Раздельно.*${inn[0].id}`))
+    const group = second.match.conflicts.find((item) => item.id === names[0].id)
+    assert.deepEqual(group?.sides.map((side) => side.applied), [true, false, true])
+    assert.match(group?.sides[1].problem ?? "", new RegExp(`Раздельно.*${inn[0].id}`))
     assert.equal(second.summary.entities[0].entities, 2, "«Бета-Тест» с разными КПП остались раздельными")
-    assert.ok(second.warnings.some((warning) => warning.includes(refused[0].id)))
+    assert.ok(second.warnings.some((warning) => warning.includes(names[0].id)))
 
     const mergePath = join(dir, "объединить.xlsx")
-    decisionsFile(mergePath, [[names[0].id, "Объединить"], [names[1].id, "Объединить"]])
+    decisionsFile(mergePath, [[names[0].id, "Объединить"]])
     const third = runCheck({ dir: exports, out: join(dir, "report-3"), decisions: mergePath })
-    const kpp = third.match.conflicts.find((item) => item.decisionProblem)
-    assert.match(kpp?.decisionProblem ?? "", /КПП/, "разные КПП сводит только решение по паре «ИНН совпал, КПП разный»")
+    const kpp = third.match.conflicts.find((item) => item.id === names[0].id)?.sides[1].problem
+    assert.match(kpp ?? "", /КПП/, "разные КПП сводит только решение по группе «ИНН совпал, КПП разный»")
     assert.equal(third.summary.entities[0].entities, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// Решения в строках прошлого отчёта: по колонке «Ключ» стороны
+function decideByKey(reportPath: string, outPath: string, picks: Array<[string, string]>) {
+  const workbook = XLSX.read(readFileSync(reportPath), { type: "buffer" })
+  const sheet = workbook.Sheets["Неоднозначные"]
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: null })
+  const header = rows[0] as string[]
+  for (const [key, text] of picks) {
+    const target = rows.findIndex((row, index) => index > 0 && row[header.indexOf("Ключ")] === key)
+    assert.ok(target > 0, key)
+    sheet[XLSX.utils.encode_cell({ r: target, c: header.indexOf("Решение") })] = { t: "s", v: text }
+  }
+  writeFileSync(outPath, XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer)
+}
+
+test("неоднозначные записи — один вопрос на группу, номера-заглушки не сопоставляются", () => {
+  const dir = tempDir()
+  try {
+    const exports = join(dir, "exports")
+    mkdirSync(exports)
+    const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+    const head = ["Ссылка", "Наименование", "ИНН", "КПП"]
+    // S1: 30 одноимённых записей без ИНН и три филиала одного ИНН с разными КПП; S2: ещё 20 одноимённых
+    writeFileSync(
+      join(exports, "P-001_S1_Контрагенты.csv"),
+      csv([
+        head,
+        ...Array.from({ length: 30 }, (_, index) => [guid(1000 + index), "ИП Тестов", "", ""]),
+        [guid(1100), "ООО «Бета-Тест»", CONTROL.beta, "000101001"],
+        [guid(1101), "ООО «Бета-Тест» филиал Север", CONTROL.beta, "000201001"],
+        [guid(1102), "ООО «Бета-Тест» филиал Юг", CONTROL.beta, "000301001"],
+      ]),
+    )
+    writeFileSync(join(exports, "P-002_S2_Контрагенты.csv"), csv([head, ...Array.from({ length: 20 }, (_, index) => [guid(2000 + index), "ИП Тестов", "", ""])]))
+    const buildingHead = ["Ссылка", "Наименование", "Адрес"]
+    writeFileSync(join(exports, "P-003_S1_Здания.csv"), csv([buildingHead, [guid(3000), "Корпус 1", "г. Тестоград, ул. Тестовая, д. 1"]]))
+    writeFileSync(join(exports, "P-004_S2_Здания.csv"), csv([buildingHead, [guid(3001), "Корпус 1", "г. Тестоград, ул. Тестовая, д. 1"]]))
+    const premiseHead = ["Ссылка", "Здание", "Номер", "Этаж", "Площадь"]
+    writeFileSync(
+      join(exports, "P-005_S1_Помещения.csv"),
+      csv([premiseHead, ...Array.from({ length: 40 }, (_, index) => [guid(4000 + index), guid(3000), index % 2 ? "б/н" : "-", "1", "10"])]),
+    )
+    writeFileSync(
+      join(exports, "P-006_S2_Помещения.csv"),
+      csv([
+        premiseHead,
+        ...Array.from({ length: 5 }, (_, index) => [guid(5000 + index), guid(3001), "Б. Н.", "1", "10"]),
+        [guid(5100), guid(3001), "101", "1", "20"],
+        [guid(5101), guid(3001), "101", "2", "20"],
+      ]),
+    )
+    writeFileSync(join(exports, "P-007_S1_Договоры.xml"), "<?xml version=\"1.0\"?><Message/>")
+
+    const first = runCheck({ dir: exports, out: join(dir, "report") })
+    const byType = (type: string) => first.match.conflicts.filter((item) => item.type === type)
+    const [names] = byType("NAME_ONLY")
+    assert.equal(byType("NAME_ONLY").length, 1, "50 одноимённых записей двух баз — один вопрос, а не 1225")
+    assert.equal(names.sides.length, 50)
+    assert.equal(names.sameSource, true)
+    assert.equal(byType("INN_KPP_MISMATCH").length, 0, "филиалы одной базы с разными КПП — не вопрос")
+    assert.equal(byType("PREMISE_NUMBER").length, 1, "вопрос только о двух «101» базы S2")
+    assert.equal(first.match.premisesWithoutNumber, 45)
+    assert.equal(first.summary.entities[2].entities, 47, "«б/н» и «-» не сводятся ни между базами, ни внутри базы")
+    const xml = first.summary.packages.find((item) => item.id === "P-007")
+    assert.match(xml?.message ?? "", /XML/, "XML без реестра — понятная ошибка, а не молчаливый пропуск")
+    assert.equal(first.summary.receipt.find((row) => row.packageId === "P-007")?.status, "Ошибка формата")
+    const sheetRows = XLSX.utils.sheet_to_json(XLSX.read(readFileSync(first.files.fullXlsx), { type: "buffer" }).Sheets["Неоднозначные"])
+    assert.equal(sheetRows.length, 52, "по строке на запись группы")
+    assert.match(readFileSync(first.files.summaryMarkdown, "utf-8"), /номером-заглушкой[^\n]*45/)
+
+    // Решения по сторонам: две стороны с «Объединить» сводятся, «Раздельно» и стороны без решения — нет
+    const decisionsPath = join(dir, "решения.xlsx")
+    const [left, right, third] = [names.sides[0].members[0].key, names.sides[35].members[0].key, names.sides[1].members[0].key]
+    const premise = byType("PREMISE_NUMBER")[0]
+    decideByKey(first.files.fullXlsx, decisionsPath, [
+      [left, "Объединить"],
+      [right, "Объединить"],
+      [third, "Раздельно"],
+      [premise.sides[0].members[0].key, "Объединить"],
+      [premise.sides[1].members[0].key, "Раздельно"],
+    ])
+    const second = runCheck({ dir: exports, out: join(dir, "report-2"), decisions: decisionsPath })
+    assert.equal(second.summary.entities[0].entities, 52, "53 записи, одна пара сведена")
+    const decided = second.match.conflicts.find((item) => item.id === names.id)
+    assert.deepEqual(
+      decided?.sides.filter((side) => side.applied).map((side) => side.members[0].key),
+      [left, right],
+    )
+    const premiseDecided = second.match.conflicts.find((item) => item.id === premise.id)
+    assert.match(premiseDecided?.sides[0].problem ?? "", /другой стороны пары решение «Раздельно»/)
+    assert.equal(second.summary.entities[2].entities, 47)
+
+    // «Объединить» у одной стороны группы из трёх и более — не применяется
+    const onePath = join(dir, "одно.xlsx")
+    decideByKey(first.files.fullXlsx, onePath, [[left, "Объединить"]])
+    const lonely = runCheck({ dir: exports, out: join(dir, "report-3"), decisions: onePath })
+    assert.match(lonely.match.conflicts.find((item) => item.id === names.id)?.sides[0].problem ?? "", /только у одной стороны/)
+    assert.equal(lonely.summary.entities[0].entities, 53)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -475,19 +592,28 @@ test("control-data не перезаписывает непустую папку
   }
 })
 
-test("readDecisions: только точные слова, номера строк вместо текста", () => {
+test("readDecisions: только точные слова, номера строк вместо текста, решения по сторонам", () => {
   const workbook = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(
     workbook,
-    XLSX.utils.aoa_to_sheet([["ID", "Решение"], ["К-1", "Объединить"], ["К-2", "Объединять не нужно"], ["К-1", "Раздельно"], ["К-3", "раздельно"]]),
+    XLSX.utils.aoa_to_sheet([
+      ["ID", "Источник", "Ключ", "Решение"],
+      ["К-1", "", "", "Объединить"],
+      ["К-2", "", "", "Объединять не нужно"],
+      ["К-1", "", "", "Раздельно"],
+      ["К-3", "1c:etro", "a", "раздельно"],
+      ["К-3", "1c:uk", "b", "Объединить"],
+      ["К-3", "1c:uk", "b", "Раздельно"],
+    ]),
     "Неоднозначные",
   )
   const { decisions, problems } = readDecisions(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer)
-  assert.deepEqual([...decisions.entries()], [["К-1", "merge"], ["К-3", "separate"]])
-  assert.deepEqual(problems, [
-    "Решение не распознано в строках 3 листа «Неоднозначные»: нужно ровно «Объединить» или «Раздельно»",
-    "К-1: в строках пары разные решения, принято первое",
-  ])
+  assert.deepEqual([...decisions.keys()], ["К-1", "К-3"])
+  assert.equal(decisions.get("К-1")?.all, "merge")
+  assert.equal(decisions.get("К-1")?.mixedAll, true, "разные решения для всей группы — будет «Раздельно»")
+  assert.deepEqual([...(decisions.get("К-3")?.byNode ?? [])], [["1c:etro|a", "separate"], ["1c:uk|b", "merge"]])
+  assert.deepEqual([...(decisions.get("К-3")?.mixedNodes ?? [])], ["1c:uk|b"])
+  assert.deepEqual(problems, ["Решение не распознано в строках 3 листа «Неоднозначные»: нужно ровно «Объединить» или «Раздельно»"])
 })
 
 test("ссылка по GUID на запись другой базы находится, но отмечается", () => {

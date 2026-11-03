@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { escapesRoot, isSystemFile, loadDataset } from "./dataset"
-import { type Decision, matchDataset, type MatchResult } from "./matching"
+import { conflictProblems, type Decisions, matchDataset, type MatchResult } from "./matching"
 import { DEFAULT_SOURCE_CODES, packagesFromFileNames, readRegistry, type Registry } from "./registry"
 import { parseDate } from "./normalize"
 import { buildManifest, buildSummary, type Manifest, readDecisions, type ReportFiles, type Summary, writeReports } from "./report"
@@ -168,7 +168,7 @@ export function runCheck(options: CheckOptions): CheckResult {
   }
   if (!registry.packages.length) throw new CheckError("В реестре нет ни одного пакета (строки ниже примера на листе «Пакеты»)")
 
-  let decisions = new Map<string, Decision>()
+  let decisions: Decisions = new Map()
   let decisionsSha256: string | null = null
   if (decisionsPath) {
     if (!existsSync(decisionsPath)) throw new CheckError(`Файл решений не найден: ${decisionsPath}`)
@@ -189,13 +189,14 @@ export function runCheck(options: CheckOptions): CheckResult {
   const known = new Set(match.conflicts.map((conflict) => conflict.id))
   const stale = [...decisions.keys()].filter((id) => !known.has(id))
   if (stale.length) {
-    const note = `Решений не применено: ${stale.length} (таких пар больше нет: изменились выгрузки или записи уже сопоставлены)`
+    const note = `Решений не применено: ${stale.length} (таких групп больше нет: изменились выгрузки или записи уже сопоставлены)`
     dataset.registryProblems.push(note)
     warnings.push(note)
   }
-  const refused = match.conflicts.filter((conflict) => conflict.decisionProblem)
+  const refused = match.conflicts.filter((conflict) => conflictProblems(conflict).length > 0)
   if (refused.length) {
-    warnings.push(`Решений «Объединить» не применено из-за противоречий: ${refused.length} (${refused.map((conflict) => conflict.id).join(", ")}); причины — в колонке «Примечание» листа «Неоднозначные»`)
+    const ids = refused.slice(0, 50).map((conflict) => conflict.id).join(", ") + (refused.length > 50 ? ` и ещё ${refused.length - 50}` : "")
+    warnings.push(`Групп, где решение не применено или заменено на «Раздельно»: ${refused.length} (${ids}); причины — в колонке «Примечание» листа «Неоднозначные»`)
   }
   const manifest = buildManifest(dataset, {
     mode: "check",

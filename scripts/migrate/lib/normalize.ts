@@ -310,3 +310,11 @@ export function addressKey(value: CellValue | undefined): string {
 export function premiseNumberKey(value: CellValue | undefined): string {
   return cleanText(value).toLowerCase().replace(/ё/g, "е").replace(/[\s.№]/g, "")
 }
+
+// Номер-заглушка помещения: пусто, «б/н», «без номера», «нет», «н/д», «-», «0», «?»
+const PLACEHOLDER_NUMBER = /^(?:б\/?н|без(?:номера)?|нет|н\/?д|[-–—_]+|0+|\?+)$/
+
+export function isPlaceholderNumber(value: CellValue | undefined): boolean {
+  const key = premiseNumberKey(value)
+  return !key || PLACEHOLDER_NUMBER.test(key)
+}

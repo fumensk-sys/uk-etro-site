@@ -226,12 +226,13 @@ export function readRegistry(filePath: string, sourceCodes: Record<string, strin
   return { sources, packages, overrides, problems }
 }
 
-// Без реестра: пакеты по именам файлов вида P-001_S1_Контрагенты.xlsx
+// Без реестра: пакеты по именам файлов вида P-001_S1_Контрагенты.xlsx. XML тоже берётся в пакеты,
+// чтобы получить «Ошибку формата» с понятной причиной, а не пропасть молча
 export function packagesFromFileNames(fileNames: string[]): RegistryPackage[] {
   const result: RegistryPackage[] = []
   for (const fileName of fileNames) {
     const base = fileName.split(/[\\/]/).pop() ?? fileName
-    const match = /^(P-\d+)_(S\d+)_(.+)\.(xlsx|csv|json)$/i.exec(base)
+    const match = /^(P-\d+)_(S\d+)_(.+)\.(xlsx|xlsm|xls|csv|txt|json|xml)$/i.exec(base)
     if (!match) continue
     const kindLabel = match[3].replace(/_/g, " ")
     result.push({

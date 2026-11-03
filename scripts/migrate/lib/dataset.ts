@@ -240,14 +240,16 @@ export function sniffFile(bytes: Uint8Array): FileKind {
 }
 
 // Колонка «Ссылки на другие пакеты»: «Контрагент → P-001; Помещения → P-004», «Владелец – P-001, P-011».
-// Часть из одних номеров пакетов («…; P-011») относится к полю предыдущей части.
-export function parseLinks(text: string): Array<{ field: string; packageId: string }> {
+// Часть из одних номеров пакетов («…; P-011») относится к полю предыдущей части, пояснения в скобках
+// («P-001 (S1)») не мешают. Неразобранные части считаются, чтобы о них предупредить.
+export function parseLinks(text: string, unparsed?: { count: number }): Array<{ field: string; packageId: string }> {
   const result: Array<{ field: string; packageId: string }> = []
   const PACKAGES = /^P-\d+(?:\s*(?:,|и|\/)\s*P-\d+)*$/i
   let lastField: string | null = null
   for (const raw of text.split(/[;\n]+/)) {
-    const part = raw.trim()
-    if (!part) continue
+    const part = raw.replace(/\([^()]*\)/g, " ").replace(/\s+/g, " ").trim()
+    // «нет», «-»: ссылок нет
+    if (!part || /^(?:нет|[-–—]+|не требуется|не применимо|отсутству\S*|n\/?a)$/i.test(part)) continue
     let field: string | null = null
     let list = ""
     const match = /^(.+?)\s*(?:→|->|=>|:|\s[-—–]\s)\s*(P-\d+(?:\s*(?:,|и|\/)\s*P-\d+)*)$/i.exec(part)
@@ -258,7 +260,10 @@ export function parseLinks(text: string): Array<{ field: string; packageId: stri
       field = lastField
       list = part
     }
-    if (!field) continue
+    if (!field) {
+      if (unparsed) unparsed.count += 1
+      continue
+    }
     lastField = field
     for (const id of list.match(/P-\d+/gi) ?? []) result.push({ field, packageId: id.toUpperCase() })
   }
@@ -498,7 +503,12 @@ export function loadDataset(options: LoadOptions): Dataset {
     result.contractKinds = parsed.contractKinds
 
     const fieldLinks = new Map<string, string[]>()
-    for (const link of parseLinks(item.links)) {
+    const unparsed = { count: 0 }
+    const parsedLinks = parseLinks(item.links, unparsed)
+    if (unparsed.count) {
+      registryProblems.push(`Пакет ${item.id}: в колонке «Ссылки на другие пакеты» не разобрано частей: ${unparsed.count}. Пишите «Поле → P-001», несколько ссылок — через «;»`)
+    }
+    for (const link of parsedLinks) {
       const field = linkField(item.kind, link.field, table.headers, columns.fields)
       if (!field) {
         registryProblems.push(`Пакет ${item.id}: в колонке ссылок поле «${link.field}» не найдено в файле`)

@@ -6,12 +6,22 @@ import { join } from "node:path"
 import * as XLSX from "xlsx"
 import { headerKey, isKnownHeader, KIND_LABELS } from "./columns"
 import type { Dataset, PackageResult } from "./dataset"
-import { CONFLICT_LABELS, type ConflictType, type Decision, type MatchResult } from "./matching"
+import {
+  CONFLICT_LABELS,
+  type ConflictSide,
+  type ConflictType,
+  conflictDecided,
+  conflictProblems,
+  type Decision,
+  type DecisionEntry,
+  type Decisions,
+  type MatchResult,
+} from "./matching"
 import { cellText } from "./normalize"
 import { readWorkbook } from "./readers"
 import { DEFAULT_RENTAL_KINDS, type ContractStatus, rentalKindKey } from "./records"
 
-export const RULES_VERSION = "1.1.0"
+export const RULES_VERSION = "1.2.0"
 
 export type Manifest = {
   rulesVersion: string
@@ -75,7 +85,7 @@ export type Summary = {
   packages: PackageResult[]
   receipt: ReceiptRow[]
   issueCodes: Array<{ code: string; level: string; count: number; packages: string[] }>
-  conflictsByType: Array<{ type: ConflictType; label: string; total: number; decided: number; notApplied: number }>
+  conflictsByType: Array<{ type: ConflictType; label: string; total: number; sides: number; decided: number; notApplied: number }>
   linksByKind: Array<{ kind: string; field: string; status: string; blocking: number; count: number }>
   entities: Array<{ label: string; records: number; entities: number; inTwoSources: number; duplicatesWithinSource: number }>
   contracts: {
@@ -105,6 +115,7 @@ export type Summary = {
     resolved: number
   }
   crossSourceRefs: number
+  premisesWithoutNumber: number
   errors: number
   warnings: number
   registryProblems: string[]
@@ -210,8 +221,9 @@ export function buildSummary(dataset: Dataset, match: MatchResult): Summary {
         type,
         label: CONFLICT_LABELS[type],
         total: list.length,
-        decided: list.filter((conflict) => conflict.decision).length,
-        notApplied: list.filter((conflict) => conflict.decisionProblem).length,
+        sides: list.reduce((sum, conflict) => sum + conflict.sides.length, 0),
+        decided: list.filter(conflictDecided).length,
+        notApplied: list.filter((conflict) => conflictProblems(conflict).length > 0).length,
       }
     })
     .filter((row) => row.total > 0)
@@ -281,6 +293,7 @@ export function buildSummary(dataset: Dataset, match: MatchResult): Summary {
     agreements: match.agreements,
     documents,
     crossSourceRefs: match.crossSourceRefs,
+    premisesWithoutNumber: match.premisesWithoutNumber,
     errors: dataset.issues.filter((issue) => issue.level === "error").length,
     warnings: dataset.issues.filter((issue) => issue.level === "warning").length,
     registryProblems: dataset.registryProblems,
@@ -374,14 +387,17 @@ function summaryMarkdown(summary: Summary, manifest: Manifest): string {
   add(`Арендаторов (контрагентов с договором аренды, который загрузится): ${summary.tenants}.`)
   add(`Контактных лиц: ${summary.contacts.records}, после объединения внутри контрагентов: ${summary.contacts.afterMerge}, без контрагента: ${summary.contacts.unresolved}.`)
   if (summary.crossSourceRefs) add(`Ссылок, найденных в пакете другой базы по GUID: ${summary.crossSourceRefs}.`)
+  if (summary.premisesWithoutNumber) {
+    add(`Помещений с номером-заглушкой («б/н», «-», «0»): ${summary.premisesWithoutNumber}; по номеру они не сопоставляются ни между базами, ни внутри базы.`)
+  }
   add()
   add("### Неоднозначные записи")
   add()
   add(
     summary.conflictsByType.length
       ? table(
-          ["Тип", "Пар", "С решением", "Решение не применено"],
-          summary.conflictsByType.map((row) => [row.label, row.total, row.decided, row.notApplied || ""]),
+          ["Тип", "Групп", "Сторон в них", "С решением", "Решение не применено"],
+          summary.conflictsByType.map((row) => [row.label, row.total, row.sides, row.decided, row.notApplied || ""]),
         )
       : "_нет_\n",
   )
@@ -471,11 +487,15 @@ export function renderFullMarkdown(dataset: Dataset, match: MatchResult, summary
   if (match.conflicts.length) {
     lines.push("## Неоднозначные записи (первые " + Math.min(MD_LIMIT, match.conflicts.length) + ")", "")
     for (const conflict of match.conflicts.slice(0, MD_LIMIT)) {
-      lines.push(`### ${conflict.id}: ${CONFLICT_LABELS[conflict.type]}${conflict.decision ? ` — решение: ${decisionText(conflict.decision)}` : ""}`, "")
-      conflict.groups.forEach((group, index) => {
-        for (const member of group) lines.push(`- группа ${index + 1}: ${member.label} (${member.details}; ${member.sourceCode}, ${member.packageId}, строка ${member.line})`)
+      lines.push(`### ${conflict.id}: ${CONFLICT_LABELS[conflict.type]}, сторон: ${conflict.sides.length}`, "")
+      conflict.sides.forEach((side, index) => {
+        const decision = side.decision ? ` (решение: ${decisionText(side.decision)})` : ""
+        for (const member of side.members) {
+          lines.push(`- сторона ${index + 1}${decision}: ${member.label} (${member.details}; ${member.sourceCode}, ${member.packageId}, строка ${member.line})`)
+        }
+        const note = sideNote(side)
+        if (note) lines.push(`  - ${note}`)
       })
-      if (conflict.decisionProblem) lines.push(`- ${conflict.decisionProblem}`)
       lines.push("")
     }
   }
@@ -498,6 +518,10 @@ export function renderFullMarkdown(dataset: Dataset, match: MatchResult, summary
 
 function decisionText(decision: Decision) {
   return decision === "merge" ? "Объединить" : "Раздельно"
+}
+
+function sideNote(side: ConflictSide): string | null {
+  return side.problem ?? (side.applied ? "объединено" : side.sameSource ? "повтор внутри одной базы" : null)
 }
 
 // ---------- XLSX ----------
@@ -528,8 +552,9 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
     ["Арендаторы", "", summary.tenants, "", ""],
     [],
     ["Как принять решение по неоднозначным записям"],
-    [`На листе «${DECISIONS_SHEET}» каждый ID — пара записей (стороны 1 и 2). В колонке «Решение» выберите «Объединить» или «Раздельно» (достаточно в одной строке пары).`],
-    ["Принимаются только эти два слова. Пары без решения остаются раздельными; «Раздельно» важнее любого «Объединить»."],
+    [`На листе «${DECISIONS_SHEET}» каждый ID — группа записей с общим признаком, «Сторона» — запись группы. В колонке «Решение» выберите «Объединить» или «Раздельно».`],
+    ["В паре (две стороны) достаточно решения в одной строке. В группе из трёх и более сторон отметьте «Объединить» у всех сторон, которые являются одной записью, остальные останутся отдельными."],
+    ["Принимаются только эти два слова. Стороны без решения остаются раздельными; «Раздельно» важнее любого «Объединить»."],
     ["Затем запустите проверку снова с ключом --decisions <путь к этому файлу>. Если решение не применено, причина — в колонке «Примечание»."],
   ]
   const overviewSheet = XLSX.utils.aoa_to_sheet(overview)
@@ -578,8 +603,8 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
 
   const conflictRows: unknown[][] = []
   for (const conflict of match.conflicts) {
-    conflict.groups.forEach((group, index) => {
-      for (const member of group) {
+    conflict.sides.forEach((side, index) => {
+      for (const member of side.members) {
         conflictRows.push([
           conflict.id,
           CONFLICT_LABELS[conflict.type],
@@ -590,8 +615,8 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
           member.key,
           member.label,
           member.details,
-          conflict.decision ? decisionText(conflict.decision) : null,
-          conflict.decisionProblem ?? (conflict.applied ? "объединено" : conflict.sameSource ? "повтор внутри одной базы" : null),
+          side.decision ? decisionText(side.decision) : null,
+          sideNote(side),
         ])
       }
     })
@@ -717,7 +742,7 @@ const DECISION_WORDS = ["Объединить", "Раздельно"]
 // Выпадающий список «Объединить / Раздельно» в колонке «Решение». SheetJS CE не пишет проверку данных,
 // поэтому она добавляется в XML листа; если что-то не так, книга сохраняется без списка.
 function withDecisionList(buffer: Buffer, workbook: XLSX.WorkBook, conflicts: MatchResult["conflicts"]): Buffer {
-  const rows = conflicts.reduce((sum, conflict) => sum + conflict.groups.flat().length, 0)
+  const rows = conflicts.reduce((sum, conflict) => sum + conflict.sides.reduce((count, side) => count + side.members.length, 0), 0)
   const index = workbook.SheetNames.indexOf(DECISIONS_SHEET)
   if (!rows || index < 0) return buffer
   try {
@@ -743,7 +768,8 @@ function withDecisionList(buffer: Buffer, workbook: XLSX.WorkBook, conflicts: Ma
   }
 }
 
-// Решения Заказчика: лист «Неоднозначные» прошлого отчёта, колонки «ID» и «Решение».
+// Решения Заказчика: лист «Неоднозначные» прошлого отчёта, колонки «ID» и «Решение»; «Источник» и
+// «Ключ» строки указывают сторону группы. Строка без них относится ко всей группе.
 // Принимаются только «Объединить» и «Раздельно» (регистр, ё и точка в конце не важны): «Объединять
 // не нужно» не должно читаться как «Объединить». Текст нераспознанного решения в замечания не попадает.
 export function parseDecision(text: string): Decision | null {
@@ -753,19 +779,20 @@ export function parseDecision(text: string): Decision | null {
   return null
 }
 
-export function readDecisions(bytes: Uint8Array): { decisions: Map<string, Decision>; problems: string[] } {
+export function readDecisions(bytes: Uint8Array): { decisions: Decisions; problems: string[] } {
   const workbook = readWorkbook(bytes)
   const worksheet = workbook.Sheets[DECISIONS_SHEET]
-  const decisions = new Map<string, Decision>()
+  const decisions: Decisions = new Map()
   const problems: string[] = []
   if (!worksheet) return { decisions, problems: [`В файле решений нет листа «${DECISIONS_SHEET}»`] }
   const rows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, raw: true, defval: null })
   const header = (rows[0] ?? []).map((value) => headerKey(cellText(value as string | null)))
   const idColumn = header.indexOf("id")
   const decisionColumn = header.indexOf(headerKey("Решение"))
+  const sourceColumn = header.indexOf(headerKey("Источник"))
+  const keyColumn = header.indexOf(headerKey("Ключ"))
   if (idColumn < 0 || decisionColumn < 0) return { decisions, problems: ["В файле решений нет колонок «ID» и «Решение»"] }
   const unrecognized: number[] = []
-  const contradictory = new Set<string>()
   rows.slice(1).forEach((row, index) => {
     const id = cellText(row[idColumn] as string | null).toUpperCase()
     const text = cellText(row[decisionColumn] as string | null)
@@ -775,14 +802,24 @@ export function readDecisions(bytes: Uint8Array): { decisions: Map<string, Decis
       unrecognized.push(index + 2)
       return
     }
-    const previous = decisions.get(id)
-    if (previous && previous !== decision) contradictory.add(id)
-    else decisions.set(id, decision)
+    const entry: DecisionEntry = decisions.get(id) ?? { all: null, byNode: new Map(), mixedNodes: new Set(), mixedAll: false }
+    const source = sourceColumn >= 0 ? cellText(row[sourceColumn] as string | null) : ""
+    const key = keyColumn >= 0 ? cellText(row[keyColumn] as string | null) : ""
+    if (source && key) {
+      const node = `${source}|${key}`
+      const previous = entry.byNode.get(node)
+      if (previous && previous !== decision) entry.mixedNodes.add(node)
+      else entry.byNode.set(node, decision)
+    } else if (entry.all && entry.all !== decision) {
+      entry.mixedAll = true
+    } else {
+      entry.all = decision
+    }
+    decisions.set(id, entry)
   })
   if (unrecognized.length) {
     const lines = unrecognized.slice(0, 20).join(", ") + (unrecognized.length > 20 ? ` и ещё ${unrecognized.length - 20}` : "")
     problems.push(`Решение не распознано в строках ${lines} листа «${DECISIONS_SHEET}»: нужно ровно «Объединить» или «Раздельно»`)
   }
-  for (const id of contradictory) problems.push(`${id}: в строках пары разные решения, принято первое`)
   return { decisions, problems }
 }
