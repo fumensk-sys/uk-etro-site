@@ -13,4 +13,5 @@ export const routes: RouteRule[] = [
   { path: "/api/premises/display-rule", methods: ["PUT"], access: MANAGE, capability: "premiseAvailability" },
   { path: "/api/premises/:id/availability", methods: ["PATCH"], access: MANAGE, capability: "premiseAvailability" },
   { path: "/api/premises/:id/readiness", methods: ["POST"], access: READINESS, capability: "premiseAvailability" },
+  { path: "/admin/availability", methods: ["GET"], access: VIEW, capability: "premiseAvailability" },
 ]

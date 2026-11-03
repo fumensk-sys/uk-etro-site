@@ -178,9 +178,12 @@ SELECT count(*) FROM "MeterReading";         -- 0, новая таблица
 3. Выполнить одной транзакцией:
 
    ```sh
-   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 \
+   psql "${DATABASE_URL%%\?*}" -v ON_ERROR_STOP=1 -1 \
      -f docs/billing/rollback-20261103100000_meters_registry.sql
    ```
+
+   `${DATABASE_URL%%\?*}` убирает из адреса Prisma параметры вроде
+   `?schema=public`: psql их не принимает.
 
    Скрипт удаляет `MeterShare`, `MeterEvent`, новую `MeterReading`, `Tariff`,
    `Meter` и их enum, переименовывает `LegacyMeterReading` обратно в
@@ -205,7 +208,7 @@ SELECT count(*) FROM "MeterReading";         -- 0, новая таблица
 Откат (удаляет все расчёты, реестр приборов, показания и тарифы сохраняются):
 
 ```sh
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 \
+psql "${DATABASE_URL%%\?*}" -v ON_ERROR_STOP=1 -1 \
   -f docs/billing/rollback-20261103110000_meters_charges.sql
 ```
 

@@ -32,6 +32,17 @@ test("employee cabinet link appears for EMPLOYEE and DEPT_HEAD only when its fla
   assert.equal(getStage1NavItems("EMPLOYEE").some((item) => item.href === "/employee"), false)
 })
 
+test("premise availability link appears for the admin, the department head and the contract officer when its flag is on", () => {
+  const withAvailability = (role: Parameters<typeof getStage1NavItems>[0]) =>
+    getStage1NavItems(role, { premiseAvailability: true }).map((item) => item.href)
+  assert.deepEqual(withAvailability("ADMIN").slice(0, 4), ["/admin", "/admin/users", "/admin/properties", "/admin/availability"])
+  assert.deepEqual(withAvailability("DEPT_HEAD"), ["/admin", "/admin/leads", "/admin/requests", "/admin/availability"])
+  assert.deepEqual(withAvailability("CONTRACT_OFFICER"), ["/admin", "/admin/leads", "/admin/requests", "/admin/availability"])
+  assert.equal(withAvailability("EMPLOYEE").includes("/admin/availability"), false)
+  assert.equal(withAvailability("TENANT").includes("/admin/availability"), false)
+  assert.equal(getStage1NavItems("ADMIN").some((item) => item.href === "/admin/availability"), false)
+})
+
 test("stage-1 navigation excludes closed next-stage modules", () => {
   for (const role of ["ADMIN", "EMPLOYEE", "TENANT"] as const) {
     const set = new Set(hrefs(role))

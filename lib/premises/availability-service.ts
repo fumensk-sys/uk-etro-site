@@ -176,7 +176,7 @@ export async function updateAvailability(
     if (patch.status !== undefined && patch.status !== current.status) {
       if (patch.status === "FREE") {
         if (current.tenantId) {
-          fail(409, "TENANT_BOUND", "Помещение привязано к арендатору: сначала отвяжите арендатора в карточке помещения.")
+          fail(409, "TENANT_BOUND", "Помещение привязано к арендатору: сначала отвяжите арендатора в разделе «Объекты».")
         }
         // Освобождение подтверждено вручную: цикл готовности закрыт.
         Object.assign(data, { plannedVacateAt: null, readyAt: null, readyConfirmedAt: null, readyConfirmedById: null, autoPublish: false })

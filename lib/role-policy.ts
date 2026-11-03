@@ -68,7 +68,7 @@ export function isCreatableRole(role: string): role is ProductionRole {
   return isProductionRole(role)
 }
 
-export type NavOptions = { departments?: boolean; audit?: boolean; employeeCabinet?: boolean }
+export type NavOptions = { departments?: boolean; audit?: boolean; employeeCabinet?: boolean; premiseAvailability?: boolean }
 
 export function getStage1NavItems(
   role: ProductionRole,
@@ -87,6 +87,10 @@ export function getStage1NavItems(
     ]
     // Пункты Этапа 2 видны только при включённом флаге модуля.
     if (options.departments) items.splice(2, 0, { name: "Подразделения", href: "/admin/departments" })
+    // Доступность помещений (чат 5, ТЗ 3.7) — сразу после «Объектов».
+    if (options.premiseAvailability) {
+      items.splice(items.findIndex((item) => item.href === "/admin/properties") + 1, 0, { name: "Доступность", href: "/admin/availability" })
+    }
     if (options.employeeCabinet) items.push({ name: "Виды работ", href: "/admin/work-types" })
     if (options.audit) items.push({ name: "Журнал", href: "/admin/audit" })
     return items
@@ -95,6 +99,8 @@ export function getStage1NavItems(
     const items = [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
     // Кабинет сотрудника (чат 3) — мастеру и руководителю подразделения.
     if (options.employeeCabinet && role !== "CONTRACT_OFFICER") items.push({ name: "Мои задания", href: "/employee" })
+    // Подтверждение готовности помещений (чат 5, ТЗ 3.7.2) — руководителю и договорному отделу.
+    if (options.premiseAvailability && role !== "EMPLOYEE") items.push({ name: "Доступность", href: "/admin/availability" })
     return items
   }
   return [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
