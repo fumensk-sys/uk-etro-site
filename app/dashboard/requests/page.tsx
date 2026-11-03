@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/table'
 import { EmptyState } from '@/components/EmptyState'
 import { filterHelpdeskHistory, HELPDESK_STATUS_FILTERS } from '@/lib/helpdesk-history'
+import { requestStatusView } from '@/lib/requests/status-view'
 import { siteConfig } from '@/lib/site-config'
 import { StatusLegend } from '@/components/StatusLegend'
 
@@ -33,20 +34,14 @@ type RequestItem = {
   description: string
   category: string
   priority: 'high' | 'medium' | 'low'
-  status: 'new' | 'in_progress' | 'done' | 'clarification' | 'rejected'
+  // Статус в нижнем регистре, включая статусы машины состояний Этапа 2 (lib/requests/status-view.ts)
+  status: string
   createdAt: string
   slaDeadline: string
   premise: {
     title: string
   } | null
-}
-
-const statusConfig = {
-  new: { label: 'Новая', color: 'bg-info/10 text-info' },
-  in_progress: { label: 'В работе', color: 'bg-warning/10 text-warning' },
-  done: { label: 'Выполнена', color: 'bg-success/10 text-success' },
-  clarification: { label: 'Уточнение', color: 'bg-brass/10 text-brass' },
-  rejected: { label: 'Отклонена', color: 'bg-destructive/10 text-destructive' },
+  externalAddress?: string
 }
 
 const priorityConfig = {
@@ -110,7 +105,7 @@ export default function RequestsPage() {
   }, [requests, search, statusFilter, categoryFilter])
 
   const isOverdue = (deadline: string, status: string) => {
-    return new Date(deadline) < new Date() && !['done', 'rejected'].includes(status)
+    return new Date(deadline) < new Date() && !requestStatusView(status).closed
   }
 
   const getTimeRemaining = (deadline: string) => {
@@ -237,16 +232,17 @@ export default function RequestsPage() {
                 <TableBody>
                   {filteredRequests.map((request) => {
                     const overdue = isOverdue(request.slaDeadline, request.status)
+                    const status = requestStatusView(request.status)
 
                     return (
-                      <TableRow key={request.id} className="group">
+                      <TableRow key={request.id} className="group" data-testid="tenant-request-row">
                         <TableCell>
                           <Link href={`/dashboard/requests/${request.id}`} className="block">
                             <p className="font-medium group-hover:text-primary transition-colors">
                               {request.subject}
                             </p>
                             <p className="text-sm text-muted-foreground truncate max-w-[300px]">
-                              {request.premise?.title || 'Помещение'}
+                              {request.premise?.title || request.externalAddress || 'Помещение'}
                             </p>
                           </Link>
                         </TableCell>
@@ -257,12 +253,12 @@ export default function RequestsPage() {
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          <Badge className={statusConfig[request.status].color}>
-                            {statusConfig[request.status].label}
+                          <Badge className={status.className} data-testid="tenant-request-status">
+                            {status.label}
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          {request.status !== 'done' && request.status !== 'rejected' && (
+                          {!status.closed && (
                             <div
                               className={`flex items-center gap-1 text-sm ${
                                 overdue ? 'text-red-600' : 'text-muted-foreground'
