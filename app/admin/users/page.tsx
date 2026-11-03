@@ -319,12 +319,13 @@ export default function AdminUsersPage() {
       <ul className="space-y-3">
         {users.map((user) => (
           <li key={user.id} className="rounded-xl border border-border px-4 py-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
+            {/* На узком экране кнопки уходят под имя и переносятся: строка не шире 320 px. */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
                 <p className="font-medium">{user.firstName} {user.lastName}</p>
-                <p className="text-sm text-muted-foreground">{user.email} · {ROLE_LABELS[user.role] ?? user.role}</p>
+                <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{user.email} · {ROLE_LABELS[user.role] ?? user.role}</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" asChild>
                   <a href={`/admin/users/${user.id}`}>Карточка</a>
                 </Button>

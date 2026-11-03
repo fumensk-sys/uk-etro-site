@@ -163,14 +163,14 @@ export default function AdminUserCardPage() {
 
       <section className="grid w-full min-w-0 max-w-xl gap-3 rounded-2xl border border-border p-6">
         <h2 className="font-medium">Профиль</h2>
-        <Label>Имя</Label>
-        <Input value={profile.firstName} onChange={(e) => setProfile({ ...profile, firstName: e.target.value })} />
-        <Label>Фамилия</Label>
-        <Input value={profile.lastName} onChange={(e) => setProfile({ ...profile, lastName: e.target.value })} />
-        <Label>Телефон</Label>
-        <Input value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} />
-        <Label>Email</Label>
-        <Input type="email" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} />
+        <Label htmlFor="user-first-name">Имя</Label>
+        <Input id="user-first-name" value={profile.firstName} onChange={(e) => setProfile({ ...profile, firstName: e.target.value })} />
+        <Label htmlFor="user-last-name">Фамилия</Label>
+        <Input id="user-last-name" value={profile.lastName} onChange={(e) => setProfile({ ...profile, lastName: e.target.value })} />
+        <Label htmlFor="user-phone">Телефон</Label>
+        <Input id="user-phone" type="tel" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} />
+        <Label htmlFor="user-email">Email</Label>
+        <Input id="user-email" type="email" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} />
         <Button type="button" onClick={() => void saveProfile()}>
           Сохранить профиль
         </Button>
