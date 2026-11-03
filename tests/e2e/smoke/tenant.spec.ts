@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises"
+import type { Page } from "@playwright/test"
 import { authFile } from "../../fixtures/auth"
 import { ACCOUNTS, IDS, TEXT } from "../../fixtures/data"
 import { PNG_1X1 } from "../../fixtures/seed"
@@ -10,6 +11,18 @@ import { expect, expectNoHorizontalScroll, test } from "../../fixtures/test"
  */
 
 test.use({ storageState: authFile("tenantA") })
+
+/**
+ * Выбор в выпадающем списке формы заявки. Подписи «Объект» и «Тип обращения» не связаны с полями
+ * (htmlFor без id), поэтому список ищется рядом с подписью. Выбор делается явно: автоподстановка
+ * единственного объекта и шаблона не удерживается (см. docs/TEST-PLAN.md, «Известные дефекты»).
+ */
+async function chooseOption(page: Page, label: string, option: string) {
+  const combobox = page.getByText(label, { exact: true }).locator("..").getByRole("combobox")
+  await combobox.click()
+  await page.getByRole("option", { name: option, exact: true }).click()
+  await expect(combobox).toHaveText(option)
+}
 
 test.describe("кабинет арендатора @smoke", () => {
   test("сводка показывает арендатора и действующий договор", async ({ page }) => {
@@ -60,6 +73,8 @@ test.describe("кабинет арендатора @smoke", () => {
     await page.goto("/dashboard/requests/new")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Новая заявка")
 
+    await chooseOption(page, "Объект *", `${TEXT.buildingA} · №102`)
+    await chooseOption(page, "Тип обращения *", "E2E Сантехника")
     await page.getByLabel("Тема").fill(subject)
     await page.getByLabel("Описание проблемы").fill("Шумит вентиляция в переговорной.")
     await page.locator('input[type="file"]').setInputFiles({ name: "e2e-photo.png", mimeType: "image/png", buffer: PNG_1X1 })
