@@ -70,6 +70,7 @@ export function FilterPanel({
           <SelectContent>
             <SelectItem value="all">Все статусы</SelectItem>
             <SelectItem value="free">Свободно</SelectItem>
+            <SelectItem value="soon">Скоро освободится</SelectItem>
             <SelectItem value="occupied">Занято</SelectItem>
             <SelectItem value="maintenance">На ремонте</SelectItem>
           </SelectContent>

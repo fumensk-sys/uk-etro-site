@@ -134,6 +134,8 @@ model User {
   paidWorkRequired    PaidWorkApproval[]   @relation("PaidWorkRequiredBy") // relation for 3.4
   paidWorkDecided     PaidWorkApproval[]   @relation("PaidWorkDecidedBy") // relation for 3.4
   paidWorkEvents      PaidWorkEvent[]      @relation("PaidWorkEventActor") // relation for 3.4
+  confirmedReadiness  Premise[]            @relation("PremiseReadyConfirmer") // relation for 3.7
+  siteSettings        SiteSetting[]        @relation("SiteSettingAuthor") // relation for 3.7
 
   @@index([departmentId])
 }
@@ -174,6 +176,18 @@ model Premise {
   meterReadings LegacyMeterReading[]
   meters        Meter[] // relation for 3.5
   meterShares   MeterShare[] // relation for 3.5
+
+  // ТЗ 3.7 (владелец: чат 5): публичная видимость, плановая дата освобождения,
+  // подтверждение готовности и разрешение автопубликации. Фактическая занятость — status.
+  visibility            PremiseVisibility @default(AUTO)
+  plannedVacateAt       DateTime?         @db.Date
+  readyAt               DateTime?         @db.Date
+  readyConfirmedAt      DateTime?
+  readyConfirmedById    String?
+  autoPublish           Boolean           @default(false)
+  // Последнее напоминание администратору «причина:дата»: задача не повторяет его каждый запуск.
+  availabilityNoticeKey String?
+  readyConfirmedBy      User?             @relation("PremiseReadyConfirmer", fields: [readyConfirmedById], references: [id], onDelete: SetNull)
 
   @@unique([buildingId, number])
   @@index([tenantId])
@@ -1278,6 +1292,26 @@ model ChargeLine {
   @@index([runId])
   @@index([meterId])
   @@index([premiseId])
+}
+
+// ===== 3.7 Помещения и доступность (владелец: чат 5) =====
+
+// Публичная видимость помещения (ТЗ 3.7.1–3.7.2). Скрытое помещение остаётся в учёте и
+// внутренних сводках, наружу не показывается.
+enum PremiseVisibility {
+  AUTO // по правилу показа сайта
+  SHOWN // выбрано для показа вручную
+  HIDDEN // скрыто из публичной выдачи
+}
+
+// Настройки сайта ключ — значение, которые меняет администратор: правило показа
+// помещений (ТЗ 3.7.2) и т. п. Изменения пишутся в журнал.
+model SiteSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+  updatedBy   User?    @relation("SiteSettingAuthor", fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
 // ===== 3.4 Платные дополнительные работы (владелец: чат 2) =====
