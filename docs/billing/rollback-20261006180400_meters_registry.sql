@@ -1,4 +1,4 @@
--- Откат миграции 20261006150000_meters_registry (ТЗ 3.5, чат 5).
+-- Откат миграции 20261006180400_meters_registry (ТЗ 3.5, чат 5).
 -- Удаляет таблицы реестра приборов Этапа 2 со ВСЕМИ их данными и возвращает
 -- журнал показаний Этапа 1 на прежнее имя "MeterReading" с ключами и индексом.
 -- Перед запуском: резервная копия БД и откат кода на релиз без модуля приборов.
@@ -22,4 +22,4 @@ ALTER TABLE "LegacyMeterReading" RENAME CONSTRAINT "LegacyMeterReading_pkey" TO 
 ALTER TABLE "LegacyMeterReading" RENAME TO "MeterReading";
 
 -- Prisma должна считать миграцию непримененной.
-DELETE FROM "_prisma_migrations" WHERE migration_name = '20261006150000_meters_registry';
+DELETE FROM "_prisma_migrations" WHERE migration_name = '20261006180400_meters_registry';
