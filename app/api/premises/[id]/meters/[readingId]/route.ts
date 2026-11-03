@@ -18,12 +18,12 @@ export async function DELETE(
   }
 
   const { id, readingId } = await params
-  const reading = await prisma.meterReading.findFirst({
+  const reading = await prisma.legacyMeterReading.findFirst({
     where: { id: readingId, premiseId: id },
     select: { id: true },
   })
   if (!reading) return NextResponse.json({ error: "Показание не найдено." }, { status: 404 })
 
-  await prisma.meterReading.delete({ where: { id: readingId } })
+  await prisma.legacyMeterReading.delete({ where: { id: readingId } })
   return NextResponse.json({ success: true })
 }

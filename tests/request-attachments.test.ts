@@ -30,6 +30,7 @@ test("serializeRequest maps attachment fileUrl to scoped helpdesk attachment rou
     resolutionNote: null,
     contractId: null,
     departmentId: null,
+    workTypeId: null,
     assignedToId: null,
     createdAt: new Date("2026-09-01T10:00:00.000Z"),
     updatedAt: new Date("2026-09-01T10:00:00.000Z"),

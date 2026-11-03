@@ -41,7 +41,7 @@ export async function GET(
     return NextResponse.json({ error: "Доступ запрещён." }, { status: 403 })
   }
 
-  const readings = await prisma.meterReading.findMany({
+  const readings = await prisma.legacyMeterReading.findMany({
     where: { premiseId: id },
     orderBy: { readingDate: "asc" },
     include: { recordedBy: { select: { firstName: true, lastName: true } } },
@@ -112,7 +112,7 @@ export async function POST(
   }
 
   // Защита от опечатки: новое показание не может быть меньше последнего того же типа
-  const previous = await prisma.meterReading.findFirst({
+  const previous = await prisma.legacyMeterReading.findFirst({
     where: { premiseId: id, type: type as MeterType },
     orderBy: { readingDate: "desc" },
     select: { value: true },
@@ -124,7 +124,7 @@ export async function POST(
     )
   }
 
-  const reading = await prisma.meterReading.create({
+  const reading = await prisma.legacyMeterReading.create({
     data: {
       premiseId: id,
       type: type as MeterType,

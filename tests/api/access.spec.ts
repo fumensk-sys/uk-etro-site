@@ -1,0 +1,274 @@
+import { SAME_ORIGIN, expectJsonError } from "../fixtures/auth"
+import { ACCOUNTS, E2E_PASSWORD, IDS, TEXT } from "../fixtures/data"
+import { expect, knownDefect, pendingStage2, test } from "../fixtures/test"
+
+/**
+ * Тесты прав прямыми запросами (сценарий 12 ТЗ 5.1, пункты 2.3–2.4; контракт платформы, раздел 4).
+ * Запрос идёт мимо интерфейса: проверяется сервер, а не скрытая кнопка. Отказ не должен
+ * раскрывать чужие данные; по контракту Этапа 2 невидимый объект отдаёт 404, видимый без права — 403.
+ */
+
+const JSON_HEADERS = { ...SAME_ORIGIN, "Content-Type": "application/json" }
+const DENIED = [403, 404]
+
+test.describe("аноним", () => {
+  test("закрытые API отвечают 401 без данных", async ({ apiAs }) => {
+    const anonymous = await apiAs(null)
+    for (const path of ["/api/requests", "/api/users/me", "/api/tenant-documents", "/api/leads", "/api/admin/overview", "/api/users"]) {
+      const response = await anonymous.get(path)
+      const body = await expectJsonError(response, [401])
+      expect(body.error, path).toBe("UNAUTHORIZED")
+    }
+    const create = await anonymous.post("/api/requests", { headers: JSON_HEADERS, data: { subject: "x" } })
+    await expectJsonError(create, [401])
+  })
+
+  test("закрытые и устаревшие маршруты не существуют (404)", async ({ apiAs }) => {
+    const admin = await apiAs("admin")
+    for (const path of [
+      "/api/uploads/e2e-alfa-photo.png",
+      "/api/premises",
+      "/api/buildings",
+      "/api/contracts",
+      "/api/auth/register",
+      "/api/documents/upload",
+    ]) {
+      const response = await admin.get(path)
+      expect(response.status(), path).toBe(404)
+    }
+    const webhook = await admin.post("/api/webhooks/sbis", { headers: JSON_HEADERS, data: {} })
+    expect(webhook.status()).toBe(404)
+  })
+})
+
+test.describe("защита от межсайтовых запросов", () => {
+  test("мутации без своего Origin отклоняются", async ({ apiAs }) => {
+    const anonymous = await apiAs(null)
+    const login = await anonymous.post("/api/auth/login", {
+      headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+      data: { email: ACCOUNTS.tenantA.email, password: E2E_PASSWORD },
+    })
+    expect((await expectJsonError(login, [403])).error).toBe("ORIGIN_DENIED")
+
+    const tenant = await apiAs("tenantA")
+    const data = { premiseId: IDS.premiseTenantA, type: "GENERAL", priority: "LOW", subject: "E2E: межсайтовый", description: "x" }
+    const foreignOrigins: Array<Record<string, string>> = [{ Origin: "https://evil.example" }, {}]
+    for (const headers of foreignOrigins) {
+      const response = await tenant.post("/api/requests", { headers: { ...headers, "Content-Type": "application/json" }, data })
+      expect((await expectJsonError(response, [403])).error).toBe("ORIGIN_DENIED")
+    }
+  })
+})
+
+test.describe("арендатор не видит чужое", () => {
+  test("список заявок содержит только свои, без плановых задач УК", async ({ apiAs }) => {
+    const response = await (await apiAs("tenantA")).get("/api/requests")
+    expect(response.status()).toBe(200)
+    const { requests } = (await response.json()) as { requests: Array<{ id: string }> }
+    const ids = requests.map((request) => request.id)
+    expect(ids).toEqual(expect.arrayContaining([IDS.requestA, IDS.requestADone]))
+    expect(ids).not.toContain(IDS.requestB)
+    expect(ids).not.toContain(IDS.requestPlanned)
+  })
+
+  test("чужая заявка, её фото и комментарии недоступны", async ({ apiAs, db }) => {
+    const tenant = await apiAs("tenantA")
+    for (const id of [IDS.requestB, IDS.requestPlanned]) {
+      const response = await tenant.get(`/api/requests/${id}`)
+      await expectJsonError(response, [404])
+      expect(await response.text()).not.toContain(id === IDS.requestB ? TEXT.requestB : TEXT.requestPlanned)
+    }
+
+    const photo = await tenant.get(`/api/requests/${IDS.requestB}/attachments/${IDS.attachmentB}`)
+    expect(DENIED).toContain(photo.status())
+    expect(photo.headers()["content-type"] ?? "").not.toContain("image/")
+
+    const comment = "E2E: чужой комментарий"
+    const posted = await tenant.post(`/api/requests/${IDS.requestB}/comments`, { headers: JSON_HEADERS, data: { comment } })
+    expect(DENIED).toContain(posted.status())
+    expect(await db.requestComment.count({ where: { requestId: IDS.requestB, comment } })).toBe(0)
+  })
+
+  test("заявку на чужое помещение создать нельзя", async ({ apiAs, db }) => {
+    const subject = "E2E: заявка на чужое помещение"
+    const response = await (await apiAs("tenantA")).post("/api/requests", {
+      headers: JSON_HEADERS,
+      data: { premiseId: IDS.premiseTenantB, type: "GENERAL", priority: "LOW", subject, description: "x" },
+    })
+    expect(DENIED).toContain(response.status())
+    expect(await db.request.count({ where: { subject } })).toBe(0)
+  })
+
+  test("статус заявки арендатор не меняет", async ({ apiAs, db }) => {
+    const tenant = await apiAs("tenantA")
+    for (const path of [`/api/requests/${IDS.requestA}/status`, `/api/requests/${IDS.requestA}`]) {
+      const response = await tenant.patch(path, { headers: JSON_HEADERS, data: { status: "DONE" } })
+      await expectJsonError(response, [403])
+    }
+    expect((await db.request.findUniqueOrThrow({ where: { id: IDS.requestA } })).status).toBe("NEW")
+  })
+
+  test("документы: свои скачиваются, чужие нет", async ({ apiAs }) => {
+    const tenant = await apiAs("tenantA")
+    const list = await tenant.get("/api/tenant-documents")
+    expect(list.status()).toBe(200)
+    const { documents } = (await list.json()) as { documents: Array<{ id: string }> }
+    expect(documents.map((document) => document.id)).toEqual([IDS.tenantDocA])
+
+    const own = await tenant.get(`/api/tenant-documents/${IDS.tenantDocA}/download`)
+    expect(own.status()).toBe(200)
+    expect(own.headers()["content-type"]).toContain("application/pdf")
+
+    const foreign = await tenant.get(`/api/tenant-documents/${IDS.tenantDocB}/download`)
+    expect(DENIED).toContain(foreign.status())
+    expect((await foreign.body()).subarray(0, 5).toString("latin1")).not.toBe("%PDF-")
+  })
+
+  test("оценка без действующего токена не принимается", async ({ apiAs, db }) => {
+    const response = await (await apiAs(null)).post(`/api/requests/${IDS.requestADone}/rating`, {
+      headers: JSON_HEADERS,
+      data: { token: "e2e-forged-token", rating: 1, comment: "подделка" },
+    })
+    await expectJsonError(response, [400])
+    expect((await db.request.findUniqueOrThrow({ where: { id: IDS.requestADone } })).rating).toBeNull()
+  })
+})
+
+test.describe("разделы администратора закрыты для других ролей", () => {
+  const cases = [
+    { account: "tenantA", method: "get", path: "/api/users" },
+    { account: "tenantA", method: "get", path: "/api/admin/overview" },
+    { account: "tenantA", method: "get", path: "/api/admin/contracts" },
+    { account: "tenantA", method: "get", path: "/api/leads" },
+    { account: "tenantA", method: "patch", path: `/api/leads/${IDS.lead}` },
+    { account: "employee", method: "get", path: "/api/users" },
+    { account: "employee", method: "get", path: "/api/admin/reports" },
+    { account: "employee", method: "get", path: "/api/admin/properties" },
+    { account: "employee", method: "post", path: "/api/request-templates" },
+    { account: "employee", method: "get", path: "/api/tenant-documents" },
+    // Роли Этапа 2 (ТЗ 2.3, PR #3): персонал без управления учётными записями и разделов администратора.
+    ...(["deptHead", "contractOfficer"] as const).flatMap((account) => [
+      { account, method: "get", path: "/api/users" },
+      { account, method: "get", path: "/api/admin/reports" },
+      { account, method: "get", path: "/api/admin/properties" },
+      { account, method: "get", path: "/api/admin/contracts" },
+      { account, method: "post", path: "/api/request-templates" },
+      { account, method: "get", path: "/api/tenant-documents" },
+    ] as const),
+  ] as const
+
+  for (const { account, method, path } of cases) {
+    test(`${account}: ${method.toUpperCase()} ${path} → 404`, async ({ apiAs }) => {
+      const client = await apiAs(account)
+      const response = await client[method](path, method === "get" ? undefined : { headers: JSON_HEADERS, data: {} })
+      const body = await expectJsonError(response, [404])
+      expect(body.error).toBe("FEATURE_DISABLED")
+    })
+  }
+
+  test("администратору те же API доступны", async ({ apiAs }) => {
+    const admin = await apiAs("admin")
+    for (const path of ["/api/users", "/api/admin/overview", "/api/admin/contracts", "/api/leads", "/api/admin/reports"]) {
+      expect((await admin.get(path)).status(), path).toBe(200)
+    }
+  })
+})
+
+test.describe("вход", () => {
+  for (const account of ["tenantBlocked", "landlord", "lead"] as const) {
+    test(`${ACCOUNTS[account].role}${ACCOUNTS[account].isActive ? "" : " (заблокирован)"} не получает сессию`, async ({ apiAs }) => {
+      const response = await (await apiAs(null)).post("/api/auth/login", {
+        headers: JSON_HEADERS,
+        data: { email: ACCOUNTS[account].email, password: E2E_PASSWORD },
+      })
+      expect((await expectJsonError(response, [401])).error).toBe("Неверный email или пароль.")
+      expect(response.headers()["set-cookie"] ?? "").not.toContain("uketro_session=")
+    })
+  }
+
+  test("перебор пароля упирается в лимит: 5 попыток за 15 минут", async ({ apiAs }) => {
+    const client = await apiAs(null, { "X-Real-IP": "198.51.100.15" })
+    const attempt = () =>
+      client.post("/api/auth/login", { headers: JSON_HEADERS, data: { email: "bruteforce@uketro.test", password: "wrong-password" } })
+    for (let index = 1; index <= 5; index += 1) {
+      expect((await attempt()).status(), `попытка ${index}`).toBe(401)
+    }
+    const blocked = await attempt()
+    expect((await expectJsonError(blocked, [429])).error).toBe("RATE_LIMITED")
+    expect(Number(blocked.headers()["retry-after"])).toBeGreaterThan(0)
+  })
+})
+
+test.describe("обратная связь", () => {
+  test("с одного адреса принимается 5 сообщений за 15 минут, шестое — 429", async ({ apiAs }) => {
+    knownDefect(
+      "Лимит формы обратной связи считается дважды: proxy.ts и app/api/feedback/route.ts " +
+        "оба списывают feedback-ip, поэтому третье сообщение уже получает 429. Владелец: чат 1.",
+    )
+    const client = await apiAs(null, { "X-Real-IP": "198.51.100.25" })
+    const send = (index: number) =>
+      client.post("/api/feedback", {
+        headers: JSON_HEADERS,
+        data: { name: "E2E Гость", email: "guest@uketro.test", message: `E2E: сообщение ${index}`, consent: true },
+      })
+    for (let index = 1; index <= 5; index += 1) {
+      expect((await send(index)).status(), `сообщение ${index}`).toBe(201)
+    }
+    expect((await send(6)).status()).toBe(429)
+  })
+})
+
+test.describe("Этап 2: права по контракту платформы", () => {
+  test("DEPT_HEAD и CONTRACT_OFFICER входят как персонал (ТЗ 2.3)", async ({ apiAs }) => {
+    for (const account of ["deptHead", "contractOfficer"] as const) {
+      const client = await apiAs(account)
+      const me = await client.get("/api/users/me")
+      expect(me.status(), account).toBe(200)
+      expect(JSON.stringify(await me.json()), account).toContain(ACCOUNTS[account].role)
+      expect((await client.get("/api/admin/overview")).status(), account).toBe(200)
+    }
+  })
+
+  test("договорной отдел и руководитель не видят заявки чужого подразделения (ТЗ 2.3–2.4)", async ({ apiAs }) => {
+    pendingStage2("Сужение прав по подразделению — lib/access/requests.ts из PR #10 чата 1; в main новые роли видят все заявки.")
+    // requestA — подразделение «Альфа» (руководитель deptHead), requestB — «Бета» (contractOfficer).
+    const officer = await apiAs("contractOfficer")
+    await expectJsonError(await officer.get(`/api/requests/${IDS.requestA}`), [404])
+    await expectJsonError(await officer.get(`/api/requests/${IDS.requestA}/attachments/${IDS.attachmentA}`), [404])
+    expect((await officer.get(`/api/requests/${IDS.requestB}`)).status()).toBe(200)
+
+    const head = await apiAs("deptHead")
+    await expectJsonError(await head.get(`/api/requests/${IDS.requestB}`), [404])
+    await expectJsonError(
+      await head.patch(`/api/requests/${IDS.requestB}/status`, { headers: JSON_HEADERS, data: { status: "DONE" } }),
+      [404],
+    )
+    expect((await head.get(`/api/requests/${IDS.requestA}`)).status()).toBe(200)
+  })
+
+  test("мастер видит только назначенные ему заявки (ТЗ 2.3)", async ({ apiAs }) => {
+    pendingStage2("EMPLOYEE пока видит все заявки (lib/helpdesk-history.ts). Ждём requestAccessWhere из PR «Фундамент» чата 1 и правки чата 2.")
+    const employee = await apiAs("employee")
+    await expectJsonError(await employee.get(`/api/requests/${IDS.requestA}`), [404])
+    const { requests } = (await (await employee.get("/api/requests")).json()) as { requests: Array<{ id: string }> }
+    expect(requests.map((request) => request.id)).not.toContain(IDS.requestA)
+  })
+
+  test("невидимый объект отдаёт 404, а не 403 (контракт платформы, раздел 4)", async ({ apiAs }) => {
+    pendingStage2("Сейчас чужие фото заявки и документы арендатора отдают 403. Ждём /api/files и assertCanAccess чата 1.")
+    const tenant = await apiAs("tenantA")
+    expect((await tenant.get(`/api/requests/${IDS.requestB}/attachments/${IDS.attachmentB}`)).status()).toBe(404)
+    expect((await tenant.get(`/api/tenant-documents/${IDS.tenantDocB}/download`)).status()).toBe(404)
+  })
+})
+
+test.describe("служебные проверки", () => {
+  test("health live и ready отвечают 200", async ({ apiAs }) => {
+    const anonymous = await apiAs(null)
+    for (const path of ["/api/health/live", "/api/health/ready"]) {
+      const response = await anonymous.get(path)
+      expect(response.status(), path).toBe(200)
+      expect(await response.json()).toEqual(expect.objectContaining({ ok: true }))
+    }
+  })
+})
