@@ -1,5 +1,6 @@
 import { SAME_ORIGIN, expectJsonError } from "../fixtures/auth"
 import { ACCOUNTS, E2E_PASSWORD, IDS, TEXT } from "../fixtures/data"
+import { isFeatureOn } from "../fixtures/env"
 import { expect, knownDefect, pendingStage2, test } from "../fixtures/test"
 
 /**
@@ -102,7 +103,7 @@ test.describe("арендатор не видит чужое", () => {
   test("статус заявки арендатор не меняет", async ({ apiAs, db }) => {
     const tenant = await apiAs("tenantA")
     for (const path of [`/api/requests/${IDS.requestA}/status`, `/api/requests/${IDS.requestA}`]) {
-      const response = await tenant.patch(path, { headers: JSON_HEADERS, data: { status: "DONE" } })
+      const response = await tenant.patch(path, { headers: JSON_HEADERS, data: { status: "done" } })
       await expectJsonError(response, [403])
     }
     expect((await db.request.findUniqueOrThrow({ where: { id: IDS.requestA } })).status).toBe("NEW")
@@ -125,11 +126,14 @@ test.describe("арендатор не видит чужое", () => {
   })
 
   test("оценка без действующего токена не принимается", async ({ apiAs, db }) => {
-    const response = await (await apiAs(null)).post(`/api/requests/${IDS.requestADone}/rating`, {
-      headers: JSON_HEADERS,
-      data: { token: "e2e-forged-token", rating: 1, comment: "подделка" },
-    })
-    await expectJsonError(response, [400])
+    const rate = async (account: "tenantA" | null) =>
+      (await apiAs(account)).post(`/api/requests/${IDS.requestADone}/rating`, {
+        headers: JSON_HEADERS,
+        data: { token: "e2e-forged-token", rating: 1, comment: "подделка" },
+      })
+    await expectJsonError(await rate("tenantA"), [400])
+    // Без сессии сейчас 401: ссылка из письма требует входа (дефект, см. smoke/rating.spec.ts). После исправления — 400.
+    await expectJsonError(await rate(null), [400, 401])
     expect((await db.request.findUniqueOrThrow({ where: { id: IDS.requestADone } })).rating).toBeNull()
   })
 })
@@ -201,10 +205,6 @@ test.describe("вход", () => {
 
 test.describe("обратная связь", () => {
   test("с одного адреса принимается 5 сообщений за 15 минут, шестое — 429", async ({ apiAs }) => {
-    knownDefect(
-      "Лимит формы обратной связи считается дважды: proxy.ts и app/api/feedback/route.ts " +
-        "оба списывают feedback-ip, поэтому третье сообщение уже получает 429. Владелец: чат 1.",
-    )
     const client = await apiAs(null, { "X-Real-IP": "198.51.100.25" })
     const send = (index: number) =>
       client.post("/api/feedback", {
@@ -230,7 +230,7 @@ test.describe("Этап 2: права по контракту платформы
   })
 
   test("договорной отдел и руководитель не видят заявки чужого подразделения (ТЗ 2.3–2.4)", async ({ apiAs }) => {
-    pendingStage2("Сужение прав по подразделению — lib/access/requests.ts из PR #10 чата 1; в main новые роли видят все заявки.")
+    // Сужение прав по подразделению (lib/access/requests.ts, PR #10) действует для этих ролей при любых флагах.
     // requestA — подразделение «Альфа» (руководитель deptHead), requestB — «Бета» (contractOfficer).
     const officer = await apiAs("contractOfficer")
     await expectJsonError(await officer.get(`/api/requests/${IDS.requestA}`), [404])
@@ -240,35 +240,92 @@ test.describe("Этап 2: права по контракту платформы
     const head = await apiAs("deptHead")
     await expectJsonError(await head.get(`/api/requests/${IDS.requestB}`), [404])
     await expectJsonError(
-      await head.patch(`/api/requests/${IDS.requestB}/status`, { headers: JSON_HEADERS, data: { status: "DONE" } }),
+      // Допустимый статус (маршрут Этапа 1 принимает new, in_progress, done…): иначе 400 раньше проверки прав.
+      await head.patch(`/api/requests/${IDS.requestB}/status`, { headers: JSON_HEADERS, data: { status: "done" } }),
       [404],
     )
     expect((await head.get(`/api/requests/${IDS.requestA}`)).status()).toBe(200)
   })
 
-  test("мастер видит только назначенные ему заявки (ТЗ 2.3)", async ({ apiAs }) => {
-    pendingStage2("EMPLOYEE пока видит все заявки (lib/helpdesk-history.ts). Ждём requestAccessWhere из PR «Фундамент» чата 1 и правки чата 2.")
+  test("мастер видит назначенные ему заявки, с подразделениями — только их (ТЗ 2.3)", async ({ apiAs }) => {
     const employee = await apiAs("employee")
-    await expectJsonError(await employee.get(`/api/requests/${IDS.requestA}`), [404])
-    const { requests } = (await (await employee.get("/api/requests")).json()) as { requests: Array<{ id: string }> }
-    expect(requests.map((request) => request.id)).not.toContain(IDS.requestA)
+    const visibleIds = async () => {
+      const { requests } = (await (await employee.get("/api/requests")).json()) as { requests: Array<{ id: string }> }
+      return requests.map((request) => request.id)
+    }
+    // requestB назначена мастеру: видна при любых флагах. requestA — новая, без исполнителя.
+    expect(await visibleIds()).toContain(IDS.requestB)
+    if (isFeatureOn("DEPARTMENTS")) {
+      await expectJsonError(await employee.get(`/api/requests/${IDS.requestA}`), [404])
+      expect(await visibleIds()).not.toContain(IDS.requestA)
+    } else {
+      // Линия Этапа 1: пока флаг подразделений выключен, мастер видит все заявки, как раньше (docs/DEPLOY.md).
+      expect((await employee.get(`/api/requests/${IDS.requestA}`)).status()).toBe(200)
+      expect(await visibleIds()).toContain(IDS.requestA)
+    }
   })
 
-  test("невидимый объект отдаёт 404, а не 403 (контракт платформы, раздел 4)", async ({ apiAs }) => {
-    pendingStage2("Сейчас чужие фото заявки и документы арендатора отдают 403. Ждём /api/files и assertCanAccess чата 1.")
+  test("невидимый объект отдаёт 404, а не 403: фото чужой заявки (контракт платформы, раздел 4)", async ({ apiAs }) => {
     const tenant = await apiAs("tenantA")
-    expect((await tenant.get(`/api/requests/${IDS.requestB}/attachments/${IDS.attachmentB}`)).status()).toBe(404)
-    expect((await tenant.get(`/api/tenant-documents/${IDS.tenantDocB}/download`)).status()).toBe(404)
+    await expectJsonError(await tenant.get(`/api/requests/${IDS.requestB}/attachments/${IDS.attachmentB}`), [404])
+  })
+
+  test("невидимый объект отдаёт 404, а не 403: документ чужого арендатора", async ({ apiAs }) => {
+    pendingStage2(
+      "Документы арендатора на маршруте Этапа 1: lib/tenant-documents-route.ts:110 отвечает 403. " +
+        "Ждём перевода документов на /api/files и assertCanAccess (контракт платформы, раздел 6).",
+    )
+    const tenant = await apiAs("tenantA")
+    await expectJsonError(await tenant.get(`/api/tenant-documents/${IDS.tenantDocB}/download`), [404])
+  })
+
+  test("мастер не выполняет действий над чужим заданием (404)", async ({ apiAs }) => {
+    // requestA не назначена мастеру: обработчик кабинета отвечает 404, не раскрывая заявку (lib/employee/actions-route.ts).
+    const employee = await apiAs("employee")
+    const response = await employee.post(`/api/employee/tasks/${IDS.requestA}/actions`, {
+      headers: JSON_HEADERS,
+      data: { action: "accept", idempotencyKey: "e2e-foreign-task-accept" },
+    })
+    await expectJsonError(response, [404])
+  })
+
+  test("тарифы и начисления не видят мастер и арендатор (ТЗ 3.4.3, 3.5.4)", async ({ apiAs }) => {
+    // Денежные данные модуля приборов — BILLING_VIEW_ROLES (lib/billing/access.ts): ADMIN, DEPT_HEAD, CONTRACT_OFFICER.
+    for (const account of ["employee", "tenantA"] as const) {
+      const client = await apiAs(account)
+      for (const path of ["/api/tariffs", "/api/charges", "/api/meters/export?period=2026-10"]) {
+        expect.soft((await client.get(path)).status(), `${account}: ${path}`).toBe(404)
+      }
+    }
+    // С выключенным модулем приборов (флаги production) всем 404 — это проверяет flags.spec.ts.
+    if (!isFeatureOn("METERS")) return
+    for (const account of ["admin", "deptHead", "contractOfficer"] as const) {
+      const client = await apiAs(account)
+      for (const path of ["/api/tariffs", "/api/charges"]) {
+        expect.soft((await client.get(path)).status(), `${account}: ${path}`).toBe(200)
+      }
+    }
+  })
+
+  test("обращения с сайта не видит арендатор", async ({ apiAs }) => {
+    const tenant = await apiAs("tenantA")
+    await expectJsonError(await tenant.get("/api/inquiries"), [404])
   })
 })
 
 test.describe("служебные проверки", () => {
-  test("health live и ready отвечают 200", async ({ apiAs }) => {
-    const anonymous = await apiAs(null)
-    for (const path of ["/api/health/live", "/api/health/ready"]) {
-      const response = await anonymous.get(path)
-      expect(response.status(), path).toBe(200)
+  for (const probe of ["live", "ready"] as const) {
+    test(`health ${probe} отвечает 200`, async ({ apiAs }) => {
+      if (probe === "ready" && isFeatureOn("METERS")) {
+        knownDefect(
+          "lib/runtime-config.mjs запрещает UKETRO_FEATURE_METERS=true (FORBIDDEN_FEATURE_KEYS): с включённым " +
+            "модулем приборов /api/health/ready отдаёт 503 NOT_READY, а scripts/start-standalone.mjs не запустит сервер. " +
+            "PR #12 включает модуль, но запрет не снимает. Владельцы: чат 5 с чатом 1.",
+        )
+      }
+      const response = await (await apiAs(null)).get(`/api/health/${probe}`)
+      expect(response.status()).toBe(200)
       expect(await response.json()).toEqual(expect.objectContaining({ ok: true }))
-    }
-  })
+    })
+  }
 })

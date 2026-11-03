@@ -271,6 +271,40 @@ export async function seedDatabase(prisma: PrismaClient) {
     },
   })
 
+  // Этап 2, витрина (ТЗ 3.1.1–3.1.3, сценарий 1): услуга за пределами территории и правило
+  // маршрутизации, которое отдаёт её обращения подразделению «Альфа» (руководитель deptHead).
+  await prisma.serviceOffer.create({
+    data: {
+      id: IDS.serviceExternal,
+      slug: TEXT.serviceExternalSlug,
+      category: "CLEANING",
+      scope: "EXTERNAL",
+      title: TEXT.serviceExternal,
+      summary: "Генеральная и поддерживающая уборка на объекте заказчика.",
+      description: "Выезд бригады с инвентарём и средствами. Объём и график согласует ответственный специалист.",
+      territory: TEXT.serviceExternalTerritory,
+      conditions: "Договор оказания услуг заключается после согласования объёма.",
+      priceKind: "FROM",
+      priceAmount: 5000,
+      priceUnit: "за выезд",
+      isActive: true,
+    },
+  })
+  await prisma.routingRule.create({
+    data: { id: IDS.routingExternal, serviceOfferId: IDS.serviceExternal, departmentId: IDS.departmentA },
+  })
+
+  // Вид работ с обязательными фото до и после (ТЗ 3.2.4, сценарий 3).
+  await prisma.workType.create({
+    data: {
+      id: IDS.workTypePhotos,
+      name: TEXT.workTypePhotos,
+      category: "PLUMBING",
+      photosBeforeRequired: true,
+      photosAfterRequired: true,
+    },
+  })
+
   await prisma.lead.create({
     data: {
       id: IDS.lead,

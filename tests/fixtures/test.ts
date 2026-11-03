@@ -1,4 +1,4 @@
-import { test as base, expect, type APIRequestContext, type BrowserContext, type Page, type TestInfo } from "@playwright/test"
+import { test as base, expect, type APIRequestContext, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test"
 import type { PrismaClient } from "@prisma/client"
 import { authFile } from "./auth"
 import type { SessionAccount } from "./data"
@@ -8,6 +8,7 @@ import { createE2EPrisma } from "./seed"
 /**
  * Общие фикстуры e2e и тестов прав (владелец: чат 7 QA).
  *
+ *   page    — обычная страница Playwright, но page.goto возвращается после гидратации (см. waitForHydration).
  *   db      — Prisma к базе e2e: подготовить то, что приходит письмом (токен оценки),
  *             и проверить, что действие в интерфейсе дошло до базы.
  *   pageAs  — страница под другой учётной записью (или анонимная) с устройством текущего проекта.
@@ -48,7 +49,40 @@ function projectContextOptions(testInfo: TestInfo) {
   return options
 }
 
+/**
+ * Ждать, пока React подключит обработчики (гидратация). До этого клик по кнопке теряется,
+ * а введённое в управляемое поле сбрасывается; на нагруженном dev-сервере окно длится секунды.
+ * Признак — служебные свойства React на DOM-узле, которые появляются при гидратации.
+ */
+export async function waitForHydration(target: Page | Locator) {
+  const element = "goto" in target ? target.locator("body") : target
+  await expect
+    .poll(() => element.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps$"))), {
+      message: "React не подключил обработчики страницы",
+      timeout: 30_000,
+    })
+    .toBe(true)
+}
+
+/**
+ * page.goto ждёт гидратации, чтобы тесты не теряли первый клик или ввод. Только для HTML:
+ * закрытые маршруты proxy.ts отвечает JSON 404 FEATURE_DISABLED, там React нет.
+ */
+function hydratingGoto(page: Page) {
+  const goto = page.goto.bind(page)
+  page.goto = async (url, options) => {
+    const response = await goto(url, options)
+    if (response?.headers()["content-type"]?.includes("text/html")) await waitForHydration(page)
+    return response
+  }
+  return page
+}
+
 export const test = base.extend<TestFixtures, WorkerFixtures>({
+  page: async ({ page }, provide) => {
+    await provide(hydratingGoto(page))
+  },
+
   db: [
     async ({}, provide) => {
       const prisma = createE2EPrisma(requireE2EDatabaseUrl())
@@ -66,7 +100,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         storageState: account ? authFile(account) : undefined,
       })
       contexts.push(context)
-      return context.newPage()
+      return hydratingGoto(await context.newPage())
     })
     for (const context of contexts) await context.close()
   },
@@ -110,11 +144,15 @@ export function pendingStage2(description: string) {
   test.fixme(true, description)
 }
 
-/** На странице нет горизонтальной прокрутки (ТЗ 2.2: экраны от 320 px). */
-export async function expectNoHorizontalScroll(page: Page) {
-  const overflow = await page.evaluate(() => {
+/** На сколько пикселей страница шире экрана; 0 — горизонтальной прокрутки нет. */
+export async function horizontalOverflow(page: Page) {
+  return page.evaluate(() => {
     const root = document.scrollingElement ?? document.documentElement
     return root.scrollWidth - root.clientWidth
   })
-  expect(overflow, "ширина страницы больше экрана").toBeLessThanOrEqual(1)
+}
+
+/** На странице нет горизонтальной прокрутки (ТЗ 2.2: экраны от 320 px). */
+export async function expectNoHorizontalScroll(page: Page) {
+  expect(await horizontalOverflow(page), "ширина страницы больше экрана").toBeLessThanOrEqual(1)
 }

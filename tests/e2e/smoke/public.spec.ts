@@ -1,18 +1,27 @@
+import type { Page } from "@playwright/test"
 import { IDS, TEXT } from "../../fixtures/data"
-import { expect, expectNoHorizontalScroll, test } from "../../fixtures/test"
+import { expect, expectNoHorizontalScroll, horizontalOverflow, knownDefect, test } from "../../fixtures/test"
 
 /**
  * Smoke Этапа 1: публичный сайт (ТЗ 4.5 — регресс Этапа 1; сценарий 10 — витрина помещений).
  * Посетитель без входа: главная, каталог, карточка помещения с заявкой на аренду,
- * страницы компании, форма обратной связи, 404.
+ * страницы компании, форма обратной связи, 404, ширина страниц на телефоне.
  */
 
+/** Публичные страницы, которые проверяются на горизонтальную прокрутку (docs/BROWSER-MATRIX.md, п. 2). */
+const PUBLIC_PAGES = ["/", "/properties", `/properties/${IDS.premiseFree}`, "/about", "/contacts", "/privacy", "/login"]
+
+const LAYOUT_DEFECT =
+  "Страницы шире экрана телефона: сетки без grid-cols-1 растягивают неявную колонку по содержимому. " +
+  "Главная (app/page.tsx:114, 275, 373), контакты (app/contacts/contacts-client.tsx:113) и подпись согласия " +
+  "(components/marketing/lead-form.tsx:141, app/contacts/contacts-client.tsx:209) — чат 2; похожие помещения " +
+  "в карточке (app/properties/[id]/page.tsx:193) — чат 5. Подробности: docs/TEST-PLAN.md, «Известные дефекты»."
+
 test.describe("публичный сайт @smoke", () => {
-  test("главная открывается и помещается в экран", async ({ page }) => {
+  test("главная открывается", async ({ page }) => {
     await page.goto("/")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Пространства, где бизнес растёт")
     await expect(page.getByRole("button", { name: "Оставить заявку" }).first()).toBeAttached()
-    await expectNoHorizontalScroll(page)
   })
 
   test("каталог показывает опубликованные помещения без архивных", async ({ page }) => {
@@ -27,7 +36,6 @@ test.describe("публичный сайт @smoke", () => {
     const name = `E2E Посетитель ${tag}`
     await page.goto(`/properties/${IDS.premiseFree}`)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(TEXT.premiseFreeTitle)
-    await expectNoHorizontalScroll(page)
 
     await page.getByRole("button", { name: "Оставить заявку" }).filter({ visible: true }).first().click()
     const dialog = page.getByRole("dialog")
@@ -78,5 +86,30 @@ test.describe("публичный сайт @smoke", () => {
     await page.getByRole("checkbox").check()
     await page.getByRole("button", { name: "Отправить сообщение" }).click()
     await expect(page.getByRole("heading", { name: "Сообщение отправлено" })).toBeVisible()
+  })
+})
+
+test.describe("ширина публичных страниц (ТЗ 2.2) @smoke", () => {
+  /** Мягкая проверка: в отчёт попадают все страницы шире экрана, а не только первая. */
+  async function expectPagesFitScreen(page: Page) {
+    const soft = expect.configure({ soft: true })
+    for (const path of PUBLIC_PAGES) {
+      await page.goto(path)
+      // На телефоне у /login заголовок первого уровня скрыт вместе с левой панелью, поэтому любой заголовок.
+      await expect(page.getByRole("heading").first()).toBeVisible()
+      await soft.poll(() => horizontalOverflow(page), { message: `${path}: ширина страницы больше экрана`, timeout: 5_000 }).toBeLessThanOrEqual(1)
+    }
+  }
+
+  test("страницы помещаются в экран устройства", async ({ page }) => {
+    if (test.info().project.use.isMobile) knownDefect(LAYOUT_DEFECT)
+    await expectPagesFitScreen(page)
+  })
+
+  test("страницы помещаются в экран 320 px", async ({ page }) => {
+    test.skip(test.info().project.name !== "mobile-chrome", "ширина задаётся явно, достаточно одного мобильного проекта")
+    knownDefect(LAYOUT_DEFECT)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expectPagesFitScreen(page)
   })
 })
