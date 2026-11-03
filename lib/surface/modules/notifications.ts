@@ -1,8 +1,10 @@
 import type { RouteRule } from "../types"
 
 // Маршруты модуля «notifications». Владелец: чат 4. Формат — контракт платформы, раздел 8.
-// Страница ленты /dashboard/notifications описана в правилах Этапа 1 (lib/stage1-surface.ts).
+// Страница ленты арендатора /dashboard/notifications описана в правилах Этапа 1 (lib/stage1-surface.ts).
 export const routes: RouteRule[] = [
+  // Лента сотрудников УК в кабинете /admin; кабинет /employee подключит компонент ленты у себя (чат 3).
+  { path: "/admin/notifications", methods: ["GET"], access: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"], capability: "notifications" },
   // Лента уведомлений (ТЗ 3.3.1, 3.3.5): каждый видит только свои уведомления.
   { path: "/api/notifications", methods: ["GET"], access: "authenticated", capability: "notifications" },
   { path: "/api/notifications/unread-count", methods: ["GET"], access: "authenticated", capability: "notifications" },

@@ -34,6 +34,7 @@ import { Badge } from "@/components/ui/badge"
 import { useState } from "react"
 import type { UserRole } from "@/lib/types"
 import { getStage1NavItems, normalizeUiRole, ROLE_LABELS, type NavOptions } from "@/lib/role-policy"
+import { useUnreadCount } from "@/components/notifications/use-unread-count"
 
 interface NavItem {
   name: string
@@ -55,7 +56,11 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/admin/templates": ClipboardList,
   "/dashboard": LayoutDashboard,
   "/dashboard/requests": MessageSquare,
+  "/admin/notifications": Bell,
+  "/dashboard/notifications": Bell,
 }
+
+const NOTIFICATION_HREFS = new Set(["/admin/notifications", "/dashboard/notifications"])
 
 function navItemsForRole(role: UserRole, navOptions: NavOptions): NavItem[] {
   const productionRole = normalizeUiRole(role)
@@ -178,7 +183,10 @@ export function DashboardSidebar({
   const pathname = usePathname()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
-  const navItems = navItemsForRole(role, navOptions)
+  const unreadCount = useUnreadCount(Boolean(navOptions.notifications))
+  const navItems = navItemsForRole(role, navOptions).map((item) =>
+    NOTIFICATION_HREFS.has(item.href) && unreadCount ? { ...item, badge: unreadCount } : item,
+  )
   const productionRole = normalizeUiRole(role)
   const roleLabel = productionRole ? ROLE_LABELS[productionRole] : "Арендатор"
 

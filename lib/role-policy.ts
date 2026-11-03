@@ -68,7 +68,7 @@ export function isCreatableRole(role: string): role is ProductionRole {
   return isProductionRole(role)
 }
 
-export type NavOptions = { departments?: boolean }
+export type NavOptions = { departments?: boolean; notifications?: boolean }
 
 export function getStage1NavItems(
   role: ProductionRole,
@@ -87,12 +87,17 @@ export function getStage1NavItems(
     ]
     // Пункты Этапа 2 видны только при включённом флаге модуля.
     if (options.departments) items.splice(2, 0, { name: "Подразделения", href: "/admin/departments" })
+    if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
     return items
   }
   if (role === "EMPLOYEE" || role === "DEPT_HEAD" || role === "CONTRACT_OFFICER") {
-    return [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
+    const items = [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
+    if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
+    return items
   }
-  return [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
+  const items = [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
+  if (options.notifications) items.push({ name: "Уведомления", href: "/dashboard/notifications" })
+  return items
 }
 
 export function normalizeUiRole(role: string): ProductionRole | null {
