@@ -4,13 +4,14 @@ import { createHash } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import * as XLSX from "xlsx"
-import { headerKey, KIND_LABELS } from "./columns"
+import { headerKey, isKnownHeader, KIND_LABELS } from "./columns"
 import type { Dataset, PackageResult } from "./dataset"
 import { CONFLICT_LABELS, type ConflictType, type Decision, type MatchResult } from "./matching"
 import { cellText } from "./normalize"
-import type { ContractStatus } from "./records"
+import { readWorkbook } from "./readers"
+import { DEFAULT_RENTAL_KINDS, type ContractStatus, rentalKindKey } from "./records"
 
-export const RULES_VERSION = "1.0.0"
+export const RULES_VERSION = "1.1.0"
 
 export type Manifest = {
   rulesVersion: string
@@ -40,7 +41,9 @@ export function buildManifest(
         rentalKinds: [...dataset.rentalKinds].sort(),
         registry: options.registrySha256,
         decisions: options.decisionsSha256,
-        packages: packages.map((item) => [item.id, item.sha256]),
+        // Код источника входит в ключ записей: другой --source-code — другой вход
+        sources: dataset.sources.map((source) => [source.id, source.code]).sort(),
+        packages: packages.map((item) => [item.id, item.sourceCode, item.sha256]),
       }),
     )
     .digest("hex")
@@ -72,7 +75,7 @@ export type Summary = {
   packages: PackageResult[]
   receipt: ReceiptRow[]
   issueCodes: Array<{ code: string; level: string; count: number; packages: string[] }>
-  conflictsByType: Array<{ type: ConflictType; label: string; total: number; decided: number }>
+  conflictsByType: Array<{ type: ConflictType; label: string; total: number; decided: number; notApplied: number }>
   linksByKind: Array<{ kind: string; field: string; status: string; blocking: number; count: number }>
   entities: Array<{ label: string; records: number; entities: number; inTwoSources: number; duplicatesWithinSource: number }>
   contracts: {
@@ -82,30 +85,62 @@ export type Summary = {
     withoutPremises: number
     byStatus: Record<ContractStatus, number>
     notRental: number
-    kinds: Array<{ value: string; count: number; rental: boolean }>
+    kinds: Array<{ value: string; count: number; rental: boolean; safe: boolean }>
     duplicateNumbers: number
     contractsWithDuplicateNumbers: number
+    blockedByNumber: number
     sameNumberAcrossSources: number
   }
   tenants: number
   contacts: MatchResult["contacts"]
   agreements: MatchResult["agreements"]
-  documents: { listed: number; found: number; missing: number; unrecognized: number; duplicates: number; unlisted: number; resolved: number }
+  documents: {
+    listed: number
+    found: number
+    missing: number
+    unrecognized: number
+    unreadable: number
+    duplicates: number
+    unlisted: number
+    resolved: number
+  }
   crossSourceRefs: number
   errors: number
   warnings: number
   registryProblems: string[]
 }
 
-// Имя колонки в сводке без ПДн. Если в файле нет строки заголовков, «заголовками» становятся данные
-// первой строки: такие значения (e-mail, GUID, длинные числа, длинный текст) в сводку не попадают.
-export function safeColumnName(name: string): string {
-  const looksLikeData = name.length > 60 || /@/.test(name) || /\d{5,}/.test(name) || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(name)
-  return looksLikeData ? "(значение, похожее на данные)" : name
+// Имя колонки, которое можно показать в сводке без ПДн: известное загрузчику или имя реквизита 1С
+// (одно слово из составных частей: «ДоговорКонтрагента», «Parent_Key», «Контрагент.ИНН»).
+// ФИО, телефон, наименование, отдельная фамилия или любое значение с пробелами — null: такие
+// «имена» бывают, когда строка заголовков содержит данные. Их число показывается, имена — нет.
+export function safeColumnName(name: string): string | null {
+  const text = name.trim()
+  if (!text || text.length > 50 || /\d{5,}/.test(text) || /@/.test(text)) return null
+  if (isKnownHeader(text)) return text
+  const identifier = /^[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9_]*(?:\.[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9_]*)*$/.test(text)
+  const compound = /[_.]/.test(text) || /^.+[A-ZА-ЯЁ]/.test(text)
+  return identifier && compound ? text : null
 }
 
-function safeColumns(names: string[]): string {
-  return [...new Set(names.map(safeColumnName))].join(", ")
+export function safeColumns(names: string[]): string {
+  const unique = [...new Set(names)]
+  const shown = unique.map(safeColumnName).filter((name): name is string => Boolean(name))
+  const hidden = unique.length - shown.length
+  if (!hidden) return shown.join(", ")
+  const rest = `${shown.length ? "ещё " : ""}${hidden} (имена — в полном отчёте)`
+  return shown.length ? `${shown.join(", ")} и ${rest}` : rest
+}
+
+// Значение «ВидДоговора» в сводке: известный вид аренды, имя перечисления 1С («СПокупателем») или
+// значение, которое встречается не меньше чем в трёх строках. Редкие значения — только числом.
+function safeKindValue(value: string, count: number): boolean {
+  const text = value.trim()
+  if (!text) return true
+  if (text.length > 60 || /\d{5,}/.test(text) || /@/.test(text)) return false
+  if (DEFAULT_RENTAL_KINDS.some((kind) => rentalKindKey(kind) === rentalKindKey(text))) return true
+  if (safeColumnName(text)) return true
+  return count >= 3
 }
 
 function receiptRow(item: PackageResult): ReceiptRow {
@@ -125,12 +160,29 @@ function receiptRow(item: PackageResult): ReceiptRow {
     case "unsupported":
       comments.push(item.message)
       break
-    case "ok":
-      status = item.errors ? "Получен" : "Принят"
+    case "ok": {
+      // Пакет документов принимается, только если файлы сходятся с описью и с колонкой K реестра (п. 3.8.3)
+      const files = item.files
+      const fileProblems = files
+        ? [
+            files.missing ? `нет файла: ${files.missing}` : "",
+            files.unreadable ? `не читаются: ${files.unreadable}` : "",
+            files.unrecognized ? `не распознаны: ${files.unrecognized}` : "",
+            files.unlisted ? `без строки в описи: ${files.unlisted}` : "",
+            files.duplicates ? `повторы одного файла: ${files.duplicates}` : "",
+          ].filter(Boolean)
+        : []
+      const filesDifference = files && item.declaredFiles !== null ? files.inFolder - item.declaredFiles : 0
+      status = item.errors || fileProblems.length || filesDifference ? "Получен" : "Принят"
       if (item.errors) comments.push(`Строк с ошибками: ${item.errors}, подробности в отчёте сверки`)
       if (difference) comments.push(`Прочитано на ${Math.abs(difference)} ${difference > 0 ? "больше" : "меньше"}, чем заявлено`)
+      if (fileProblems.length) comments.push(`Файлы: ${fileProblems.join(", ")}; список в отчёте сверки, лист «Файлы»`)
+      if (files && filesDifference) {
+        comments.push(`Файлов в папке ${files.inFolder}, заявлено ${item.declaredFiles}`)
+      }
       if (item.unknownColumns.length) comments.push(`Колонки не распознаны: ${safeColumns(item.unknownColumns)}`)
       break
+    }
   }
   return {
     packageId: item.id,
@@ -154,7 +206,13 @@ export function buildSummary(dataset: Dataset, match: MatchResult): Summary {
   const conflictsByType = (Object.keys(CONFLICT_LABELS) as ConflictType[])
     .map((type) => {
       const list = match.conflicts.filter((conflict) => conflict.type === type)
-      return { type, label: CONFLICT_LABELS[type], total: list.length, decided: list.filter((conflict) => conflict.decision).length }
+      return {
+        type,
+        label: CONFLICT_LABELS[type],
+        total: list.length,
+        decided: list.filter((conflict) => conflict.decision).length,
+        notApplied: list.filter((conflict) => conflict.decisionProblem).length,
+      }
     })
     .filter((row) => row.total > 0)
   const links = new Map<string, { kind: string; field: string; status: string; blocking: number; count: number }>()
@@ -179,13 +237,14 @@ export function buildSummary(dataset: Dataset, match: MatchResult): Summary {
     for (const [value, count] of Object.entries(item.contractKinds)) kinds.set(value, (kinds.get(value) ?? 0) + count)
   }
   const rentalSet = new Set(dataset.rentalKinds)
-  const documents = { listed: 0, found: 0, missing: 0, unrecognized: 0, duplicates: 0, unlisted: 0, resolved: match.documents.resolved }
+  const documents = { listed: 0, found: 0, missing: 0, unrecognized: 0, unreadable: 0, duplicates: 0, unlisted: 0, resolved: match.documents.resolved }
   for (const item of dataset.packages) {
     if (!item.files) continue
     documents.listed += item.files.listed
     documents.found += item.files.found
     documents.missing += item.files.missing
     documents.unrecognized += item.files.unrecognized
+    documents.unreadable += item.files.unreadable
     documents.duplicates += item.files.duplicates
     documents.unlisted += item.files.unlisted
   }
@@ -210,10 +269,11 @@ export function buildSummary(dataset: Dataset, match: MatchResult): Summary {
       byStatus,
       notRental: dataset.packages.reduce((sum, item) => sum + item.skipped.notRental, 0),
       kinds: [...kinds.entries()]
-        .map(([value, count]) => ({ value, count, rental: rentalSet.has(value.toLowerCase().replace(/ё/g, "е").replace(/[\s._-]/g, "")) }))
+        .map(([value, count]) => ({ value, count, rental: rentalSet.has(rentalKindKey(value)), safe: safeKindValue(value, count) }))
         .sort((left, right) => right.count - left.count),
       duplicateNumbers: match.duplicateNumbers.length,
       contractsWithDuplicateNumbers: match.duplicateNumbers.reduce((sum, item) => sum + item.contracts.length, 0),
+      blockedByNumber: match.blockedByNumber,
       sameNumberAcrossSources: match.sameNumberAcrossSources,
     },
     tenants: match.tenants,
@@ -241,6 +301,7 @@ const LINK_STATUS_TEXT: Record<string, string> = {
   missing: "не найдена",
   skipped: "на пропущенную запись",
   ambiguous: "неоднозначна",
+  crossSource: "найдена только в другой базе",
 }
 
 function cell(value: unknown): string {
@@ -291,6 +352,7 @@ function summaryMarkdown(summary: Summary, manifest: Manifest): string {
       ]),
     ),
   )
+  // Нет обязательных — метки полей загрузчика; нераспознанные — только безопасные имена и число
   const columnRows = summary.packages
     .filter((item) => item.unknownColumns.length || item.missingColumns.length)
     .map((item) => [item.id, item.missingColumns.join(", "), safeColumns(item.unknownColumns)])
@@ -317,7 +379,10 @@ function summaryMarkdown(summary: Summary, manifest: Manifest): string {
   add()
   add(
     summary.conflictsByType.length
-      ? table(["Тип", "Всего", "С решением"], summary.conflictsByType.map((row) => [row.label, row.total, row.decided]))
+      ? table(
+          ["Тип", "Пар", "С решением", "Решение не применено"],
+          summary.conflictsByType.map((row) => [row.label, row.total, row.decided, row.notApplied || ""]),
+        )
       : "_нет_\n",
   )
   add("## Договоры")
@@ -328,7 +393,7 @@ function summaryMarkdown(summary: Summary, manifest: Manifest): string {
   add(`Пропущено как не аренда: ${contracts.notRental}.`)
   if (contracts.duplicateNumbers) {
     add(
-      `Повторяющихся номеров внутри одной базы: ${contracts.duplicateNumbers}, договоров с такими номерами: ${contracts.contractsWithDuplicateNumbers}. Сейчас платформа требует уникальный номер внутри источника, поэтому загрузятся не все из них.`,
+      `Повторяющихся номеров внутри одной базы: ${contracts.duplicateNumbers}, договоров с такими номерами: ${contracts.contractsWithDuplicateNumbers}. Платформа требует уникальный номер внутри источника: из договоров с одним номером загрузится первый по дате, не загрузятся из-за повтора: ${contracts.blockedByNumber} (список — лист «Номера договоров» полного отчёта).`,
     )
   }
   if (contracts.sameNumberAcrossSources) add(`Одинаковый номер в разных базах: ${contracts.sameNumberAcrossSources} (это разные договоры, на экранах рядом с номером показывается источник).`)
@@ -336,9 +401,17 @@ function summaryMarkdown(summary: Summary, manifest: Manifest): string {
   if (contracts.kinds.length) {
     add("### Виды договоров в выгрузке")
     add()
-    add("Переносятся только виды из списка аренды. Список задаётся ключом `--rental-kinds`.")
+    add("Переносятся только виды из списка аренды. Список задаётся ключом `--rental-kinds`. Редкие значения (меньше трёх строк) показаны только числом: это может быть текст из карточки договора.")
     add()
-    add(table(["Значение «ВидДоговора»", "Строк", "Переносится"], contracts.kinds.map((row) => [row.value || "(пусто)", row.count, row.rental ? "да" : "нет"])))
+    const shown = contracts.kinds.filter((row) => row.safe)
+    const hidden = contracts.kinds.filter((row) => !row.safe)
+    const rows: unknown[][] = shown.map((row) => [row.value || "(пусто)", row.count, row.rental ? "да" : "нет"])
+    if (hidden.length) {
+      const rental = hidden.filter((row) => row.rental).reduce((sum, row) => sum + row.count, 0)
+      const total = hidden.reduce((sum, row) => sum + row.count, 0)
+      rows.push([`другие значения: ${hidden.length} (в полном отчёте)`, total, rental ? `да: ${rental}` : "нет"])
+    }
+    add(table(["Значение «ВидДоговора»", "Строк", "Переносится"], rows))
   }
   add(`Дополнительных соглашений: ${summary.agreements.records}, с найденным договором: ${summary.agreements.resolved}.`)
   add()
@@ -346,7 +419,7 @@ function summaryMarkdown(summary: Summary, manifest: Manifest): string {
     add("## Документы")
     add()
     const docs = summary.documents
-    add(`В описях: ${docs.listed}, файлов найдено: ${docs.found}, нет файла: ${docs.missing}, не распознаны: ${docs.unrecognized}, повторы одного файла: ${docs.duplicates}, файлы без строки в описи: ${docs.unlisted}, с найденным договором или контрагентом: ${docs.resolved}.`)
+    add(`В описях: ${docs.listed}, файлов найдено: ${docs.found}, нет файла: ${docs.missing}, не читаются: ${docs.unreadable}, не распознаны: ${docs.unrecognized}, повторы одного файла: ${docs.duplicates}, файлы без строки в описи: ${docs.unlisted}, с найденным договором или контрагентом: ${docs.resolved}.`)
     add("Нераспознанные и отсутствующие файлы не считаются перенесёнными (п. 3.8.3).")
     add()
   }
@@ -455,8 +528,9 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
     ["Арендаторы", "", summary.tenants, "", ""],
     [],
     ["Как принять решение по неоднозначным записям"],
-    [`На листе «${DECISIONS_SHEET}» в колонке «Решение» напишите «Объединить» или «Раздельно» (достаточно в одной строке записи).`],
-    ["Затем запустите проверку снова с ключом --decisions <путь к этому файлу>: решения применятся, а записи без решения останутся раздельными."],
+    [`На листе «${DECISIONS_SHEET}» каждый ID — пара записей (стороны 1 и 2). В колонке «Решение» выберите «Объединить» или «Раздельно» (достаточно в одной строке пары).`],
+    ["Принимаются только эти два слова. Пары без решения остаются раздельными; «Раздельно» важнее любого «Объединить»."],
+    ["Затем запустите проверку снова с ключом --decisions <путь к этому файлу>. Если решение не применено, причина — в колонке «Примечание»."],
   ]
   const overviewSheet = XLSX.utils.aoa_to_sheet(overview)
   overviewSheet["!cols"] = [{ wch: 34 }, { wch: 18 }, { wch: 20 }, { wch: 18 }, { wch: 18 }]
@@ -465,7 +539,7 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
   XLSX.utils.book_append_sheet(
     workbook,
     sheet(
-      ["ID пакета", "Источник", "Код источника", "Вид данных", "Файл", "Статус", "Описание", "Строк", "Заявлено", "К переносу", "Группы", "Помечены на удаление", "Не аренда", "С ошибкой", "Ошибок", "Предупреждений", "Нет обязательных колонок", "Нераспознанные колонки"],
+      ["ID пакета", "Источник", "Код источника", "Вид данных", "Файл", "Статус", "Описание", "Подробности", "Строк", "Заявлено", "К переносу", "Группы", "Помечены на удаление", "Не аренда", "С ошибкой", "Ошибок", "Предупреждений", "Нет обязательных колонок", "Нераспознанные колонки"],
       dataset.packages.map((item) => [
         item.id,
         item.sourceId,
@@ -474,6 +548,7 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
         item.path ?? item.fileName,
         STATUS_TEXT[item.status],
         item.message,
+        item.detail || null,
         item.status === "ok" ? item.rowsRead : null,
         item.declaredRecords,
         item.status === "ok" ? item.recordsValid : null,
@@ -486,7 +561,7 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
         item.missingColumns.join(", "),
         item.unknownColumns.join(", "),
       ]),
-      [10, 9, 14, 22, 36, 18, 40, 8, 9, 10, 8, 10, 9, 9, 8, 10, 24, 40],
+      [10, 9, 14, 22, 36, 18, 40, 40, 8, 9, 10, 8, 10, 9, 9, 8, 10, 24, 40],
     ),
     "Пакеты",
   )
@@ -516,7 +591,7 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
           member.label,
           member.details,
           conflict.decision ? decisionText(conflict.decision) : null,
-          conflict.decisionProblem,
+          conflict.decisionProblem ?? (conflict.applied ? "объединено" : conflict.sameSource ? "повтор внутри одной базы" : null),
         ])
       }
     })
@@ -524,7 +599,7 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
   XLSX.utils.book_append_sheet(
     workbook,
     sheet(
-      ["ID", "Тип", "Группа", "Источник", "Пакет", "Строка", "Ключ", "Наименование", "Реквизиты", "Решение", "Примечание"],
+      ["ID", "Тип", "Сторона", "Источник", "Пакет", "Строка", "Ключ", "Наименование", "Реквизиты", "Решение", "Примечание"],
       conflictRows,
       [12, 38, 7, 12, 8, 7, 38, 40, 50, 14, 40],
     ),
@@ -572,12 +647,18 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
     "Связи",
   )
 
+  const contractMatch = new Map(match.contracts.map((item) => [item.record, item]))
   XLSX.utils.book_append_sheet(
     workbook,
     sheet(
-      ["Источник", "Номер", "Ключ", "Пакет", "Строка", "Дата", "Контрагент (ключ)"],
-      match.duplicateNumbers.flatMap((item) => item.contracts.map((record) => [item.sourceCode, item.number, record.key, record.packageId, record.line, record.date, record.counterpartyRef])),
-      [12, 16, 38, 8, 7, 12, 38],
+      ["Источник", "Номер", "Ключ", "Пакет", "Строка", "Дата", "Контрагент (ключ)", "Загрузится", "Почему нет"],
+      match.duplicateNumbers.flatMap((item) =>
+        item.contracts.map((record) => {
+          const matched = contractMatch.get(record)
+          return [item.sourceCode, item.number, record.key, record.packageId, record.line, record.date, record.counterpartyRef, matched?.loadable ? "да" : "нет", matched?.reasons.join(", ") || null]
+        }),
+      ),
+      [12, 16, 38, 8, 7, 12, 38, 10, 40],
     ),
     "Номера договоров",
   )
@@ -621,17 +702,59 @@ export function writeReports(outDir: string, dataset: Dataset, match: MatchResul
     summaryMarkdown: join(outDir, "Сводка-без-ПДн.md"),
     manifest: join(outDir, "manifest.json"),
   }
-  const buffer = XLSX.write(buildWorkbook(dataset, match, summary, manifest), { type: "buffer", bookType: "xlsx" }) as Buffer
-  writeFileSync(files.fullXlsx, buffer)
-  writeFileSync(files.fullMarkdown, renderFullMarkdown(dataset, match, summary, manifest), "utf-8")
-  writeFileSync(files.summaryMarkdown, renderSummaryMarkdown(summary, manifest), "utf-8")
+  const workbook = buildWorkbook(dataset, match, summary, manifest)
+  const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer
+  writeFileSync(files.fullXlsx, withDecisionList(buffer, workbook, match.conflicts))
+  // BOM: без него PowerShell 5.1 и Блокнот старых Windows показывают UTF-8 искажённым
+  writeFileSync(files.fullMarkdown, "\uFEFF" + renderFullMarkdown(dataset, match, summary, manifest), "utf-8")
+  writeFileSync(files.summaryMarkdown, "\uFEFF" + renderSummaryMarkdown(summary, manifest), "utf-8")
   writeFileSync(files.manifest, JSON.stringify(manifest, null, 2), "utf-8")
   return files
 }
 
-// Решения Заказчика: лист «Неоднозначные» прошлого отчёта, колонки «ID» и «Решение»
+const DECISION_WORDS = ["Объединить", "Раздельно"]
+
+// Выпадающий список «Объединить / Раздельно» в колонке «Решение». SheetJS CE не пишет проверку данных,
+// поэтому она добавляется в XML листа; если что-то не так, книга сохраняется без списка.
+function withDecisionList(buffer: Buffer, workbook: XLSX.WorkBook, conflicts: MatchResult["conflicts"]): Buffer {
+  const rows = conflicts.reduce((sum, conflict) => sum + conflict.groups.flat().length, 0)
+  const index = workbook.SheetNames.indexOf(DECISIONS_SHEET)
+  if (!rows || index < 0) return buffer
+  try {
+    const zip = XLSX.CFB.read(buffer, { type: "buffer" })
+    const path = zip.FullPaths.findIndex((name: string) => name.endsWith(`/xl/worksheets/sheet${index + 1}.xml`))
+    const entry = path >= 0 ? zip.FileIndex[path] : null
+    if (!entry?.content) return buffer
+    const xml = Buffer.from(entry.content as Uint8Array).toString("utf-8")
+    if (!xml.includes("<v>Решение</v>") || xml.includes("<dataValidations")) return buffer
+    const column = XLSX.utils.encode_col(9)
+    const validation =
+      `<dataValidations count="1"><dataValidation type="list" allowBlank="1" showErrorMessage="1" errorTitle="Решение" ` +
+      `error="Выберите «Объединить» или «Раздельно»" sqref="${column}2:${column}${rows + 1}">` +
+      `<formula1>"${DECISION_WORDS.join(",")}"</formula1></dataValidation></dataValidations>`
+    // Порядок элементов листа по схеме: после autoFilter и mergeCells, до hyperlinks и ignoredErrors
+    const at = xml.search(/<(hyperlinks|printOptions|pageMargins|pageSetup|headerFooter|rowBreaks|colBreaks|ignoredErrors|drawing|legacyDrawing|tableParts|extLst)\b|<\/worksheet>/)
+    if (at < 0) return buffer
+    entry.content = Buffer.from(xml.slice(0, at) + validation + xml.slice(at), "utf-8")
+    entry.size = (entry.content as Buffer).length
+    return XLSX.CFB.write(zip, { type: "buffer", fileType: "zip", compression: true }) as Buffer
+  } catch {
+    return buffer
+  }
+}
+
+// Решения Заказчика: лист «Неоднозначные» прошлого отчёта, колонки «ID» и «Решение».
+// Принимаются только «Объединить» и «Раздельно» (регистр, ё и точка в конце не важны): «Объединять
+// не нужно» не должно читаться как «Объединить». Текст нераспознанного решения в замечания не попадает.
+export function parseDecision(text: string): Decision | null {
+  const key = text.trim().toLowerCase().replace(/ё/g, "е").replace(/[.!]+$/, "").trim()
+  if (key === "объединить") return "merge"
+  if (key === "раздельно") return "separate"
+  return null
+}
+
 export function readDecisions(bytes: Uint8Array): { decisions: Map<string, Decision>; problems: string[] } {
-  const workbook = XLSX.read(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes), { type: "buffer" })
+  const workbook = readWorkbook(bytes)
   const worksheet = workbook.Sheets[DECISIONS_SHEET]
   const decisions = new Map<string, Decision>()
   const problems: string[] = []
@@ -641,18 +764,25 @@ export function readDecisions(bytes: Uint8Array): { decisions: Map<string, Decis
   const idColumn = header.indexOf("id")
   const decisionColumn = header.indexOf(headerKey("Решение"))
   if (idColumn < 0 || decisionColumn < 0) return { decisions, problems: ["В файле решений нет колонок «ID» и «Решение»"] }
+  const unrecognized: number[] = []
+  const contradictory = new Set<string>()
   rows.slice(1).forEach((row, index) => {
-    const id = cellText(row[idColumn] as string | null)
-    const text = headerKey(cellText(row[decisionColumn] as string | null))
+    const id = cellText(row[idColumn] as string | null).toUpperCase()
+    const text = cellText(row[decisionColumn] as string | null)
     if (!id || !text) return
-    const decision: Decision | null = text.startsWith("объедин") ? "merge" : text.startsWith("раздельн") || text.startsWith("необъедин") ? "separate" : null
+    const decision = parseDecision(text)
     if (!decision) {
-      problems.push(`Строка ${index + 2}: решение «${cellText(row[decisionColumn] as string | null)}» не распознано, нужно «Объединить» или «Раздельно»`)
+      unrecognized.push(index + 2)
       return
     }
     const previous = decisions.get(id)
-    if (previous && previous !== decision) problems.push(`${id}: в разных строках разные решения, принято первое`)
+    if (previous && previous !== decision) contradictory.add(id)
     else decisions.set(id, decision)
   })
+  if (unrecognized.length) {
+    const lines = unrecognized.slice(0, 20).join(", ") + (unrecognized.length > 20 ? ` и ещё ${unrecognized.length - 20}` : "")
+    problems.push(`Решение не распознано в строках ${lines} листа «${DECISIONS_SHEET}»: нужно ровно «Объединить» или «Раздельно»`)
+  }
+  for (const id of contradictory) problems.push(`${id}: в строках пары разные решения, принято первое`)
   return { decisions, problems }
 }

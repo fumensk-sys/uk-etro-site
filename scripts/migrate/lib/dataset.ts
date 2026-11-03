@@ -1,9 +1,9 @@
 // Приём пакетов: файл по реестру → таблица → записи. Ничего не пишет на диск и в базу.
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path"
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { type DataKind, FIELDS, headerKey, KIND_ORDER, mapColumns } from "./columns"
-import { readTable, type Table } from "./readers"
+import { isEmptyRow, type RawTable, readRaw, SafeReadError, type Table, tableAt } from "./readers"
 import {
   DEFAULT_RENTAL_KINDS,
   emptyRecords,
@@ -23,8 +23,11 @@ export type DocumentFileCheck = {
   found: number
   missing: number
   unrecognized: number
+  unreadable: number
   duplicates: number
   unlisted: number
+  // Файлов в папке пакета, кроме описи и служебных (~$…, Thumbs.db): сверяется с колонкой K реестра
+  inFolder: number
 }
 
 export type PackageResult = {
@@ -39,7 +42,10 @@ export type PackageResult = {
   sha256: string | null
   sizeBytes: number | null
   status: PackageStatus
+  // Текст для сводки без ПДн: без содержимого файла и имён документов
   message: string
+  // Подробности (текст исключения), только для полного отчёта
+  detail: string
   headers: string[]
   rowsRead: number
   recordsValid: number
@@ -47,6 +53,8 @@ export type PackageResult = {
   errors: number
   warnings: number
   declaredRecords: number | null
+  // Колонка K реестра «Количество файлов» (для пакетов документов)
+  declaredFiles: number | null
   unknownColumns: string[]
   missingColumns: string[]
   contractKinds: Record<string, number>
@@ -74,6 +82,7 @@ export type DocumentFile = {
   sha256: string | null
   type: FileKind
   duplicateOf: string | null
+  readable: boolean
 }
 
 export type Dataset = {
@@ -105,13 +114,24 @@ const NOT_LOADED_KINDS: Array<[string, string]> = [
   ["переписка", "Архив переписки загружается через API приёма писем (docs/CONNECTOR.md), не этим загрузчиком"],
 ]
 
+// rel из path.relative выходит за пределы папки: «..» или «../…», но не имя «..reports»
+export function escapesRoot(rel: string): boolean {
+  return rel === ".." || rel.startsWith(`..${sep}`) || rel.startsWith("../") || isAbsolute(rel)
+}
+
 // Путь внутри каталога выгрузок. Выход за его пределы (.., абсолютный путь на другой диск) запрещён.
 export function insideDir(dir: string, name: string): string | null {
   const root = resolve(dir)
   const full = resolve(root, name.replace(/\\/g, "/"))
   const rel = relative(root, full)
-  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return null
+  if (rel === "" || escapesRoot(rel)) return null
   return full
+}
+
+// Служебные файлы Windows, macOS и Office: блокировка открытой в Excel книги «~$Опись.xlsx», эскизы
+export function isSystemFile(name: string): boolean {
+  const base = basename(name).toLowerCase()
+  return base.startsWith("~$") || base.startsWith("._") || base === "thumbs.db" || base === "desktop.ini" || base === ".ds_store"
 }
 
 function sha256File(path: string): string {
@@ -141,7 +161,7 @@ function walk(dir: string, depth: number, out: string[], limit = 200000) {
       continue
     }
     if (isDir) walk(full, depth - 1, out, limit)
-    else out.push(full)
+    else if (!isSystemFile(entry)) out.push(full)
   }
 }
 
@@ -158,12 +178,23 @@ function locate(dir: string, fileName: string): Located {
   if (/[*?]/.test(name)) {
     const parent = dirname(direct)
     const pattern = wildcard(basename(name.replace(/\\/g, "/")))
-    const matches = existsSync(parent) ? readdirSync(parent).filter((entry) => pattern.test(entry)) : []
+    let matches: string[] = []
+    try {
+      matches = existsSync(parent) ? readdirSync(parent).filter((entry) => pattern.test(entry) && !isSystemFile(entry)) : []
+    } catch {
+      return { path: null, problem: "Папка пакета не открывается", isDirectory: false }
+    }
     if (matches.length === 1) return { path: join(parent, matches[0]), problem: null, isDirectory: false }
     if (matches.length === 0) return { path: null, problem: "По маске не найдено ни одного файла", isDirectory: false }
     return { path: null, problem: `Маска подходит к ${matches.length} файлам, для пакета нужен один`, isDirectory: false }
   }
-  if (existsSync(direct)) return { path: direct, problem: null, isDirectory: statSync(direct).isDirectory() }
+  if (existsSync(direct)) {
+    try {
+      return { path: direct, problem: null, isDirectory: statSync(direct).isDirectory() }
+    } catch {
+      return { path: null, problem: "Файл не открывается: нет доступа", isDirectory: false }
+    }
+  }
   const found: string[] = []
   walk(resolve(dir), 3, found)
   const target = basename(name.replace(/\\/g, "/")).toLowerCase()
@@ -175,10 +206,15 @@ function locate(dir: string, fileName: string): Located {
 
 // Опись документов: сам файл из реестра или единственная таблица (или таблица со словом «опись») в папке пакета.
 function locateInventory(folder: string): { path: string | null; problem: string | null } {
-  const tables = readdirSync(folder)
-    .filter((entry) => TABLE_EXTENSIONS.has(extname(entry).toLowerCase()))
-    .map((entry) => join(folder, entry))
-    .filter((path) => statSync(path).isFile())
+  let tables: string[]
+  try {
+    tables = readdirSync(folder)
+      .filter((entry) => TABLE_EXTENSIONS.has(extname(entry).toLowerCase()) && !isSystemFile(entry))
+      .map((entry) => join(folder, entry))
+      .filter((path) => statSync(path).isFile())
+  } catch {
+    return { path: null, problem: "Папка пакета не открывается" }
+  }
   if (tables.length === 1) return { path: tables[0], problem: null }
   const named = tables.filter((path) => /опись/i.test(basename(path)))
   if (named.length === 1) return { path: named[0], problem: null }
@@ -203,14 +239,50 @@ export function sniffFile(bytes: Uint8Array): FileKind {
   return "unknown"
 }
 
-// Колонка «Ссылки на другие пакеты»: «Контрагент → P-001; Помещения → P-004».
+// Колонка «Ссылки на другие пакеты»: «Контрагент → P-001; Помещения → P-004», «Владелец – P-001, P-011».
+// Часть из одних номеров пакетов («…; P-011») относится к полю предыдущей части.
 export function parseLinks(text: string): Array<{ field: string; packageId: string }> {
   const result: Array<{ field: string; packageId: string }> = []
-  for (const part of text.split(/[;\n]+/)) {
-    const match = /^(.+?)\s*(?:→|->|=>|:|\s[-—]\s)\s*(P-\d+)\s*$/i.exec(part.trim())
-    if (match) result.push({ field: match[1].trim(), packageId: match[2].toUpperCase() })
+  const PACKAGES = /^P-\d+(?:\s*(?:,|и|\/)\s*P-\d+)*$/i
+  let lastField: string | null = null
+  for (const raw of text.split(/[;\n]+/)) {
+    const part = raw.trim()
+    if (!part) continue
+    let field: string | null = null
+    let list = ""
+    const match = /^(.+?)\s*(?:→|->|=>|:|\s[-—–]\s)\s*(P-\d+(?:\s*(?:,|и|\/)\s*P-\d+)*)$/i.exec(part)
+    if (match) {
+      field = match[1].trim()
+      list = match[2]
+    } else if (PACKAGES.test(part) && lastField) {
+      field = lastField
+      list = part
+    }
+    if (!field) continue
+    lastField = field
+    for (const id of list.match(/P-\d+/gi) ?? []) result.push({ field, packageId: id.toUpperCase() })
   }
   return result
+}
+
+const HEADER_SCAN_ROWS = 30
+
+// Строка заголовков: первая из первых 30 непустых, где узнано больше всего колонок (не меньше двух).
+// Без строки заголовков первая строка данных стала бы «именами колонок» и попала бы в сводку.
+function findHeaderRow(raw: RawTable, kind: DataKind, overrides: Map<string, string>): number | null {
+  let best: { index: number; count: number } | null = null
+  let seen = 0
+  for (let index = 0; index < raw.matrix.length && seen < HEADER_SCAN_ROWS; index += 1) {
+    const row = raw.matrix[index]
+    if (isEmptyRow(row)) continue
+    seen += 1
+    const headers = row.map((cell) => (cell === null || cell === undefined ? "" : String(cell).trim()))
+    const count = mapColumns(kind, headers, overrides).fields.size
+    if (!best || count > best.count) best = { index, count }
+    // JSON: имена колонок — ключи объектов, других строк заголовков не бывает
+    if (raw.fixedHeader) break
+  }
+  return best && best.count >= 2 ? best.index : null
 }
 
 function linkField(kind: DataKind, label: string, headers: string[], columns: Map<string, number>): string | null {
@@ -221,6 +293,15 @@ function linkField(kind: DataKind, label: string, headers: string[], columns: Ma
     if ((def.synonyms ?? []).some((synonym) => headerKey(synonym) === key)) return def.key
   }
   return null
+}
+
+function readError(error: unknown, format: string): { message: string; detail: string } {
+  const detail = [error, (error as { cause?: unknown } | null)?.cause]
+    .filter((item): item is Error => item instanceof Error)
+    .map((item) => item.message)
+    .join(": ")
+  if (error instanceof SafeReadError) return { message: `Файл не читается: ${error.message}`, detail }
+  return { message: `Файл не читается: повреждён или не в формате ${format || "из реестра"}`, detail }
 }
 
 function emptySkipped(): Record<SkipReason, number> {
@@ -274,6 +355,7 @@ export function loadDataset(options: LoadOptions): Dataset {
       sizeBytes: null,
       status: "ok",
       message: "",
+      detail: "",
       headers: [],
       rowsRead: 0,
       recordsValid: 0,
@@ -281,6 +363,7 @@ export function loadDataset(options: LoadOptions): Dataset {
       errors: 0,
       warnings: 0,
       declaredRecords: item.declaredRecords,
+      declaredFiles: item.declaredFiles,
       unknownColumns: [],
       missingColumns: [],
       contractKinds: {},
@@ -319,23 +402,57 @@ export function loadDataset(options: LoadOptions): Dataset {
       continue
     }
     result.path = relative(dir, tablePath)
-    result.sizeBytes = statSync(tablePath).size
-    result.sha256 = sha256File(tablePath)
-
-    let table: Table
     try {
-      table = readTable(tablePath, { format: item.format, encoding: item.encoding })
+      result.sizeBytes = statSync(tablePath).size
+      result.sha256 = sha256File(tablePath)
     } catch (error) {
       result.status = "unreadable"
-      result.message = `Файл не читается: ${error instanceof Error ? error.message : String(error)}`
+      result.message = "Файл не открывается: занят другой программой или нет доступа"
+      result.detail = error instanceof Error ? error.message : String(error)
       continue
     }
-    result.headers = table.headers
-    result.rowsRead = table.rows.length
+
+    let raw: RawTable
+    try {
+      raw = readRaw(tablePath, { format: item.format, encoding: item.encoding })
+    } catch (error) {
+      result.status = "unreadable"
+      Object.assign(result, readError(error, item.format))
+      continue
+    }
 
     const overrides = new Map<string, string>()
     for (const override of registry.overrides) {
       if (override.packageId === item.id) overrides.set(override.column, override.platformField)
+    }
+    const headerIndex = findHeaderRow(raw, item.kind, overrides)
+    if (headerIndex === null) {
+      result.status = "badColumns"
+      result.missingColumns = FIELDS[item.kind].filter((def) => def.required).map((def) => def.label)
+      result.message = `Не найдена строка заголовков: в первых ${HEADER_SCAN_ROWS} строках нет двух известных колонок`
+      continue
+    }
+    const table: Table = tableAt(raw, headerIndex)
+    result.headers = table.headers
+    result.rowsRead = table.rows.length
+    const skippedAbove = raw.matrix.slice(0, headerIndex).filter((row) => !isEmptyRow(row)).length
+    if (skippedAbove) {
+      issues.push({
+        level: "warning",
+        packageId: item.id,
+        line: raw.lineNumbers[headerIndex] ?? null,
+        code: "HEADER_NOT_FIRST",
+        message: `Строка заголовков не первая: ${skippedAbove} строк выше неё не читаются`,
+      })
+    }
+    if (table.extraCellRows) {
+      issues.push({
+        level: "warning",
+        packageId: item.id,
+        line: null,
+        code: "EXTRA_CELLS",
+        message: `В ${table.extraCellRows} строках значений больше, чем колонок в заголовке; лишние значения не читаются`,
+      })
     }
     const columns = mapColumns(item.kind, table.headers, overrides)
     result.unknownColumns = columns.unknown
@@ -396,7 +513,7 @@ export function loadDataset(options: LoadOptions): Dataset {
     if (fieldLinks.size) links.set(item.id, fieldLinks)
 
     if (item.kind === "documents" && documentsRoot) {
-      result.files = checkDocumentFiles(item, documentsRoot, tablePath, records.documents, documentFiles, unlistedFiles)
+      result.files = checkDocumentFiles(item, documentsRoot, tablePath, parsed.records as RecordsByKind["documents"], documentFiles, unlistedFiles)
     }
   }
 
@@ -439,8 +556,9 @@ function checkDocumentFiles(
   out: DocumentFile[],
   unlisted: Array<{ packageId: string; path: string }>,
 ): DocumentFileCheck {
-  const check: DocumentFileCheck = { listed: 0, found: 0, missing: 0, unrecognized: 0, duplicates: 0, unlisted: 0 }
-  const seenPaths = new Set<string>([resolve(inventoryPath)])
+  const check: DocumentFileCheck = { listed: 0, found: 0, missing: 0, unrecognized: 0, unreadable: 0, duplicates: 0, unlisted: 0, inFolder: 0 }
+  const inventory = resolve(inventoryPath)
+  const seenPaths = new Set<string>([inventory])
   const bySha = new Map<string, string>()
   for (const document of documents) {
     if (document.packageId !== item.id) continue
@@ -456,15 +574,25 @@ function checkDocumentFiles(
       sha256: null,
       type: "unknown",
       duplicateOf: null,
+      readable: false,
     }
     out.push(entry)
-    if (!full || !existsSync(full) || !statSync(full).isFile()) {
-      check.missing += 1
+    let bytes: Buffer
+    try {
+      if (!full || !existsSync(full) || !statSync(full).isFile()) {
+        check.missing += 1
+        continue
+      }
+      seenPaths.add(resolve(full))
+      entry.exists = true
+      bytes = readFileSync(full)
+    } catch {
+      // Файл есть, но не читается (занят, нет прав): в отчёт — без пути и без текста ошибки
+      if (entry.exists) check.unreadable += 1
+      else check.missing += 1
       continue
     }
-    seenPaths.add(resolve(full))
-    const bytes = readFileSync(full)
-    entry.exists = true
+    entry.readable = true
     entry.sizeBytes = bytes.length
     entry.sha256 = createHash("sha256").update(bytes).digest("hex")
     entry.type = sniffFile(bytes)
@@ -481,8 +609,9 @@ function checkDocumentFiles(
   const all: string[] = []
   walk(root, 5, all)
   for (const path of all) {
+    if (resolve(path) === inventory) continue
+    check.inFolder += 1
     if (seenPaths.has(resolve(path))) continue
-    if (basename(path).startsWith("~$") || basename(path).toLowerCase() === "thumbs.db") continue
     check.unlisted += 1
     unlisted.push({ packageId: item.id, path: relative(root, path) })
   }

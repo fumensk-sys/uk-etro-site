@@ -267,3 +267,39 @@ export function mapColumns(kind: DataKind, headers: string[], overrides: Map<str
   const missing = defs.filter((def) => def.required && !fields.has(def.key))
   return { fields, unknown, missing }
 }
+
+// Служебные реквизиты 1С и OData, которые загрузчик не переносит, но которые часто есть в выгрузке
+const SERVICE_HEADERS = [
+  "Родитель",
+  "Parent_Key",
+  "Предопределенный",
+  "Predefined",
+  "ИмяПредопределенныхДанных",
+  "PredefinedDataName",
+  "ВерсияДанных",
+  "DataVersion",
+  "Ответственный",
+  "Подразделение",
+  "ДатаСоздания",
+  "Описание",
+  "Description",
+  "Owner_Key",
+  "Представление",
+]
+
+let knownHeaders: Set<string> | null = null
+
+// Имя колонки известно загрузчику (поле любого вида данных или служебный реквизит).
+// Такие имена можно показывать в сводке без ПДн.
+export function isKnownHeader(header: string): boolean {
+  if (!knownHeaders) {
+    knownHeaders = new Set(SERVICE_HEADERS.map(headerKey))
+    for (const defs of Object.values(FIELDS)) {
+      for (const def of defs) {
+        for (const name of [def.label, def.key, ...(def.synonyms ?? []), ...(def.preferred ?? [])]) knownHeaders.add(headerKey(name))
+      }
+    }
+  }
+  const key = headerKey(header)
+  return key !== "" && knownHeaders.has(key)
+}

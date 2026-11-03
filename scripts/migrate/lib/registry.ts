@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import * as XLSX from "xlsx"
 import { type DataKind, headerKey, KIND_LABELS } from "./columns"
 import { type CellValue, cellText, parseDate, parseNumber } from "./normalize"
+import { readWorkbook } from "./readers"
 
 export const DEFAULT_SOURCE_CODES: Record<string, string> = {
   S1: "1c:etro",
@@ -130,7 +131,8 @@ export function kindFromLabel(label: string, comment = "", fileName = ""): DataK
 }
 
 export function readRegistry(filePath: string, sourceCodes: Record<string, string> = {}): Registry {
-  const workbook = XLSX.read(readFileSync(filePath), { type: "buffer", cellDates: true })
+  // Даты реестра (дата среза, период) — так же без часового пояса, как в пакетах
+  const workbook = readWorkbook(readFileSync(filePath))
   const problems: string[] = []
   const codes = { ...DEFAULT_SOURCE_CODES, ...sourceCodes }
 

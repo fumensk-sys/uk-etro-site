@@ -44,13 +44,18 @@ export type ConflictMember = {
   details: string
 }
 
+// Вопрос Заказчику о паре: две стороны — одна ли это запись. Каждая сторона — записи, уже
+// сопоставленные между собой; «Объединить» сливает только эти две стороны.
 export type Conflict = {
   id: string
   type: ConflictType
-  // Каждая группа — записи, уже сопоставленные между собой; решение «объединить» сливает группы
   groups: ConflictMember[][]
+  // Стороны из одной базы: вопрос о повторе внутри базы
+  sameSource: boolean
   decision: Decision | null
+  // Почему решение «Объединить» не применено (противоречит другому решению, разные ИНН, …)
   decisionProblem: string | null
+  applied: boolean
 }
 
 export type Entity<T extends RecordBase> = {
@@ -70,7 +75,8 @@ export type UnconfirmedLink = {
   field: string
   ref: string
   target: DataKind
-  status: "missing" | "skipped" | "ambiguous"
+  // crossSource — ссылка найдена только в пакете другой базы по GUID (формат такого не допускает)
+  status: "missing" | "skipped" | "ambiguous" | "crossSource"
   detail: string
   blocking: boolean
 }
@@ -97,6 +103,8 @@ export type MatchResult = {
   crossSourceRefs: number
   duplicateNumbers: Array<{ sourceCode: string; number: string; contracts: ContractRecord[] }>
   sameNumberAcrossSources: number
+  // Договоры, которые не загрузятся только из-за повтора номера в своей базе
+  blockedByNumber: number
   premiseEntityOf: Map<string, Entity<PremiseRecord>>
   counterpartyEntityOf: Map<string, Entity<CounterpartyRecord>>
   buildingEntityOf: Map<string, Entity<BuildingRecord>>
@@ -112,9 +120,17 @@ function shortHash(value: string, length = 8): string {
 
 class Groups {
   private parent = new Map<string, string>()
+  private members = new Map<string, string[]>()
 
   add(node: string) {
-    if (!this.parent.has(node)) this.parent.set(node, node)
+    if (this.parent.has(node)) return
+    this.parent.set(node, node)
+    this.members.set(node, [node])
+  }
+
+  // Все записи группы, в которой node
+  nodes(node: string): string[] {
+    return this.members.get(this.find(node)) ?? [node]
   }
 
   find(node: string): string {
@@ -134,8 +150,10 @@ class Groups {
     const b = this.find(right)
     if (a === b) return
     // Корень — меньшая строка: результат не зависит от порядка строк в файлах
-    if (a < b) this.parent.set(b, a)
-    else this.parent.set(a, b)
+    const [root, child] = a < b ? [a, b] : [b, a]
+    this.parent.set(child, root)
+    this.members.set(root, [...(this.members.get(root) ?? []), ...(this.members.get(child) ?? [])])
+    this.members.delete(child)
   }
 
   sets(): Map<string, string[]> {
@@ -151,7 +169,8 @@ class Groups {
 // ---------- Ссылки между пакетами ----------
 
 type Resolution<T> =
-  | { status: "ok"; record: T; crossSource: boolean }
+  // implicit — найдено по GUID в другой базе без указания в реестре
+  | { status: "ok"; record: T; crossSource: boolean; implicit?: boolean }
   | { status: "skipped"; skipped: SkippedRecord }
   | { status: "missing" }
   | { status: "ambiguous"; count: number }
@@ -222,7 +241,7 @@ class RefIndex {
       const other = (this.byKey.get(target)?.get(ref) ?? []).filter((item) => item.sourceCode !== from.sourceCode)
       if (other.length === 1) {
         this.crossSource += 1
-        return { status: "ok", record: other[0] as T, crossSource: true }
+        return { status: "ok", record: other[0] as T, crossSource: true, implicit: true }
       }
       if (other.length > 1) return { status: "ambiguous", count: other.length }
       for (const skipped of this.skippedByNode.get(target)?.values() ?? []) {
@@ -286,20 +305,36 @@ function buildEntities<T extends RecordBase>(
   return { entities, entityOf }
 }
 
-function makeConflict(
-  type: ConflictType,
-  roots: string[],
-  members: (root: string) => ConflictMember[],
-  decisions: Map<string, Decision>,
-): Conflict {
-  const groupList = roots
-    .slice()
-    .sort()
-    .map((root) => members(root).sort((left, right) => left.node.localeCompare(right.node)))
+function makeConflict(type: ConflictType, sides: ConflictMember[][], decisions: Map<string, Decision>): Conflict {
+  const groupList = sides
+    .map((side) => side.slice().sort((left, right) => left.node.localeCompare(right.node)))
+    .sort((left, right) => left[0].node.localeCompare(right[0].node))
   const id = `${type === "PREMISE_NUMBER" ? "П" : type.startsWith("BUILDING") ? "З" : "К"}-${shortHash(
     `${type}\n${groupList.flat().map((member) => member.node).sort().join("\n")}`,
   )}`
-  return { id, type, groups: groupList, decision: decisions.get(id) ?? null, decisionProblem: null }
+  const first = new Set(groupList[0].map((member) => member.sourceCode))
+  const sameSource = groupList[1].some((member) => first.has(member.sourceCode))
+  return { id, type, groups: groupList, sameSource, decision: decisions.get(id) ?? null, decisionProblem: null, applied: false }
+}
+
+// Пары из записей с общим признаком: каждая пара — отдельный вопрос и отдельное решение
+function pairConflicts(
+  type: ConflictType,
+  roots: Iterable<string>,
+  members: (root: string) => ConflictMember[],
+  decisions: Map<string, Decision>,
+  allow: (left: ConflictMember[], right: ConflictMember[]) => boolean = () => true,
+): Conflict[] {
+  const list = [...new Set(roots)].sort()
+  const result: Conflict[] = []
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      const left = members(list[i])
+      const right = members(list[j])
+      if (left.length && right.length && allow(left, right)) result.push(makeConflict(type, [left, right], decisions))
+    }
+  }
+  return result
 }
 
 function membersOf<T extends RecordBase>(
@@ -323,16 +358,60 @@ function membersOf<T extends RecordBase>(
     }))
 }
 
-function applyDecisions(conflicts: Conflict[], groups: Groups, guard?: (conflict: Conflict) => string | null) {
-  for (const conflict of conflicts) {
-    if (conflict.decision !== "merge") continue
-    const problem = guard?.(conflict) ?? null
+function sourcesOfSide(side: ConflictMember[]): Set<string> {
+  return new Set(side.map((member) => member.sourceCode))
+}
+
+function disjointSources(left: ConflictMember[], right: ConflictMember[]): boolean {
+  const sources = sourcesOfSide(left)
+  return !right.some((member) => sources.has(member.sourceCode))
+}
+
+function sourceOfNode(node: string): string {
+  return node.slice(0, node.indexOf("|"))
+}
+
+const TYPE_ORDER: ConflictType[] = ["INN_KPP_MISMATCH", "NAME_ONLY", "BUILDING_ADDRESS_ONLY", "BUILDING_NAME_ONLY", "PREMISE_NUMBER"]
+
+// «Объединить» применяется по паре, в порядке типа и ID. Не применяется, если:
+// - в объединённой записи оказались бы стороны пары с решением «Раздельно» (оно важнее);
+// - пара из разных баз, а объединение свело бы в одну запись две записи одной базы;
+// - этого не допускает проверка вида данных (guard): разные ИНН, разные КПП.
+function applyDecisions(
+  conflicts: Conflict[],
+  groups: Groups,
+  guard?: (conflict: Conflict, left: string[], right: string[]) => string | null,
+) {
+  const separate = conflicts.filter((conflict) => conflict.decision === "separate")
+  const merges = conflicts
+    .filter((conflict) => conflict.decision === "merge")
+    .sort((left, right) => TYPE_ORDER.indexOf(left.type) - TYPE_ORDER.indexOf(right.type) || left.id.localeCompare(right.id))
+  for (const conflict of merges) {
+    const [first, second] = conflict.groups
+    if (groups.find(first[0].node) === groups.find(second[0].node)) {
+      conflict.applied = true
+      continue
+    }
+    const left = groups.nodes(first[0].node)
+    const right = groups.nodes(second[0].node)
+    const merged = new Set([...left, ...right])
+    const blocker = separate.find(
+      (item) => item.groups[0].some((member) => merged.has(member.node)) && item.groups[1].some((member) => merged.has(member.node)),
+    )
+    let problem: string | null = blocker ? `Не объединено: противоречит решению «Раздельно» по ${blocker.id}` : null
+    if (!problem && !conflict.sameSource) {
+      const leftSources = new Set(left.map(sourceOfNode))
+      if (right.some((node) => leftSources.has(sourceOfNode(node)))) {
+        problem = "Не объединено: в одну запись попали бы две записи одной базы (из-за другого решения)"
+      }
+    }
+    problem = problem ?? guard?.(conflict, left, right) ?? null
     if (problem) {
       conflict.decisionProblem = problem
       continue
     }
-    const nodes = conflict.groups.flat().map((member) => member.node)
-    for (const node of nodes.slice(1)) groups.union(nodes[0], node)
+    groups.union(first[0].node, second[0].node)
+    conflict.applied = true
   }
 }
 
@@ -371,43 +450,42 @@ function matchCounterparties(dataset: Dataset, decisions: Map<string, Decision>,
   const members = membersOf(groups, list, describe)
   const found: Conflict[] = []
 
+  // ИНН организации совпал, КПП разный или пустой: головная организация и филиал, смена КПП
   const byInn = new Map<string, Set<string>>()
   for (const record of list) {
     if (!record.innValid || record.inn?.length !== 10) continue
-    const roots = byInn.get(record.inn) ?? new Set<string>()
-    roots.add(groups.find(nodeOf(record)))
-    byInn.set(record.inn, roots)
+    byInn.set(record.inn, (byInn.get(record.inn) ?? new Set<string>()).add(groups.find(nodeOf(record))))
   }
-  for (const roots of byInn.values()) {
-    if (roots.size > 1) found.push(makeConflict("INN_KPP_MISMATCH", [...roots], members, decisions))
-  }
+  for (const roots of byInn.values()) found.push(...pairConflicts("INN_KPP_MISMATCH", roots, members, decisions))
 
+  // Совпало только наименование, и хотя бы у одной стороны нет верного ИНН
+  const innsOf = (side: ConflictMember[]) =>
+    new Set(side.map((member) => byNode.get(member.node)).filter((record) => record?.innValid && record.inn).map((record) => record!.inn))
   const byName = new Map<string, Set<string>>()
-  const withoutInn = new Set<string>()
   for (const record of list) {
     const key = nameKey(record.name)
     if (key.length < 3) continue
-    const root = groups.find(nodeOf(record))
-    const roots = byName.get(key) ?? new Set<string>()
-    roots.add(root)
-    byName.set(key, roots)
-    if (!record.innValid) withoutInn.add(root)
+    byName.set(key, (byName.get(key) ?? new Set<string>()).add(groups.find(nodeOf(record))))
   }
   for (const roots of byName.values()) {
-    if (roots.size > 1 && [...roots].some((root) => withoutInn.has(root))) {
-      found.push(makeConflict("NAME_ONLY", [...roots], members, decisions))
-    }
+    found.push(...pairConflicts("NAME_ONLY", roots, members, decisions, (left, right) => innsOf(left).size === 0 || innsOf(right).size === 0))
   }
 
-  applyDecisions(found, groups, (conflict) => {
+  const kppsOf = (nodes: string[]) =>
+    new Set(nodes.map((node) => byNode.get(node)).filter((record) => record?.kppValid && record.kpp).map((record) => record!.kpp))
+  applyDecisions(found, groups, (conflict, left, right) => {
     const inns = new Set(
-      conflict.groups
-        .flat()
-        .map((member) => byNode.get(member.node))
-        .filter((record): record is CounterpartyRecord => Boolean(record?.innValid))
+      [...left, ...right]
+        .map((node) => byNode.get(node))
+        .filter((record): record is CounterpartyRecord => Boolean(record?.innValid && record.inn))
         .map((record) => record.inn),
     )
-    return inns.size > 1 ? "Решение не применено: в группе разные ИНН" : null
+    if (inns.size > 1) return "Не объединено: у записей разные ИНН"
+    // Разные КПП сводит только решение по паре «ИНН совпал, КПП разный»
+    if (conflict.type !== "INN_KPP_MISMATCH" && kppsOf([...left, ...right]).size > Math.max(kppsOf(left).size, kppsOf(right).size)) {
+      return "Не объединено: у записей разные КПП, решение принимается в паре «ИНН совпал, КПП разный»"
+    }
+    return null
   })
   conflicts.push(...found)
 
@@ -443,17 +521,12 @@ function matchBuildings(dataset: Dataset, decisions: Map<string, Decision>, conf
   const found: Conflict[] = []
   const collect = (type: ConflictType, value: (record: BuildingRecord) => string) => {
     const roots = new Map<string, Set<string>>()
-    const sources = new Map<string, Set<string>>()
     for (const record of list) {
       const key = value(record)
-      if (!key) continue
-      roots.set(key, (roots.get(key) ?? new Set<string>()).add(groups.find(nodeOf(record))))
-      sources.set(key, (sources.get(key) ?? new Set<string>()).add(record.sourceCode))
+      if (key) roots.set(key, (roots.get(key) ?? new Set<string>()).add(groups.find(nodeOf(record))))
     }
-    for (const [key, set] of roots) {
-      // Внутри одной базы несколько корпусов по одному адресу — норма, сравниваем только разные базы
-      if (set.size > 1 && (sources.get(key)?.size ?? 0) > 1) found.push(makeConflict(type, [...set], members, decisions))
-    }
+    // Внутри одной базы несколько корпусов по одному адресу — норма: пары только из разных баз
+    for (const set of roots.values()) found.push(...pairConflicts(type, set, members, decisions, disjointSources))
   }
   collect("BUILDING_ADDRESS_ONLY", (record) => addressKey(record.address))
   collect("BUILDING_NAME_ONLY", (record) => nameKey(record.name))
@@ -478,7 +551,7 @@ function matchPremises(
   const placed: Array<{ record: PremiseRecord; building: Entity<BuildingRecord> }> = []
   for (const record of dataset.records.premises) {
     const resolved = index.resolve<BuildingRecord>("buildings", record, "buildingRef", record.buildingRef)
-    const link = linkProblem("premises", record, "buildingRef", "Здание", record.buildingRef, "buildings", resolved, true)
+    const link = linkProblem("premises", record, "buildingRef", "Здание", record.buildingRef, "buildings", resolved, true, links)
     if (link) {
       links.push(link)
       continue
@@ -511,8 +584,7 @@ function matchPremises(
   for (const records of byNumber.values()) {
     const sources = records.map((record) => record.sourceCode)
     if (records.length > 1 && new Set(sources).size !== sources.length) {
-      const roots = [...new Set(records.map((record) => groups.find(nodeOf(record))))]
-      found.push(makeConflict("PREMISE_NUMBER", roots, members, decisions))
+      found.push(...pairConflicts("PREMISE_NUMBER", records.map((record) => groups.find(nodeOf(record))), members, decisions))
     }
   }
   applyDecisions(found, groups)
@@ -534,8 +606,25 @@ function linkProblem<T extends RecordBase>(
   target: DataKind,
   resolved: Resolution<T>,
   blocking: boolean,
+  notes?: UnconfirmedLink[],
 ): UnconfirmedLink | null {
-  if (resolved.status === "ok") return null
+  if (resolved.status === "ok") {
+    if (resolved.implicit && notes) {
+      notes.push({
+        kind,
+        packageId: record.packageId,
+        line: record.line,
+        key: record.key,
+        field: fieldLabel,
+        ref,
+        target,
+        status: "crossSource",
+        detail: `найдена по GUID только в пакете другой базы (${resolved.record.packageId}); если так и должно быть, укажите пакет в колонке «Ссылки на другие пакеты» реестра`,
+        blocking: false,
+      })
+    }
+    return null
+  }
   const detail =
     resolved.status === "skipped"
       ? `${SKIP_TEXT[resolved.skipped.reason]} (${resolved.skipped.packageId}, строка ${resolved.skipped.line})`
@@ -573,7 +662,7 @@ export function matchDataset(dataset: Dataset, decisions: Map<string, Decision> 
   let contactsAfterMerge = 0
   for (const record of dataset.records.contacts as ContactRecord[]) {
     const resolved = index.resolve<CounterpartyRecord>("counterparties", record, "counterpartyRef", record.counterpartyRef)
-    const link = linkProblem("contacts", record, "counterpartyRef", "Контрагент", record.counterpartyRef, "counterparties", resolved, true)
+    const link = linkProblem("contacts", record, "counterpartyRef", "Контрагент", record.counterpartyRef, "counterparties", resolved, true, links)
     if (link) {
       links.push(link)
       contactsUnresolved += 1
@@ -593,7 +682,7 @@ export function matchDataset(dataset: Dataset, decisions: Map<string, Decision> 
   const extraPremises = new Map<string, Array<{ ref: string; from: RecordBase }>>()
   for (const row of dataset.records.contractPremises) {
     const contract = index.resolve<ContractRecord>("contracts", row, "contractRef", row.contractRef)
-    const link = linkProblem("contractPremises", row, "contractRef", "Договор", row.contractRef, "contracts", contract, true)
+    const link = linkProblem("contractPremises", row, "contractRef", "Договор", row.contractRef, "contracts", contract, true, links)
     if (link) {
       links.push(link)
       continue
@@ -607,7 +696,7 @@ export function matchDataset(dataset: Dataset, decisions: Map<string, Decision> 
   for (const record of dataset.records.contracts) {
     const reasons: string[] = []
     const tenantRef = index.resolve<CounterpartyRecord>("counterparties", record, "counterpartyRef", record.counterpartyRef)
-    const tenantLink = linkProblem("contracts", record, "counterpartyRef", "Контрагент", record.counterpartyRef, "counterparties", tenantRef, true)
+    const tenantLink = linkProblem("contracts", record, "counterpartyRef", "Контрагент", record.counterpartyRef, "counterparties", tenantRef, true, links)
     if (tenantLink) {
       links.push(tenantLink)
       reasons.push("нет контрагента")
@@ -621,7 +710,7 @@ export function matchDataset(dataset: Dataset, decisions: Map<string, Decision> 
     const problems: UnconfirmedLink[] = []
     for (const { ref, from, field } of refs) {
       const resolved = index.resolve<PremiseRecord>("premises", from, field, ref)
-      const link = linkProblem(from === record ? "contracts" : "contractPremises", from, field, "Помещение", ref, "premises", resolved, false)
+      const link = linkProblem(from === record ? "contracts" : "contractPremises", from, field, "Помещение", ref, "premises", resolved, false, links)
       if (link) {
         problems.push(link)
         continue
@@ -651,6 +740,30 @@ export function matchDataset(dataset: Dataset, decisions: Map<string, Decision> 
     contracts.push({ record, tenant, premises: [...premiseEntities.values()], loadable: reasons.length === 0, reasons })
   }
 
+  // Номер договора уникален внутри базы (Contract: source + contractNumber): из договоров с одним
+  // номером загрузится первый по дате, остальные — после решения по номерам
+  const loadableByNumber = new Map<string, ContractMatch[]>()
+  for (const item of contracts) {
+    if (!item.loadable) continue
+    const key = `${item.record.sourceCode}|${item.record.number}`
+    loadableByNumber.set(key, [...(loadableByNumber.get(key) ?? []), item])
+  }
+  let blockedByNumber = 0
+  for (const list of loadableByNumber.values()) {
+    if (list.length < 2) continue
+    list.sort(
+      (left, right) =>
+        left.record.date.localeCompare(right.record.date) ||
+        left.record.packageId.localeCompare(right.record.packageId) ||
+        left.record.line - right.record.line,
+    )
+    for (const item of list.slice(1)) {
+      item.loadable = false
+      item.reasons.push("номер договора повторяется в базе")
+      blockedByNumber += 1
+    }
+  }
+
   const tenantIds = new Set(contracts.filter((item) => item.loadable && item.tenant).map((item) => item.tenant!.id))
 
   // Номера договоров: внутри одной базы повтор мешает уникальности (source, contractNumber)
@@ -671,7 +784,7 @@ export function matchDataset(dataset: Dataset, decisions: Map<string, Decision> 
   let agreementsResolved = 0
   for (const record of dataset.records.agreements as AgreementRecord[]) {
     const resolved = index.resolve<ContractRecord>("contracts", record, "contractRef", record.contractRef)
-    const link = linkProblem("agreements", record, "contractRef", "Договор", record.contractRef, "contracts", resolved, true)
+    const link = linkProblem("agreements", record, "contractRef", "Договор", record.contractRef, "contracts", resolved, true, links)
     if (link) links.push(link)
     else agreementsResolved += 1
   }
@@ -688,7 +801,7 @@ export function matchDataset(dataset: Dataset, decisions: Map<string, Decision> 
     for (const [field, label, ref, target] of candidates) {
       if (!ref) continue
       const resolved = index.resolve(target, record, field, ref)
-      const link = linkProblem("documents", record, field, label, ref, target, resolved, false)
+      const link = linkProblem("documents", record, field, label, ref, target, resolved, false, links)
       if (link) problems.push(link)
       else ok = true
     }
@@ -711,6 +824,7 @@ export function matchDataset(dataset: Dataset, decisions: Map<string, Decision> 
     crossSourceRefs: index.crossSource,
     duplicateNumbers,
     sameNumberAcrossSources,
+    blockedByNumber,
     premiseEntityOf: premises.entityOf,
     counterpartyEntityOf: counterparties.entityOf,
     buildingEntityOf: buildings.entityOf,

@@ -1,9 +1,10 @@
 // Контрольные данные: вымышленные выгрузки двух баз 1С и реестр к ним.
 // Нужны, чтобы проверить загрузчик до получения настоящих выгрузок, и для автотестов.
 // ИНН с регионом «00» не выдаются ФНС, поэтому совпасть с настоящими не могут; домен .test зарезервирован.
-import { mkdirSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { join, resolve } from "node:path"
 import * as XLSX from "xlsx"
+import { CheckError } from "./check"
 
 const INN10 = [2, 4, 10, 3, 5, 9, 4, 6, 8]
 const INN11 = [7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
@@ -75,9 +76,31 @@ export const CONTROL_GUIDS = {
 
 const G = CONTROL_GUIDS
 
+// Дата как в книге Excel: серийный номер с форматом даты. Объект Date здесь не годится: SheetJS
+// переводит его в серийный номер с поправкой на часовой пояс машины.
+class ExcelDate {
+  constructor(readonly serial: number) {}
+}
+
+const date = (year: number, month: number, day: number) =>
+  new ExcelDate((Date.UTC(year, month - 1, day) - Date.UTC(1899, 11, 30)) / 86400000)
+
+function worksheet(rows: unknown[][]): XLSX.WorkSheet {
+  const sheet = XLSX.utils.aoa_to_sheet(rows.map((row) => row.map((value) => (value instanceof ExcelDate ? value.serial : value))))
+  rows.forEach((row, r) =>
+    row.forEach((value, c) => {
+      if (!(value instanceof ExcelDate)) return
+      const cell = sheet[XLSX.utils.encode_cell({ r, c })] as XLSX.CellObject
+      cell.t = "n"
+      cell.z = "dd.mm.yyyy"
+    }),
+  )
+  return sheet
+}
+
 function xlsx(path: string, rows: unknown[][]) {
   const workbook = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows, { cellDates: true }), "Лист1")
+  XLSX.utils.book_append_sheet(workbook, worksheet(rows), "Лист1")
   writeFileSync(path, XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer)
 }
 
@@ -112,11 +135,18 @@ function cp1251(text: string): Buffer {
   return Buffer.from(bytes)
 }
 
-const date = (year: number, month: number, day: number) => new Date(year, month - 1, day)
-
 export type ControlDataResult = { dir: string; registryPath: string }
 
-export function writeControlData(dir: string): ControlDataResult {
+// Имена файлов контрольных данных совпадают с теми, что формат велит Заказчику (Реестр-выгрузок.xlsx,
+// S1\P-001_S1_Контрагенты.xlsx), поэтому в непустую папку они пишутся только с force.
+export function writeControlData(target: string, options: { force?: boolean } = {}): ControlDataResult {
+  const dir = resolve(target)
+  if (existsSync(dir)) {
+    if (!statSync(dir).isDirectory()) throw new CheckError(`${dir} — файл, а не папка`)
+    if (readdirSync(dir).length && !options.force) {
+      throw new CheckError(`Папка не пуста: ${dir}. Укажите новую папку или добавьте --force (файлы контрольных данных будут перезаписаны)`)
+    }
+  }
   mkdirSync(dir, { recursive: true })
   const s1 = join(dir, "S1")
   const s2 = join(dir, "S2")
@@ -176,6 +206,8 @@ export function writeControlData(dir: string): ControlDataResult {
   writeFileSync(join(docs, "А-1-2024-копия.pdf"), pdf)
   writeFileSync(join(docs, "битый.pdf"), Buffer.from([0x00, 0x01, 0x02, 0xff, 0xfe, 0x00]))
   writeFileSync(join(docs, "лишний.jpg"), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]))
+  // Опись открыта в Excel: рядом файл блокировки, который не должен мешать найти опись
+  writeFileSync(join(docs, "~$Опись.xlsx"), Buffer.from([0x0b, 0x00, 0x54, 0x00, 0x65, 0x00]))
   xlsx(join(docs, "Опись.xlsx"), [
     ["ИмяФайла", "ВидДокумента", "Номер", "Дата", "Договор"],
     ["А-1-2024.pdf", "договор", "А-1/2024", date(2024, 1, 15), G.c1],
@@ -222,7 +254,7 @@ export function writeControlData(dir: string): ControlDataResult {
   const head = (title: string) => [[title], ["Контрольные данные загрузчика: все значения вымышленные."], []]
   XLSX.utils.book_append_sheet(
     registry,
-    XLSX.utils.aoa_to_sheet([
+    worksheet([
       ...head("Источники данных"),
       ["ID источника", "Наименование источника", "Тип источника", "Конфигурация 1С и версия (для баз 1С)", "Организация (юрлицо) в базе", "Период данных: с", "Период данных: по", "Главный источник для видов данных"],
       ["ПРИМЕР", "1С: Пример", "База 1С", "1С:Бухгалтерия предприятия 3.0", "ООО «Пример»", null, null, "Договоры, помещения"],
@@ -231,12 +263,12 @@ export function writeControlData(dir: string): ControlDataResult {
     ]),
     "Источники",
   )
-  const pkg = (id: string, source: string, kind: string, format: string, encoding: string, file: string, records: number | null, links = "", comment = "") => [
-    id, source, kind, format, encoding, file, null, null, date(2026, 10, 20), records, null, null, "Ссылка (GUID)", links || "—", "", null, comment,
+  const pkg = (id: string, source: string, kind: string, format: string, encoding: string, file: string, records: number | null, links = "", comment = "", files: number | null = null) => [
+    id, source, kind, format, encoding, file, null, null, date(2026, 10, 20), records, files, null, "Ссылка (GUID)", links || "—", "", null, comment,
   ]
   XLSX.utils.book_append_sheet(
     registry,
-    XLSX.utils.aoa_to_sheet(
+    worksheet(
       [
         ...head("Пакеты выгрузок"),
         ["ID пакета", "ID источника", "Вид данных", "Формат", "Кодировка", "Имя файла, папки или маска", "Период данных: с", "Период данных: по", "Дата среза (на какую дату выгружено)", "Количество записей", "Количество файлов", "Размер, МБ", "Идентификатор записи", "Ссылки на другие пакеты (поле → пакет)", "Ответственный", "Дата передачи", "Комментарий Заказчика", "SHA-256 (Исполнитель)", "Статус приёма (Исполнитель)", "Прочитано записей (Исполнитель)", "Расхождение: прочитано − заявлено", "Комментарий Исполнителя"],
@@ -248,7 +280,7 @@ export function writeControlData(dir: string): ControlDataResult {
         pkg("P-005", "S1", "Договоры", "XLSX", "Не применимо", "S1/P-005_S1_Договоры.xlsx", 7),
         pkg("P-006", "S1", "Иное", "CSV", "UTF-8", "S1/P-006_S1_ПомещенияПоДоговорам.csv", 1, "", "Помещения по договорам"),
         pkg("P-007", "S1", "Дополнительные соглашения", "XLSX", "Не применимо", "S1/P-007_S1_ДопСоглашения.xlsx", 2),
-        pkg("P-008", "S1", "Документы (файлы)", "PDF", "Не применимо", "S1/P-008_S1_Документы", 4),
+        pkg("P-008", "S1", "Документы (файлы)", "PDF", "Не применимо", "S1/P-008_S1_Документы", 4, "", "", 4),
         pkg("P-009", "S1", "Фотографии", "JPG или PNG", "Не применимо", "S1/Фото", null),
         pkg("P-010", "S1", "Договоры", "XLSX", "Не применимо", "S1/P-010_S1_ДоговорыАрхив.xlsx", 100),
         pkg("P-011", "S2", "Контрагенты", "CSV", "UTF-8", "P-011_S2_Контрагенты.csv", 4),
@@ -257,13 +289,12 @@ export function writeControlData(dir: string): ControlDataResult {
         pkg("P-014", "S2", "Помещения", "CSV", "UTF-8", "S2/P-014_S2_Помещения.csv", 1),
         pkg("P-015", "S2", "Договоры", "XLSX", "Не применимо", "S2/P-015_S2_Договоры.xlsx", 1),
       ],
-      { cellDates: true },
     ),
     "Пакеты",
   )
   XLSX.utils.book_append_sheet(
     registry,
-    XLSX.utils.aoa_to_sheet([
+    worksheet([
       ...head("Поля пакетов"),
       ["ID пакета", "Поле (колонка) в выгрузке", "Что содержит", "Пример значения", "Обязательное", "Роль в связях", "Поле платформы (Исполнитель)"],
       ["ПРИМЕР", "Ссылка", "GUID", "", "Да", "Ключ записи", ""],

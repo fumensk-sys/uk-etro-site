@@ -1,10 +1,11 @@
 // Проверочный прогон: реестр и файлы → сопоставление → отчёт. Базу данных не трогает.
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { dirname, isAbsolute, join, relative, resolve } from "node:path"
-import { loadDataset } from "./dataset"
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { dirname, join, relative, resolve } from "node:path"
+import { escapesRoot, isSystemFile, loadDataset } from "./dataset"
 import { type Decision, matchDataset, type MatchResult } from "./matching"
 import { DEFAULT_SOURCE_CODES, packagesFromFileNames, readRegistry, type Registry } from "./registry"
+import { parseDate } from "./normalize"
 import { buildManifest, buildSummary, type Manifest, readDecisions, type ReportFiles, type Summary, writeReports } from "./report"
 
 export type CheckOptions = {
@@ -15,8 +16,9 @@ export type CheckOptions = {
   rentalKinds?: string[]
   sourceCodes?: Record<string, string>
   decisions?: string
-  // Корень репозитория: внутрь него отчёты и выгрузки класть нельзя
-  repoRoot?: string | null
+  // Дополнительные корни, внутрь которых нельзя (по умолчанию — репозиторий загрузчика и текущей папки).
+  // Папки внутри любого git-репозитория или копии проекта отклоняются всегда.
+  repoRoots?: string[]
   now?: Date
 }
 
@@ -30,19 +32,61 @@ export type CheckResult = {
 
 export class CheckError extends Error {}
 
+// Корень проекта (package.json и prisma/schema.prisma) или любого git-репозитория выше start
 export function findRepoRoot(start: string): string | null {
   let current = resolve(start)
   for (;;) {
-    if (existsSync(join(current, "package.json")) && existsSync(join(current, "prisma", "schema.prisma"))) return current
+    const project = existsSync(join(current, "package.json")) && existsSync(join(current, "prisma", "schema.prisma"))
+    if (project || existsSync(join(current, ".git"))) return current
     const parent = dirname(current)
     if (parent === current) return null
     current = parent
   }
 }
 
-function inside(root: string, path: string): boolean {
+// Ближайшая существующая папка пути и её настоящий путь (symlink, junction, subst)
+function existingAncestors(path: string): string[] {
+  let current = resolve(path)
+  while (!existsSync(current)) {
+    const parent = dirname(current)
+    if (parent === current) break
+    current = parent
+  }
+  const result = [current]
+  try {
+    const real = realpathSync.native(current)
+    if (real !== current) result.push(real)
+  } catch {
+    // нет доступа — остаётся путь как есть
+  }
+  return result
+}
+
+function contains(root: string, path: string): boolean {
   const rel = relative(resolve(root), resolve(path))
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
+  return rel === "" || !escapesRoot(rel)
+}
+
+// Выгрузки и отчёты содержат персональные и коммерческие данные: в git они попасть не должны.
+// Проверка смотрит саму файловую систему по пути (поэтому ловит \\IT-02\D$\…, subst и junction)
+// и сравнивает настоящие пути с известными корнями.
+export function repositoryAround(path: string, roots: string[]): string | null {
+  const candidates = existingAncestors(path)
+  for (const candidate of candidates) {
+    const found = findRepoRoot(candidate)
+    if (found) return found
+  }
+  const realRoots = roots.flatMap((root) => existingAncestors(root))
+  for (const root of realRoots) {
+    if (contains(root, path) || candidates.some((candidate) => contains(root, candidate))) return root
+  }
+  return null
+}
+
+function defaultRoots(): string[] {
+  // Папка самого загрузчика (scripts/migrate/lib) и текущая папка запуска
+  const here = typeof __dirname === "string" ? __dirname : process.cwd()
+  return [findRepoRoot(here), findRepoRoot(process.cwd())].filter((root): root is string => Boolean(root))
 }
 
 function stamp(date: Date) {
@@ -59,6 +103,7 @@ function registryFromFileNames(dir: string, sourceCodes: Record<string, string>)
   const names: string[] = []
   const visit = (folder: string, depth: number) => {
     for (const entry of readdirSync(folder)) {
+      if (isSystemFile(entry)) continue
       const full = join(folder, entry)
       const isDirectory = statSync(full).isDirectory()
       if (!isDirectory || /^P-\d+_S\d+_[^.]+$/i.test(entry)) names.push(relative(dir, full))
@@ -97,28 +142,44 @@ export function runCheck(options: CheckOptions): CheckResult {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new CheckError(`Каталог выгрузок не найден: ${dir}`)
   const now = options.now ?? new Date()
   const out = resolve(options.out ?? join(dir, "_reports", `check-${stamp(now)}`))
-  const repoRoot = options.repoRoot === undefined ? findRepoRoot(process.cwd()) : options.repoRoot
-  if (repoRoot) {
-    // Выгрузки и отчёты содержат персональные и коммерческие данные: в git они попасть не должны
-    if (inside(repoRoot, dir)) throw new CheckError("Каталог выгрузок внутри репозитория. Перенесите выгрузки в папку вне репозитория")
-    if (inside(repoRoot, out)) throw new CheckError("Папка отчёта внутри репозитория. Укажите --out вне репозитория")
+  const decisionsPath = options.decisions ? resolve(options.decisions) : null
+  const roots = [...(options.repoRoots ?? defaultRoots())]
+  const guarded: Array<[string | null, string]> = [
+    [dir, "Каталог выгрузок"],
+    [out, "Папка отчёта (--out)"],
+    [registryPath, "Реестр (--registry)"],
+    [decisionsPath, "Файл решений (--decisions)"],
+  ]
+  for (const [path, label] of guarded) {
+    if (!path) continue
+    const root = repositoryAround(path, roots)
+    if (root) throw new CheckError(`${label} внутри репозитория ${root}. Выгрузки, реестр и отчёты храните в папке вне репозитория`)
   }
-  if (options.snapshotDate && !/^\d{4}-\d{2}-\d{2}$/.test(options.snapshotDate)) {
-    throw new CheckError("Дата среза — в виде ГГГГ-ММ-ДД")
+  if (options.snapshotDate && (!/^\d{4}-\d{2}-\d{2}$/.test(options.snapshotDate) || parseDate(options.snapshotDate).value !== options.snapshotDate)) {
+    throw new CheckError("Дата среза — существующая дата в виде ГГГГ-ММ-ДД")
   }
 
   const sourceCodes = options.sourceCodes ?? {}
-  const registry = registryPath ? readRegistry(registryPath, sourceCodes) : registryFromFileNames(dir, sourceCodes)
+  let registry: Registry
+  try {
+    registry = registryPath ? readRegistry(registryPath, sourceCodes) : registryFromFileNames(dir, sourceCodes)
+  } catch {
+    throw new CheckError(registryPath ? "Реестр не читается: файл повреждён или не XLSX" : "Каталог выгрузок не читается")
+  }
   if (!registry.packages.length) throw new CheckError("В реестре нет ни одного пакета (строки ниже примера на листе «Пакеты»)")
 
   let decisions = new Map<string, Decision>()
   let decisionsSha256: string | null = null
-  if (options.decisions) {
-    const path = resolve(options.decisions)
-    if (!existsSync(path)) throw new CheckError(`Файл решений не найден: ${path}`)
-    const read = readDecisions(readFileSync(path))
+  if (decisionsPath) {
+    if (!existsSync(decisionsPath)) throw new CheckError(`Файл решений не найден: ${decisionsPath}`)
+    let read: ReturnType<typeof readDecisions>
+    try {
+      read = readDecisions(readFileSync(decisionsPath))
+    } catch {
+      throw new CheckError("Файл решений не читается: нужен Отчёт-сверки.xlsx с листом «Неоднозначные»")
+    }
     decisions = read.decisions
-    decisionsSha256 = sha256(path)
+    decisionsSha256 = sha256(decisionsPath)
     warnings.push(...read.problems)
   }
 
@@ -128,9 +189,13 @@ export function runCheck(options: CheckOptions): CheckResult {
   const known = new Set(match.conflicts.map((conflict) => conflict.id))
   const stale = [...decisions.keys()].filter((id) => !known.has(id))
   if (stale.length) {
-    const note = `Решений не применено: ${stale.length} (таких неоднозначных записей больше нет: изменились выгрузки или они уже сопоставлены)`
+    const note = `Решений не применено: ${stale.length} (таких пар больше нет: изменились выгрузки или записи уже сопоставлены)`
     dataset.registryProblems.push(note)
     warnings.push(note)
+  }
+  const refused = match.conflicts.filter((conflict) => conflict.decisionProblem)
+  if (refused.length) {
+    warnings.push(`Решений «Объединить» не применено из-за противоречий: ${refused.length} (${refused.map((conflict) => conflict.id).join(", ")}); причины — в колонке «Примечание» листа «Неоднозначные»`)
   }
   const manifest = buildManifest(dataset, {
     mode: "check",

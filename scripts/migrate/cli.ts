@@ -3,7 +3,7 @@
 //   node node_modules/tsx/dist/cli.mjs scripts/migrate/cli.ts check --registry <реестр.xlsx> [--dir <каталог выгрузок>]
 //        [--out <папка отчёта>] [--snapshot ГГГГ-ММ-ДД] [--rental-kinds "Аренда;СПокупателем"]
 //        [--source-code S7=1c:new] [--decisions <Отчёт-сверки.xlsx>]
-//   node node_modules/tsx/dist/cli.mjs scripts/migrate/cli.ts control-data <папка>
+//   node node_modules/tsx/dist/cli.mjs scripts/migrate/cli.ts control-data <папка> [--force]
 // То же через npm: npm run migrate1c:check -- …, npm run migrate1c:control-data -- <папка>.
 //
 // check ничего не пишет в базу данных и никуда не отправляет данные: только читает файлы и
@@ -22,9 +22,13 @@ const USAGE = `Использование: ${RUN} <команда> [ключи]
     --rental-kinds <список> значения «ВидДоговора», которые считаются арендой, через ;
     --source-code S7=1c:x  код источника для нового ID (можно несколько раз)
     --decisions <файл>     прошлый Отчёт-сверки.xlsx с заполненной колонкой «Решение»
-  control-data <папка>     записать вымышленные контрольные выгрузки двух баз и реестр`
+  control-data <папка>     записать вымышленные контрольные выгрузки двух баз и реестр
+    --force                в непустую папку (файлы контрольных данных перезаписываются)`
 
 type Parsed = { command: string; positional: string[]; options: Map<string, string[]> }
+
+// Ключи без значения
+const FLAGS = new Set(["force", "help"])
 
 function parse(argv: string[]): Parsed {
   const [first = "", ...others] = argv
@@ -42,6 +46,10 @@ function parse(argv: string[]): Parsed {
       const body = arg.slice(2)
       const equals = body.indexOf("=")
       const name = equals >= 0 ? body.slice(0, equals) : body
+      if (FLAGS.has(name) && equals < 0) {
+        options.set(name, ["1"])
+        continue
+      }
       const value = equals >= 0 ? body.slice(equals + 1) : rest[index + 1]
       if (equals < 0) index += 1
       if (value === undefined) throw new CheckError(`Для --${name} не указано значение`)
@@ -70,7 +78,7 @@ function main(argv: string[]): number {
     if (parsed.command === "control-data") {
       const dir = parsed.positional[0] ?? one("dir")
       if (!dir) throw new CheckError("Укажите папку для контрольных данных")
-      const result = writeControlData(dir)
+      const result = writeControlData(dir, { force: parsed.options.has("force") })
       console.log(`Контрольные выгрузки записаны: ${result.dir}`)
       console.log(`Проверка: ${RUN} check --registry "${result.registryPath}"`)
       return 0
@@ -97,7 +105,7 @@ function main(argv: string[]): number {
       console.log(`Пакетов: ${summary.packages.length}, прочитано: ${summary.packages.filter((item) => item.status === "ok").length}`)
       for (const row of summary.entities) console.log(`${row.label}: записей ${row.records}, на платформе ${row.entities}, в двух базах ${row.inTwoSources}`)
       console.log(`Договоров аренды: ${summary.contracts.rental}, загрузятся: ${summary.contracts.loadable}; арендаторов: ${summary.tenants}`)
-      console.log(`Неоднозначных записей: ${result.match.conflicts.length}, неподтверждённых связей: ${result.match.links.length}`)
+      console.log(`Неоднозначных пар (решает Заказчик): ${result.match.conflicts.length}, неподтверждённых связей: ${result.match.links.length}`)
       console.log(`Ошибок в строках: ${summary.errors}, предупреждений: ${summary.warnings}`)
       for (const warning of result.warnings) console.log(`Внимание: ${warning}`)
       console.log("")
@@ -113,7 +121,12 @@ function main(argv: string[]): number {
       console.error(error.message)
       return 2
     }
-    throw error
+    // Текст непредвиденной ошибки может цитировать файл выгрузки: по умолчанию не печатается
+    if (process.env.MIGRATE_DEBUG === "1") throw error
+    console.error(
+      `Непредвиденная ошибка загрузчика (${error instanceof Error ? error.name : typeof error}). Повторите с переменной MIGRATE_DEBUG=1, чтобы увидеть подробности; такой вывод может содержать данные из файлов, в чат его не пересылайте.`,
+    )
+    return 1
   }
 }
 

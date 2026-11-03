@@ -133,11 +133,23 @@ function validYmd(year: number, month: number, day: number): string | null {
   return `${year}-${pad(month)}-${pad(day)}`
 }
 
-// Дата календарная, без времени и часового пояса: "ГГГГ-ММ-ДД".
+// Дата календарная, без времени и часового пояса: "ГГГГ-ММ-ДД". Объект Date приходит только из кода
+// (читатели файлов отдают даты строками или серийными номерами), поэтому берём его локальные части.
 export function isoDateOf(date: Date): string | null {
   if (Number.isNaN(date.getTime())) return null
-  // Читатель XLSX создаёт дату в локальной полуночи машины, поэтому берём локальные части.
   return validYmd(date.getFullYear(), date.getMonth() + 1, date.getDate())
+}
+
+const EXCEL_EPOCH_UTC = Date.UTC(1899, 11, 30)
+const DAY_MS = 86400000
+
+// Серийный номер даты Excel → "ГГГГ-ММ-ДД" без часового пояса (система 1900 или 1904).
+// Половина секунды на округление: 46314.9999999 — это 20.10.2026 00:00, а не 19.10.
+export function excelSerialToIso(serial: number, date1904 = false): string | null {
+  if (!Number.isFinite(serial) || serial <= 0 || serial >= 200000) return null
+  const days = Math.floor(serial + 0.5 / 86400) + (date1904 ? 1462 : 0)
+  const date = new Date(EXCEL_EPOCH_UTC + days * DAY_MS)
+  return validYmd(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate())
 }
 
 export function parseDate(value: CellValue | undefined): { value: string | null; problem: string | null } {
@@ -147,10 +159,10 @@ export function parseDate(value: CellValue | undefined): { value: string | null;
     return iso ? { value: iso, problem: null } : { value: null, problem: "Дата вне допустимого диапазона" }
   }
   if (typeof value === "number") {
-    // Серийный номер даты Excel (1900-система).
+    // Серийный номер даты Excel (ячейка без формата даты; ячейки с форматом даты читатель XLSX
+    // уже перевёл в "ГГГГ-ММ-ДД")
     if (value > 0 && value < 200000) {
-      const date = new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000)
-      const iso = validYmd(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate())
+      const iso = excelSerialToIso(value)
       return iso ? { value: iso, problem: null } : { value: null, problem: "Дата вне допустимого диапазона" }
     }
     return { value: null, problem: `Не дата: ${value}` }
@@ -243,12 +255,15 @@ export function normalizeEmails(value: CellValue | undefined): { values: string[
   return { values, invalid }
 }
 
+const EXTENSION = /[,\s]*\(?\s*(?:доб|доп|ext|вн)\.?\s*[:№#]?\s*\d+\s*\)?/gi
+
 export function normalizePhones(value: CellValue | undefined): { values: string[]; invalid: string[] } {
   const values: string[] = []
   const invalid: string[] = []
-  for (const part of splitList(value, /[;,\n]+/)) {
-    const main = part.split(/доб|доп|ext|\(вн/i)[0]
-    let digits = main.replace(/\D/g, "")
+  // Добавочный номер убирается до деления по запятой: «+7 (000) 000-00-01, доб. 123» — один телефон
+  const text = cellText(value).replace(EXTENSION, "")
+  for (const part of splitList(text, /[;,\n]+/)) {
+    let digits = part.replace(/\D/g, "")
     if (digits.length === 11 && (digits.startsWith("8") || digits.startsWith("7"))) digits = digits.slice(1)
     if (digits.length === 10) {
       const phone = `+7${digits}`
