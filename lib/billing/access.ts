@@ -13,12 +13,20 @@
  */
 
 import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
-import type { Actor, AppRole } from "./platform-stub"
+import type { Actor, AppRole } from "@/lib/api/with-auth"
 
 export { STAFF_ROLES }
 export const METER_VIEW_ROLES: readonly AppRole[] = [...STAFF_ROLES, "TENANT"]
 export const READING_SUBMIT_ROLES: readonly AppRole[] = ["ADMIN", "DEPT_HEAD", "EMPLOYEE", "TENANT"]
 export const METER_MANAGER_ROLES: readonly AppRole[] = ["ADMIN"]
+/**
+ * Тарифы, расчёты начислений и выгрузки видят администратор, руководители подразделений
+ * и договорной отдел; сотрудник-исполнитель денежные данные не видит (ТЗ 3.4.3: доступ к
+ * финансовым данным — по роли). Тарифы и расчёты ведёт и подтверждает администратор
+ * («уполномоченный сотрудник», ТЗ 3.5.4).
+ */
+export const BILLING_VIEW_ROLES: readonly AppRole[] = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"]
+export const BILLING_MANAGER_ROLES: readonly AppRole[] = ["ADMIN"]
 
 export type MeterAction = "view" | "submit" | "manage" | "review"
 
@@ -62,13 +70,13 @@ export function meterAccess(
  */
 export function canCorrectReading(
   actor: Pick<Actor, "id" | "role">,
-  reading: { submittedById: string; status: "SUBMITTED" | "CONFIRMED" | "RETURNED" },
+  reading: { submittedBy: { id: string }; status: "SUBMITTED" | "CONFIRMED" | "RETURNED" },
 ): boolean {
   if (METER_MANAGER_ROLES.includes(actor.role)) return true
-  return reading.submittedById === actor.id && reading.status !== "CONFIRMED"
+  return reading.submittedBy.id === actor.id && reading.status !== "CONFIRMED"
 }
 
-/** Фото к показанию обязательно для сотрудника на обходе (ТЗ 3.5.1), если хранилище подключено. */
-export function photoRequiredFor(actor: Pick<Actor, "role">, storageAvailable: boolean): boolean {
-  return storageAvailable && (actor.role === "EMPLOYEE" || actor.role === "DEPT_HEAD")
+/** Фото к показанию обязательно для сотрудника на обходе (ТЗ 3.5.1); администратор и арендатор — по желанию. */
+export function photoRequiredFor(actor: Pick<Actor, "role">): boolean {
+  return actor.role === "EMPLOYEE" || actor.role === "DEPT_HEAD"
 }
