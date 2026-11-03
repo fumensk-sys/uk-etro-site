@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { mkdir } from "node:fs/promises"
 import { request as playwrightRequest, test as setup, expect } from "@playwright/test"
 import { authFile, loginViaApi, SAME_ORIGIN } from "./auth"
-import { ACCOUNTS, IDS, SESSION_ACCOUNTS } from "./data"
+import { ACCOUNTS, IDS, SESSION_ACCOUNTS, TEXT } from "./data"
 import { AUTH_DIR, clientIp, E2E_BASE_URL, REPO_ROOT, requireE2EDatabaseUrl, USES_EXTERNAL_SERVER } from "./env"
 import { createE2EPrisma, resetDatabase, resetRuntimeDirs, seedDatabase } from "./seed"
 
@@ -26,6 +26,18 @@ const WARM_ADMIN = [
   `/admin/requests/${IDS.requestA}`,
   "/admin/reports",
   "/admin/templates",
+  "/admin/inquiries",
+  "/admin/inquiries/e2e-missing",
+]
+// Этап 2: витрина (сценарий 1) и кабинет сотрудника (сценарий 3). С флагами production это 404 — тоже прогрев.
+const WARM_STAGE2_PUBLIC = ["/services", "/services/external", `/services/${TEXT.serviceExternalSlug}`]
+const WARM_EMPLOYEE = ["/employee", "/employee/tasks/e2e-missing"]
+const WARM_API: Array<["GET" | "POST", string]> = [
+  ["GET", "/api/inquiries/form-token"],
+  ["POST", "/api/inquiries"],
+  ["GET", "/api/inquiries"],
+  ["GET", "/api/inquiries/e2e-missing"],
+  ["POST", "/api/employee/tasks/e2e-missing/actions"],
 ]
 
 setup.describe.configure({ mode: "serial" })
@@ -85,7 +97,25 @@ setup("прогрев маршрутов dev-сервера", async () => {
     }
   }
 
-  await warm(WARM_PUBLIC)
+  await warm([...WARM_PUBLIC, ...WARM_STAGE2_PUBLIC])
   await warm(WARM_TENANT, authFile("tenantA"))
   await warm(WARM_ADMIN, authFile("admin"))
+  await warm(WARM_EMPLOYEE, authFile("employee"))
+
+  // Маршруты API, которые тесты вызывают из браузера: их первая компиляция в dev перезагружает
+  // открытые страницы, поэтому пусть случится до тестов. Ответы 4xx здесь ожидаемы.
+  const api = await playwrightRequest.newContext({
+    baseURL: E2E_BASE_URL,
+    storageState: authFile("employee"),
+    extraHTTPHeaders: { ...SAME_ORIGIN, ...clientIp("setup") },
+    timeout: 180_000,
+  })
+  try {
+    for (const [method, path] of WARM_API) {
+      const response = await api.fetch(path, { method, ...(method === "GET" ? {} : { data: {} }) })
+      expect(response.status(), `прогрев ${method} ${path}`).toBeLessThan(500)
+    }
+  } finally {
+    await api.dispose()
+  }
 })
