@@ -3,14 +3,20 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { ArrowLeft, Clock, AlertTriangle, Paperclip, Star, User } from 'lucide-react'
+import { ArrowLeft, Clock, AlertTriangle, User } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { getRequestCategoryLabel } from '@/lib/labels'
+import { requestStatusView } from '@/lib/requests/status-view'
 import { RequestCommentFeed } from '@/components/dashboard/request-comment-feed'
+import { AttachmentUpload } from '@/components/requests/attachment-upload'
+import { CancelRequest } from '@/components/requests/cancel-request'
+import { RequestAttachments, type RequestAttachmentItem } from '@/components/requests/request-attachments'
+import { RequestHistory, type RequestHistoryEntry } from '@/components/requests/request-history'
+import { RequestResult, type RequestResultView } from '@/components/requests/request-result'
 
 type RequestCommentItem = {
   id: string
@@ -21,13 +27,15 @@ type RequestCommentItem = {
   userRole?: string | null
 }
 
+// Карточка заявки арендатора (ТЗ 3.1.4, сценарий приёмки 2): статус, история, результат,
+// оценка, вложения, комментарии и отмена. Данные и доступные действия — из GET /api/requests/[id].
 type RequestDetail = {
   id: string
   subject: string
   description: string
   category: string
   priority: 'high' | 'medium' | 'low'
-  status: 'new' | 'in_progress' | 'done' | 'clarification' | 'rejected'
+  status: string
   createdAt: string
   slaDeadline: string
   assignedToId: string | null
@@ -43,15 +51,10 @@ type RequestDetail = {
   ratingComment: string | null
   ratedAt: string | null
   comments: RequestCommentItem[]
-  attachments: { id: string; fileUrl: string; fileName: string }[]
-}
-
-const statusConfig = {
-  new: { label: 'Новая', color: 'bg-info/10 text-info border-info/20' },
-  in_progress: { label: 'В работе', color: 'bg-warning/10 text-warning border-warning/20' },
-  done: { label: 'Выполнена', color: 'bg-success/10 text-success border-success/20' },
-  clarification: { label: 'Уточнение', color: 'bg-brass/10 text-brass border-brass/20' },
-  rejected: { label: 'Отклонена', color: 'bg-destructive/10 text-destructive border-destructive/20' },
+  attachments: RequestAttachmentItem[]
+  history?: RequestHistoryEntry[]
+  result?: RequestResultView | null
+  permissions?: { canCancel: boolean; canRate: boolean }
 }
 
 const priorityConfig = {
@@ -66,7 +69,6 @@ export default function RequestDetailPage() {
   const [request, setRequest] = useState<RequestDetail | null>(null)
   const [comment, setComment] = useState('')
   const [isSending, setIsSending] = useState(false)
-  const [lightbox, setLightbox] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -147,9 +149,9 @@ export default function RequestDetailPage() {
     )
   }
 
-  const isOverdue =
-    new Date(request.slaDeadline) < new Date() &&
-    !['done', 'rejected'].includes(request.status)
+  const status = requestStatusView(request.status)
+  const isOverdue = new Date(request.slaDeadline) < new Date() && !status.closed
+  const permissions = request.permissions ?? { canCancel: false, canRate: false }
 
   return (
     <div className="space-y-6">
@@ -174,16 +176,16 @@ export default function RequestDetailPage() {
           <Card>
             <CardHeader>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <CardTitle className="text-xl">{request.subject}</CardTitle>
+                <div className="min-w-0">
+                  <CardTitle className="text-xl break-words">{request.subject}</CardTitle>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {[request.premise?.title || request.externalAddress, getRequestCategoryLabel(request.category)]
                       .filter(Boolean)
                       .join(' • ')}
                   </p>
                 </div>
-                <Badge className={`${statusConfig[request.status].color} border`}>
-                  {statusConfig[request.status].label}
+                <Badge className={`${status.className} border`} data-testid="request-status">
+                  {status.label}
                 </Badge>
               </div>
             </CardHeader>
@@ -192,70 +194,30 @@ export default function RequestDetailPage() {
                 {request.description}
               </p>
 
-              {request.attachments.length > 0 && (
-                <div className="mt-6">
-                  <p className="mb-3 flex items-center gap-2 text-sm font-medium">
-                    <Paperclip className="h-4 w-4 text-muted-foreground" />
-                    Фотографии ({request.attachments.length})
-                  </p>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                    {request.attachments.map((attachment) => (
-                      <button
-                        type="button"
-                        key={attachment.id}
-                        className="group relative block aspect-square overflow-hidden rounded-xl border bg-muted"
-                        title={attachment.fileName}
-                        onClick={() => setLightbox(attachment.fileUrl)}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={attachment.fileUrl}
-                          alt={attachment.fileName}
-                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                          loading="lazy"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <RequestAttachments attachments={request.attachments} />
+              {!status.closed ? (
+                <AttachmentUpload
+                  requestId={request.id}
+                  onUploaded={(attachment) =>
+                    setRequest((prev) => (prev ? { ...prev, attachments: [...prev.attachments, attachment] } : prev))
+                  }
+                />
+              ) : null}
             </CardContent>
           </Card>
 
-          {request.status === 'done' && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Результат</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                <p>
-                  Заявка выполнена
-                  {request.completedAt ? ` ${new Date(request.completedAt).toLocaleString('ru-RU')}` : ''}.
-                </p>
-                {request.rating ? (
-                  <div className="space-y-1">
-                    <p className="flex items-center gap-1" aria-label={`Ваша оценка: ${request.rating} из 5`}>
-                      <span className="mr-1 text-muted-foreground">Ваша оценка:</span>
-                      {[1, 2, 3, 4, 5].map((value) => (
-                        <Star
-                          key={value}
-                          aria-hidden="true"
-                          className={`h-4 w-4 ${value <= (request.rating ?? 0) ? 'fill-primary text-primary' : 'text-muted-foreground'}`}
-                        />
-                      ))}
-                    </p>
-                    {request.ratingComment ? (
-                      <p className="whitespace-pre-line text-muted-foreground">{request.ratingComment}</p>
-                    ) : null}
-                  </div>
-                ) : (
-                  <p className="text-muted-foreground">
-                    Оценить выполнение можно по ссылке из письма о завершении заявки.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          )}
+          {request.result ? (
+            <RequestResult<RequestDetail>
+              requestId={request.id}
+              result={request.result}
+              rating={request.rating}
+              ratingComment={request.ratingComment}
+              canRate={permissions.canRate}
+              onRated={(updated) => setRequest(updated)}
+            />
+          ) : null}
+
+          <RequestHistory createdAt={request.createdAt} items={request.history ?? []} />
 
           <RequestCommentFeed
             comments={request.comments}
@@ -272,11 +234,9 @@ export default function RequestDetailPage() {
               <CardTitle className="text-lg">Информация</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-sm text-muted-foreground">Статус</span>
-                <Badge className={statusConfig[request.status].color}>
-                  {statusConfig[request.status].label}
-                </Badge>
+                <Badge className={status.className}>{status.label}</Badge>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Приоритет</span>
@@ -289,13 +249,15 @@ export default function RequestDetailPage() {
                 <span className="text-sm text-muted-foreground">Создана</span>
                 <span className="text-sm">{new Date(request.createdAt).toLocaleDateString('ru-RU')}</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Срок выполнения</span>
-                <div className={`flex items-center gap-1 text-sm ${isOverdue ? 'text-red-600' : ''}`}>
-                  {isOverdue ? <AlertTriangle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
-                  {new Date(request.slaDeadline).toLocaleDateString('ru-RU')}
+              {!status.closed ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-muted-foreground">Срок выполнения</span>
+                  <div className={`flex items-center gap-1 text-sm ${isOverdue ? 'text-red-600' : ''}`}>
+                    {isOverdue ? <AlertTriangle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
+                    {new Date(request.slaDeadline).toLocaleDateString('ru-RU')}
+                  </div>
                 </div>
-              </div>
+              ) : null}
               {request.assignedToId && (
                 <>
                   <Separator />
@@ -341,26 +303,18 @@ export default function RequestDetailPage() {
             </Card>
           )}
 
-          {request.status !== 'done' && request.status !== 'rejected' && (
+          {permissions.canCancel ? (
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Действия</CardTitle>
               </CardHeader>
               <CardContent>
-                <Button variant="outline" className="w-full">
-                  Отменить заявку
-                </Button>
+                <CancelRequest<RequestDetail> requestId={request.id} onCancelled={(updated) => setRequest(updated)} />
               </CardContent>
             </Card>
-          )}
+          ) : null}
         </div>
       </div>
-      {lightbox ? (
-        <button type="button" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setLightbox(null)}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={lightbox} alt="Фото заявки" className="max-h-full max-w-full object-contain" />
-        </button>
-      ) : null}
     </div>
   )
 }
