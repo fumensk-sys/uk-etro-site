@@ -20,7 +20,11 @@ export default async function AdminLayout({
     <div className="min-h-screen bg-muted/30">
       <DashboardSidebar
         role={currentUser.role.toLowerCase() as UserRole}
-        navOptions={{ departments: getCapability("departments").enabled, audit: getCapability("audit").enabled }}
+        navOptions={{
+          departments: getCapability("departments").enabled,
+          audit: getCapability("audit").enabled,
+          employeeCabinet: getCapability("employeeCabinet").enabled,
+        }}
         userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}
         userEmail={currentUser.email}
       />

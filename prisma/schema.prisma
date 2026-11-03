@@ -257,8 +257,12 @@ model Request {
   // relation for 2.3: ответственное подразделение (контракт платформы, чат 1)
   departmentId         String?
   department           Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  // relation for 3.2: вид работ (чат 3)
+  workTypeId           String?
+  workType             WorkType?           @relation(fields: [workTypeId], references: [id], onDelete: SetNull)
 
   @@index([departmentId])
+  @@index([workTypeId])
 }
 
 model RequestComment {
@@ -840,4 +844,24 @@ model ConnectorError {
 
   @@unique([connectorId, key])
   @@index([resolvedAt])
+}
+
+// ===== 3.2 Кабинет сотрудника (владелец: чат 3) =====
+
+// Вид работ ТЗ 3.2.4: обязательность фото «до» и «после» задаётся отдельно; нормативный срок в часах.
+// Не удаляется, а деактивируется (isActive = false), чтобы старые заявки сохраняли вид работ.
+model WorkType {
+  id                   String    @id @default(cuid())
+  name                 String    @unique
+  // Категория заявки из lib/labels.ts (PLUMBING, ELECTRICAL, …): по ней вид работ предлагается по умолчанию
+  category             String
+  photosBeforeRequired Boolean   @default(false)
+  photosAfterRequired  Boolean   @default(false)
+  slaHours             Int?
+  isActive             Boolean   @default(true)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  requests             Request[]
+
+  @@index([category])
 }

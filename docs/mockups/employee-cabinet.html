@@ -1,0 +1,2244 @@
+<title>Кабинет сотрудника ЭТРО</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Prata&display=swap">
+<style>
+/* Layout: a presentation stage (phone or tablet frame + scenario panel) around the app screen.
+   The app screen uses the product's fixed light palette from app/globals.css; the stage follows the viewer's theme. */
+:root {
+  /* product tokens (light only, as in the product) */
+  --app-bg: #f7f5ef;
+  --app-fg: #20251f;
+  --app-card: #fffefa;
+  --app-muted: #edeae0;
+  --app-muted-fg: #585e53;
+  --app-border: #e3decf;
+  --app-input: #d9d4c4;
+  --app-primary: #2c4a33;
+  --app-primary-hover: #24402b;
+  --app-primary-fg: #f3f1e9;
+  --app-accent: #e3e9df;
+  --app-destructive: #b3261e;
+  --app-success: #2e6b3e;
+  --app-warning: #a0481f;
+  --app-info: #2f5a75;
+  --app-scrim: rgba(18, 22, 18, 0.46);
+  --app-toast: #22281f;
+  --app-toast-fg: #f3f1e9;
+  --app-white: #ffffff;
+  /* request status tints, text ≥ 4.5:1 on its tint */
+  --st-new-fg: #2f5a75; --st-new-bg: #e6eef3;
+  --st-accepted-fg: #2c4a33; --st-accepted-bg: #e1e9dd;
+  --st-progress-fg: #9a431c; --st-progress-bg: #f6e6dc;
+  --st-paused-fg: #4d5348; --st-paused-bg: #e9e6dc;
+  --st-approval-fg: #67486f; --st-approval-bg: #efe7f0;
+  --st-done-fg: #2a6439; --st-done-bg: #e0ede3;
+  --st-returned-fg: #a8231b; --st-returned-bg: #f8e3e0;
+  /* presentation chrome (theme-aware) */
+  --ui-bg: #e8e5da;
+  --ui-dot: rgba(32, 37, 31, 0.09);
+  --ui-fg: #20251f;
+  --ui-muted: #545a50;
+  --ui-panel: #fbfaf5;
+  --ui-border: #d6d0c0;
+  --ui-chip: #ece9df;
+  --ui-accent: #2c4a33;
+  --ui-accent-fg: #f3f1e9;
+  --ui-device: #1c201b;
+  --ui-focus: #2c4a33;
+  --ui-shadow: 0 34px 70px -28px rgba(20, 28, 20, 0.45);
+  /* type */
+  --font-sans: 'Onest', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Prata', Georgia, 'Times New Roman', serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ui-bg: #121512; --ui-dot: rgba(231, 229, 222, 0.07); --ui-fg: #e7e5de; --ui-muted: #a7ab9f; --ui-panel: #1b1f1b;
+    --ui-border: #323a32; --ui-chip: #252b25; --ui-accent: #a8cdb1; --ui-accent-fg: #0f1d13; --ui-device: #050605;
+    --ui-focus: #a8cdb1; --ui-shadow: 0 34px 70px -28px rgba(0, 0, 0, 0.8); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --ui-bg: #121512; --ui-dot: rgba(231, 229, 222, 0.07); --ui-fg: #e7e5de; --ui-muted: #a7ab9f; --ui-panel: #1b1f1b;
+  --ui-border: #323a32; --ui-chip: #252b25; --ui-accent: #a8cdb1; --ui-accent-fg: #0f1d13; --ui-device: #050605;
+  --ui-focus: #a8cdb1; --ui-shadow: 0 34px 70px -28px rgba(0, 0, 0, 0.8); color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--ui-bg); color: var(--ui-fg); font-family: var(--font-sans); font-size: 15px; line-height: 1.5; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--ui-focus); outline-offset: 2px; }
+
+/* ---------- presentation shell ---------- */
+.proto { display: grid; grid-template-columns: minmax(320px, 410px) minmax(0, 1fr); min-height: 100vh; }
+.stage {
+  position: sticky; top: 0; height: 100vh; overflow: hidden; display: grid; place-items: center; padding: 24px;
+  background-color: var(--ui-bg);
+  background-image: radial-gradient(circle at 1px 1px, var(--ui-dot) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+.device-holder { position: relative; }
+.device {
+  position: absolute; top: 0; left: 0; transform-origin: top left; padding: 12px; border-radius: 44px;
+  background: var(--ui-device); box-shadow: var(--ui-shadow);
+}
+.device.is-tablet { padding: 16px; border-radius: 36px; }
+
+.panel { background: var(--ui-panel); border-right: 1px solid var(--ui-border); min-width: 0; }
+.panel-details > summary { display: none; }
+.panel-inner { padding: 28px 28px 40px; display: flex; flex-direction: column; gap: 26px; }
+.eyebrow { margin: 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ui-muted); }
+.panel h1 { margin: 6px 0 10px; font-family: var(--font-display); font-weight: 400; font-size: 31px; line-height: 1.12; letter-spacing: -0.01em; text-wrap: balance; }
+.panel .lede { margin: 0; color: var(--ui-fg); max-width: 60ch; }
+.panel .meta { margin: 8px 0 0; font-size: 13px; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+.panel h2 { margin: 0 0 12px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ui-muted); }
+.controls { display: flex; flex-direction: column; gap: 16px; }
+.ctl { border: 0; margin: 0; padding: 0; min-width: 0; }
+.ctl legend { padding: 0; margin-bottom: 7px; font-size: 13px; font-weight: 600; color: var(--ui-muted); }
+.seg-ui { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 999px; background: var(--ui-chip); max-width: 100%; }
+.seg-ui label { position: relative; display: inline-flex; }
+.seg-ui input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.seg-ui span { display: inline-flex; align-items: center; min-height: 36px; padding: 0 15px; border-radius: 999px; font-size: 14px; font-weight: 500; }
+.seg-ui input:checked + span { background: var(--ui-accent); color: var(--ui-accent-fg); }
+.seg-ui input:focus-visible + span { outline: 3px solid var(--ui-focus); outline-offset: 1px; }
+.seg-ui input:disabled + span { opacity: 0.45; }
+.ctl-switch { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+.ctl-switch input { width: 20px; height: 20px; margin: 0; accent-color: var(--ui-accent); }
+.ctl-note { margin: 4px 0 0 30px; font-size: 13px; color: var(--ui-muted); }
+.ctl-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.ui-btn { min-height: 40px; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--ui-border); background: transparent; font-size: 14px; font-weight: 500; text-align: left; }
+.ui-btn:hover:not(:disabled) { border-color: var(--ui-accent); }
+.ui-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; counter-reset: step; }
+.steps button {
+  width: 100%; display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; padding: 9px 10px; border: 0;
+  border-radius: 12px; background: transparent; text-align: left; font-size: 14.5px; line-height: 1.4;
+}
+.steps button:hover { background: var(--ui-chip); }
+.steps .n { counter-increment: step; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--ui-border); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.steps .n::before { content: counter(step); }
+.steps small { display: block; color: var(--ui-muted); font-size: 13px; }
+.decisions { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 10px; font-size: 14.5px; }
+.decisions strong { font-weight: 600; }
+.fineprint { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; color: var(--ui-muted); }
+
+/* overview grid */
+.overview { width: 100%; max-width: 1180px; margin: 0 auto; padding-block: 32px 64px; }
+.overview > header { margin-bottom: 22px; }
+.overview > header h2 { margin: 0 0 6px; font-family: var(--font-display); font-weight: 400; font-size: 26px; line-height: 1.2; }
+.overview > header p { margin: 0; color: var(--ui-muted); max-width: 70ch; }
+.ov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 28px 22px; }
+.ov-item { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ov-item.is-wide { grid-column: span 2; }
+.ov-frame { position: relative; overflow: hidden; border-radius: 18px; border: 6px solid var(--ui-device); background: var(--app-bg); box-shadow: 0 18px 36px -24px rgba(20, 28, 20, 0.6); }
+.ov-frame .screen { position: absolute; top: 0; left: 0; transform-origin: top left; border-radius: 0; }
+.ov-open { position: absolute; inset: 0; z-index: 5; border: 0; background: transparent; border-radius: 0; }
+.ov-open:hover { background: rgba(44, 74, 51, 0.06); }
+.ov-item figcaption { display: grid; grid-template-columns: 26px 1fr; gap: 10px; font-size: 14px; line-height: 1.4; }
+.ov-num { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ui-accent); color: var(--ui-accent-fg); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ov-item figcaption strong { display: block; font-weight: 600; }
+.ov-item figcaption span span { color: var(--ui-muted); font-size: 13.5px; }
+.proto.is-overview .stage { position: static; height: auto; overflow: visible; display: block; padding-inline: 32px; }
+
+/* ---------- app screen (product look) ---------- */
+.screen {
+  position: relative; width: 360px; height: 800px; overflow: hidden; border-radius: 32px;
+  background: var(--app-bg); color: var(--app-fg); color-scheme: light;
+  font-family: var(--font-sans); font-size: 14.5px; line-height: 1.45; text-align: left;
+}
+.screen.is-tablet { width: 768px; height: 1024px; border-radius: 22px; }
+.screen :focus-visible { outline: 3px solid color-mix(in srgb, var(--app-primary) 55%, transparent); outline-offset: 2px; }
+.app { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.app p { margin: 0; }
+.ico { flex: none; display: block; }
+
+.app-top { flex: none; height: 56px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 14px; background: var(--app-card); border-bottom: 1px solid var(--app-border); }
+.app-top.has-back { padding-left: 4px; }
+.logo { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-right: 4px; border-radius: 50%; background: var(--app-primary); color: var(--app-primary-fg); font-family: var(--font-display); font-size: 17px; line-height: 1; }
+.top-title { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-title .num { font-variant-numeric: tabular-nums; }
+.icon-btn { position: relative; flex: none; display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--app-fg); }
+.icon-btn:hover { background: var(--app-muted); }
+.badge-count { position: absolute; top: 5px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center; background: var(--app-destructive); color: var(--app-white); font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+
+.app-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 28px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: thin; }
+.app-body > *, .sheet-body > * { flex-shrink: 0; }
+.app-nav { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--app-card); border-top: 1px solid var(--app-border); }
+.nav-item { position: relative; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: transparent; color: var(--app-muted-fg); font-size: 11.5px; font-weight: 500; line-height: 1.2; }
+.nav-item[aria-current="page"] { color: var(--app-primary); font-weight: 700; }
+.nav-item[aria-current="page"]::before { content: ''; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; border-radius: 0 0 3px 3px; background: var(--app-primary); }
+.nav-dot { position: absolute; top: 9px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: var(--app-destructive); border: 2px solid var(--app-card); }
+
+/* list */
+.banner { display: grid; grid-template-columns: 20px 1fr 36px; gap: 10px; align-items: start; padding: 12px 6px 12px 12px; border-radius: 14px; background: var(--app-accent); color: var(--app-primary); font-size: 13.5px; }
+.banner .ico { margin-top: 1px; }
+.banner p { margin: 0 0 6px; color: var(--app-fg); }
+.link-btn { padding: 0; border: 0; background: none; color: var(--app-primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.banner .icon-btn { width: 36px; height: 36px; margin-top: -6px; }
+.day { display: flex; flex-direction: column; gap: 3px; }
+.day-date { font-size: 13px; color: var(--app-muted-fg); }
+.day-sum { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.day-sum span { display: inline-flex; align-items: center; gap: 6px; }
+.day-sum span::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.day-sum .c-over { color: var(--app-destructive); }
+.day-sum .c-new { color: var(--app-info); }
+.day-sum .c-all { color: var(--app-fg); }
+.chips { display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 15px; border-radius: 999px; border: 1px solid var(--app-input); background: var(--app-card); color: var(--app-fg); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.chip .n { font-variant-numeric: tabular-nums; color: var(--app-muted-fg); font-weight: 600; }
+.chip[aria-pressed="true"] { background: var(--app-primary); border-color: var(--app-primary); color: var(--app-primary-fg); }
+.chip[aria-pressed="true"] .n { color: var(--app-primary-fg); opacity: 0.85; }
+.seg { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--app-muted); overflow-x: auto; scrollbar-width: none; }
+.seg::-webkit-scrollbar { display: none; }
+.seg button { flex: 1 0 auto; height: 36px; padding: 0 8px; border: 0; border-radius: 9px; background: transparent; color: var(--app-muted-fg); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--app-card); color: var(--app-fg); font-weight: 600; box-shadow: 0 1px 2px rgba(44, 40, 28, 0.14); }
+.task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.task { width: 100%; display: flex; flex-direction: column; gap: 5px; padding: 13px 14px 12px; border: 1px solid var(--app-border); border-radius: 16px; background: var(--app-card); color: var(--app-fg); text-align: left; }
+.task:hover { border-color: var(--app-input); }
+.task.is-unread { border-color: color-mix(in srgb, var(--app-info) 40%, var(--app-border)); box-shadow: inset 3px 0 0 var(--app-info); }
+.task.is-selected { border-color: var(--app-primary); box-shadow: 0 0 0 1px var(--app-primary); }
+.task-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.num { font-size: 12.5px; font-weight: 500; color: var(--app-muted-fg); font-variant-numeric: tabular-nums; }
+.task-title { font-size: 15.5px; font-weight: 600; line-height: 1.3; }
+.task.is-unread .task-title { font-weight: 700; }
+.task-work { font-size: 13px; color: var(--app-muted-fg); }
+.task-line { display: flex; align-items: flex-start; gap: 7px; font-size: 13px; color: var(--app-fg); }
+.task-line .ico { margin-top: 1px; color: var(--app-muted-fg); }
+.task-line .warn { color: var(--app-destructive); font-weight: 600; }
+.task-line .soft { color: var(--app-muted-fg); }
+.task-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 3px; padding-top: 8px; border-top: 1px dashed var(--app-border); }
+.due { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.due.is-overdue { color: var(--app-destructive); }
+.due.is-soon { color: var(--app-warning); }
+.foot-icons { display: inline-flex; align-items: center; gap: 8px; color: var(--app-muted-fg); font-size: 12px; }
+.foot-icons span { display: inline-flex; align-items: center; gap: 3px; }
+.dot-new { flex: none; width: 9px; height: 9px; margin-right: -2px; border-radius: 50%; background: var(--app-info); }
+.ext { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: var(--st-approval-bg); color: var(--st-approval-fg); font-size: 11.5px; font-weight: 600; }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 36px 16px; text-align: center; color: var(--app-muted-fg); }
+.empty strong { color: var(--app-fg); font-size: 15px; }
+
+/* pills */
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.is-lg { height: 28px; padding: 0 11px; font-size: 13px; }
+.st-new { color: var(--st-new-fg); background: var(--st-new-bg); }
+.st-accepted { color: var(--st-accepted-fg); background: var(--st-accepted-bg); }
+.st-progress { color: var(--st-progress-fg); background: var(--st-progress-bg); }
+.st-paused { color: var(--st-paused-fg); background: var(--st-paused-bg); }
+.st-approval { color: var(--st-approval-fg); background: var(--st-approval-bg); }
+.st-done { color: var(--st-done-fg); background: var(--st-done-bg); }
+.st-returned { color: var(--st-returned-fg); background: var(--st-returned-bg); }
+.prio { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--app-destructive); }
+
+/* card */
+.card-head { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 4px; }
+.pill-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card-title { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.25; text-wrap: balance; }
+.card-work { font-size: 14px; color: var(--app-muted-fg); }
+.due-box { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; padding: 11px 12px; border-radius: 14px; background: var(--app-card); border: 1px solid var(--app-border); }
+.due-box .ico { margin-top: 1px; }
+.due-box .main { font-weight: 600; font-variant-numeric: tabular-nums; }
+.due-box .sub { font-size: 13px; color: var(--app-muted-fg); font-variant-numeric: tabular-nums; }
+.due-box.is-overdue { border-color: color-mix(in srgb, var(--app-destructive) 35%, var(--app-border)); color: var(--app-destructive); }
+.due-box.is-overdue .sub { color: var(--app-destructive); }
+.due-box.is-soon { color: var(--app-warning); }
+.notice { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; padding: 11px 12px; border-radius: 14px; font-size: 13.5px; }
+.notice .ico { margin-top: 1px; }
+.notice strong { display: block; font-size: 14px; font-weight: 650; }
+.notice .when { display: block; margin-top: 2px; opacity: 0.9; font-variant-numeric: tabular-nums; }
+.notice.st-paused, .notice.st-approval, .notice.st-done, .notice.st-returned, .notice.st-new, .notice.st-progress { background: var(--tint); }
+.notice.st-paused { --tint: var(--st-paused-bg); }
+.notice.st-approval { --tint: var(--st-approval-bg); }
+.notice.st-done { --tint: var(--st-done-bg); }
+.notice.st-returned { --tint: var(--st-returned-bg); }
+.notice.st-new { --tint: var(--st-new-bg); }
+.notice.st-progress { --tint: var(--st-progress-bg); }
+.box { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: var(--app-card); border: 1px solid var(--app-border); }
+.box > h3 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--app-muted-fg); }
+.loc { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+.loc div { min-width: 0; }
+.loc .wide { grid-column: 1 / -1; }
+.loc dt { font-size: 12.5px; color: var(--app-muted-fg); }
+.loc dd { margin: 1px 0 0; font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.loc dd .addr { display: block; font-size: 13.5px; font-weight: 400; color: var(--app-muted-fg); }
+.loc dd.is-big { font-size: 22px; font-variant-numeric: tabular-nums; }
+.loc dd.is-text { font-size: 14.5px; font-weight: 500; }
+.ext-flag { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; background: var(--st-approval-bg); color: var(--st-approval-fg); font-size: 12.5px; font-weight: 600; }
+.kv { display: grid; grid-template-columns: 1fr; gap: 2px; }
+.kv .k { font-size: 12.5px; color: var(--app-muted-fg); }
+.kv .v { font-weight: 600; }
+.split-line { height: 1px; background: var(--app-border); margin: 2px 0; }
+.person { display: grid; grid-template-columns: 40px 1fr; gap: 12px; align-items: start; }
+.avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--app-accent); color: var(--app-primary); font-size: 14px; font-weight: 700; }
+.avatar.is-alt { background: var(--st-new-bg); color: var(--st-new-fg); }
+.person .name { font-weight: 600; }
+.person .sub { font-size: 13px; color: var(--app-muted-fg); }
+.person .role-tag { display: inline-block; margin-bottom: 2px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--app-muted-fg); }
+.phone-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.phone { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; user-select: all; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 48px; padding: 0 20px; border-radius: 999px; border: 1px solid transparent; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.btn-primary { background: var(--app-primary); color: var(--app-primary-fg); }
+.btn-primary:hover:not(:disabled) { background: var(--app-primary-hover); }
+.btn-outline { background: var(--app-card); border-color: var(--app-input); color: var(--app-fg); }
+.btn-outline:hover:not(:disabled) { background: var(--app-accent); }
+.btn-danger { background: var(--app-card); border-color: color-mix(in srgb, var(--app-destructive) 45%, var(--app-input)); color: var(--app-destructive); }
+.btn-sm { width: auto; height: 40px; padding: 0 15px; font-size: 14px; }
+.btn:disabled { opacity: 0.48; cursor: not-allowed; }
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.desc { white-space: pre-line; }
+.thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.files { display: flex; flex-direction: column; gap: 6px; }
+.file { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center; min-height: 44px; padding: 6px 10px; border-radius: 12px; border: 1px solid var(--app-border); background: var(--app-bg); text-align: left; color: var(--app-fg); }
+.file small { color: var(--app-muted-fg); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+/* photos */
+.ph-group { display: flex; flex-direction: column; gap: 8px; }
+.ph-group + .ph-group { padding-top: 12px; border-top: 1px solid var(--app-border); }
+.ph-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ph-head strong { font-size: 15px; font-weight: 600; }
+.req { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--app-muted); color: var(--app-muted-fg); }
+.req.is-must { background: var(--st-progress-bg); color: var(--st-progress-fg); }
+.req.is-ok { background: var(--st-done-bg); color: var(--st-done-fg); }
+.ph-count { font-size: 12.5px; color: var(--app-muted-fg); font-variant-numeric: tabular-nums; }
+.ph-count .bad { color: var(--app-destructive); font-weight: 600; }
+.ph-count .wait { color: var(--app-warning); font-weight: 600; }
+.ph-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ph-cell { position: relative; min-width: 0; }
+.ph { position: relative; display: block; width: 100%; aspect-ratio: 1; max-width: 100%; padding: 0; overflow: hidden; border: 0; border-radius: 10px; background: var(--app-muted); }
+.ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ph .state { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 5px; background: rgba(16, 20, 16, 0.66); color: var(--app-white); font-size: 10.5px; font-weight: 600; line-height: 1.25; text-align: left; font-variant-numeric: tabular-nums; }
+.ph.is-uploading img { filter: saturate(0.4) brightness(0.8); }
+.ph .bar { position: absolute; left: 0; top: 0; height: 4px; background: var(--app-primary); transition: width 0.12s linear; }
+.ph.is-failed { outline: 2px solid var(--app-destructive); outline-offset: -2px; }
+.ph.is-failed .state { background: var(--app-destructive); }
+.ph-x { position: absolute; top: 3px; right: 3px; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(16, 20, 16, 0.72); color: var(--app-white); }
+.ph-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ph-note { font-size: 13px; color: var(--app-muted-fg); }
+
+/* history */
+.hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.hist li { position: relative; display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 7px 0; }
+.hist li::before { content: ''; position: absolute; left: 13.5px; top: 37px; bottom: -7px; width: 1px; background: var(--app-border); }
+.hist li:last-child::before { display: none; }
+.hist .hi { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--app-muted); color: var(--app-muted-fg); }
+.hist .hi.st-new { background: var(--st-new-bg); color: var(--st-new-fg); }
+.hist .hi.st-accepted { background: var(--st-accepted-bg); color: var(--st-accepted-fg); }
+.hist .hi.st-progress { background: var(--st-progress-bg); color: var(--st-progress-fg); }
+.hist .hi.st-paused { background: var(--st-paused-bg); color: var(--st-paused-fg); }
+.hist .hi.st-approval { background: var(--st-approval-bg); color: var(--st-approval-fg); }
+.hist .hi.st-done { background: var(--st-done-bg); color: var(--st-done-fg); }
+.hist .hi.st-returned { background: var(--st-returned-bg); color: var(--st-returned-fg); }
+.hist .ht { font-size: 14px; font-weight: 500; line-height: 1.35; }
+.hist .hs { font-size: 13px; color: var(--app-fg); opacity: 0.85; }
+.hist .hm { font-size: 12.5px; color: var(--app-muted-fg); font-variant-numeric: tabular-nums; }
+.more { align-self: flex-start; }
+.result-sig { height: 84px; border-radius: 10px; border: 1px solid var(--app-border); background: var(--app-white); display: grid; place-items: center; overflow: hidden; }
+.result-sig img { width: auto; height: 100%; max-width: 100%; object-fit: contain; }
+
+/* action bar */
+.app-actions { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 12px; background: var(--app-card); border-top: 1px solid var(--app-border); box-shadow: 0 -6px 18px -12px rgba(44, 40, 28, 0.3); }
+.act-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.act-row .btn { height: 42px; font-size: 14px; padding: 0 10px; }
+.act-hint, .act-note { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start; font-size: 13px; }
+.act-hint { color: var(--app-warning); }
+.act-note { color: var(--app-muted-fg); }
+.act-hint .ico, .act-note .ico { margin-top: 1px; }
+.act-error { display: grid; grid-template-columns: 20px 1fr; gap: 8px; align-items: start; padding: 10px 12px; border-radius: 12px; background: var(--st-returned-bg); color: var(--st-returned-fg); font-size: 13.5px; }
+.act-error .ico { margin-top: 1px; }
+.act-error strong { font-weight: 700; }
+
+/* sheets */
+.layer { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: flex-end; }
+.layer.is-card { z-index: 20; }
+.scrim { position: absolute; inset: 0; padding: 0; border: 0; border-radius: 0; background: var(--app-scrim); cursor: default; }
+.sheet { position: relative; display: flex; flex-direction: column; max-height: 92%; border-radius: 22px 22px 0 0; background: var(--app-card); box-shadow: 0 -10px 34px rgba(18, 22, 18, 0.22); animation: rise 0.2s ease-out; }
+.sheet.is-tall { height: 92%; }
+.sheet-head { position: relative; flex: none; display: flex; align-items: center; gap: 6px; padding: 12px 6px 8px 16px; border-bottom: 1px solid var(--app-border); }
+.sheet-head::before { content: ''; position: absolute; top: 6px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--app-input); }
+.sheet-head h2 { flex: 1; min-width: 0; margin: 6px 0 0; font-size: 17px; font-weight: 650; line-height: 1.3; }
+.sheet-head .sub { display: block; font-size: 12.5px; font-weight: 500; color: var(--app-muted-fg); font-variant-numeric: tabular-nums; }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.sheet-foot { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--app-border); }
+.sheet-lead { font-size: 14px; color: var(--app-fg); }
+.missing { font-size: 13px; color: var(--app-destructive); }
+.card-panel { position: relative; display: flex; flex-direction: column; height: calc(100% - 34px); border-radius: 22px 22px 0 0; background: var(--app-bg); overflow: hidden; box-shadow: 0 -10px 34px rgba(18, 22, 18, 0.25); animation: rise 0.22s ease-out; }
+.card-panel .app-top { border-radius: 22px 22px 0 0; height: 60px; padding-top: 8px; position: relative; }
+.card-panel .app-top::before { content: ''; position: absolute; top: 6px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--app-input); }
+@keyframes rise { from { transform: translateY(24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label, .label { font-size: 13.5px; font-weight: 600; }
+.field .opt { font-weight: 400; color: var(--app-muted-fg); }
+.input, .textarea { width: 100%; min-height: 46px; padding: 11px 12px; border: 1px solid var(--app-input); border-radius: 12px; background: var(--app-white); color: var(--app-fg); font-size: 15px; line-height: 1.35; }
+.textarea { min-height: 88px; resize: vertical; }
+.input:focus, .textarea:focus { outline: 3px solid color-mix(in srgb, var(--app-primary) 30%, transparent); border-color: var(--app-primary); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+fieldset.radios { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+fieldset.radios legend { padding: 0; margin-bottom: 8px; }
+.radio-card { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; padding: 11px 12px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-card); cursor: pointer; font-size: 14.5px; }
+.radio-card input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--app-primary); }
+.radio-card:has(input:checked) { border-color: var(--app-primary); background: color-mix(in srgb, var(--app-accent) 70%, var(--app-card)); }
+.radio-card:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+.radio-card .rc-sub { display: block; font-size: 12.5px; color: var(--app-muted-fg); }
+.radio-card .rc-sub .bad { color: var(--app-destructive); font-weight: 600; }
+.radio-card .rc-main { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.radio-card .rc-main strong { font-weight: 600; }
+.mode-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 12px; background: var(--app-muted); }
+.mode-seg label { position: relative; display: flex; }
+.mode-seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.mode-seg span { flex: 1; display: grid; place-items: center; min-height: 40px; padding: 4px 8px; border-radius: 9px; font-size: 13.5px; font-weight: 500; color: var(--app-muted-fg); text-align: center; line-height: 1.2; }
+.mode-seg input:checked + span { background: var(--app-card); color: var(--app-fg); font-weight: 600; box-shadow: 0 1px 2px rgba(44, 40, 28, 0.14); }
+.mode-seg input:focus-visible + span { outline: 3px solid color-mix(in srgb, var(--app-primary) 55%, transparent); }
+.checks { list-style: none; margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 8px; border-radius: 12px; background: var(--app-bg); border: 1px solid var(--app-border); }
+.checks li { display: grid; grid-template-columns: 20px 1fr; gap: 9px; align-items: start; font-size: 14px; }
+.checks .ico { margin-top: 1px; }
+.checks .ok { color: var(--app-success); }
+.checks .bad { color: var(--app-destructive); }
+.checks .wait { color: var(--app-warning); }
+.checks .skip { color: var(--app-muted-fg); }
+.checks small { display: block; color: var(--app-muted-fg); font-size: 12.5px; }
+.sig { position: relative; height: 150px; border: 1.5px dashed var(--app-input); border-radius: 12px; background: var(--app-white); touch-action: none; overflow: hidden; }
+.sig canvas, .sig img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sig .baseline { position: absolute; left: 14px; right: 14px; bottom: 30px; border-top: 1px solid var(--app-border); pointer-events: none; }
+.sig .hint { position: absolute; left: 14px; bottom: 8px; font-size: 12px; color: var(--app-muted-fg); pointer-events: none; }
+.sig-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.info { display: grid; grid-template-columns: 20px 1fr; gap: 9px; align-items: start; padding: 11px 12px; border-radius: 12px; font-size: 13.5px; background: var(--st-new-bg); color: var(--st-new-fg); }
+.info .ico { margin-top: 1px; }
+.info.is-warn { background: var(--st-progress-bg); color: var(--st-progress-fg); }
+.info.is-ok { background: var(--st-done-bg); color: var(--st-done-fg); }
+.info.is-err { background: var(--st-returned-bg); color: var(--st-returned-fg); }
+.steps-app { margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14.5px; }
+.viewer { display: block; width: 100%; max-width: 100%; border-radius: 12px; }
+
+/* other tabs */
+.notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.note { width: 100%; display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: start; padding: 12px; border-radius: 14px; border: 1px solid var(--app-border); background: var(--app-card); text-align: left; color: var(--app-fg); }
+.note .ni { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--app-muted); color: var(--app-muted-fg); }
+.note.is-unread .ni { background: var(--st-new-bg); color: var(--st-new-fg); }
+.note.is-unread strong { font-weight: 700; }
+.note strong { display: block; font-size: 14.5px; font-weight: 600; }
+.note span span { display: block; font-size: 13px; color: var(--app-muted-fg); }
+.note time { display: block; margin-top: 2px; font-size: 12.5px; color: var(--app-muted-fg); font-variant-numeric: tabular-nums; }
+.slot { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 18px; text-align: center; border-radius: 16px; border: 1px dashed var(--app-input); color: var(--app-muted-fg); }
+.slot strong { color: var(--app-fg); font-size: 16px; }
+.rows { display: flex; flex-direction: column; border-radius: 16px; border: 1px solid var(--app-border); background: var(--app-card); overflow: hidden; }
+.row { display: grid; grid-template-columns: 22px 1fr auto; gap: 12px; align-items: center; min-height: 54px; padding: 8px 14px; border: 0; border-bottom: 1px solid var(--app-border); background: transparent; color: var(--app-fg); text-align: left; font-size: 14.5px; }
+.row:last-child { border-bottom: 0; }
+.row small { display: block; font-size: 12.5px; color: var(--app-muted-fg); }
+.row .ico { color: var(--app-muted-fg); }
+.profile { display: grid; grid-template-columns: 56px 1fr; gap: 14px; align-items: center; padding: 6px 2px; }
+.profile .avatar { width: 56px; height: 56px; font-size: 18px; }
+.profile strong { display: block; font-size: 17px; }
+.profile span span { font-size: 13.5px; color: var(--app-muted-fg); }
+
+/* toast */
+.toast { position: absolute; left: 12px; right: 12px; bottom: var(--toast-bottom, 74px); z-index: 50; display: grid; grid-template-columns: 20px 1fr; gap: 10px; align-items: start; padding: 12px 14px; border-radius: 14px; background: var(--app-toast); color: var(--app-toast-fg); font-size: 14px; box-shadow: 0 12px 30px -10px rgba(18, 22, 18, 0.45); animation: rise 0.2s ease-out; }
+.toast .ico { margin-top: 1px; }
+
+/* tablet */
+.split { flex: 1; min-height: 0; display: grid; grid-template-columns: 344px minmax(0, 1fr); }
+.pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.pane-list { border-right: 1px solid var(--app-border); }
+.pane-card { background: var(--app-bg); }
+.pane-head { flex: none; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 18px; border-bottom: 1px solid var(--app-border); background: var(--app-card); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pane-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--app-muted-fg); }
+.app.is-tablet .app-body { padding-inline: 18px; }
+.app.is-tablet .toast { left: auto; right: 18px; width: 360px; }
+.app.is-tablet .layer { align-items: center; justify-content: center; padding: 24px; }
+.app.is-tablet .sheet, .app.is-tablet .sheet.is-tall { width: 540px; max-width: 100%; height: auto; max-height: 88%; border-radius: 22px; }
+.app.is-tablet .sheet-head::before { display: none; }
+
+/* ---------- phone viewer: the app fills the screen ---------- */
+@media (max-width: 760px) {
+  .proto { display: flex; flex-direction: column; min-height: 100%; }
+  .panel { order: -1; border-right: 0; border-bottom: 1px solid var(--ui-border); }
+  .panel-details > summary {
+    display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 16px; list-style: none; cursor: pointer;
+    font-size: 14.5px; font-weight: 600;
+  }
+  .panel-details > summary::-webkit-details-marker { display: none; }
+  .panel-details > summary .sum-text { flex: 1; min-width: 0; }
+  .panel-details > summary .sum-text span { display: block; font-size: 12.5px; font-weight: 500; color: var(--ui-muted); }
+  .panel-details > summary .chev { transition: transform 0.2s; }
+  .panel-details[open] > summary .chev { transform: rotate(180deg); }
+  .panel-inner { padding: 6px 16px 24px; gap: 22px; }
+  .panel h1 { font-size: 25px; }
+  .stage { position: static; height: auto; padding: 0; display: block; place-items: normal; overflow: visible; background: var(--app-bg); }
+  .device-holder { width: 100% !important; height: auto !important; }
+  .device { position: static; width: 100%; transform: none !important; padding: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .screen.is-live { width: 100%; height: calc(100dvh - 53px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); min-height: 560px; border-radius: 0; }
+  .proto.is-overview .stage { padding-inline: 16px; background: var(--ui-bg); }
+  .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 12px; }
+  .ov-item.is-wide { grid-column: 1 / -1; }
+  .ov-frame { border-width: 4px; border-radius: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+</style>
+
+<div class="proto" id="proto" lang="ru">
+  <aside class="panel" aria-label="Настройки макета">
+    <details class="panel-details" id="panel-details" open>
+      <summary>
+        <span class="sum-text">Макет кабинета сотрудника<span id="sum-state">Мастер · карточка страницей</span></span>
+        <svg class="chev" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </summary>
+      <div class="panel-inner">
+        <header>
+          <p class="eyebrow">УК ЭТРО · ТЗ № 2, п. 3.2.6</p>
+          <h1>Кабинет сотрудника</h1>
+          <p class="lede">Кликабельный макет списка и карточки заданий для телефона. Нажимайте кнопки внутри макета: статусы, фотографии и история меняются так же, как в приложении.</p>
+          <p class="meta">Версия 1 · 6 октября 2026 · на утверждение к демонстрации 16 октября</p>
+        </header>
+
+        <section class="controls" aria-label="Режимы показа">
+          <fieldset class="ctl">
+            <legend>Показ</legend>
+            <div class="seg-ui">
+              <label><input type="radio" name="mode" value="proto" checked><span>Прототип</span></label>
+              <label><input type="radio" name="mode" value="overview"><span>Все экраны</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="ctl">
+            <legend>Роль</legend>
+            <div class="seg-ui">
+              <label><input type="radio" name="role" value="master" checked><span>Мастер</span></label>
+              <label><input type="radio" name="role" value="head"><span>Руководитель</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="ctl" id="ctl-variant">
+            <legend>Карточка на телефоне</legend>
+            <div class="seg-ui">
+              <label><input type="radio" name="variant" value="page" checked><span>Отдельная страница</span></label>
+              <label><input type="radio" name="variant" value="panel"><span>Панель поверх списка</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="ctl" id="ctl-device">
+            <legend>Экран</legend>
+            <div class="seg-ui">
+              <label><input type="radio" name="device" value="phone" checked><span>Телефон 360 × 800</span></label>
+              <label><input type="radio" name="device" value="tablet"><span>Планшет 768 × 1024</span></label>
+            </div>
+          </fieldset>
+          <div>
+            <label class="ctl-switch"><input type="checkbox" id="net-fail"><span>Сбой связи при отправке</span></label>
+            <p class="ctl-note">Первая отправка действия или фото не проходит. Повтор отправляет то же действие, и в истории остаётся одна запись.</p>
+          </div>
+          <div class="ctl-buttons">
+            <button class="ui-btn" type="button" id="approve-0128">Договорной отдел согласовал № 2026-0128</button>
+            <button class="ui-btn" type="button" id="reset">Сбросить данные</button>
+          </div>
+        </section>
+
+        <section aria-labelledby="steps-title">
+          <h2 id="steps-title">Сценарий 3 по шагам</h2>
+          <ol class="steps">
+            <li><button type="button" data-step="card-new"><span class="n" aria-hidden="true"></span><span>Открыть новое задание<small>Просмотр записан в историю, задание ещё не принято</small></span></button></li>
+            <li><button type="button" data-step="accept"><span class="n" aria-hidden="true"></span><span>Принять задание<small>Принятие — отдельное действие и отдельная запись</small></span></button></li>
+            <li><button type="button" data-step="start"><span class="n" aria-hidden="true"></span><span>Начать работу и снять фото «до»<small>Камера или файлы телефона</small></span></button></li>
+            <li><button type="button" data-step="pause"><span class="n" aria-hidden="true"></span><span>Приостановить с причиной<small>Затем «Возобновить работу»</small></span></button></li>
+            <li><button type="button" data-step="after"><span class="n" aria-hidden="true"></span><span>Снять фото «после»<small>Пока фото загружается, оно не входит в фотоотчёт</small></span></button></li>
+            <li><button type="button" data-step="complete"><span class="n" aria-hidden="true"></span><span>Завершить с подписью принимающего<small>Имя, фамилия, дата и время, подпись пальцем</small></span></button></li>
+            <li><button type="button" data-step="complete-absent"><span class="n" aria-hidden="true"></span><span>Завершить без принимающего<small>Причина обязательна, итог уходит ответственному</small></span></button></li>
+            <li><button type="button" data-step="external"><span class="n" aria-hidden="true"></span><span>Внешний объект<small>Адрес и уточнения вместо здания и помещения</small></span></button></li>
+            <li><button type="button" data-step="reassign"><span class="n" aria-hidden="true"></span><span>Руководитель переназначает<small>Исполнитель в отпуске, история сохраняется</small></span></button></li>
+            <li><button type="button" data-step="rework"><span class="n" aria-hidden="true"></span><span>Руководитель возвращает на доработку<small>С причиной, исполнитель получает уведомление</small></span></button></li>
+          </ol>
+        </section>
+
+        <section aria-labelledby="decisions-title">
+          <h2 id="decisions-title">Решения на утверждение</h2>
+          <ul class="decisions">
+            <li><strong>Карточка на телефоне открывается отдельной страницей.</strong> Так больше места для действий и фото, а ссылка из уведомления ведёт прямо в карточку. На планшете и компьютере карточка открывается панелью рядом со списком. Вариант «панель поверх списка» можно сравнить переключателем выше.</li>
+            <li><strong>Фильтры списка: состояние и срок.</strong> По умолчанию показываются активные задания, сначала просроченные и с ближайшим сроком.</li>
+            <li><strong>Подпись принимающего.</strong> Имя, фамилия, дата и время приёмки и подпись пальцем на экране. Если принимающего нет или он отказался, обязательна причина, и итог передаётся ответственному сотруднику УК.</li>
+            <li><strong>Обязательные фото задаются для каждого вида работ</strong> отдельно для «до» и «после». Например, для сантехники нужны оба, для электрики только «после».</li>
+            <li><strong>Причины приостановки</strong> выбираются из списка, текст комментария необязателен. Список причин утверждается вместе с макетом.</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="fine-title">
+          <h2 id="fine-title">Как читать макет</h2>
+          <ul class="fineprint">
+            <li>Все люди, организации и телефоны вымышлены. Здания взяты из каталога УК.</li>
+            <li>Камера в макете имитируется. В приложении кнопка «Камера» открывает камеру телефона.</li>
+            <li>Уведомления и показания приборов — отдельные разделы. Здесь показано их место в меню и переход из уведомления в карточку.</li>
+            <li>Время в макете идёт от 11:20 сегодняшнего дня.</li>
+          </ul>
+        </section>
+      </div>
+    </details>
+  </aside>
+
+  <main class="stage" id="stage">
+    <div class="device-holder" id="device-holder">
+      <div class="device" id="device">
+        <div class="screen is-live" id="screen" aria-label="Экран приложения"></div>
+      </div>
+    </div>
+    <section class="overview" id="overview" hidden aria-labelledby="ov-title">
+      <header>
+        <h2 id="ov-title">Все экраны макета</h2>
+        <p>Ключевые состояния списка и карточки. Нажмите на экран, чтобы открыть его в прототипе и продолжить с этого места.</p>
+      </header>
+      <div class="ov-grid" id="ov-grid"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+'use strict'
+;(function () {
+  // ---------- helpers ----------
+  const $ = (sel, root) => (root || document).querySelector(sel)
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel))
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+  const MIN = 60e3
+  const HOUR = 60 * MIN
+  const DAY = 24 * HOUR
+  const pad2 = (n) => String(n).padStart(2, '0')
+
+  // Demo clock: today 11:20, then real time passes.
+  const LOADED = Date.now()
+  const BASE = (() => { const d = new Date(); d.setHours(11, 20, 0, 0); return d.getTime() })()
+  const now = () => new Date(BASE + (Date.now() - LOADED))
+  function dayAt(dayOffset, h, m) { const d = new Date(BASE); d.setDate(d.getDate() + dayOffset); d.setHours(h, m || 0, 0, 0); return d }
+
+  const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
+  const MONTHS_FULL = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
+  const WEEKDAYS = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота']
+  const fmtTime = (d) => pad2(d.getHours()) + ':' + pad2(d.getMinutes())
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  const shiftDay = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
+  const fmtDay = (d) => d.getDate() + ' ' + MONTHS[d.getMonth()]
+  function dayWord(d) {
+    const n = now()
+    if (sameDay(d, n)) return 'сегодня'
+    if (sameDay(d, shiftDay(n, 1))) return 'завтра'
+    if (sameDay(d, shiftDay(n, -1))) return 'вчера'
+    return fmtDay(d)
+  }
+  const fmtWhen = (d) => dayWord(d) + ', ' + fmtTime(d)
+  const fmtStamp = (d) => pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + ' ' + fmtTime(d)
+  function fmtDur(ms) {
+    const total = Math.max(0, Math.round(ms / MIN))
+    const days = Math.floor(total / 1440)
+    const h = Math.floor((total % 1440) / 60)
+    const m = total % 60
+    if (days) return days + ' дн' + (h ? ' ' + h + ' ч' : '')
+    if (h) return h + ' ч' + (m ? ' ' + m + ' мин' : '')
+    return m + ' мин'
+  }
+  const toLocalInput = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + 'T' + fmtTime(d)
+  function plural(n, one, few, many) {
+    const a = Math.abs(n) % 100
+    const b = a % 10
+    if (a > 10 && a < 20) return many
+    if (b > 1 && b < 5) return few
+    if (b === 1) return one
+    return many
+  }
+
+  // ---------- icons (lucide-style strokes) ----------
+  const ICONS = {
+    'arrow-left': '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    clipboard: '<rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
+    gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+    user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    'user-plus': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+    image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+    paperclip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+    phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+    'map-pin': '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+    building: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    'check-circle': '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/>',
+    'x-circle': '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+    play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+    send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    rotate: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    'wifi-off': '<path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.52"/><path d="M2 8.82a15 15 0 0 1 4.18-2.64"/><path d="M22 8.82a15 15 0 0 0-11.29-3.76"/><path d="m2 2 20 20"/>',
+    eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+    flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
+    'plus-square': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/>',
+    'log-out': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+    'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+    briefcase: '<rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  }
+  const icon = (name, size) => '<svg class="ico" width="' + (size || 20) + '" height="' + (size || 20) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + (ICONS[name] || '') + '</svg>'
+
+  // ---------- reference data ----------
+  const PEOPLE = {
+    morozov: { name: 'Сергей Морозов', short: 'Морозов С.', initials: 'СМ', position: 'Мастер-сантехник', away: null },
+    kim: { name: 'Дмитрий Ким', short: 'Ким Д.', dative: 'Киму Д.', initials: 'ДК', position: 'Мастер общего профиля', away: null },
+    sokolova: { name: 'Марина Соколова', short: 'Соколова М.', dative: 'Соколовой М.', initials: 'МС', position: 'Техник по вентиляции', away: null },
+    petrov: { name: 'Алексей Петров', short: 'Петров А.', dative: 'Петрову А.', initials: 'АП', position: 'Электрик', away: 'отпуск до ' + fmtDay(dayAt(6, 9)) },
+    belova: { name: 'Ирина Белова', short: 'Белова И.', initials: 'ИБ', position: 'Руководитель инженерной службы', away: null },
+  }
+  PEOPLE.morozov.dative = 'Морозову С.'
+  const TEAM = ['morozov', 'kim', 'sokolova', 'petrov']
+  const ROLE_USER = { master: 'morozov', head: 'belova' }
+  const WORK = {
+    plumbing: { name: 'Сантехника', before: true, after: true },
+    electric: { name: 'Электрика', before: false, after: true },
+    hvac: { name: 'Вентиляция и кондиционирование', before: true, after: true },
+    repair: { name: 'Мелкий ремонт', before: false, after: true },
+    cleaning: { name: 'Уборка', before: false, after: true },
+    planned: { name: 'Плановое обслуживание', before: false, after: false },
+  }
+  const STATUS = {
+    new: { label: 'Новая', cls: 'st-new' },
+    assigned: { label: 'Назначена', cls: 'st-new' },
+    accepted: { label: 'Принята', cls: 'st-accepted' },
+    in_progress: { label: 'В работе', cls: 'st-progress' },
+    paused: { label: 'Приостановлена', cls: 'st-paused' },
+    approval: { label: 'На согласовании', cls: 'st-approval' },
+    returned: { label: 'На доработке', cls: 'st-returned' },
+    done: { label: 'Завершена', cls: 'st-done' },
+  }
+  const ACTIVE = ['new', 'assigned', 'accepted', 'in_progress', 'paused', 'approval', 'returned']
+  const PAUSE_REASONS = ['Нет доступа в помещение', 'Нужны материалы или запчасти', 'Арендатор попросил перенести', 'Нужен другой специалист', 'Другая причина']
+  const ASSIGN_REASONS = ['Сотрудник отсутствует', 'Перераспределение нагрузки', 'Нужна другая квалификация', 'Другая причина']
+  const HIST_ICON = {
+    created: ['plus', ''], assigned: ['user-plus', 'st-new'], reassigned: ['repeat', 'st-new'], notified: ['bell', ''],
+    viewed: ['eye', 'st-new'], accepted: ['check', 'st-accepted'], started: ['play', 'st-progress'], resumed: ['play', 'st-progress'],
+    paused: ['pause', 'st-paused'], approval: ['wallet', 'st-approval'], decision: ['wallet', 'st-done'], photo: ['camera', ''],
+    completed: ['check-circle', 'st-done'], handover: ['send', ''], returned: ['rotate', 'st-returned'],
+  }
+
+  // ---------- photo placeholders (drawn, no real images) ----------
+  const SCENES = {
+    leak: (after) => '<path d="M0 64H300M0 128H300M75 0V150M150 0V150M225 0V150" stroke="#ffffff" stroke-opacity=".28" stroke-width="2"/>' +
+      '<rect x="126" y="40" width="48" height="16" rx="6" fill="#8b9599"/><path d="M150 56v36h30v22" fill="none" stroke="#8b9599" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<rect x="34" y="150" width="232" height="66" rx="24" fill="#f2f4f3"/><rect x="58" y="160" width="184" height="32" rx="15" fill="#d3dbd8"/><rect x="132" y="216" width="36" height="84" fill="#97a29f"/>' +
+      (after ? '<path d="M120 236h60" stroke="#e9eeec" stroke-width="6" stroke-linecap="round"/>' : '<path d="M180 124c5 9 8 13 0 19-8-6-5-10 0-19Z" fill="#4c86ae"/><path d="M180 150c4 7 6 10 0 14-6-4-4-7 0-14Z" fill="#4c86ae"/><ellipse cx="150" cy="282" rx="96" ry="12" fill="#4c86ae" fill-opacity=".55"/>'),
+    ac: (after) => '<rect x="38" y="66" width="224" height="84" rx="14" fill="#f2f4f3"/><path d="M58 126h184M58 138h184" stroke="#b6c0bd" stroke-width="4" stroke-linecap="round"/>' +
+      '<circle cx="238" cy="88" r="5" fill="' + (after ? '#3d8a57' : '#b3261e') + '"/>' +
+      (after ? '' : '<path d="M92 158v20M122 158v32M152 158v16" stroke="#4c86ae" stroke-width="5" stroke-linecap="round"/><ellipse cx="122" cy="272" rx="74" ry="10" fill="#4c86ae" fill-opacity=".45"/>'),
+    lamp: (after) => '<path d="M24 300 110 168h80l86 132Z" fill="#7d8781" fill-opacity=".5"/>' +
+      '<rect width="300" height="300" fill="#141a16" fill-opacity="' + (after ? '0' : '.5') + '"/>' +
+      (after ? '<ellipse cx="150" cy="118" rx="126" ry="70" fill="#eef5f8" fill-opacity=".6"/>' : '') +
+      '<rect x="74" y="38" width="152" height="26" rx="8" fill="' + (after ? '#f7faf8' : '#646d69') + '"/>',
+    door: (after) => '<rect x="88" y="34" width="124" height="250" rx="4" fill="#7c5f4b"/><rect x="97" y="44" width="106" height="232" fill="#94765f"/><circle cx="190" cy="168" r="7" fill="#dde2e0"/>' +
+      '<rect x="104" y="18" width="74" height="16" rx="5" fill="#4b5256"/>' +
+      (after ? '<path d="M140 34 176 50" stroke="#4b5256" stroke-width="7" stroke-linecap="round"/>' : '<path d="M140 34 158 86" stroke="#4b5256" stroke-width="7" stroke-linecap="round"/>'),
+    panel: (after) => '<rect x="58" y="26" width="184" height="250" rx="10" fill="#c5ccc9"/><rect x="74" y="44" width="152" height="214" rx="6" fill="#eef1f0"/>' +
+      [0, 1, 2, 3].map((i) => '<rect x="' + (88 + i * 34) + '" y="66" width="24" height="48" rx="4" fill="' + (!after && i === 2 ? '#b3261e' : '#3c4441') + '"/>').join('') +
+      [0, 1, 2, 3].map((i) => '<rect x="' + (88 + i * 34) + '" y="140" width="24" height="48" rx="4" fill="#3c4441"/>').join(''),
+    radiator: (after) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => '<rect x="' + (58 + i * 24) + '" y="104" width="17" height="124" rx="8" fill="#eceeed"/>').join('') +
+      '<rect x="36" y="232" width="228" height="10" rx="5" fill="#a6aeab"/>' +
+      (after ? '' : '<circle cx="104" cy="200" r="14" fill="#8a4b2a" fill-opacity=".55"/><ellipse cx="140" cy="276" rx="80" ry="10" fill="#4c86ae" fill-opacity=".5"/>'),
+    room: (after) => '<path d="M0 300 70 170h160l70 130Z" fill="#c9cfcb"/><rect x="70" y="40" width="160" height="130" fill="#e3e7e4"/>' +
+      (after ? '' : '<circle cx="110" cy="236" r="9" fill="#6e6a62"/><circle cx="170" cy="258" r="6" fill="#6e6a62"/><rect x="190" y="220" width="30" height="12" rx="3" fill="#8a8476"/><rect x="92" y="262" width="22" height="9" rx="3" fill="#8a8476"/>'),
+  }
+  function photoSrc(kind, after, stamp) {
+    const c1 = after ? '#d4ddd9' : '#a4b0ac'
+    const c2 = after ? '#aab9b3' : '#717f7b'
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + c1 + '"/><stop offset="1" stop-color="' + c2 + '"/></linearGradient></defs>' +
+      '<rect width="300" height="300" fill="url(#g)"/>' + (SCENES[kind] || SCENES.room)(after) +
+      '<rect x="178" y="262" width="114" height="28" rx="7" fill="#0f130f" fill-opacity=".55"/><text x="235" y="281" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#ffffff" text-anchor="middle">' + stamp + '</text></svg>'
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  }
+  const SIGNATURE_DEMO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 150"><path d="M30 104c18-40 34-62 42-58 10 6-14 62-6 64 12 2 26-50 40-48 12 2 2 44 14 44 14 0 22-36 36-34 10 2 4 26 14 26 16 0 24-20 40-22 18-2 26 16 52 6" fill="none" stroke="#20251f" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+  // ---------- demo data ----------
+  let photoSeq = 0
+  const hist = (t, type, text, actor, sub) => ({ t, type, text, actor: actor || null, sub: sub || null })
+  function savedPhoto(scene, stage, t) {
+    photoSeq += 1
+    return { id: 'p' + photoSeq, stage, t, state: 'done', progress: 100, attempt: 1, src: photoSrc(scene, stage === 'after', fmtStamp(t)) }
+  }
+  const BC = { building: 'Бизнес-центр на Планетной', buildingShort: 'БЦ на Планетной', address: 'Планетная ул., 30' }
+  const ADM = { building: 'Административное здание на Планетной', buildingShort: 'Адм. здание на Планетной', address: 'Планетная ул., 30к3' }
+  const PRAKTIKA = { building: 'ТЦ «Практика»', buildingShort: 'ТЦ «Практика»', address: 'пр-т Дзержинского, 1/4' }
+  const TVK = { building: 'Торгово-выставочный комплекс', buildingShort: 'ТВК на Красина', address: 'ул. Красина, 69' }
+  const inside = (b, floor, premise, place) => Object.assign({ kind: 'internal', floor, premise, place: place || 'пом. ' + premise }, b)
+
+  function makeData() {
+    const tasks = [
+      {
+        id: '2026-0147', work: 'plumbing', scene: 'leak', subject: 'Течёт смеситель в санузле', status: 'assigned', priority: 'high',
+        due: dayAt(0, 14, 0), loc: inside(BC, '2', '214'),
+        customer: { kind: 'tenant', name: 'ООО «Сибирские окна»' },
+        contact: { name: 'Ольга Кравец', role: 'офис-менеджер', phone: '+7 900 000-12-34' },
+        assignee: 'morozov', viewed: false,
+        description: 'С вечера подтекает смеситель в санузле, под раковиной стоит вода. Кран под раковиной перекрыли.\nОфис открыт до 19:00, ключ у офис-менеджера.',
+        files: [{ kind: 'photo', name: 'Протечка под раковиной.jpg', src: photoSrc('leak', false, fmtStamp(dayAt(0, 8, 2))) }, { kind: 'doc', name: 'План помещения 214.pdf', size: '240 КБ' }],
+        history: [hist(dayAt(0, 8, 5), 'created', 'Заявка создана арендатором', 'Кравец О., ООО «Сибирские окна»'), hist(dayAt(0, 8, 20), 'assigned', 'Назначен исполнитель: Морозов С.', 'Белова И.')],
+      },
+      {
+        id: '2026-0145', work: 'electric', scene: 'lamp', subject: 'Не горит свет в коридоре 3-го этажа', status: 'accepted', priority: 'normal',
+        due: dayAt(0, 16, 30), loc: inside(ADM, '3', 'Коридор у пом. 305', 'коридор у пом. 305'),
+        customer: { kind: 'internal', name: 'УК ЭТРО, места общего пользования' },
+        contact: { name: 'Николай Сафонов', role: 'дежурный администратор здания', phone: '+7 900 000-45-10' },
+        assignee: 'morozov', viewed: true,
+        description: 'Не горят два светильника в коридоре у помещения 305. Вечером в коридоре темно, арендаторы жалуются.',
+        files: [],
+        history: [hist(dayAt(-1, 17, 40), 'created', 'Заявка создана при обходе', 'Сафонов Н.'), hist(dayAt(-1, 17, 55), 'assigned', 'Назначен исполнитель: Морозов С.', 'Белова И.'), hist(dayAt(0, 8, 41), 'viewed', 'Карточка просмотрена исполнителем', 'Морозов С.'), hist(dayAt(0, 8, 42), 'accepted', 'Задание принято', 'Морозов С.')],
+      },
+      {
+        id: '2026-0139', work: 'hvac', scene: 'ac', subject: 'Шумит и капает кондиционер', status: 'in_progress', priority: 'normal',
+        due: dayAt(0, 10, 0), loc: inside(PRAKTIKA, '1', 'ТЦ-12'),
+        customer: { kind: 'tenant', name: 'ООО «Кофейня на Дзержинского»' },
+        contact: { name: 'Елена Чернова', role: 'управляющая кофейней', phone: '+7 900 000-31-77' },
+        assignee: 'morozov', viewed: true,
+        approval: { state: 'allowed', text: 'Чистка дренажа не входит в обслуживание по договору', decision: 'Разрешено до оплаты', basis: 'гарантийное письмо арендатора', by: 'Лебедева А.', at: dayAt(-1, 16, 30) },
+        description: 'Кондиционер над витриной сильно шумит, из внутреннего блока капает конденсат на стойку. Просим приехать до открытия зала.',
+        files: [],
+        history: [
+          hist(dayAt(-1, 15, 10), 'created', 'Заявка создана арендатором', 'Чернова Е., ООО «Кофейня на Дзержинского»'),
+          hist(dayAt(-1, 15, 30), 'assigned', 'Назначен исполнитель: Морозов С.', 'Белова И.'),
+          hist(dayAt(-1, 15, 52), 'viewed', 'Карточка просмотрена исполнителем', 'Морозов С.'),
+          hist(dayAt(-1, 15, 53), 'accepted', 'Задание принято', 'Морозов С.'),
+          hist(dayAt(-1, 16, 0), 'approval', 'Передано на согласование платных работ', 'Морозов С.', 'Нужна чистка дренажа, в обслуживание не входит'),
+          hist(dayAt(-1, 16, 30), 'decision', 'Платные работы разрешены до оплаты', 'Лебедева А., договорной отдел', 'Основание: гарантийное письмо арендатора'),
+          hist(dayAt(0, 9, 5), 'started', 'Работа начата', 'Морозов С.'),
+          hist(dayAt(0, 9, 7), 'photo', 'Фото «до» сохранено', 'Морозов С.'),
+          hist(dayAt(0, 9, 8), 'photo', 'Фото «до» сохранено', 'Морозов С.'),
+        ],
+        photoSeed: [['before', dayAt(0, 9, 7)], ['before', dayAt(0, 9, 8)]],
+      },
+      {
+        id: '2026-0131', work: 'repair', scene: 'door', subject: 'Заменить доводчик входной двери', status: 'paused', priority: 'normal',
+        due: dayAt(1, 18, 0), loc: inside(TVK, '1', '1-07'),
+        customer: { kind: 'tenant', name: 'ООО «Мебельный двор»' },
+        contact: { name: 'Павел Гришин', role: 'администратор салона', phone: '+7 900 000-58-02' },
+        assignee: 'morozov', viewed: true,
+        pause: { reason: 'Нужны материалы или запчасти', comment: 'Доводчик заказан, поставка ' + fmtDay(dayAt(2, 9)), at: dayAt(-1, 12, 10) },
+        description: 'Входная дверь салона не закрывается до конца, доводчик сорван.',
+        files: [],
+        history: [
+          hist(dayAt(-2, 10, 15), 'created', 'Заявка создана арендатором', 'Гришин П., ООО «Мебельный двор»'),
+          hist(dayAt(-2, 10, 40), 'assigned', 'Назначен исполнитель: Морозов С.', 'Белова И.'),
+          hist(dayAt(-2, 11, 2), 'viewed', 'Карточка просмотрена исполнителем', 'Морозов С.'),
+          hist(dayAt(-2, 11, 3), 'accepted', 'Задание принято', 'Морозов С.'),
+          hist(dayAt(-1, 11, 30), 'started', 'Работа начата', 'Морозов С.'),
+          hist(dayAt(-1, 12, 10), 'paused', 'Приостановлено: нужны материалы или запчасти', 'Морозов С.', 'Доводчик заказан, поставка ' + fmtDay(dayAt(2, 9))),
+        ],
+      },
+      {
+        id: '2026-0128', work: 'plumbing', scene: 'radiator', subject: 'Течёт радиатор отопления', status: 'approval', priority: 'normal',
+        due: dayAt(2, 17, 0), loc: inside(BC, '3', '318'),
+        customer: { kind: 'tenant', name: 'ООО «Альфа-Проект»' },
+        contact: { name: 'Игорь Мельников', role: 'директор', phone: '+7 900 000-67-21' },
+        assignee: 'morozov', viewed: true,
+        approval: { state: 'pending', text: 'Радиатор нужно заменить целиком, замена не входит в обслуживание по договору аренды', since: dayAt(-1, 14, 20) },
+        description: 'Течёт радиатор у окна, под ним мокрое пятно на полу.',
+        files: [],
+        history: [
+          hist(dayAt(-1, 9, 30), 'created', 'Заявка создана арендатором', 'Мельников И., ООО «Альфа-Проект»'),
+          hist(dayAt(-1, 9, 45), 'assigned', 'Назначен исполнитель: Морозов С.', 'Белова И.'),
+          hist(dayAt(-1, 10, 1), 'viewed', 'Карточка просмотрена исполнителем', 'Морозов С.'),
+          hist(dayAt(-1, 10, 2), 'accepted', 'Задание принято', 'Морозов С.'),
+          hist(dayAt(-1, 14, 5), 'photo', 'Фото «до» сохранено', 'Морозов С.'),
+          hist(dayAt(-1, 14, 20), 'approval', 'Передано на согласование платных работ', 'Морозов С.', 'Радиатор нужно заменить целиком'),
+        ],
+        photoSeed: [['before', dayAt(-1, 14, 5)]],
+      },
+      {
+        id: '2026-0150', work: 'electric', scene: 'panel', subject: 'Выбивает автомат в щите освещения', status: 'assigned', priority: 'normal',
+        due: dayAt(1, 11, 0),
+        loc: { kind: 'external', address: 'г. Новосибирск, ул. Станционная, 60/1', note: 'Склад № 4, въезд со стороны ж/д путей, ворота 2. Позвонить за 15 минут до приезда.', place: 'ул. Станционная, 60/1, склад № 4' },
+        customer: { kind: 'external', name: 'ООО «Логистик-Сервис»' },
+        contact: { name: 'Виктор Гаврилов', role: 'начальник склада', phone: '+7 900 000-90-14' },
+        assignee: 'morozov', viewed: false,
+        description: 'При включении второй линии освещения выбивает автомат в щите. Нужны диагностика и замена автомата.',
+        files: [{ kind: 'doc', name: 'Обращение с сайта № 0412.pdf', size: '96 КБ' }],
+        history: [hist(dayAt(0, 9, 30), 'created', 'Заявка создана по обращению с сайта № 0412', 'Лебедева А., договорной отдел', 'Услуга за пределами территории'), hist(dayAt(0, 10, 5), 'assigned', 'Назначен исполнитель: Морозов С.', 'Белова И.')],
+      },
+      {
+        id: '2026-0122', work: 'electric', scene: 'panel', subject: 'Заменить розетку у рабочего места', status: 'done', priority: 'normal',
+        due: dayAt(-1, 18, 0), loc: inside(BC, '2', '214'),
+        customer: { kind: 'tenant', name: 'ООО «Сибирские окна»' },
+        contact: { name: 'Ольга Кравец', role: 'офис-менеджер', phone: '+7 900 000-12-34' },
+        assignee: 'morozov', viewed: true,
+        completion: { mode: 'signed', acceptor: 'Ольга Кравец', at: dayAt(-1, 16, 40), comment: 'Заменена розетка, проверены напряжение и заземление.', signature: SIGNATURE_DEMO },
+        description: 'Не работает розетка у рабочего места у окна, искрит вилка.',
+        files: [],
+        history: [
+          hist(dayAt(-1, 11, 0), 'created', 'Заявка создана арендатором', 'Кравец О., ООО «Сибирские окна»'),
+          hist(dayAt(-1, 11, 10), 'assigned', 'Назначен исполнитель: Морозов С.', 'Белова И.'),
+          hist(dayAt(-1, 11, 30), 'viewed', 'Карточка просмотрена исполнителем', 'Морозов С.'),
+          hist(dayAt(-1, 11, 31), 'accepted', 'Задание принято', 'Морозов С.'),
+          hist(dayAt(-1, 15, 50), 'started', 'Работа начата', 'Морозов С.'),
+          hist(dayAt(-1, 16, 35), 'photo', 'Фото «после» сохранено', 'Морозов С.'),
+          hist(dayAt(-1, 16, 40), 'completed', 'Завершено. Работу приняла Ольга Кравец', 'Морозов С.', 'Подпись получена'),
+        ],
+        photoSeed: [['after', dayAt(-1, 16, 35)]],
+      },
+      {
+        id: '2026-0119', work: 'cleaning', scene: 'room', subject: 'Уборка после ремонта в помещении', status: 'done', priority: 'normal',
+        due: dayAt(-2, 17, 0), loc: inside(ADM, '1', '105'),
+        customer: { kind: 'tenant', name: 'ИП Широков А. В.' },
+        contact: { name: 'Андрей Широков', role: 'арендатор', phone: '+7 900 000-11-08' },
+        assignee: 'morozov', viewed: true,
+        completion: { mode: 'absent', absentKind: 'absent', reason: 'Арендатор отсутствовал, помещение открыл дежурный администратор.', at: dayAt(-2, 15, 10), comment: 'Вынесен строительный мусор, вымыты пол и окна.', handedTo: 'Белова И.' },
+        description: 'После ремонта нужна уборка: строительный мусор, пыль, окна.',
+        files: [],
+        history: [
+          hist(dayAt(-3, 16, 0), 'created', 'Заявка создана арендатором', 'Широков А., ИП Широков А. В.'),
+          hist(dayAt(-3, 16, 20), 'assigned', 'Назначен исполнитель: Морозов С.', 'Белова И.'),
+          hist(dayAt(-2, 9, 0), 'viewed', 'Карточка просмотрена исполнителем', 'Морозов С.'),
+          hist(dayAt(-2, 9, 1), 'accepted', 'Задание принято', 'Морозов С.'),
+          hist(dayAt(-2, 13, 0), 'started', 'Работа начата', 'Морозов С.'),
+          hist(dayAt(-2, 15, 5), 'photo', 'Фото «после» сохранено', 'Морозов С.'),
+          hist(dayAt(-2, 15, 10), 'completed', 'Завершено без подписи принимающего', 'Морозов С.', 'Принимающий отсутствует: арендатор отсутствовал, помещение открыл дежурный администратор.'),
+          hist(dayAt(-2, 15, 10), 'handover', 'Итог передан ответственному: Белова И.', 'Система'),
+        ],
+        photoSeed: [['after', dayAt(-2, 15, 5)]],
+      },
+      {
+        id: '2026-0151', work: 'plumbing', scene: 'leak', subject: 'Засор раковины на кухне', status: 'new', priority: 'normal',
+        due: dayAt(0, 15, 30), loc: inside(ADM, '2', '210'),
+        customer: { kind: 'tenant', name: 'ООО «Вектор»' },
+        contact: { name: 'Светлана Орлова', role: 'секретарь', phone: '+7 900 000-23-56' },
+        assignee: null, viewed: false,
+        description: 'Вода не уходит из раковины на кухне офиса.',
+        files: [],
+        history: [hist(dayAt(0, 10, 50), 'created', 'Заявка создана арендатором', 'Орлова С., ООО «Вектор»')],
+      },
+      {
+        id: '2026-0144', work: 'electric', scene: 'lamp', subject: 'Мигает свет в переговорной', status: 'assigned', priority: 'normal',
+        due: dayAt(0, 14, 30), loc: inside(BC, '1', '108'),
+        customer: { kind: 'tenant', name: 'ООО «Норд-Консалт»' },
+        contact: { name: 'Мария Зуева', role: 'офис-менеджер', phone: '+7 900 000-77-31' },
+        assignee: 'petrov', viewed: false,
+        description: 'В переговорной мигают потолочные светильники, в 15:00 встреча с клиентами.',
+        files: [],
+        history: [hist(dayAt(0, 8, 0), 'created', 'Заявка создана арендатором', 'Зуева М., ООО «Норд-Консалт»'), hist(dayAt(0, 8, 20), 'assigned', 'Назначен исполнитель: Петров А.', 'Белова И.')],
+      },
+      {
+        id: '2026-0140', work: 'planned', scene: 'ac', subject: 'Плановое ТО приточной установки', status: 'in_progress', priority: 'normal',
+        due: dayAt(1, 17, 0), loc: inside(PRAKTIKA, '2', 'Венткамера В-2', 'венткамера В-2'),
+        customer: { kind: 'internal', name: 'УК ЭТРО, плановая работа' },
+        contact: { name: 'Олег Руденко', role: 'дежурный администратор ТЦ', phone: '+7 900 000-62-40' },
+        assignee: 'sokolova', viewed: true,
+        description: 'Ежемесячное ТО: фильтры, ремни, давление.',
+        files: [],
+        history: [hist(dayAt(-1, 9, 0), 'created', 'Плановая заявка создана по графику', 'Система'), hist(dayAt(-1, 9, 0), 'assigned', 'Назначен исполнитель: Соколова М.', 'Белова И.'), hist(dayAt(0, 9, 30), 'viewed', 'Карточка просмотрена исполнителем', 'Соколова М.'), hist(dayAt(0, 9, 31), 'accepted', 'Задание принято', 'Соколова М.'), hist(dayAt(0, 9, 40), 'started', 'Работа начата', 'Соколова М.')],
+      },
+      {
+        id: '2026-0136', work: 'repair', scene: 'room', subject: 'Отклеилась плитка у входа в салон', status: 'accepted', priority: 'normal',
+        due: dayAt(0, 17, 0), loc: inside(TVK, '2', '2-14'),
+        customer: { kind: 'tenant', name: 'ООО «Свет и Дом»' },
+        contact: { name: 'Ксения Белых', role: 'продавец-консультант', phone: '+7 900 000-35-19' },
+        assignee: 'kim', viewed: true,
+        description: 'У входа в салон отклеились две плитки, покупатели спотыкаются.',
+        files: [],
+        history: [hist(dayAt(0, 9, 10), 'created', 'Заявка создана арендатором', 'Белых К., ООО «Свет и Дом»'), hist(dayAt(0, 9, 20), 'assigned', 'Назначен исполнитель: Ким Д.', 'Белова И.'), hist(dayAt(0, 9, 50), 'viewed', 'Карточка просмотрена исполнителем', 'Ким Д.'), hist(dayAt(0, 9, 51), 'accepted', 'Задание принято', 'Ким Д.')],
+      },
+    ]
+    for (const t of tasks) {
+      t.photos = { before: [], after: [] }
+      for (const [stage, at] of t.photoSeed || []) t.photos[stage].push(savedPhoto(t.scene, stage, at))
+      delete t.photoSeed
+      t.approval = t.approval || null
+      t.pause = t.pause || null
+      t.completion = t.completion || null
+      t.returnReason = null
+    }
+    const notes = {
+      master: [
+        { id: 'n1', t: dayAt(0, 10, 5), title: 'Новое задание № 2026-0150', body: 'Электрика · внешний объект, ул. Станционная, 60/1', task: '2026-0150', unread: true, icon: 'user-plus' },
+        { id: 'n2', t: dayAt(0, 8, 20), title: 'Новое задание № 2026-0147', body: 'Сантехника · БЦ на Планетной, пом. 214', task: '2026-0147', unread: true, icon: 'user-plus' },
+        { id: 'n3', t: dayAt(0, 8, 0), title: 'До срока 2 часа: № 2026-0139', body: 'Срок сегодня до 10:00', task: '2026-0139', unread: false, icon: 'clock' },
+      ],
+      head: [
+        { id: 'h1', t: dayAt(0, 11, 20), title: 'Не принято 3 часа: № 2026-0144', body: 'Исполнитель Петров А., ' + PEOPLE.petrov.away, task: '2026-0144', unread: true, icon: 'alert' },
+        { id: 'h2', t: dayAt(0, 10, 0), title: 'Просрочено: № 2026-0139', body: 'Исполнитель Морозов С., срок был сегодня до 10:00', task: '2026-0139', unread: true, icon: 'alert' },
+        { id: 'h3', t: dayAt(0, 10, 50), title: 'Заявка без исполнителя: № 2026-0151', body: 'Сантехника · Адм. здание на Планетной, пом. 210', task: '2026-0151', unread: false, icon: 'user-plus' },
+      ],
+    }
+    return { tasks, notes }
+  }
+
+  // ---------- state ----------
+  const S = { mode: 'proto', role: 'master', variant: 'page', device: 'phone', netFail: false }
+  function freshModel() {
+    return {
+      data: makeData(),
+      route: { name: 'list' },
+      sheet: null,
+      filters: { master: { state: 'active', due: 'any' }, head: { state: 'active', due: 'any' } },
+      toast: null,
+      busy: null,
+      failed: {},
+      error: null,
+      banner: true,
+      histOpen: {},
+      scroll: {},
+      focusSheet: false,
+    }
+  }
+  let M = freshModel()
+
+  const taskById = (m, id) => m.data.tasks.find((t) => t.id === id)
+  const meKey = (s) => ROLE_USER[s.role]
+  const meShort = (s) => PEOPLE[meKey(s)].short
+  function visibleTasks(m, s) {
+    return s.role === 'master' ? m.data.tasks.filter((t) => t.assignee === 'morozov') : m.data.tasks
+  }
+  const savedCount = (t, stage) => t.photos[stage].filter((p) => p.state === 'done').length
+  const pendingCount = (t, stage) => t.photos[stage].filter((p) => p.state === 'uploading').length
+  const failedCount = (t, stage) => t.photos[stage].filter((p) => p.state === 'failed').length
+  function assignedAt(t) {
+    for (let i = t.history.length - 1; i >= 0; i -= 1) if (t.history[i].type === 'assigned' || t.history[i].type === 'reassigned') return t.history[i].t
+    return null
+  }
+
+  const FILTERS = {
+    master: [
+      ['active', 'Активные', (t) => ACTIVE.includes(t.status)],
+      ['assigned', 'Новые', (t) => t.status === 'assigned'],
+      ['accepted', 'Принятые', (t) => t.status === 'accepted'],
+      ['in_progress', 'В работе', (t) => t.status === 'in_progress' || t.status === 'returned'],
+      ['paused', 'Приостановлены', (t) => t.status === 'paused'],
+      ['approval', 'На согласовании', (t) => t.status === 'approval'],
+      ['done', 'Завершённые', (t) => t.status === 'done'],
+    ],
+    head: [
+      ['active', 'Активные', (t) => ACTIVE.includes(t.status)],
+      ['new', 'Без исполнителя', (t) => t.status === 'new'],
+      ['not_accepted', 'Не приняты', (t) => t.status === 'assigned'],
+      ['overdue', 'Просрочены', (t) => ACTIVE.includes(t.status) && t.due < now()],
+      ['approval', 'На согласовании', (t) => t.status === 'approval'],
+      ['done', 'Завершённые', (t) => t.status === 'done'],
+    ],
+  }
+  const DUE = [['any', 'Любой срок'], ['overdue', 'Просрочено'], ['today', 'Сегодня'], ['tomorrow', 'Завтра']]
+  function dueMatch(t, key) {
+    const n = now()
+    if (key === 'overdue') return t.status !== 'done' && t.due < n
+    if (key === 'today') return sameDay(t.due, n)
+    if (key === 'tomorrow') return sameDay(t.due, shiftDay(n, 1))
+    return true
+  }
+  function sortTasks(list) {
+    return list.slice().sort((a, b) => {
+      const ad = a.status === 'done'
+      const bd = b.status === 'done'
+      if (ad !== bd) return ad ? 1 : -1
+      if (ad) return b.completion.at - a.completion.at
+      return a.due - b.due
+    })
+  }
+  function dueInfo(t) {
+    if (t.status === 'done') return { cls: '', text: 'завершено ' + fmtWhen(t.completion.at), icon: 'check-circle' }
+    const n = now()
+    const diff = t.due - n
+    if (diff < 0) return { cls: 'is-overdue', text: 'просрочено на ' + fmtDur(-diff), main: 'Срок истёк ' + fmtWhen(t.due), sub: 'Просрочено на ' + fmtDur(-diff), icon: 'alert' }
+    const text = dayWord(t.due) + ' до ' + fmtTime(t.due)
+    return { cls: diff <= 2 * HOUR ? 'is-soon' : '', text, main: 'Срок: ' + text, sub: diff < DAY ? 'Осталось ' + fmtDur(diff) : null, icon: 'clock' }
+  }
+
+  // ---------- render: app ----------
+  function renderApp(m, s) {
+    const tablet = s.device === 'tablet'
+    let inner = ''
+    if (tablet) inner = renderTablet(m, s)
+    else if (m.route.name === 'card' && s.variant === 'page') inner = renderCardPage(m, s, m.route.id)
+    else {
+      inner = renderTabScreen(m, s)
+      if (m.route.name === 'card') inner += renderCardPanel(m, s, m.route.id)
+    }
+    inner += renderSheet(m, s)
+    inner += m.toast ? '<div class="toast" role="status">' + icon(m.toast.icon || 'check-circle', 20) + '<span>' + esc(m.toast.text) + '</span></div>' : ''
+    const hasActions = m.route.name === 'card' && (s.variant === 'page' || tablet)
+    return '<div class="app' + (tablet ? ' is-tablet' : '') + (hasActions ? ' has-actions' : '') + '">' + inner + '</div>'
+  }
+
+  function unreadNotes(m, s) { return m.data.notes[s.role].filter((n) => n.unread).length }
+
+  function renderTop(m, s, title, opts) {
+    const o = opts || {}
+    const unread = unreadNotes(m, s)
+    const left = o.back
+      ? '<button class="icon-btn" type="button" data-act="back" aria-label="' + (o.backLabel || 'Назад к списку') + '">' + icon(o.backIcon || 'arrow-left', 22) + '</button>'
+      : '<span class="logo" aria-hidden="true">Э</span>'
+    const right = o.noBell ? '' : '<button class="icon-btn" type="button" data-act="nav" data-to="notes" aria-label="Уведомления' + (unread ? ', новых: ' + unread : '') + '">' + icon('bell', 22) + (unread ? '<span class="badge-count">' + unread + '</span>' : '') + '</button>'
+    return '<header class="app-top' + (o.back ? ' has-back' : '') + '">' + left + '<h1 class="top-title">' + (o.titleHtml || esc(title)) + '</h1>' + right + '</header>'
+  }
+
+  function renderNav(m, s, active) {
+    const unread = unreadNotes(m, s)
+    const items = [['list', 'Задания', 'clipboard'], ['meters', 'Показания', 'gauge'], ['notes', 'Уведомления', 'bell'], ['profile', 'Профиль', 'user']]
+    return '<nav class="app-nav" aria-label="Разделы">' + items.map(([k, label, ic]) =>
+      '<button class="nav-item" type="button" data-act="nav" data-to="' + k + '"' + (k === active ? ' aria-current="page"' : '') + '>' + icon(ic, 22) + '<span>' + label + '</span>' +
+      (k === 'notes' && unread ? '<span class="nav-dot" aria-hidden="true"></span>' : '') + '</button>').join('') + '</nav>'
+  }
+
+  function renderTabScreen(m, s) {
+    const tab = m.route.name === 'card' ? 'list' : m.route.name
+    let top = ''
+    let body = ''
+    if (tab === 'list') { top = renderTop(m, s, s.role === 'head' ? 'Задания подразделения' : 'Мои задания'); body = renderListBody(m, s) }
+    else if (tab === 'notes') { top = renderTop(m, s, 'Уведомления', { noBell: true }); body = renderNotes(m, s) }
+    else if (tab === 'meters') { top = renderTop(m, s, 'Показания приборов'); body = renderMeters() }
+    else { top = renderTop(m, s, 'Профиль'); body = renderProfile(m, s) }
+    return top + '<div class="app-body" data-scroll="' + tab + '">' + body + '</div>' + renderNav(m, s, tab)
+  }
+
+  function renderListBody(m, s) {
+    const role = s.role
+    const f = m.filters[role]
+    const all = visibleTasks(m, s)
+    const defs = FILTERS[role]
+    const def = defs.find((d) => d[0] === f.state) || defs[0]
+    const list = sortTasks(all.filter(def[2]).filter((t) => dueMatch(t, f.due)))
+    const n = now()
+    const active = all.filter((t) => ACTIVE.includes(t.status))
+    const overdue = active.filter((t) => t.due < n).length
+    let html = ''
+    if (role === 'master' && m.banner) {
+      html += '<div class="banner">' + icon('download', 20) + '<div><p>Установите кабинет на главный экран телефона: задания будут открываться одним касанием.</p><button class="link-btn" type="button" data-act="sheet" data-sheet="install">Как установить</button></div>' +
+        '<button class="icon-btn" type="button" data-act="banner-close" aria-label="Скрыть подсказку">' + icon('x', 18) + '</button></div>'
+    }
+    const sum = []
+    sum.push('<span class="c-all">' + active.length + ' ' + plural(active.length, 'активное', 'активных', 'активных') + '</span>')
+    if (overdue) sum.push('<span class="c-over">' + overdue + ' ' + plural(overdue, 'просроченное', 'просроченных', 'просроченных') + '</span>')
+    if (role === 'master') {
+      const fresh = all.filter((t) => t.status === 'assigned' && !t.viewed).length
+      if (fresh) sum.push('<span class="c-new">' + fresh + ' ' + plural(fresh, 'новое', 'новых', 'новых') + '</span>')
+    } else {
+      const unassigned = all.filter((t) => t.status === 'new').length
+      if (unassigned) sum.push('<span class="c-new">' + unassigned + ' без исполнителя</span>')
+    }
+    html += '<div class="day"><p class="day-date">' + WEEKDAYS[n.getDay()] + ', ' + n.getDate() + ' ' + MONTHS_FULL[n.getMonth()] + (role === 'head' ? ' · инженерная служба' : '') + '</p><p class="day-sum">' + sum.join('') + '</p></div>'
+    html += '<div class="chips" role="group" aria-label="Фильтр по состоянию">' + defs.map((d) => {
+      const count = all.filter(d[2]).length
+      return '<button class="chip" type="button" data-act="filter-state" data-v="' + d[0] + '" aria-pressed="' + (d[0] === def[0]) + '">' + d[1] + ' <span class="n">' + count + '</span></button>'
+    }).join('') + '</div>'
+    html += '<div class="seg" role="group" aria-label="Фильтр по сроку">' + DUE.map(([k, label]) =>
+      '<button type="button" data-act="filter-due" data-v="' + k + '" aria-pressed="' + (f.due === k) + '">' + label + '</button>').join('') + '</div>'
+    if (list.length) html += '<ul class="task-list">' + list.map((t) => '<li>' + renderTaskItem(t, m, s) + '</li>').join('') + '</ul>'
+    else html += '<div class="empty">' + icon('clipboard', 36) + '<strong>Заданий нет</strong><span>В этом состоянии и сроке ничего нет. Выберите другой фильтр.</span></div>'
+    return html
+  }
+
+  function locShort(t) {
+    if (t.loc.kind === 'external') return t.loc.place
+    return t.loc.buildingShort + ' · ' + t.loc.floor + ' эт. · ' + t.loc.place
+  }
+
+  function renderTaskItem(t, m, s) {
+    const st = STATUS[t.status]
+    const due = dueInfo(t)
+    const unread = s.role === 'master' && t.status === 'assigned' && !t.viewed
+    const selected = s.device === 'tablet' && m.route.name === 'card' && m.route.id === t.id
+    let lines = '<span class="task-line">' + icon(t.loc.kind === 'external' ? 'map-pin' : 'building', 16) + '<span>' + esc(locShort(t)) + (t.loc.kind === 'external' ? ' <span class="ext">внешний объект</span>' : '') + '</span></span>'
+    if (s.role === 'head') {
+      if (!t.assignee) lines += '<span class="task-line">' + icon('user', 16) + '<span class="warn">Без исполнителя</span></span>'
+      else {
+        const p = PEOPLE[t.assignee]
+        let extra = ''
+        if (p.away) extra = ' · <span class="warn">' + esc(p.away) + '</span>'
+        else if (t.status === 'assigned') {
+          const since = assignedAt(t)
+          if (since && now() - since > HOUR) extra = ' · <span class="warn">не принято ' + fmtDur(now() - since) + '</span>'
+        }
+        lines += '<span class="task-line">' + icon('user', 16) + '<span>' + esc(p.short) + extra + '</span></span>'
+      }
+    } else {
+      lines += '<span class="task-line">' + icon('briefcase', 16) + '<span class="soft">' + esc(t.customer.name) + '</span></span>'
+    }
+    const w = WORK[t.work]
+    const photoHint = w.before || w.after ? '<span title="Фото обязательны">' + icon('camera', 15) + (w.before && w.after ? 'до и после' : w.after ? 'после' : 'до') + '</span>' : ''
+    const fileHint = t.files.length ? '<span>' + icon('paperclip', 15) + t.files.length + '</span>' : ''
+    return '<button class="task' + (unread ? ' is-unread' : '') + (selected ? ' is-selected' : '') + '" type="button" data-act="open" data-id="' + t.id + '">' +
+      '<span class="task-top">' + (unread ? '<span class="dot-new" role="img" aria-label="Новое, не просмотрено"></span>' : '') + '<span class="num">№ ' + t.id + '</span><span class="pill ' + st.cls + '">' + st.label + '</span>' +
+      (t.priority === 'high' ? '<span class="prio">' + icon('flag', 14) + 'Срочно</span>' : '') + '</span>' +
+      '<span class="task-title">' + esc(t.subject) + '</span><span class="task-work">' + esc(w.name) + '</span>' + lines +
+      '<span class="task-foot"><span class="due ' + due.cls + '">' + icon(due.icon, 15) + esc(due.text) + '</span><span class="foot-icons">' + photoHint + fileHint + '</span></span></button>'
+  }
+
+  function renderCardPage(m, s, id) {
+    const t = taskById(m, id)
+    return renderTop(m, s, '', { back: true, titleHtml: 'Заявка <span class="num">№ ' + t.id + '</span>' }) +
+      '<div class="app-body" data-scroll="card-' + t.id + '">' + renderCardContent(t, m, s) + '</div>' + renderActionBar(t, m, s)
+  }
+
+  function renderCardPanel(m, s, id) {
+    const t = taskById(m, id)
+    return '<div class="layer is-card"><button class="scrim" type="button" data-act="back" aria-label="Закрыть карточку" tabindex="-1"></button>' +
+      '<section class="card-panel" role="dialog" aria-modal="true" aria-label="Заявка № ' + t.id + '">' +
+      renderTop(m, s, '', { back: true, backIcon: 'x', backLabel: 'Закрыть карточку', titleHtml: 'Заявка <span class="num">№ ' + t.id + '</span>', noBell: true }) +
+      '<div class="app-body" data-scroll="card-' + t.id + '">' + renderCardContent(t, m, s) + '</div>' + renderActionBar(t, m, s) + '</section></div>'
+  }
+
+  function statusNotices(t, s) {
+    let h = ''
+    if (t.status === 'paused' && t.pause) {
+      h += '<div class="notice st-paused">' + icon('pause', 20) + '<div><strong>Приостановлено: ' + esc(t.pause.reason.toLowerCase()) + '</strong>' + (t.pause.comment ? esc(t.pause.comment) : '') + '<span class="when">с ' + esc(fmtWhen(t.pause.at)) + '</span></div></div>'
+    }
+    if (t.approval && t.approval.state === 'pending') {
+      h += '<div class="notice st-approval">' + icon('wallet', 20) + '<div><strong>Платные работы на согласовании</strong>' + esc(t.approval.text) + '<span class="when">Передано ' + esc(fmtWhen(t.approval.since)) + '. Решение принимает договорной отдел, до решения платные работы не выполняются.</span></div></div>'
+    } else if (t.approval) {
+      h += '<div class="notice st-done">' + icon('wallet', 20) + '<div><strong>Платные работы: ' + esc(t.approval.decision.toLowerCase()) + '</strong>' + esc(t.approval.text) + '<span class="when">' + (t.approval.basis ? 'Основание: ' + esc(t.approval.basis) + '. ' : '') + esc(t.approval.by) + ', ' + esc(fmtWhen(t.approval.at)) + '</span></div></div>'
+    }
+    if (t.status === 'returned' && t.returnReason) {
+      h += '<div class="notice st-returned">' + icon('rotate', 20) + '<div><strong>Возвращено на доработку</strong>' + esc(t.returnReason.text) + '<span class="when">' + esc(t.returnReason.by) + ', ' + esc(fmtWhen(t.returnReason.at)) + '</span></div></div>'
+    }
+    if (s.role === 'head' && t.status === 'assigned' && t.assignee) {
+      const since = assignedAt(t)
+      const p = PEOPLE[t.assignee]
+      if ((since && now() - since > HOUR) || p.away) {
+        h += '<div class="notice st-returned">' + icon('alert', 20) + '<div><strong>Не принято ' + (since ? fmtDur(now() - since) : '') + '</strong>' + 'Исполнитель ' + esc(p.short) + (p.away ? ': ' + esc(p.away) + '.' : ' ещё не принял задание.') + ' Можно переназначить.</div></div>'
+      }
+    }
+    return h
+  }
+
+  function renderCardContent(t, m, s) {
+    const st = STATUS[t.status]
+    const w = WORK[t.work]
+    const due = dueInfo(t)
+    let h = '<section class="card-head"><div class="pill-row"><span class="pill is-lg ' + st.cls + '">' + st.label + '</span>' +
+      (t.priority === 'high' ? '<span class="prio">' + icon('flag', 14) + 'Срочно</span>' : '') + '</div>' +
+      '<h2 class="card-title">' + esc(t.subject) + '</h2><p class="card-work">' + esc(w.name) + '</p>'
+    if (t.status !== 'done') h += '<div class="due-box ' + due.cls + '">' + icon(due.icon, 20) + '<div><p class="main">' + esc(due.main) + '</p>' + (due.sub ? '<p class="sub">' + esc(due.sub) + '</p>' : '') + '</div></div>'
+    h += statusNotices(t, s) + '</section>'
+
+    // where
+    if (t.loc.kind === 'external') {
+      h += '<section class="box"><h3>Где</h3><span class="ext-flag">' + icon('map-pin', 15) + 'Внешний объект</span><dl class="loc">' +
+        '<div class="wide"><dt>Адрес</dt><dd>' + esc(t.loc.address) + '</dd></div>' +
+        '<div class="wide"><dt>Уточнение</dt><dd class="is-text">' + esc(t.loc.note) + '</dd></div></dl></section>'
+    } else {
+      h += '<section class="box"><h3>Где</h3><dl class="loc">' +
+        '<div class="wide"><dt>Здание</dt><dd>' + esc(t.loc.building) + '<span class="addr">' + esc(t.loc.address) + '</span></dd></div>' +
+        '<div><dt>Этаж</dt><dd class="is-big">' + esc(t.loc.floor) + '</dd></div>' +
+        '<div><dt>Помещение</dt><dd class="' + (/^[\dА-ЯA-Z]{1,3}-?\d/.test(t.loc.premise) && t.loc.premise.length < 8 ? 'is-big' : 'is-text') + '">' + esc(t.loc.premise) + '</dd></div></dl></section>'
+    }
+
+    // customer and on-site contact
+    const custLabel = t.customer.kind === 'tenant' ? 'Арендатор' : t.customer.kind === 'external' ? 'Внешний заказчик' : 'Заказчик'
+    h += '<section class="box"><h3>Заказчик и контакт на объекте</h3>' +
+      '<div class="kv"><span class="k">' + custLabel + '</span><span class="v">' + esc(t.customer.name) + '</span></div><div class="split-line"></div>' +
+      '<div class="person"><span class="avatar is-alt" aria-hidden="true">' + esc(t.contact.name.split(' ').map((x) => x[0]).join('')) + '</span><div>' +
+      '<span class="role-tag">Принимает работу</span><p class="name">' + esc(t.contact.name) + '</p><p class="sub">' + esc(t.contact.role) + '</p>' +
+      '<div class="phone-row"><span class="phone">' + esc(t.contact.phone) + '</span><button class="btn btn-outline btn-sm" type="button" data-act="call" data-phone="' + esc(t.contact.phone) + '">' + icon('phone', 18) + 'Позвонить</button></div></div></div></section>'
+
+    // executor (separate from the contact)
+    if (t.assignee) {
+      const p = PEOPLE[t.assignee]
+      const isMe = s.role === 'master' && t.assignee === 'morozov'
+      const lastAssign = [...t.history].reverse().find((x) => x.type === 'assigned' || x.type === 'reassigned')
+      h += '<section class="box"><h3>Исполнитель</h3><div class="person"><span class="avatar" aria-hidden="true">' + p.initials + '</span><div><p class="name">' + esc(p.name) + (isMe ? ' (вы)' : '') + '</p>' +
+        '<p class="sub">' + esc(p.position) + (p.away ? ' · <span style="color: var(--app-destructive); font-weight: 600">' + esc(p.away) + '</span>' : '') + '</p>' +
+        (lastAssign ? '<p class="sub">Назначил(а) ' + esc(lastAssign.actor) + ', ' + esc(fmtWhen(lastAssign.t)) + '</p>' : '') + '</div></div></section>'
+    } else {
+      h += '<section class="box"><h3>Исполнитель</h3><p class="sub" style="color: var(--app-destructive); font-weight: 600">Не назначен</p></section>'
+    }
+
+    // description and files from the requester
+    h += '<section class="box"><h3>Описание</h3><p class="desc">' + esc(t.description) + '</p>'
+    if (t.files.length) {
+      const photos = t.files.filter((f) => f.kind === 'photo')
+      const docs = t.files.filter((f) => f.kind === 'doc')
+      if (photos.length) h += '<div class="thumbs">' + photos.map((f, i) => '<button class="ph" type="button" data-act="view-file" data-id="' + t.id + '" data-i="' + i + '" aria-label="Открыть фото: ' + esc(f.name) + '"><img src="' + f.src + '" alt=""></button>').join('') + '</div>'
+      if (docs.length) h += '<div class="files">' + docs.map((f) => '<button class="file" type="button" data-act="toast" data-text="Файл «' + esc(f.name) + '» откроется для просмотра">' + icon('file', 20) + '<span>' + esc(f.name) + '</span><small>' + esc(f.size) + '</small></button>').join('') + '</div>'
+    }
+    h += '</section>'
+
+    h += renderPhotoReport(t, m, s)
+    if (t.completion) h += renderResult(t)
+    h += renderHistory(t, m)
+    return h
+  }
+
+  function photoGroupCounts(t, stage) {
+    const saved = savedCount(t, stage)
+    const pending = pendingCount(t, stage)
+    const failed = failedCount(t, stage)
+    const parts = ['Сохранено: ' + saved]
+    if (pending) parts.push('<span class="wait">загружается: ' + pending + ', ещё не в отчёте</span>')
+    if (failed) parts.push('<span class="bad">не загружено: ' + failed + '</span>')
+    return parts.join(' · ')
+  }
+
+  function renderPhotoReport(t, m, s) {
+    const w = WORK[t.work]
+    const canAdd = s.role === 'master' && ['accepted', 'in_progress', 'returned'].includes(t.status)
+    let h = '<section class="box" id="photo-report"><h3>Фотоотчёт</h3>'
+    if (t.status === 'assigned' || t.status === 'new') {
+      h += '<p class="ph-note">Фотографии добавляются после принятия задания. Для вида работ «' + esc(w.name) + '» ' + (w.before && w.after ? 'нужны фото до и после.' : w.after ? 'нужно фото после.' : w.before ? 'нужно фото до.' : 'фото необязательны.') + '</p></section>'
+      return h
+    }
+    for (const stage of ['before', 'after']) {
+      const must = stage === 'before' ? w.before : w.after
+      const ok = savedCount(t, stage) > 0
+      const label = stage === 'before' ? 'До начала работ' : 'После выполнения'
+      h += '<div class="ph-group"><div class="ph-head"><strong>' + label + '</strong>' +
+        (must ? '<span class="req ' + (ok ? 'is-ok' : 'is-must') + '">' + (ok ? icon('check', 12) + 'обязательно' : 'обязательно') + '</span>' : '<span class="req">по желанию</span>') + '</div>' +
+        '<p class="ph-count">' + photoGroupCounts(t, stage) + '</p>'
+      if (t.photos[stage].length) {
+        h += '<div class="ph-grid">' + t.photos[stage].map((p) => renderPhotoTile(t, p, canAdd)).join('') + '</div>'
+      }
+      if (canAdd) {
+        h += '<div class="ph-actions"><button class="btn btn-outline btn-sm" type="button" data-act="add-photo" data-id="' + t.id + '" data-stage="' + stage + '">' + icon('camera', 18) + 'Камера</button>' +
+          '<label class="btn btn-outline btn-sm" style="cursor:pointer">' + icon('image', 18) + 'Из галереи<input type="file" accept="image/*" multiple data-file-stage="' + stage + '" data-id="' + t.id + '" hidden></label></div>'
+      }
+      h += '</div>'
+    }
+    return h + '</section>'
+  }
+
+  function renderPhotoTile(t, p, canEdit) {
+    const time = fmtTime(p.t)
+    if (p.state === 'done') {
+      return '<div class="ph-cell"><button class="ph" type="button" data-act="view-photo" data-id="' + t.id + '" data-pid="' + p.id + '" aria-label="Открыть фото, ' + time + '"><img src="' + p.src + '" alt=""><span class="state">' + time + '</span></button></div>'
+    }
+    if (p.state === 'uploading') {
+      return '<div class="ph-cell"><span class="ph is-uploading" data-photo="' + p.id + '" role="img" aria-label="Фото загружается"><img src="' + p.src + '" alt=""><span class="bar" style="width:' + p.progress + '%"></span><span class="state">Загрузка ' + p.progress + '%</span></span></div>'
+    }
+    return '<div class="ph-cell"><button class="ph is-failed" type="button" data-act="retry-photo" data-id="' + t.id + '" data-pid="' + p.id + '" aria-label="Фото не загружено. Повторить загрузку"><img src="' + p.src + '" alt=""><span class="state">Не загружено. Повторить</span></button>' +
+      (canEdit ? '<button class="ph-x" type="button" data-act="remove-photo" data-id="' + t.id + '" data-pid="' + p.id + '" aria-label="Удалить незагруженное фото">' + icon('x', 15) + '</button>' : '') + '</div>'
+  }
+
+  function renderResult(t) {
+    const c = t.completion
+    let h = '<section class="box"><h3>Итог</h3>'
+    if (c.mode === 'signed') {
+      h += '<div class="kv"><span class="k">Работу принял(а)</span><span class="v">' + esc(c.acceptor) + '</span></div>' +
+        '<div class="kv"><span class="k">Дата и время приёмки</span><span class="v">' + esc(fmtWhen(c.at)) + '</span></div>'
+      if (c.signature) h += '<div class="result-sig"><img src="' + c.signature + '" alt="Подпись принимающего"></div>'
+    } else {
+      h += '<div class="info is-warn">' + icon('alert', 18) + '<span><strong>' + (c.absentKind === 'refused' ? 'Принимающий отказался принять работу' : 'Принимающий отсутствовал') + '.</strong> ' + esc(c.reason) + '</span></div>' +
+        '<div class="kv"><span class="k">Итог передан ответственному</span><span class="v">' + esc(c.handedTo) + '</span></div>' +
+        '<div class="kv"><span class="k">Дата и время</span><span class="v">' + esc(fmtWhen(c.at)) + '</span></div>'
+    }
+    if (c.comment) h += '<div class="kv"><span class="k">Комментарий исполнителя</span><span>' + esc(c.comment) + '</span></div>'
+    return h + '</section>'
+  }
+
+  function groupedHistory(t) {
+    const out = []
+    for (const e of t.history) {
+      const last = out[out.length - 1]
+      if (last && e.type === 'photo' && last.type === 'photo' && last.text === e.text && last.actor === e.actor && e.t - last.t < 10 * MIN) {
+        last.count = (last.count || 1) + 1
+        last.t = e.t
+        continue
+      }
+      out.push(Object.assign({}, e))
+    }
+    return out.reverse()
+  }
+
+  function renderHistory(t, m) {
+    const items = groupedHistory(t)
+    const open = m.histOpen[t.id]
+    const shown = open ? items : items.slice(0, 5)
+    let h = '<section class="box"><h3>История</h3><ol class="hist">' + shown.map((e) => {
+      const [ic, cls] = HIST_ICON[e.type] || ['info', '']
+      const text = e.type === 'photo' && e.count ? e.text + ': ' + e.count + ' шт.' : e.text
+      return '<li><span class="hi ' + cls + '">' + icon(ic, 15) + '</span><div><p class="ht">' + esc(text) + '</p>' + (e.sub ? '<p class="hs">' + esc(e.sub) + '</p>' : '') +
+        '<p class="hm">' + esc(fmtWhen(e.t)) + (e.actor ? ' · ' + esc(e.actor) : '') + '</p></div></li>'
+    }).join('') + '</ol>'
+    if (items.length > 5) h += '<button class="link-btn more" type="button" data-act="hist-more" data-id="' + t.id + '">' + (open ? 'Свернуть историю' : 'Показать всю историю (' + items.length + ')') + '</button>'
+    return h + '</section>'
+  }
+
+  function actionsFor(t, s) {
+    const a = { primary: null, secondary: [], note: null, hint: null }
+    if (s.role === 'head') {
+      if (t.status === 'new') a.primary = { act: 'sheet', sheet: 'assign', label: 'Назначить исполнителя', icon: 'user-plus' }
+      else if (t.status === 'done') a.primary = { act: 'sheet', sheet: 'rework', label: 'Вернуть на доработку', icon: 'rotate', cls: 'btn-danger' }
+      else a.primary = { act: 'sheet', sheet: 'assign', label: 'Переназначить исполнителя', icon: 'repeat', cls: 'btn-outline' }
+      if (t.status === 'approval') a.note = { icon: 'wallet', text: 'Согласование платных работ не снимается при смене исполнителя.' }
+      return a
+    }
+    const pause = { act: 'sheet', sheet: 'pause', label: 'Приостановить', icon: 'pause' }
+    const approval = { act: 'sheet', sheet: 'approval', label: 'На согласование', icon: 'wallet' }
+    if (t.status === 'assigned') a.primary = { act: 'accept', label: 'Принять задание', icon: 'check' }
+    else if (t.status === 'accepted') { a.primary = { act: 'start', label: 'Начать работу', icon: 'play' }; a.secondary = [pause, approval] }
+    else if (t.status === 'in_progress') {
+      a.primary = { act: 'sheet', sheet: 'complete', label: 'Завершить', icon: 'check-circle' }
+      a.secondary = [pause, approval]
+      const miss = missingPhotos(t)
+      if (miss.length) a.hint = 'Для завершения нужно ' + miss.join(' и ') + '.'
+    } else if (t.status === 'returned') a.primary = { act: 'start', label: 'Начать доработку', icon: 'play' }
+    else if (t.status === 'paused') a.primary = { act: 'resume', label: 'Возобновить работу', icon: 'play' }
+    else if (t.status === 'approval') a.note = { icon: 'wallet', text: 'Ждёт решения договорного отдела. После решения задание вернётся к вам.' }
+    return a
+  }
+
+  function missingPhotos(t) {
+    const w = WORK[t.work]
+    const miss = []
+    if (w.before && !savedCount(t, 'before')) miss.push('фото «до»')
+    if (w.after && !savedCount(t, 'after')) miss.push('фото «после»')
+    return miss
+  }
+
+  function renderActionBar(t, m, s) {
+    const a = actionsFor(t, s)
+    if (!a.primary && !a.secondary.length && !a.note) return ''
+    const err = m.error && m.error.taskId === t.id ? m.error : null
+    let h = '<div class="app-actions">'
+    if (err) h += '<div class="act-error" role="alert">' + icon('wifi-off', 18) + '<span><strong>Нет связи.</strong> ' + esc(err.text) + '</span></div>'
+    if (a.note) h += '<p class="act-note">' + icon(a.note.icon, 18) + '<span>' + esc(a.note.text) + '</span></p>'
+    if (a.hint) h += '<p class="act-hint">' + icon('camera', 18) + '<span>' + esc(a.hint) + '</span></p>'
+    if (a.primary) h += actionButton(a.primary, t, m, a.primary.cls || 'btn-primary', err)
+    if (a.secondary.length) h += '<div class="act-row">' + a.secondary.map((b) => actionButton(b, t, m, 'btn-outline', null)).join('') + '</div>'
+    return h + '</div>'
+  }
+
+  function actionButton(b, t, m, cls, err) {
+    const busy = m.busy && m.busy.key === b.act && m.busy.taskId === t.id
+    const retry = err && err.act === b.act
+    return '<button class="btn ' + cls + '" type="button" data-act="' + b.act + '"' + (b.sheet ? ' data-sheet="' + b.sheet + '"' : '') + ' data-id="' + t.id + '"' + (m.busy ? ' disabled' : '') + '>' +
+      (busy ? '<span class="spinner" aria-hidden="true"></span>Отправляется…' : icon(retry ? 'rotate' : b.icon, 18) + (retry ? 'Повторить: ' + b.label.toLowerCase() : b.label)) + '</button>'
+  }
+
+  // ---------- render: other tabs ----------
+  function renderNotes(m, s) {
+    const notes = m.data.notes[s.role].slice().sort((a, b) => b.t - a.t)
+    return '<ul class="notes">' + notes.map((n) => '<li><button class="note' + (n.unread ? ' is-unread' : '') + '" type="button" data-act="note-open" data-nid="' + n.id + '"><span class="ni">' + icon(n.icon, 18) + '</span><span><strong>' + esc(n.title) + '</strong><span>' + esc(n.body) + '</span><time>' + esc(fmtWhen(n.t)) + '</time></span></button></li>').join('') + '</ul>' +
+      '<p class="ph-note">Лента уведомлений — отдельный раздел. Уведомление ведёт в карточку, открыть её можно только после входа в кабинет.</p>'
+  }
+  function renderMeters() {
+    return '<div class="slot">' + icon('gauge', 36) + '<strong>Показания приборов учёта</strong><span>Отдельный раздел кабинета. Здесь мастер будет передавать показания с фото по закреплённым объектам.</span></div>'
+  }
+  function renderProfile(m, s) {
+    const p = PEOPLE[meKey(s)]
+    return '<div class="profile"><span class="avatar" aria-hidden="true">' + p.initials + '</span><span><strong>' + esc(p.name) + '</strong><span>' + esc(p.position) + ' · инженерная служба</span></span></div>' +
+      '<div class="rows">' +
+      '<button class="row" type="button" data-act="sheet" data-sheet="install">' + icon('download', 20) + '<span>Установить на главный экран<small>Android и iPhone</small></span>' + icon('chevron-right', 18) + '</button>' +
+      '<button class="row" type="button" data-act="toast" data-text="Разрешение запрашивается только по нажатию. Если отказаться, кабинет работает как обычно, уведомления остаются в ленте и почте.">' + icon('bell', 20) + '<span>Уведомления на этом телефоне<small>Выключены</small></span>' + icon('chevron-right', 18) + '</button>' +
+      '<button class="row" type="button" data-act="toast" data-text="Выход из кабинета. Подписка на уведомления этого телефона отключается.">' + icon('log-out', 20) + '<span>Выйти</span>' + icon('chevron-right', 18) + '</button></div>'
+  }
+
+  // ---------- render: tablet ----------
+  function renderTablet(m, s) {
+    if (m.route.name !== 'card' && m.route.name !== 'list') return renderTabScreen(m, s)
+    const t = m.route.name === 'card' ? taskById(m, m.route.id) : null
+    const card = t
+      ? '<div class="pane-head"><span class="pill ' + STATUS[t.status].cls + '">' + STATUS[t.status].label + '</span>Заявка № ' + t.id + '</div><div class="app-body" data-scroll="card-' + t.id + '">' + renderCardContent(t, m, s) + '</div>' + renderActionBar(t, m, s)
+      : '<div class="pane-empty">' + icon('clipboard', 40) + '<p>Выберите задание в списке</p></div>'
+    return renderTop(m, s, s.role === 'head' ? 'Задания подразделения' : 'Мои задания') +
+      '<div class="split"><div class="pane pane-list"><div class="app-body" data-scroll="list">' + renderListBody(m, s) + '</div></div><div class="pane pane-card">' + card + '</div></div>' + renderNav(m, s, 'list')
+  }
+
+  // ---------- render: sheets ----------
+  function sheetFrame(title, sub, body, foot, tall) {
+    return '<div class="layer"><button class="scrim" type="button" data-act="close-sheet" aria-label="Закрыть" tabindex="-1"></button>' +
+      '<section class="sheet' + (tall ? ' is-tall' : '') + '" role="dialog" aria-modal="true" aria-labelledby="sheet-title">' +
+      '<header class="sheet-head"><h2 id="sheet-title" tabindex="-1">' + esc(title) + (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '</h2><button class="icon-btn" type="button" data-act="close-sheet" aria-label="Закрыть">' + icon('x', 22) + '</button></header>' +
+      '<div class="sheet-body">' + body + '</div>' + (foot ? '<footer class="sheet-foot">' + foot + '</footer>' : '') + '</section></div>'
+  }
+  function sheetError(sh) {
+    return sh.error ? '<div class="act-error" role="alert">' + icon('wifi-off', 18) + '<span><strong>Нет связи.</strong> ' + esc(sh.error) + '</span></div>' : ''
+  }
+  function submitButton(m, sh, label, validKey) {
+    const v = validate(m, sh)
+    const busy = !!m.busy
+    return '<p class="missing" data-missing>' + (v.length ? 'Осталось: ' + esc(v.join(', ')) + '.' : '') + '</p>' +
+      '<button class="btn btn-primary" type="button" data-act="submit-sheet" data-valid="' + validKey + '"' + (v.length || busy ? ' disabled' : '') + '>' +
+      (busy ? '<span class="spinner" aria-hidden="true"></span>Отправляется…' : esc(sh.error ? 'Повторить отправку' : label)) + '</button>'
+  }
+
+  function validate(m, sh) {
+    const f = sh.form
+    const out = []
+    if (sh.kind === 'pause') {
+      if (!f.reason) out.push('причина')
+      else if (f.reason === 'Другая причина' && !f.comment.trim()) out.push('комментарий')
+    } else if (sh.kind === 'approval') {
+      if (f.text.trim().length < 5) out.push('описание дополнительных работ')
+    } else if (sh.kind === 'complete') {
+      const t = taskById(m, sh.taskId)
+      for (const x of missingPhotos(t)) out.push(x)
+      const pending = pendingCount(t, 'before') + pendingCount(t, 'after')
+      if (pending) out.push('дождаться загрузки фото')
+      const failed = failedCount(t, 'before') + failedCount(t, 'after')
+      if (failed) out.push('повторить или удалить незагруженные фото')
+      if (f.mode === 'present') {
+        if (!f.firstName.trim()) out.push('имя принимающего')
+        if (!f.lastName.trim()) out.push('фамилия принимающего')
+        if (!f.at) out.push('дата и время')
+        if (!f.signature) out.push('подпись принимающего')
+      } else if (f.reason.trim().length < 5) out.push('причина')
+    } else if (sh.kind === 'assign') {
+      if (!f.to) out.push('исполнитель')
+      const t = taskById(m, sh.taskId)
+      if (t.assignee && !f.reason) out.push('причина переназначения')
+    } else if (sh.kind === 'rework') {
+      if (f.reason.trim().length < 5) out.push('что нужно исправить')
+    }
+    return out
+  }
+
+  function renderSheet(m, s) {
+    const sh = m.sheet
+    if (!sh) return ''
+    const t = sh.taskId ? taskById(m, sh.taskId) : null
+    const f = sh.form || {}
+    if (sh.kind === 'pause') {
+      const body = '<p class="sheet-lead">Задание перейдёт в статус «Приостановлена». Причина сохранится в истории и будет видна руководителю.</p>' +
+        '<fieldset class="radios"><legend class="label">Причина</legend>' + PAUSE_REASONS.map((r, i) =>
+          '<label class="radio-card"><input type="radio" name="pause-reason" id="pause-r' + i + '" value="' + esc(r) + '" data-field="reason"' + (f.reason === r ? ' checked' : '') + '><span>' + esc(r) + '</span></label>').join('') + '</fieldset>' +
+        '<div class="field"><label for="pause-comment">Комментарий' + (f.reason === 'Другая причина' ? '' : ' <span class="opt">(необязательно)</span>') + '</label>' +
+        '<textarea class="textarea" id="pause-comment" data-field="comment" rows="3" placeholder="Например: доводчик заказан, поставка в четверг">' + esc(f.comment) + '</textarea></div>'
+      return sheetFrame('Приостановить задание', '№ ' + t.id, body, sheetError(sh) + submitButton(m, sh, 'Приостановить', 'pause'))
+    }
+    if (sh.kind === 'approval') {
+      const before = savedCount(t, 'before')
+      const body = '<p class="sheet-lead">Если работа не входит в обслуживание по договору и требует оплаты, её согласует договорной отдел. До решения платные работы не выполняются.</p>' +
+        '<div class="field"><label for="ap-text">Что нужно сделать дополнительно</label><textarea class="textarea" id="ap-text" data-field="text" rows="4" placeholder="Например: радиатор нужно заменить целиком, ремонт не поможет">' + esc(f.text) + '</textarea></div>' +
+        (before ? '<label class="radio-card"><input type="checkbox" id="ap-photos" data-field="withPhotos"' + (f.withPhotos ? ' checked' : '') + '><span>Приложить фото «до» (' + before + ')<span class="rc-sub">Фото увидит договорной отдел</span></span></label>'
+          : '<div class="info">' + icon('camera', 18) + '<span>Фото можно добавить в фотоотчёте карточки, договорной отдел их увидит.</span></div>')
+      return sheetFrame('Передать на согласование', '№ ' + t.id + ' · платные работы', body, sheetError(sh) + submitButton(m, sh, 'Передать на согласование', 'approval'))
+    }
+    if (sh.kind === 'complete') return renderCompleteSheet(m, s, sh, t)
+    if (sh.kind === 'assign') return renderAssignSheet(m, s, sh, t)
+    if (sh.kind === 'rework') {
+      const body = '<p class="sheet-lead">Задание вернётся исполнителю (' + esc(PEOPLE[t.assignee].short) + ') со статусом «На доработке». Итог завершения сохранится в истории, исполнитель получит уведомление.</p>' +
+        '<div class="field"><label for="rw-reason">Что нужно исправить</label><textarea class="textarea" id="rw-reason" data-field="reason" rows="4" placeholder="Например: после замены розетки нет заземления">' + esc(f.reason) + '</textarea></div>'
+      return sheetFrame('Вернуть на доработку', '№ ' + t.id, body, sheetError(sh) + submitButton(m, sh, 'Вернуть на доработку', 'rework'))
+    }
+    if (sh.kind === 'install') {
+      const tab = f.tab || 'android'
+      const steps = tab === 'android'
+        ? ['Откройте кабинет в браузере Chrome и войдите.', 'Нажмите «Установить приложение» в нижней панели или в меню ⋮ выберите «Добавить на главный экран».', 'Подтвердите установку. На главном экране появится значок «ЭТРО Сотрудник».']
+        : ['Откройте кабинет в Safari и войдите.', 'Нажмите кнопку «Поделиться» внизу экрана.', 'Выберите «На экран „Домой“» и нажмите «Добавить».']
+      const body = '<div class="mode-seg" role="group" aria-label="Телефон"><label><input type="radio" name="inst" value="android" data-field="tab"' + (tab === 'android' ? ' checked' : '') + '><span>Android, Chrome</span></label><label><input type="radio" name="inst" value="ios" data-field="tab"' + (tab === 'ios' ? ' checked' : '') + '><span>iPhone, Safari</span></label></div>' +
+        '<ol class="steps-app">' + steps.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ol>' +
+        '<div class="info">' + icon('info', 18) + '<span>' + (tab === 'ios' ? 'На iPhone уведомления приходят только в приложение, добавленное на экран «Домой» (iOS 16.4 и новее).' : 'Приложение открывается без адресной строки, вход сохраняется. Работа без Интернета не поддерживается.') + '</span></div>'
+      return sheetFrame('Установка на главный экран', null, body, '<button class="btn btn-primary" type="button" data-act="close-sheet">Понятно</button>')
+    }
+    if (sh.kind === 'photo') {
+      const p = [...t.photos.before, ...t.photos.after].find((x) => x.id === sh.pid)
+      const label = p.stage === 'before' ? 'Фото «до»' : 'Фото «после»'
+      return sheetFrame(label, '№ ' + t.id + ' · ' + fmtWhen(p.t), '<img class="viewer" src="' + p.src + '" alt="' + label + '">', null, true)
+    }
+    if (sh.kind === 'file') {
+      const file = t.files.filter((x) => x.kind === 'photo')[sh.index]
+      return sheetFrame(file.name, 'Фото заявителя', '<img class="viewer" src="' + file.src + '" alt="' + esc(file.name) + '">', null, true)
+    }
+    return ''
+  }
+
+  function renderCompleteSheet(m, s, sh, t) {
+    const f = sh.form
+    const w = WORK[t.work]
+    let checks = ''
+    for (const stage of ['before', 'after']) {
+      const must = stage === 'before' ? w.before : w.after
+      const saved = savedCount(t, stage)
+      const pending = pendingCount(t, stage)
+      const failed = failedCount(t, stage)
+      const name = stage === 'before' ? 'Фото «до»' : 'Фото «после»'
+      let cls = 'ok'
+      let ic = 'check-circle'
+      let text = name + ': сохранено ' + saved
+      let small = must ? 'обязательно для вида работ «' + w.name + '»' : 'по желанию'
+      if (pending) { cls = 'wait'; ic = 'clock'; small = 'ещё загружается: ' + pending + ', не входит в отчёт' }
+      else if (failed) { cls = 'bad'; ic = 'x-circle'; small = 'не загружено: ' + failed + '. Повторите или удалите в фотоотчёте' }
+      else if (must && !saved) { cls = 'bad'; ic = 'x-circle'; small = 'обязательно, добавьте в фотоотчёте' }
+      else if (!must && !saved) { cls = 'skip'; ic = 'info' }
+      checks += '<li class="' + cls + '">' + icon(ic, 18) + '<span>' + esc(text) + '<small>' + esc(small) + '</small></span></li>'
+    }
+    let body = '<ul class="checks">' + checks + '</ul>'
+    const needPhotos = missingPhotos(t).length > 0
+    if (needPhotos) body += '<button class="btn btn-outline btn-sm" type="button" data-act="to-photos">' + icon('camera', 18) + 'Перейти к фотоотчёту</button>'
+    body += '<div class="field"><label for="cp-comment">Комментарий о выполненной работе <span class="opt">(необязательно)</span></label><textarea class="textarea" id="cp-comment" data-field="comment" rows="3" placeholder="Что сделано, какие материалы использованы">' + esc(f.comment) + '</textarea></div>'
+    body += '<div class="field"><span class="label">Работу принимает</span><div class="mode-seg" role="group" aria-label="Принимающий">' +
+      '<label><input type="radio" name="cp-mode" value="present" data-field="mode"' + (f.mode === 'present' ? ' checked' : '') + '><span>На месте</span></label>' +
+      '<label><input type="radio" name="cp-mode" value="absent" data-field="mode"' + (f.mode === 'absent' ? ' checked' : '') + '><span>Нет или отказался</span></label></div></div>'
+    if (f.mode === 'present') {
+      body += '<div class="grid2"><div class="field"><label for="cp-first">Имя</label><input class="input" id="cp-first" data-field="firstName" value="' + esc(f.firstName) + '" autocomplete="off"></div>' +
+        '<div class="field"><label for="cp-last">Фамилия</label><input class="input" id="cp-last" data-field="lastName" value="' + esc(f.lastName) + '" autocomplete="off"></div></div>' +
+        '<div class="field"><label for="cp-at">Дата и время приёмки</label><input class="input" type="datetime-local" id="cp-at" data-field="at" value="' + esc(f.at) + '"></div>' +
+        '<div class="field"><div class="sig-row"><span class="label">Подпись принимающего</span><button class="link-btn" type="button" data-act="sig-clear">Очистить</button></div>' +
+        '<div class="sig" id="sig">' + (s.__static && f.signature ? '<img src="' + f.signature + '" alt="Подпись">' : '<canvas id="sig-canvas" aria-label="Поле для подписи пальцем"></canvas>') + '<span class="baseline"></span><span class="hint">Принимающий расписывается пальцем</span></div></div>'
+    } else {
+      body += '<fieldset class="radios"><legend class="label">Что случилось</legend>' +
+        '<label class="radio-card"><input type="radio" name="cp-absent" value="absent" data-field="absentKind"' + (f.absentKind === 'absent' ? ' checked' : '') + '><span>Принимающего нет на объекте</span></label>' +
+        '<label class="radio-card"><input type="radio" name="cp-absent" value="refused" data-field="absentKind"' + (f.absentKind === 'refused' ? ' checked' : '') + '><span>Принимающий отказался принять работу</span></label></fieldset>' +
+        '<div class="field"><label for="cp-reason">Причина</label><textarea class="textarea" id="cp-reason" data-field="reason" rows="3" placeholder="Например: офис закрыт, работу показал дежурному администратору">' + esc(f.reason) + '</textarea></div>' +
+        '<div class="info is-warn">' + icon('send', 18) + '<span>Итог и фотоотчёт будут переданы ответственному сотруднику УК: ' + esc(PEOPLE.belova.name) + ', ' + esc(PEOPLE.belova.position.toLowerCase()) + '.</span></div>'
+    }
+    return sheetFrame('Завершение задания', '№ ' + t.id + ' · ' + t.subject, body, sheetError(sh) + submitButton(m, sh, 'Завершить задание', 'complete'), true)
+  }
+
+  function activeLoad(m, key) { return m.data.tasks.filter((t) => t.assignee === key && ACTIVE.includes(t.status)).length }
+
+  function renderAssignSheet(m, s, sh, t) {
+    const f = sh.form
+    const cur = t.assignee ? PEOPLE[t.assignee] : null
+    let body = ''
+    if (cur) {
+      body += '<div class="info' + (cur.away ? ' is-err' : '') + '">' + icon(cur.away ? 'alert' : 'user', 18) + '<span>Сейчас: <strong>' + esc(cur.name) + '</strong>' + (cur.away ? ', ' + esc(cur.away) : '') + '. ' + STATUS[t.status].label + '.</span></div>'
+    }
+    body += '<fieldset class="radios"><legend class="label">' + (cur ? 'Новый исполнитель' : 'Исполнитель') + '</legend>' + TEAM.filter((k) => k !== t.assignee).map((k) => {
+      const p = PEOPLE[k]
+      const load = activeLoad(m, k)
+      return '<label class="radio-card"><input type="radio" name="as-to" value="' + k + '" data-field="to"' + (f.to === k ? ' checked' : '') + '><span><span class="rc-main"><strong>' + esc(p.name) + '</strong></span>' +
+        '<span class="rc-sub">' + esc(p.position) + ' · ' + (p.away ? '<span class="bad">' + esc(p.away) + '</span>' : 'на смене') + ' · ' + load + ' ' + plural(load, 'активное задание', 'активных задания', 'активных заданий') + '</span></span></label>'
+    }).join('') + '</fieldset>'
+    if (cur) {
+      body += '<fieldset class="radios"><legend class="label">Причина переназначения</legend>' + ASSIGN_REASONS.map((r, i) =>
+        '<label class="radio-card"><input type="radio" name="as-reason" id="as-r' + i + '" value="' + esc(r) + '" data-field="reason"' + (f.reason === r ? ' checked' : '') + '><span>' + esc(r) + '</span></label>').join('') + '</fieldset>'
+    }
+    const toP = f.to ? PEOPLE[f.to] : null
+    if (toP && toP.away) body += '<div class="info is-err">' + icon('alert', 18) + '<span>' + esc(toP.name) + ': ' + esc(toP.away) + '. Выберите сотрудника на смене.</span></div>'
+    body += '<div class="info">' + icon('info', 18) + '<span>История заявки сохранится. Новый исполнитель получит уведомление и должен будет принять задание.' +
+      (t.approval ? ' Согласование платных работ сохраняется: «' + esc(t.approval.state === 'pending' ? 'на согласовании' : t.approval.decision.toLowerCase()) + '».' : '') + '</span></div>'
+    const label = toP ? (cur ? 'Переназначить: ' : 'Назначить: ') + toP.short : (cur ? 'Переназначить' : 'Назначить')
+    return sheetFrame(cur ? 'Переназначить исполнителя' : 'Назначить исполнителя', '№ ' + t.id + ' · ' + t.subject, body, sheetError(sh) + submitButton(m, sh, label, 'assign'), true)
+  }
+
+  // ---------- transitions (pure mutations) ----------
+  function registerView(t, s) {
+    if (s.role === 'master' && t.assignee === 'morozov' && !t.viewed) {
+      t.viewed = true
+      t.history.push(hist(now(), 'viewed', 'Карточка просмотрена исполнителем', PEOPLE.morozov.short))
+    }
+  }
+  const doAccept = (t, s) => { t.status = 'accepted'; t.history.push(hist(now(), 'accepted', 'Задание принято', meShort(s))) }
+  const doStart = (t, s) => { const re = t.status === 'returned'; t.status = 'in_progress'; t.history.push(hist(now(), 'started', re ? 'Доработка начата' : 'Работа начата', meShort(s))) }
+  const doResume = (t, s) => { t.status = 'in_progress'; t.pause = null; t.history.push(hist(now(), 'resumed', 'Работа возобновлена', meShort(s))) }
+  function doPause(t, s, f) {
+    t.status = 'paused'
+    t.pause = { reason: f.reason, comment: f.comment.trim(), at: now() }
+    t.history.push(hist(now(), 'paused', 'Приостановлено: ' + f.reason.toLowerCase(), meShort(s), f.comment.trim() || null))
+  }
+  function doApproval(t, s, f) {
+    t.status = 'approval'
+    t.approval = { state: 'pending', text: f.text.trim(), since: now() }
+    t.history.push(hist(now(), 'approval', 'Передано на согласование платных работ', meShort(s), f.text.trim() + (f.withPhotos ? ' · приложены фото «до»' : '')))
+  }
+  function doComplete(m, t, s, f) {
+    const at = f.mode === 'present' && f.at ? new Date(f.at) : now()
+    t.status = 'done'
+    if (f.mode === 'present') {
+      const who = f.firstName.trim() + ' ' + f.lastName.trim()
+      t.completion = { mode: 'signed', acceptor: who, at, comment: f.comment.trim(), signature: f.signature }
+      t.history.push(hist(now(), 'completed', 'Завершено. Работу принял(а) ' + who, meShort(s), 'Подпись получена · приёмка ' + fmtWhen(at)))
+    } else {
+      t.completion = { mode: 'absent', absentKind: f.absentKind, reason: f.reason.trim(), at: now(), comment: f.comment.trim(), handedTo: PEOPLE.belova.short }
+      t.history.push(hist(now(), 'completed', 'Завершено без подписи принимающего', meShort(s), (f.absentKind === 'refused' ? 'Отказ от принятия: ' : 'Принимающий отсутствует: ') + f.reason.trim()))
+      t.history.push(hist(now(), 'handover', 'Итог передан ответственному: ' + PEOPLE.belova.short, 'Система'))
+      m.data.notes.head.unshift({ id: 'x' + Date.now(), t: now(), title: 'Итог без подписи: № ' + t.id, body: 'Исполнитель ' + PEOPLE[t.assignee].short + ' · ' + f.reason.trim(), task: t.id, unread: true, icon: 'send' })
+    }
+  }
+  function doAssign(m, t, s, f) {
+    const from = t.assignee
+    const to = f.to
+    t.assignee = to
+    t.viewed = false
+    if (t.status !== 'approval') t.status = 'assigned'
+    else t.reassignedInApproval = true
+    if (from) t.history.push(hist(now(), 'reassigned', 'Исполнитель изменён: ' + PEOPLE[from].short + ' → ' + PEOPLE[to].short, meShort(s), 'Причина: ' + f.reason.toLowerCase() + (t.approval ? ' · согласование платных работ сохранено' : '')))
+    else t.history.push(hist(now(), 'assigned', 'Назначен исполнитель: ' + PEOPLE[to].short, meShort(s)))
+    t.history.push(hist(now(), 'notified', 'Уведомление отправлено: ' + PEOPLE[to].short, 'Система'))
+    if (to === 'morozov') m.data.notes.master.unshift({ id: 'x' + Date.now(), t: now(), title: (from ? 'Вам передано задание № ' : 'Новое задание № ') + t.id, body: WORK[t.work].name + ' · ' + locShort(t), task: t.id, unread: true, icon: 'user-plus' })
+  }
+  function doRework(m, t, s, f) {
+    t.status = 'returned'
+    t.returnReason = { text: f.reason.trim(), by: meShort(s), at: now() }
+    t.history.push(hist(now(), 'returned', 'Возвращено на доработку', meShort(s), f.reason.trim()))
+    t.history.push(hist(now(), 'notified', 'Уведомление отправлено: ' + PEOPLE[t.assignee].short, 'Система'))
+    if (t.assignee === 'morozov') m.data.notes.master.unshift({ id: 'x' + Date.now(), t: now(), title: 'Возвращено на доработку: № ' + t.id, body: f.reason.trim(), task: t.id, unread: true, icon: 'rotate' })
+  }
+  function doApprove(m, t) {
+    t.approval = { state: 'approved', text: t.approval.text, decision: 'Согласовано, оплата получена', by: 'Лебедева А.', at: now() }
+    // a new assignee during approval has not accepted the task yet
+    t.status = t.reassignedInApproval ? 'assigned' : 'accepted'
+    t.reassignedInApproval = false
+    t.history.push(hist(now(), 'decision', 'Платные работы согласованы, оплата получена', 'Лебедева А., договорной отдел', 'Условия: выполнить до ' + fmtDay(t.due)))
+    t.history.push(hist(now(), 'notified', 'Задание возвращено исполнителю: ' + PEOPLE[t.assignee].short, 'Система'))
+    if (t.assignee === 'morozov') m.data.notes.master.unshift({ id: 'x' + Date.now(), t: now(), title: 'Работы согласованы: № ' + t.id, body: 'Можно выполнять, условия в карточке', task: t.id, unread: true, icon: 'wallet' })
+  }
+
+  // ---------- interactive layer ----------
+  const screen = $('#screen')
+  let toastTimer = null
+  function toast(text, ic) {
+    M.toast = { text, icon: ic }
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => {
+      M.toast = null
+      const el = $('.toast', screen)
+      if (el) el.remove()
+    }, 2800)
+  }
+
+  function render(opts) {
+    const o = opts || {}
+    $$('[data-scroll]', screen).forEach((el) => { M.scroll[el.dataset.scroll] = el.scrollTop })
+    const sb = $('.sheet-body', screen)
+    const sheetScroll = sb ? sb.scrollTop : 0
+    const active = document.activeElement
+    let focusKey = null
+    let selection = null
+    if (active && screen.contains(active)) {
+      if (active.id) focusKey = '#' + active.id
+      if ('selectionStart' in active && active.type !== 'radio' && active.type !== 'checkbox') {
+        try { selection = [active.selectionStart, active.selectionEnd] } catch (e) { selection = null }
+      }
+    }
+    screen.classList.toggle('is-tablet', S.device === 'tablet')
+    screen.innerHTML = renderApp(M, S)
+    $$('[data-scroll]', screen).forEach((el) => {
+      const key = el.dataset.scroll
+      if (o.resetScroll && o.resetScroll === key) el.scrollTop = 0
+      else if (M.scroll[key] != null) el.scrollTop = M.scroll[key]
+    })
+    const nsb = $('.sheet-body', screen)
+    if (nsb && !M.focusSheet) nsb.scrollTop = sheetScroll
+    if (M.focusSheet) {
+      M.focusSheet = false
+      const first = $('.sheet h2', screen) || $('.card-panel .icon-btn', screen)
+      if (first) first.focus({ preventScroll: true })
+    } else if (focusKey) {
+      const el = $(focusKey, screen)
+      if (el) {
+        el.focus({ preventScroll: true })
+        if (selection && 'setSelectionRange' in el) { try { el.setSelectionRange(selection[0], selection[1]) } catch (e) { /* not a text field */ } }
+      }
+    }
+    placeToast()
+    initSignature()
+    updateSummary()
+  }
+
+  function placeToast() {
+    const el = $('.toast', screen)
+    if (!el) return
+    const box = screen.getBoundingClientRect()
+    const k = screen.offsetHeight ? box.height / screen.offsetHeight : 1
+    const tops = $$('.app-actions, .app-nav', screen).map((x) => x.getBoundingClientRect().top)
+    const top = tops.length ? Math.min.apply(null, tops) : box.bottom
+    el.style.setProperty('--toast-bottom', Math.round((box.bottom - top) / k + 10) + 'px')
+  }
+
+  function openCard(id, extra) {
+    const t = taskById(M, id)
+    if (!t) return
+    M.route = { name: 'card', id }
+    M.sheet = null
+    M.error = null
+    M.scroll['card-' + id] = 0
+    registerView(t, S)
+    if (S.variant === 'panel' || S.device === 'tablet') M.focusSheet = S.variant === 'panel' && S.device !== 'tablet'
+    render(Object.assign({ resetScroll: 'card-' + id }, extra || {}))
+  }
+
+  function openSheet(kind, taskId) {
+    const t = taskId ? taskById(M, taskId) : null
+    const base = { kind, taskId, error: null }
+    if (kind === 'pause') base.form = { reason: '', comment: '' }
+    else if (kind === 'approval') base.form = { text: '', withPhotos: true }
+    else if (kind === 'complete') {
+      const parts = t.contact.name.split(' ')
+      base.form = { comment: '', mode: 'present', firstName: parts[0] || '', lastName: parts.slice(1).join(' '), at: toLocalInput(now()), signature: null, absentKind: 'absent', reason: '' }
+    } else if (kind === 'assign') base.form = { to: '', reason: t.assignee && PEOPLE[t.assignee].away ? 'Сотрудник отсутствует' : '' }
+    else if (kind === 'rework') base.form = { reason: '' }
+    else if (kind === 'install') base.form = { tab: /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'ios' : 'android' }
+    else base.form = {}
+    M.sheet = base
+    M.focusSheet = true
+    render()
+  }
+
+  function closeSheet() {
+    if (!M.sheet) return
+    M.sheet = null
+    render()
+    const back = $('.app-actions .btn', screen)
+    if (back) back.focus({ preventScroll: true })
+  }
+
+  function perform(key, taskId, run, okText) {
+    if (M.busy) return
+    M.busy = { key, taskId }
+    M.error = null
+    if (M.sheet) M.sheet.error = null
+    render()
+    const model = M
+    setTimeout(() => {
+      if (model !== M) return
+      M.busy = null
+      const failKey = key + ':' + taskId
+      if (S.netFail && !M.failed[failKey]) {
+        M.failed[failKey] = true
+        const text = 'Действие не отправлено. Повторите: повторная отправка не создаст дубликат.'
+        if (M.sheet) M.sheet.error = text
+        else M.error = { taskId, act: key, text }
+        render()
+        return
+      }
+      delete M.failed[failKey]
+      run()
+      M.sheet = null
+      toast(okText)
+      render()
+    }, 650)
+  }
+
+  function act(name, d, el) {
+    const t = d.id ? taskById(M, d.id) : null
+    switch (name) {
+      case 'nav':
+        M.route = { name: d.to }
+        M.sheet = null
+        M.error = null
+        render({ resetScroll: d.to })
+        break
+      case 'open': openCard(d.id); break
+      case 'back':
+        M.route = { name: 'list' }
+        M.sheet = null
+        M.error = null
+        render()
+        break
+      case 'close-sheet': closeSheet(); break
+      case 'filter-state': M.filters[S.role].state = d.v; render({ resetScroll: 'list' }); break
+      case 'filter-due': M.filters[S.role].due = d.v; render({ resetScroll: 'list' }); break
+      case 'banner-close': M.banner = false; render(); break
+      case 'sheet': openSheet(d.sheet, d.id); break
+      case 'accept': perform('accept', t.id, () => doAccept(t, S), 'Задание принято'); break
+      case 'start': perform('start', t.id, () => doStart(t, S), 'Работа начата. Снимите фото до начала работ'); break
+      case 'resume': perform('resume', t.id, () => doResume(t, S), 'Работа возобновлена'); break
+      case 'submit-sheet': submitSheet(); break
+      case 'call': toast('Откроется звонок: ' + d.phone, 'phone'); render(); break
+      case 'toast': toast(d.text, 'info'); render(); break
+      case 'hist-more': M.histOpen[d.id] = !M.histOpen[d.id]; render(); break
+      case 'note-open': {
+        const n = M.data.notes[S.role].find((x) => x.id === d.nid)
+        if (n) { n.unread = false; openCard(n.task) }
+        break
+      }
+      case 'add-photo': addPhoto(t, d.stage, null); break
+      case 'retry-photo': {
+        const p = findPhoto(t, d.pid)
+        if (p) { p.state = 'uploading'; p.progress = 0; render(); runUpload(t, p) }
+        break
+      }
+      case 'remove-photo': {
+        for (const stage of ['before', 'after']) t.photos[stage] = t.photos[stage].filter((x) => x.id !== d.pid)
+        render()
+        break
+      }
+      case 'view-photo': M.sheet = { kind: 'photo', taskId: t.id, pid: d.pid, form: {} }; M.focusSheet = true; render(); break
+      case 'view-file': M.sheet = { kind: 'file', taskId: t.id, index: Number(d.i), form: {} }; M.focusSheet = true; render(); break
+      case 'sig-clear': if (M.sheet) { M.sheet.form.signature = null; render() } break
+      case 'to-photos': {
+        M.sheet = null
+        render()
+        const box = $('#photo-report', screen)
+        if (box) box.scrollIntoView({ block: 'start', behavior: 'smooth' })
+        break
+      }
+      default: break
+    }
+  }
+
+  function submitSheet() {
+    const sh = M.sheet
+    if (!sh || validate(M, sh).length) return
+    const t = taskById(M, sh.taskId)
+    const f = sh.form
+    if (sh.kind === 'pause') perform('pause', t.id, () => doPause(t, S, f), 'Задание приостановлено')
+    else if (sh.kind === 'approval') perform('approval', t.id, () => doApproval(t, S, f), 'Передано в договорной отдел')
+    else if (sh.kind === 'complete') perform('complete', t.id, () => doComplete(M, t, S, f), f.mode === 'present' ? 'Задание завершено, итог виден арендатору' : 'Задание завершено, итог передан ответственному')
+    else if (sh.kind === 'assign') perform('assign', t.id, () => doAssign(M, t, S, f), (t.assignee ? 'Исполнитель изменён, ' : 'Исполнитель назначен, ') + PEOPLE[f.to].dative + ' отправлено уведомление')
+    else if (sh.kind === 'rework') perform('rework', t.id, () => doRework(M, t, S, f), 'Возвращено на доработку')
+  }
+
+  // photos
+  const findPhoto = (t, pid) => [...t.photos.before, ...t.photos.after].find((p) => p.id === pid)
+  function addPhoto(t, stage, file) {
+    photoSeq += 1
+    const at = now()
+    const p = { id: 'p' + photoSeq, stage, t: at, state: 'uploading', progress: 0, attempt: 0, src: file ? URL.createObjectURL(file) : photoSrc(t.scene, stage === 'after', fmtStamp(at)) }
+    t.photos[stage].push(p)
+    render()
+    runUpload(t, p)
+  }
+  function runUpload(t, p) {
+    p.attempt += 1
+    const failAt = S.netFail && p.attempt === 1 ? 55 : null
+    const model = M
+    const timer = setInterval(() => {
+      if (model !== M) { clearInterval(timer); return }
+      p.progress = Math.min(100, p.progress + 9)
+      if (failAt && p.progress >= failAt) {
+        clearInterval(timer)
+        p.state = 'failed'
+        render()
+        return
+      }
+      if (p.progress >= 100) {
+        clearInterval(timer)
+        p.state = 'done'
+        t.history.push(hist(now(), 'photo', p.stage === 'before' ? 'Фото «до» сохранено' : 'Фото «после» сохранено', meShort(S)))
+        render()
+        return
+      }
+      const tile = $('[data-photo="' + p.id + '"]', screen)
+      if (tile) {
+        const bar = $('.bar', tile)
+        const st = $('.state', tile)
+        if (bar) bar.style.width = p.progress + '%'
+        if (st) st.textContent = 'Загрузка ' + p.progress + '%'
+      }
+    }, 130)
+  }
+
+  // signature pad
+  function initSignature() {
+    const canvas = $('#sig-canvas', screen)
+    if (!canvas || !M.sheet) return
+    const form = M.sheet.form
+    const box = canvas.getBoundingClientRect()
+    const scale = canvas.offsetWidth ? box.width / canvas.offsetWidth : 1
+    const ratio = window.devicePixelRatio || 1
+    canvas.width = Math.max(1, Math.round(canvas.offsetWidth * ratio))
+    canvas.height = Math.max(1, Math.round(canvas.offsetHeight * ratio))
+    const ctx = canvas.getContext('2d')
+    ctx.scale(ratio, ratio)
+    ctx.lineWidth = 2.6
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.strokeStyle = '#20251f'
+    if (form.signature) {
+      const img = new Image()
+      img.onload = () => ctx.drawImage(img, 0, 0, canvas.offsetWidth, canvas.offsetHeight)
+      img.src = form.signature
+    }
+    let drawing = false
+    const point = (e) => {
+      const r = canvas.getBoundingClientRect()
+      const k = canvas.offsetWidth ? r.width / canvas.offsetWidth : scale
+      return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]
+    }
+    canvas.addEventListener('pointerdown', (e) => {
+      drawing = true
+      canvas.setPointerCapture(e.pointerId)
+      const [x, y] = point(e)
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x + 0.1, y + 0.1)
+      ctx.stroke()
+    })
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing) return
+      const [x, y] = point(e)
+      ctx.lineTo(x, y)
+      ctx.stroke()
+    })
+    const end = () => {
+      if (!drawing) return
+      drawing = false
+      form.signature = canvas.toDataURL('image/png')
+      refreshValidity()
+    }
+    canvas.addEventListener('pointerup', end)
+    canvas.addEventListener('pointercancel', end)
+  }
+
+  function refreshValidity() {
+    if (!M.sheet) return
+    const v = validate(M, M.sheet)
+    const btn = $('[data-act="submit-sheet"]', screen)
+    if (btn) btn.disabled = v.length > 0 || !!M.busy
+    const miss = $('[data-missing]', screen)
+    if (miss) miss.textContent = v.length ? 'Осталось: ' + v.join(', ') + '.' : ''
+  }
+
+  screen.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-act]')
+    if (!el || !screen.contains(el) || el.disabled) return
+    act(el.dataset.act, el.dataset, el)
+  })
+  screen.addEventListener('input', (e) => {
+    const f = e.target.closest('[data-field]')
+    if (!f || !M.sheet || f.type === 'radio' || f.type === 'checkbox') return
+    M.sheet.form[f.dataset.field] = f.value
+    refreshValidity()
+  })
+  screen.addEventListener('change', (e) => {
+    const target = e.target
+    if (target.matches && target.matches('input[type="file"][data-file-stage]')) {
+      const t = taskById(M, target.dataset.id)
+      const files = Array.from(target.files || []).slice(0, 6)
+      for (const file of files) addPhoto(t, target.dataset.fileStage, file)
+      return
+    }
+    const f = target.closest('[data-field]')
+    if (!f || !M.sheet) return
+    if (f.type === 'checkbox') M.sheet.form[f.dataset.field] = f.checked
+    else M.sheet.form[f.dataset.field] = f.value
+    if (f.type === 'radio' || f.type === 'checkbox') render()
+    else refreshValidity()
+  })
+  screen.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    if (M.sheet) { closeSheet(); return }
+    if (M.route.name === 'card' && S.variant === 'panel' && S.device !== 'tablet') { M.route = { name: 'list' }; render() }
+  })
+
+  // ---------- presets (shared by steps and the overview) ----------
+  function prepCard(m, s, id) {
+    const t = taskById(m, id)
+    m.route = { name: 'card', id }
+    registerView(t, s)
+    return t
+  }
+  function addSaved(t, stage, minutesAgo) { t.photos[stage].push(savedPhoto(t.scene, stage, new Date(now().getTime() - minutesAgo * MIN))); t.history.push(hist(new Date(now().getTime() - minutesAgo * MIN), 'photo', stage === 'before' ? 'Фото «до» сохранено' : 'Фото «после» сохранено', 'Морозов С.')) }
+  function backdate(t, minutes) { const e = t.history[t.history.length - 1]; e.t = new Date(now().getTime() - minutes * MIN) }
+  function workIn0147(m, s, withAfter) {
+    const t = prepCard(m, s, '2026-0147')
+    backdate(t, 52)
+    doAccept(t, s); backdate(t, 50)
+    doStart(t, s); backdate(t, 47)
+    addSaved(t, 'before', 46)
+    addSaved(t, 'before', 45)
+    if (withAfter) { addSaved(t, 'after', 2); addSaved(t, 'after', 1) }
+    return t
+  }
+  const PRESETS = {
+    list: { title: 'Список заданий мастера', desc: 'Фильтры по состоянию и сроку, просроченные сверху, новые отмечены.', apply() {} },
+    'card-new': { title: 'Новое задание', desc: 'Здание, этаж, помещение и контакт на объекте отдельно от исполнителя. Просмотр уже в истории.', apply(m, s) { prepCard(m, s, '2026-0147') } },
+    accept: { title: 'Принять задание', desc: 'Принятие — отдельное действие.', apply(m, s) { prepCard(m, s, '2026-0147') } },
+    start: { title: 'Начать работу', desc: 'После начала доступен фотоотчёт.', apply(m, s) { const t = prepCard(m, s, '2026-0147'); backdate(t, 3); doAccept(t, s) } },
+    progress: {
+      title: 'Работа и фотоотчёт', desc: 'Фото «до» сохранены, фото «после» загружается и пока не входит в отчёт.',
+      apply(m, s, o) {
+        const t = workIn0147(m, s, false)
+        if (o.static) { photoSeq += 1; t.photos.after.push({ id: 'p' + photoSeq, stage: 'after', t: now(), state: 'uploading', progress: 64, attempt: 1, src: photoSrc(t.scene, true, fmtStamp(now())) }); m.scroll['card-' + t.id] = 560 }
+      },
+    },
+    pause: { title: 'Приостановить с причиной', desc: 'Причина из списка, комментарий по желанию.', apply(m, s, o) { workIn0147(m, s, false); m.sheet = { kind: 'pause', taskId: '2026-0147', error: null, form: { reason: o.static ? 'Нужны материалы или запчасти' : '', comment: o.static ? 'Нужен картридж смесителя, привезут к 15:00' : '' } } } },
+    after: { title: 'Фото «после»', desc: 'Снимите фото после работ.', apply(m, s) { workIn0147(m, s, false); m.scroll['card-2026-0147'] = 560 } },
+    approval: { title: 'Передать на согласование', desc: 'Платные работы уходят в договорной отдел, до решения не выполняются.', apply(m, s, o) { workIn0147(m, s, false); m.sheet = { kind: 'approval', taskId: '2026-0147', error: null, form: { text: o.static ? 'Нужно заменить смеситель целиком, корпус треснул. Замена не входит в обслуживание.' : '', withPhotos: true } } } },
+    complete: {
+      title: 'Завершение с подписью', desc: 'Комментарий, имя и фамилия, дата и время, подпись пальцем.',
+      apply(m, s, o) {
+        const t = workIn0147(m, s, true)
+        m.sheet = { kind: 'complete', taskId: t.id, error: null, form: { comment: o.static ? 'Заменён картридж смесителя, протечки нет.' : '', mode: 'present', firstName: 'Ольга', lastName: 'Кравец', at: toLocalInput(now()), signature: o.static ? SIGNATURE_DEMO : null, absentKind: 'absent', reason: '' } }
+      },
+    },
+    'complete-absent': {
+      title: 'Завершение без принимающего', desc: 'Причина обязательна, итог передаётся ответственному сотруднику УК.',
+      apply(m, s, o) {
+        const t = workIn0147(m, s, true)
+        m.sheet = { kind: 'complete', taskId: t.id, error: null, form: { comment: '', mode: 'absent', firstName: 'Ольга', lastName: 'Кравец', at: toLocalInput(now()), signature: null, absentKind: 'absent', reason: o.static ? 'Офис закрыт, работу показал дежурному администратору' : '' } }
+      },
+    },
+    external: { title: 'Внешний объект', desc: 'Адрес и уточнения вместо здания, этажа и помещения.', apply(m, s) { prepCard(m, s, '2026-0150') } },
+    net: {
+      title: 'Сбой связи', desc: 'Действие не отправлено: кнопка «Повторить», дубликата в истории не будет.',
+      apply(m, s) { prepCard(m, s, '2026-0145'); m.error = { taskId: '2026-0145', act: 'start', text: 'Действие не отправлено. Повторите: повторная отправка не создаст дубликат.' }; m.failed['start:2026-0145'] = true },
+    },
+    'head-list': { title: 'Руководитель: задания подразделения', desc: 'Без исполнителя, не принятые, сотрудник в отпуске.', apply(m, s) { s.role = 'head' } },
+    reassign: {
+      title: 'Переназначение', desc: 'Исполнитель в отпуске: новый исполнитель, причина, история сохраняется.',
+      apply(m, s, o) { s.role = 'head'; prepCard(m, s, '2026-0144'); m.sheet = { kind: 'assign', taskId: '2026-0144', error: null, form: { to: o.static ? 'kim' : '', reason: 'Сотрудник отсутствует' } } },
+    },
+    rework: {
+      title: 'Возврат на доработку', desc: 'Руководитель возвращает завершённое задание с причиной.',
+      apply(m, s, o) { s.role = 'head'; prepCard(m, s, '2026-0122'); m.sheet = { kind: 'rework', taskId: '2026-0122', error: null, form: { reason: o.static ? 'Нет заземления на новой розетке, проверьте контур.' : '' } } },
+    },
+    install: { title: 'Установка на главный экран', desc: 'Подсказка для Android и iPhone.', apply(m) { m.sheet = { kind: 'install', error: null, form: { tab: 'android' } } } },
+    tablet: { title: 'Планшет: список и карточка рядом', desc: 'На широком экране карточка открывается панелью справа.', wide: true, apply(m, s) { s.device = 'tablet'; prepCard(m, s, '2026-0139') } },
+  }
+  const OVERVIEW = ['list', 'card-new', 'progress', 'pause', 'approval', 'complete', 'complete-absent', 'external', 'net', 'head-list', 'reassign', 'rework', 'install', 'tablet']
+
+  function applyPreset(key) {
+    const p = PRESETS[key]
+    if (!p) return
+    clearTimeout(toastTimer)
+    M = freshModel()
+    const keepDevice = S.device
+    if (key !== 'head-list' && key !== 'reassign' && key !== 'rework') S.role = 'master'
+    p.apply(M, S, { static: false })
+    if (key !== 'tablet') S.device = keepDevice
+    if (isPhoneViewer()) S.device = 'phone'
+    if (M.sheet) M.focusSheet = true
+    if (S.netFail && key !== 'net') M.failed = {}
+    syncControls()
+    setMode('proto')
+    render()
+    fit()
+  }
+
+  // ---------- overview ----------
+  function renderOverview() {
+    const grid = $('#ov-grid')
+    const scrolls = {}
+    grid.innerHTML = OVERVIEW.map((key, i) => {
+      const p = PRESETS[key]
+      const m = freshModel()
+      m.banner = key === 'list'
+      const s = { mode: 'proto', role: 'master', variant: 'page', device: 'phone', netFail: false, __static: true }
+      p.apply(m, s, { static: true })
+      scrolls[key] = m.scroll
+      const w = s.device === 'tablet' ? 768 : 360
+      const h = s.device === 'tablet' ? 1024 : 800
+      return '<figure class="ov-item' + (p.wide ? ' is-wide' : '') + '"><div class="ov-frame" style="aspect-ratio: ' + w + ' / ' + h + '" data-w="' + w + '">' +
+        '<div class="screen' + (s.device === 'tablet' ? ' is-tablet' : '') + '" inert data-key="' + key + '">' + renderApp(m, s) + '</div>' +
+        '<button class="ov-open" type="button" data-preset="' + key + '" aria-label="Открыть в прототипе: ' + esc(p.title) + '"></button></div>' +
+        '<figcaption><span class="ov-num" aria-hidden="true">' + (i + 1) + '</span><span><strong>' + esc(p.title) + '</strong><span>' + esc(p.desc) + '</span></span></figcaption></figure>'
+    }).join('')
+    // restore preset scroll positions inside the static frames
+    OVERVIEW.forEach((key) => {
+      const frame = $('.screen[data-key="' + key + '"]', grid)
+      if (!frame) return
+      $$('[data-scroll]', frame).forEach((el) => { const v = scrolls[key][el.dataset.scroll]; if (v) el.scrollTop = v })
+    })
+    scaleOverview()
+  }
+  function scaleOverview() {
+    $$('.ov-frame', $('#ov-grid')).forEach((frame) => {
+      const w = Number(frame.dataset.w)
+      const scr = $('.screen', frame)
+      const k = frame.clientWidth / w
+      scr.style.transform = 'scale(' + k + ')'
+    })
+  }
+
+  // ---------- presentation shell ----------
+  const proto = $('#proto')
+  const holder = $('#device-holder')
+  const device = $('#device')
+  const overview = $('#overview')
+  const phoneMQ = window.matchMedia('(max-width: 760px)')
+  const isPhoneViewer = () => phoneMQ.matches
+
+  function fit() {
+    if (S.mode !== 'proto') return
+    device.classList.toggle('is-tablet', S.device === 'tablet')
+    if (isPhoneViewer()) { device.style.transform = ''; holder.style.width = ''; holder.style.height = ''; return }
+    const stage = $('#stage')
+    const w = S.device === 'tablet' ? 768 : 360
+    const h = S.device === 'tablet' ? 1024 : 800
+    const pad = S.device === 'tablet' ? 16 : 12
+    const fw = w + pad * 2
+    const fh = h + pad * 2
+    const k = Math.min(1, (stage.clientHeight - 48) / fh, (stage.clientWidth - 48) / fw)
+    device.style.transform = 'scale(' + k + ')'
+    holder.style.width = fw * k + 'px'
+    holder.style.height = fh * k + 'px'
+  }
+
+  function setMode(mode) {
+    S.mode = mode
+    proto.classList.toggle('is-overview', mode === 'overview')
+    holder.hidden = mode !== 'proto'
+    overview.hidden = mode !== 'overview'
+    $$('input[name="mode"]').forEach((r) => { r.checked = r.value === mode })
+    if (mode === 'overview') renderOverview()
+    else fit()
+  }
+
+  function syncControls() {
+    $$('input[name="role"]').forEach((r) => { r.checked = r.value === S.role })
+    $$('input[name="variant"]').forEach((r) => { r.checked = r.value === S.variant; r.disabled = S.device === 'tablet' })
+    $$('input[name="device"]').forEach((r) => { r.checked = r.value === S.device })
+    $('#net-fail').checked = S.netFail
+    const t = taskById(M, '2026-0128')
+    $('#approve-0128').disabled = !t || t.status !== 'approval'
+    $('#ctl-device').hidden = isPhoneViewer()
+  }
+  function updateSummary() {
+    const el = $('#sum-state')
+    if (el) el.textContent = (S.role === 'head' ? 'Руководитель' : 'Мастер') + ' · ' + (S.variant === 'page' ? 'карточка страницей' : 'карточка панелью') + (S.netFail ? ' · сбой связи' : '')
+    const t = taskById(M, '2026-0128')
+    const btn = $('#approve-0128')
+    if (btn) btn.disabled = !t || t.status !== 'approval'
+  }
+
+  document.addEventListener('change', (e) => {
+    const el = e.target
+    if (!el.closest || !el.closest('.panel')) return
+    if (el.name === 'mode') setMode(el.value)
+    else if (el.name === 'role') {
+      S.role = el.value
+      M.route = { name: 'list' }
+      M.sheet = null
+      M.error = null
+      if (S.mode !== 'proto') setMode('proto')
+      render({ resetScroll: 'list' })
+    } else if (el.name === 'variant') { S.variant = el.value; if (S.mode !== 'proto') setMode('proto'); render() }
+    else if (el.name === 'device') {
+      S.device = el.value
+      M.scroll = {}
+      syncControls()
+      if (S.mode !== 'proto') setMode('proto')
+      render()
+      fit()
+    } else if (el.id === 'net-fail') { S.netFail = el.checked; M.failed = {}; updateSummary() }
+  })
+  $('#reset').addEventListener('click', () => {
+    clearTimeout(toastTimer)
+    M = freshModel()
+    syncControls()
+    render()
+    fit()
+  })
+  $('#approve-0128').addEventListener('click', () => {
+    const t = taskById(M, '2026-0128')
+    if (!t || t.status !== 'approval') return
+    doApprove(M, t)
+    toast('Договорной отдел согласовал работы, задание вернулось исполнителю', 'wallet')
+    syncControls()
+    render()
+  })
+  $$('[data-step]').forEach((b) => b.addEventListener('click', () => {
+    applyPreset(b.dataset.step)
+    if (isPhoneViewer()) {
+      $('#panel-details').open = false
+      $('#stage').scrollIntoView({ block: 'start' })
+    }
+  }))
+  $('#ov-grid').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-preset]')
+    if (!b) return
+    applyPreset(b.dataset.preset)
+    window.scrollTo({ top: 0 })
+  })
+
+  let resizeRaf = 0
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(resizeRaf)
+    resizeRaf = requestAnimationFrame(() => {
+      if (isPhoneViewer() && S.device === 'tablet') { S.device = 'phone'; render() }
+      syncControls()
+      fit()
+      if (S.mode === 'overview') scaleOverview()
+    })
+  })
+
+  // boot
+  if (isPhoneViewer()) $('#panel-details').open = false
+  syncControls()
+  render()
+  fit()
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fit(); if (S.mode === 'overview') scaleOverview() })
+  setInterval(() => { if (!M.sheet && !M.busy && S.mode === 'proto') render() }, 60000)
+})()
+</script>
