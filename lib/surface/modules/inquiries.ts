@@ -10,5 +10,6 @@ export const routes: RouteRule[] = [
   { path: "/api/inquiries", methods: ["POST"], access: "public", capability: "inquiries" },
   { path: "/api/inquiries", methods: ["GET"], access: STAFF_ROLES, capability: "inquiries" },
   { path: "/api/inquiries/:id", methods: ["GET", "PATCH"], access: STAFF_ROLES, capability: "inquiries" },
+  { path: "/api/inquiries/:id/request", methods: ["POST"], access: STAFF_ROLES, capability: "inquiries" },
   { path: "/admin/inquiries/*", methods: ["GET"], access: STAFF_ROLES, capability: "inquiries" },
 ]

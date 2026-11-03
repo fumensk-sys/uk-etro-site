@@ -41,6 +41,10 @@ test("serializeRequest maps attachment fileUrl to scoped helpdesk attachment rou
     ratingTokenHash: null,
     ratingTokenExpiresAt: null,
     ratingTokenUsedAt: null,
+    externalAddress: "",
+    externalAddressNote: "",
+    inquiryId: null,
+    paidWorkStatus: "NOT_REQUIRED" as const,
     attachments: [
       {
         id: "att-1",

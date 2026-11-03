@@ -134,6 +134,24 @@ export default function AdminInquiryPage() {
     show(data.inquiry)
   }
 
+  async function createRequest() {
+    setSaving(true)
+    setErrorMessage("")
+    const response = await fetch(`/api/inquiries/${id}/request`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    })
+    const data = (await response.json().catch(() => ({}))) as { requestId?: string; error?: string }
+    setSaving(false)
+    if (!response.ok) {
+      setErrorMessage(data.error || "Не удалось создать заявку.")
+      return
+    }
+    await load()
+  }
+
   if (!inquiry) {
     return (
       <div className="space-y-4">
@@ -257,6 +275,18 @@ export default function AdminInquiryPage() {
               </Button>
             </div>
           </section>
+
+          {inquiry.status === "AGREED" && !inquiry.requestId ? (
+            <section className="space-y-3 rounded-xl border border-border p-4">
+              <h2 className="font-medium">Рабочая заявка</h2>
+              <p className="text-xs text-muted-foreground">
+                Заявка создаётся по адресу объекта. Внешняя услуга сразу уходит на согласование платных работ.
+              </p>
+              <Button type="button" disabled={saving} onClick={() => void createRequest()}>
+                Создать рабочую заявку
+              </Button>
+            </section>
+          ) : null}
 
           {canAssignInquiries(role) ? (
             <section className="space-y-3 rounded-xl border border-border p-4">
