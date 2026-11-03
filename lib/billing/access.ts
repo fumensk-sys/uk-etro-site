@@ -13,7 +13,7 @@
  */
 
 import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
-import type { Actor, AppRole } from "./platform-stub"
+import type { Actor, AppRole } from "@/lib/api/with-auth"
 
 export { STAFF_ROLES }
 export const METER_VIEW_ROLES: readonly AppRole[] = [...STAFF_ROLES, "TENANT"]
@@ -62,13 +62,13 @@ export function meterAccess(
  */
 export function canCorrectReading(
   actor: Pick<Actor, "id" | "role">,
-  reading: { submittedById: string; status: "SUBMITTED" | "CONFIRMED" | "RETURNED" },
+  reading: { submittedBy: { id: string }; status: "SUBMITTED" | "CONFIRMED" | "RETURNED" },
 ): boolean {
   if (METER_MANAGER_ROLES.includes(actor.role)) return true
-  return reading.submittedById === actor.id && reading.status !== "CONFIRMED"
+  return reading.submittedBy.id === actor.id && reading.status !== "CONFIRMED"
 }
 
-/** Фото к показанию обязательно для сотрудника на обходе (ТЗ 3.5.1), если хранилище подключено. */
-export function photoRequiredFor(actor: Pick<Actor, "role">, storageAvailable: boolean): boolean {
-  return storageAvailable && (actor.role === "EMPLOYEE" || actor.role === "DEPT_HEAD")
+/** Фото к показанию обязательно для сотрудника на обходе (ТЗ 3.5.1); администратор и арендатор — по желанию. */
+export function photoRequiredFor(actor: Pick<Actor, "role">): boolean {
+  return actor.role === "EMPLOYEE" || actor.role === "DEPT_HEAD"
 }
