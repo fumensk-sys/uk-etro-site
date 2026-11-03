@@ -57,6 +57,13 @@ enum RequestStatus {
   DONE
   CLARIFICATION
   REJECTED
+  // ТЗ 3.2.2: машина состояний заявки (контракт платформы, раздел 7)
+  ASSIGNED
+  ACCEPTED
+  ON_APPROVAL
+  PAUSED
+  RETURNED
+  CANCELLED
 }
 
 // Повторяемость плановых задач (обходы, регламентное ТО)
@@ -116,6 +123,8 @@ model User {
   meterEvents         MeterEvent[]         @relation("MeterEventAuthor") // relation for 3.5
   cancelledEvents     MeterEvent[]         @relation("MeterEventCanceller") // relation for 3.5
   createdTariffs      Tariff[]             @relation("TariffAuthor") // relation for 3.5
+  requestEvents       RequestEvent[]
+  uploadedFiles       StoredFile[]
 
   @@index([departmentId])
 }
@@ -188,7 +197,11 @@ model PremisePhoto {
 
 model Contract {
   id             String         @id @default(cuid())
-  contractNumber String         @unique
+  contractNumber String
+  // Источник договора (контракт платформы, раздел 12): "manual" — создан в админке,
+  // "1c:<код базы>" — импорт из 1С (чат 6). Номер уникален внутри источника.
+  source         String         @default("manual")
+  externalId     String?
   premiseId      String
   tenantId       String
   startDate      DateTime
@@ -199,6 +212,9 @@ model Contract {
   premise        Premise        @relation(fields: [premiseId], references: [id], onDelete: Restrict)
   tenant         User           @relation("TenantContracts", fields: [tenantId], references: [id], onDelete: Restrict)
   documents      Document[]
+
+  @@unique([source, contractNumber])
+  @@unique([source, externalId])
 }
 
 model Document {
@@ -243,6 +259,8 @@ model Request {
   assignedTo           User?               @relation("RequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   comments             RequestComment[]
   attachments          RequestAttachment[]
+  // relation for 3.2.2: история переходов (контракт платформы, раздел 7, чат 1)
+  events               RequestEvent[]
   // relation for 2.3: ответственное подразделение (контракт платформы, чат 1)
   departmentId         String?
   department           Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
@@ -594,4 +612,63 @@ model Tariff {
   createdBy   User      @relation("TariffAuthor", fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([resource, isCurrent])
+}
+
+// ===== 3.2.2 История заявки (владелец: чат 1) =====
+// Каждое действие с заявкой: переход статуса, назначение, просмотр, старый маршрут статуса.
+// Повтор с тем же idempotencyKey по той же заявке не создаёт второй записи.
+model RequestEvent {
+  id             String         @id @default(cuid())
+  requestId      String
+  actorId        String?
+  action         String
+  fromStatus     RequestStatus?
+  toStatus       RequestStatus?
+  payload        Json?
+  idempotencyKey String?
+  createdAt      DateTime       @default(now())
+  request        Request        @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor          User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@unique([requestId, idempotencyKey])
+  @@index([requestId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+// ===== 2.4 Файлы модулей Этапа 2 (владелец: чат 1) =====
+// Скачивание только через /api/files/<id> или маршрут модуля с serveStoredFile (контракт платформы, раздел 6).
+// RequestAttachment и TenantDocument Этапа 1 остаются как есть.
+enum FileStatus {
+  PENDING
+  READY
+  QUARANTINED
+  REJECTED
+}
+
+enum FileVisibility {
+  PRIVATE
+  PUBLIC
+}
+
+model StoredFile {
+  id             String         @id @default(cuid())
+  ownerKind      String // вид объекта для assertCanAccess: "request", "inquiry", "mail", …
+  ownerId        String?
+  purpose        String?
+  originalName   String
+  mime           String // определён по сигнатуре файла, а не по заголовку клиента
+  size           Int
+  sha256         String
+  storageKey     String         @unique
+  visibility     FileVisibility @default(PRIVATE)
+  status         FileStatus     @default(READY)
+  uploadedById   String?
+  idempotencyKey String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  uploadedBy     User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@unique([uploadedById, idempotencyKey])
+  @@index([ownerKind, ownerId])
+  @@index([sha256])
 }

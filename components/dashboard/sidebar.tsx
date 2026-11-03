@@ -19,6 +19,7 @@ import {
   Menu,
   X,
   Network,
+  History,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -46,6 +47,7 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/admin": LayoutDashboard,
   "/admin/users": Users,
   "/admin/departments": Network,
+  "/admin/audit": History,
   "/admin/properties": Building,
   "/admin/contracts": FileText,
   "/dashboard/contracts": FileText,

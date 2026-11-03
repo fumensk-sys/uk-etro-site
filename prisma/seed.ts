@@ -127,7 +127,7 @@ export async function seed(prisma: PrismaClient, password: string) {
     premiseIds[premise.number] = row.id
     if (tenantId) {
       await prisma.contract.upsert({
-        where: { contractNumber: `ДЕМО-${premise.number}` },
+        where: { source_contractNumber: { source: "manual", contractNumber: `ДЕМО-${premise.number}` } },
         update: { premiseId: row.id, tenantId, status: "ACTIVE" },
         create: {
           contractNumber: `ДЕМО-${premise.number}`,

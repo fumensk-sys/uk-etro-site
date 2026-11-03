@@ -65,3 +65,10 @@ test("wrong role cannot continue to an admin placeholder", async () => {
     feature: "adminProperties",
   })
 })
+
+test("public forms are rate limited once, in the handler, not again in the proxy", async () => {
+  const { mutationPolicy } = await import("../proxy")
+  assert.equal(mutationPolicy("/api/feedback"), null)
+  assert.equal(mutationPolicy("/api/inquiries"), null)
+  assert.equal(mutationPolicy("/api/requests")?.scope, "mutation")
+})
