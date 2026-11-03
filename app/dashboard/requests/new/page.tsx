@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Upload, X, CheckCircle2, ImageIcon } from 'lucide-react'
+import { ArrowLeft, Upload, X, CheckCircle2, FileText, ImageIcon } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -36,8 +36,13 @@ type ContractOption = {
   premise: PremiseOption | null
 }
 
-const MAX_FILES = 5
+// ТЗ 4.2 и 3.1.4: фото и документы. Тип окончательно проверяет сервер по содержимому файла.
+const MAX_FILES = 10
 const MAX_FILE_SIZE = 10 * 1024 * 1024
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+const ACCEPT = `image/jpeg,image/png,application/pdf,${DOCX_MIME},.jpg,.jpeg,.png,.pdf,.docx`
+const ALLOWED_EXTENSION = /\.(jpe?g|png|pdf|docx)$/i
+const isDocument = (file: File) => /\.(pdf|docx)$/i.test(file.name) || file.type === 'application/pdf' || file.type === DOCX_MIME
 
 export default function NewRequestPage() {
   const router = useRouter()
@@ -51,6 +56,8 @@ export default function NewRequestPage() {
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [uploadNote, setUploadNote] = useState('')
+  const [failedUploads, setFailedUploads] = useState<string[]>([])
+  const [createdId, setCreatedId] = useState('')
   const [contracts, setContracts] = useState<ContractOption[]>([])
   const [isLoadingContracts, setIsLoadingContracts] = useState(true)
   const [templates, setTemplates] = useState<SerializedTemplate[]>([])
@@ -118,7 +125,8 @@ export default function NewRequestPage() {
   }
 
   useEffect(() => {
-    if (!isSubmitted) return
+    // Если часть файлов не загрузилась, остаёмся на экране с перечнем, чтобы арендатор это увидел.
+    if (!isSubmitted || failedUploads.length > 0) return
 
     const timer = window.setTimeout(() => {
       router.push('/dashboard/requests')
@@ -126,15 +134,15 @@ export default function NewRequestPage() {
     }, 1200)
 
     return () => window.clearTimeout(timer)
-  }, [isSubmitted, router])
+  }, [isSubmitted, failedUploads.length, router])
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const incoming = Array.from(e.target.files ?? [])
     e.target.value = ''
 
     const valid = incoming.filter((file) => {
-      if (!['image/jpeg', 'image/png'].includes(file.type)) {
-        setError(`«${file.name}»: допустимы только JPG и PNG`)
+      if (!ALLOWED_EXTENSION.test(file.name)) {
+        setError(`«${file.name}»: допустимы фото JPG и PNG и документы PDF и DOCX`)
         return false
       }
       if (file.size > MAX_FILE_SIZE) {
@@ -208,11 +216,12 @@ export default function NewRequestPage() {
         return
       }
 
-      // ТЗ 4.2: прикрепление до 5 фотографий — грузим после создания заявки
+      // ТЗ 4.2 и 3.1.4: фото и документы грузим после создания заявки
       const requestId = data.request?.id as string | undefined
+      const failed: string[] = []
 
       if (requestId && files.length > 0) {
-        setUploadNote(`Загрузка фотографий: 0 из ${files.length}…`)
+        setUploadNote(`Загрузка файлов: 0 из ${files.length}…`)
 
         let uploaded = 0
         for (const file of files) {
@@ -226,11 +235,16 @@ export default function NewRequestPage() {
 
           if (uploadResponse.ok) {
             uploaded += 1
-            setUploadNote(`Загрузка фотографий: ${uploaded} из ${files.length}…`)
+            setUploadNote(`Загрузка файлов: ${uploaded} из ${files.length}…`)
+          } else {
+            const uploadError = await uploadResponse.json().catch(() => ({})) as { error?: string }
+            failed.push(`«${file.name}»: ${uploadError.error || 'не удалось загрузить'}`)
           }
         }
       }
 
+      setCreatedId(requestId ?? '')
+      setFailedUploads(failed)
       setIsSubmitted(true)
     } catch {
       setError('Не удалось создать заявку')
@@ -257,11 +271,28 @@ export default function NewRequestPage() {
               <CheckCircle2 className="h-8 w-8 text-success" />
             </div>
             <h2 className="mt-4 text-xl font-semibold">Заявка создана</h2>
-            <p className="mt-2 max-w-sm text-muted-foreground">
-              Ваша заявка успешно отправлена. Сейчас откроется список заявок с обновлёнными
-              данными.
-            </p>
+            {failedUploads.length > 0 ? (
+              <div className="mt-2 max-w-md space-y-2 text-sm" data-testid="new-request-failed-uploads">
+                <p className="text-destructive">Не все файлы загрузились:</p>
+                <ul className="space-y-1 text-left text-muted-foreground">
+                  {failedUploads.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+                <p className="text-muted-foreground">Заявка отправлена без этих файлов. Откройте заявку и приложите их ещё раз.</p>
+              </div>
+            ) : (
+              <p className="mt-2 max-w-sm text-muted-foreground">
+                Ваша заявка успешно отправлена. Сейчас откроется список заявок с обновлёнными
+                данными.
+              </p>
+            )}
             <div className="mt-6 flex gap-3">
+              {createdId ? (
+                <Button variant="outline" asChild>
+                  <Link href={`/dashboard/requests/${createdId}`}>Открыть заявку</Link>
+                </Button>
+              ) : null}
               <Button variant="outline" asChild>
                 <Link href="/dashboard/requests">Все заявки</Link>
               </Button>
@@ -439,12 +470,12 @@ export default function NewRequestPage() {
             ))}
 
             <div className="space-y-2">
-              <Label>Фотографии ({files.length} из {MAX_FILES})</Label>
+              <Label>Фото и документы ({files.length} из {MAX_FILES})</Label>
               <div className="rounded-lg border border-dashed p-6">
                 <div className="flex flex-col items-center text-center">
                   <Upload className="h-8 w-8 text-muted-foreground" />
                   <p className="mt-2 text-sm text-muted-foreground">
-                    До {MAX_FILES} фотографий проблемы
+                    До {MAX_FILES} файлов: фото проблемы, акт, письмо или схема
                   </p>
                   <label className="mt-2">
                     <input
@@ -452,14 +483,15 @@ export default function NewRequestPage() {
                       multiple
                       className="sr-only"
                       onChange={handleFileChange}
-                      accept="image/jpeg,image/png"
+                      accept={ACCEPT}
                       disabled={files.length >= MAX_FILES}
+                      data-testid="new-request-files"
                     />
                     <span className="cursor-pointer text-sm font-medium text-primary hover:underline">
                       выберите файлы
                     </span>
                   </label>
-                  <p className="mt-1 text-xs text-muted-foreground">JPG или PNG, до 10 МБ каждый</p>
+                  <p className="mt-1 text-xs text-muted-foreground">JPG, PNG, PDF или DOCX, до 10 МБ каждый</p>
                 </div>
               </div>
 
@@ -471,7 +503,11 @@ export default function NewRequestPage() {
                       className="flex items-center justify-between rounded-lg border px-3 py-2"
                     >
                       <span className="flex min-w-0 items-center gap-2 text-sm">
-                        <ImageIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        {isDocument(file) ? (
+                          <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        ) : (
+                          <ImageIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        )}
                         <span className="truncate">{file.name}</span>
                       </span>
                       <Button

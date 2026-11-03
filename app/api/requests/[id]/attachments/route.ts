@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { saveUploadFile } from "@/lib/file-storage"
+import { detectMime, MIME } from "@/lib/files/signature"
 import { requireCapability } from "@/lib/route-guards"
 import { getRequestAttachmentUrl } from "@/lib/request-attachments"
 import { isStaffRole } from "@/lib/role-policy"
@@ -9,12 +10,14 @@ import { requestAccessWhere } from "@/lib/access/requests"
 
 export const runtime = "nodejs"
 
-const MAX_ATTACHMENTS = 5
+const MAX_ATTACHMENTS = 10
 const MAX_SIZE = 10 * 1024 * 1024
-const allowedTypes = new Set(["image/jpeg", "image/png"])
+// Фото и документы (ТЗ 4.2 и 3.1.4). Тип определяется по сигнатуре файла, а не по заголовку клиента;
+// хранилище вложений Этапа 1 (lib/file-storage.ts) принимает именно эти четыре типа.
+const allowedTypes = new Set<string>([MIME.jpeg, MIME.png, MIME.pdf, MIME.docx])
 
 /**
- * ТЗ 4.2: прикрепление до 5 фотографий (JPG/PNG) к заявке.
+ * ТЗ 4.2 и 3.1.4: прикрепление к заявке до 10 файлов — фото JPG/PNG и документов PDF/DOCX.
  * Загружать может автор заявки, администратор или сотрудник.
  */
 export async function POST(
@@ -53,16 +56,18 @@ export async function POST(
     return NextResponse.json({ error: "Передайте файл в поле file." }, { status: 400 })
   }
 
-  if (!allowedTypes.has(file.type)) {
+  if (file.size === 0 || file.size > MAX_SIZE) {
     return NextResponse.json(
-      { error: "Допустимы только изображения JPG и PNG." },
+      { error: "Размер файла должен быть от 1 байта до 10 МБ." },
       { status: 400 }
     )
   }
 
-  if (file.size === 0 || file.size > MAX_SIZE) {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const detected = detectMime(bytes)
+  if (!detected || !allowedTypes.has(detected)) {
     return NextResponse.json(
-      { error: "Размер файла должен быть от 1 байта до 10 МБ." },
+      { error: "Допустимы фото JPG и PNG и документы PDF и DOCX." },
       { status: 400 }
     )
   }
@@ -73,12 +78,13 @@ export async function POST(
 
   if (currentCount >= MAX_ATTACHMENTS) {
     return NextResponse.json(
-      { error: `К заявке можно прикрепить не более ${MAX_ATTACHMENTS} фотографий.` },
+      { error: `К заявке можно прикрепить не более ${MAX_ATTACHMENTS} файлов.` },
       { status: 400 }
     )
   }
 
-  const storedFile = await saveUploadFile(file)
+  // Тип для хранилища — определённый по содержимому: от него зависят расширение и Content-Type выдачи.
+  const storedFile = await saveUploadFile(new File([bytes], file.name, { type: detected }))
 
   const attachment = await prisma.requestAttachment.create({
     data: {
@@ -94,6 +100,7 @@ export async function POST(
         id: attachment.id,
         fileUrl: getRequestAttachmentUrl(id, attachment.id),
         fileName: attachment.fileName,
+        kind: detected === MIME.jpeg || detected === MIME.png ? "image" : "document",
         createdAt: attachment.createdAt.toISOString(),
       },
     },
