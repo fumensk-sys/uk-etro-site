@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { NotificationFeed } from "../components/notifications/notification-feed"
 import { isEmployeeCabinet, pushRegistration, PUSH_SW_URL } from "../components/notifications/push-registration"
+import { NOTIFICATION_RULES_HREF, notificationRulesHref } from "../components/notifications/rules-link"
 import { getStage1NavItems, type ProductionRole } from "../lib/role-policy"
 import { getStage1Surface } from "../lib/stage1-surface"
 
@@ -40,12 +43,30 @@ test("staff feed page: flag off → noindex placeholder without data access", as
   try {
     const page = await import("../app/admin/notifications/page")
     assert.deepEqual(page.metadata.robots, { index: false, follow: false })
-    const html = renderToStaticMarkup(page.default())
+    const html = renderToStaticMarkup(await page.default())
     assert.match(html, /Раздел следующего этапа/)
     assert.doesNotMatch(html, /<button/i)
   } finally {
     if (previous !== undefined) process.env.UKETRO_FEATURE_NOTIFICATIONS = previous
   }
+})
+
+test("rules editor link: shown exactly to the roles the surface lets into the editor", () => {
+  const decision = getStage1Surface(NOTIFICATION_RULES_HREF, "GET", { env: ON })
+  assert.equal(decision.kind, "allow")
+  const allowed: string[] = decision.kind === "allow" ? (decision.requiredRoles ?? []) : []
+  for (const role of [...STAFF, "TENANT" as const]) {
+    assert.equal(notificationRulesHref(role) !== undefined, allowed.includes(role), role)
+  }
+  assert.equal(notificationRulesHref("ADMIN"), NOTIFICATION_RULES_HREF)
+  assert.equal(notificationRulesHref(undefined), undefined)
+})
+
+test("feed header: the rules editor link appears only when the page passes it", () => {
+  const admin = renderToStaticMarkup(createElement(NotificationFeed, { rulesHref: NOTIFICATION_RULES_HREF }))
+  assert.match(admin, /<a[^>]*href="\/admin\/notification-rules"[^>]*>[\s\S]*?Правила уведомлений<\/a>/)
+  const tenant = renderToStaticMarkup(createElement(NotificationFeed))
+  assert.doesNotMatch(tenant, /notification-rules|Правила уведомлений/)
 })
 
 function fakeContainer(existing: Record<string, string>) {

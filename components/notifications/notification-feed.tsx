@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Bell } from "lucide-react"
+import { Bell, Settings } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/EmptyState"
@@ -50,7 +50,8 @@ async function readError(response: Response, fallback: string) {
   return typeof data.error === "string" && data.error !== "FEATURE_DISABLED" ? data.error : fallback
 }
 
-export function NotificationFeed() {
+/** `rulesHref` — вход в редактор правил; страница передаёт его только администратору. */
+export function NotificationFeed({ rulesHref }: { rulesHref?: string }) {
   const [filter, setFilter] = useState<Filter>("all")
   const [page, setPage] = useState(1)
   const [data, setData] = useState<FeedResponse | null>(null)
@@ -146,6 +147,14 @@ export function NotificationFeed() {
           <Button variant="outline" size="sm" disabled={saving || unreadCount === 0} onClick={() => void markRead({ all: true })}>
             Отметить все прочитанными
           </Button>
+          {rulesHref && (
+            <Button asChild variant="ghost" size="sm">
+              <Link href={rulesHref}>
+                <Settings aria-hidden="true" />
+                Правила уведомлений
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
 

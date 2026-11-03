@@ -1,5 +1,7 @@
 import { FeaturePlaceholder } from "@/components/stage1/feature-placeholder"
 import { NotificationFeed } from "@/components/notifications/notification-feed"
+import { notificationRulesHref } from "@/components/notifications/rules-link"
+import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
 
 export const dynamic = "force-dynamic"
@@ -9,7 +11,7 @@ export const metadata = {
 }
 
 /** Лента сотрудников УК: администратор, руководитель подразделения, договорной отдел, исполнитель. */
-export default function StaffNotificationsPage() {
+export default async function StaffNotificationsPage() {
   if (!getCapability("notifications").enabled) {
     return (
       <FeaturePlaceholder
@@ -18,5 +20,7 @@ export default function StaffNotificationsPage() {
       />
     )
   }
-  return <NotificationFeed />
+  // Администратору — вход в редактор правил прямо из ленты.
+  const currentUser = await getCurrentUserFromCookies()
+  return <NotificationFeed rulesHref={notificationRulesHref(currentUser?.role)} />
 }
