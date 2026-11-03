@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "connectorId": "etro-connector-01",
+  "errors": [
+    {
+      "key": "item:exchange-main:AAMkADk2ZTFhLWNvbnRyb2wtaXRlbS0wMDI=:SEND",
+      "stage": "SEND",
+      "code": "PLATFORM_REJECTED",
+      "message": "Платформа отклонила письмо: VALIDATION_ERROR",
+      "sourceKey": "exchange-main",
+      "itemKey": "AAMkADk2ZTFhLWNvbnRyb2wtaXRlbS0wMDI=",
+      "attempts": 3,
+      "occurredAt": "2026-10-06T03:20:00Z",
+      "resolvedAt": null
+    }
+  ]
+}

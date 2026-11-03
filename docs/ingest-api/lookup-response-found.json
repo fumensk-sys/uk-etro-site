@@ -1,0 +1,18 @@
+{
+  "found": true,
+  "id": "cmg8x0000ingest0000example",
+  "state": "COMPLETE",
+  "uploads": [],
+  "attachments": [
+    {
+      "partKey": "2",
+      "state": "STORED",
+      "reason": null
+    },
+    {
+      "partKey": "3",
+      "state": "QUARANTINED",
+      "reason": "INFECTED"
+    }
+  ]
+}
