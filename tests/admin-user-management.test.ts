@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
 import { NextRequest } from "next/server"
+import type { UserRole } from "@prisma/client"
 import { activeUsersWhere, createUsersCollectionHandlers } from "../lib/users/users-collection-route"
+import { userListWhere } from "../lib/users/user-list-query"
+import { serializeUser } from "../lib/user-serializers"
 import { createUserItemHandlers } from "../lib/users/user-item-route"
 import { hashPassword } from "../lib/auth"
 
@@ -28,6 +31,7 @@ function memoryUsers() {
   const audits: Array<Record<string, unknown>> = []
   const journal: Array<Record<string, unknown>> = []
   const failAudit = { value: false }
+  const listCalls: Array<{ where: unknown; skip?: number; take?: number }> = []
   let seq = 1
 
   const collection = createUsersCollectionHandlers({
@@ -37,6 +41,13 @@ function memoryUsers() {
       return { id: "actor-1", role, isActive: true, email: "actor@uketro.ru", firstName: "A", lastName: "B" }
     },
     findUserByEmail: async (email) => [...users.values()].find((user) => user.email === email) ?? null,
+    listUsers: async (args) => {
+      listCalls.push(args)
+      return [...users.values()].map((user) =>
+        serializeUser({ ...user, role: user.role as UserRole, companyName: "", inn: "", kpp: "", legalAddress: "" }),
+      )
+    },
+    countUsers: async () => users.size,
     createUser: async (input) => {
       const user: StoredUser = {
         id: `user-${seq++}`,
@@ -116,7 +127,7 @@ function memoryUsers() {
     },
   })
 
-  return { users, revoked, audits, journal, failAudit, collection, item }
+  return { users, revoked, audits, journal, failAudit, listCalls, collection, item }
 }
 
 function request(path: string, init: { method?: string; role?: string; headers?: HeadersInit; body?: string } = {}) {
@@ -165,6 +176,46 @@ test("admin users common list is constrained to active accounts", () => {
   assert.deepEqual(activeUsersWhere(), { isActive: true })
   const routeSource = readFileSync(join(process.cwd(), "lib/users/users-collection-route.ts"), "utf8")
   assert.match(routeSource, /where:\s*activeUsersWhere\(\)/)
+})
+
+test("admin users list without parameters stays the full active list for selects", async () => {
+  const { collection, listCalls } = memoryUsers()
+  const response = await collection.GET(request("/api/users", { role: "ADMIN" }))
+  assert.equal(response.status, 200)
+  const body = (await response.json()) as Record<string, unknown>
+  assert.deepEqual(Object.keys(body), ["users"])
+  assert.deepEqual(listCalls, [{ where: { isActive: true } }])
+})
+
+test("admin users list by pages: filters, offset and the platform page shape", async () => {
+  const { collection, listCalls } = memoryUsers()
+  const response = await collection.GET(
+    request(`/api/users?page=2&pageSize=5&q=${encodeURIComponent(" Иван  ООО ")}&role=TENANT&status=all`, { role: "ADMIN" }),
+  )
+  assert.equal(response.status, 200)
+  const body = (await response.json()) as Record<string, unknown>
+  assert.deepEqual(Object.keys(body).sort(), ["items", "page", "pageSize", "total"])
+  assert.equal(body.page, 2)
+  assert.equal(body.pageSize, 5)
+  const where = userListWhere({ q: "Иван  ООО", role: "TENANT", status: "all" })
+  assert.deepEqual(listCalls, [{ where, skip: 5, take: 5 }])
+})
+
+test("admin users list caps the page size, refuses unknown role or status and stays admin-only", async () => {
+  const { collection, listCalls } = memoryUsers()
+  const capped = await collection.GET(request("/api/users?pageSize=1000", { role: "ADMIN" }))
+  assert.equal(((await capped.json()) as { pageSize: number }).pageSize, 100)
+  assert.equal(listCalls[0]?.take, 100)
+
+  for (const query of ["role=LANDLORD", "role=admin", "status=deleted"]) {
+    const response = await collection.GET(request(`/api/users?${query}`, { role: "ADMIN" }))
+    assert.equal(response.status, 400, query)
+  }
+  const employee = await collection.GET(request("/api/users?page=1", { role: "EMPLOYEE" }))
+  assert.equal(employee.status, 403)
+  const anonymous = await collection.GET(request("/api/users?page=1"))
+  assert.equal(anonymous.status, 401)
+  assert.equal(listCalls.length, 1)
 })
 
 test("ADMIN can create only TENANT EMPLOYEE or ADMIN and hashes the password", async () => {

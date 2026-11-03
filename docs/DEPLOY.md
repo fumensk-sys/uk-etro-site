@@ -58,6 +58,12 @@ CACHE_DIR / CATALOG_ASSET_DIR, RELEASE_ID.
 `TENANT_NOTIFICATIONS`, `TENANT_SETTINGS`, `ADMIN_SETTINGS`) со значением `true`
 по-прежнему не дают слоту запуститься.
 
+### Поиск пользователей
+Поиск в `/admin/users` не различает заглавные и строчные буквы кириллицы, если локаль
+базы не `C` или `POSIX`. Проверить: `SELECT datctype FROM pg_database WHERE datname =
+current_database();`. Подходят `ru_RU.UTF-8`, `en_US.UTF-8`, `C.UTF-8`; при `C` запрос
+«иванов» не найдёт «Иванов», остальное работает.
+
 ### Лимит тела запроса в nginx
 В шаблоне `deploy/nginx/uketro-site.conf.template` появился `client_max_body_size 32m`
 для сайта и `64m` для `/api/ingest/`. Раньше директивы не было, и nginx принимал
