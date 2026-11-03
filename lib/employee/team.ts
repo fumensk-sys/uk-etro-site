@@ -130,8 +130,8 @@ export async function managedDepartmentsFor(actor: Actor): Promise<string[]> {
   return managedDepartmentIds({ id: actor.id, role: actor.role, departmentId: await actorDepartmentId(actor.id) })
 }
 
-// Закрытые заявки. CANCELLED добавится в enum с машиной состояний (PR-3 чата 1).
-const CLOSED: RequestStatus[] = ["DONE", "REJECTED"]
+// Закрытые заявки: в «Команде» не показываются.
+const CLOSED: RequestStatus[] = ["DONE", "REJECTED", "CANCELLED"]
 
 export type TeamTaskRow = {
   id: string
