@@ -14,7 +14,7 @@ export type EmployeeTaskCard = TaskListItem & {
   isPlanned: boolean
   photoRule: { photosBeforeRequired: boolean; photosAfterRequired: boolean } | null
   building: { name: string; address: string }
-  floor: number
+  floor: number | null
   premise: string
   tenant: { name: string; company: string } | null
   author: { name: string; phone: string } | null
@@ -25,7 +25,7 @@ export type EmployeeTaskCard = TaskListItem & {
 export type EmployeeTaskRow = TaskListItem & {
   workType: string
   buildingName: string
-  floor: number
+  floor: number | null
   premise: string
   tenantName: string | null
   attachmentCount: number
@@ -54,6 +54,7 @@ export async function listAssignedTasks(userId: string): Promise<EmployeeTaskRow
       slaDeadline: true,
       createdAt: true,
       workType: { select: { name: true } },
+      externalAddress: true,
       premise: {
         select: {
           number: true,
@@ -76,10 +77,11 @@ export async function listAssignedTasks(userId: string): Promise<EmployeeTaskRow
     deadline: row.slaDeadline,
     createdAt: row.createdAt,
     workType: row.workType?.name ?? getRequestCategoryLabel(row.type),
-    buildingName: row.premise.building.name,
-    floor: row.premise.floor,
-    premise: premiseLabel(row.premise),
-    tenantName: row.premise.tenant ? row.premise.tenant.companyName || personName(row.premise.tenant) : null,
+    // Внешняя заявка (#11) идёт без помещения: вместо здания показываем адрес из заявки.
+    buildingName: row.premise?.building.name ?? row.externalAddress,
+    floor: row.premise?.floor ?? null,
+    premise: row.premise ? premiseLabel(row.premise) : "",
+    tenantName: row.premise?.tenant ? row.premise.tenant.companyName || personName(row.premise.tenant) : null,
     attachmentCount: row._count.attachments,
   }))
 }
@@ -98,6 +100,8 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
       slaDeadline: true,
       workType: { select: { name: true, photosBeforeRequired: true, photosAfterRequired: true } },
       createdAt: true,
+      externalAddress: true,
+      externalAddressNote: true,
       premise: {
         select: {
           number: true,
@@ -131,10 +135,11 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
     photoRule: row.workType
       ? { photosBeforeRequired: row.workType.photosBeforeRequired, photosAfterRequired: row.workType.photosAfterRequired }
       : null,
-    building: row.premise.building,
-    floor: row.premise.floor,
-    premise: premiseLabel(row.premise),
-    tenant: row.premise.tenant
+    // Внешняя заявка (#11) идёт без помещения: вместо здания показываем адрес и примечание из заявки.
+    building: row.premise?.building ?? { name: row.externalAddress, address: row.externalAddressNote },
+    floor: row.premise?.floor ?? null,
+    premise: row.premise ? premiseLabel(row.premise) : "",
+    tenant: row.premise?.tenant
       ? { name: personName(row.premise.tenant), company: row.premise.tenant.companyName }
       : null,
     // Контакт на объекте (поле заявки) добавит чат 2; до этого показываем автора заявки-арендатора.

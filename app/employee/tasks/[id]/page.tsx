@@ -86,9 +86,11 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
               {task.building.name}
               <span className="block text-sm text-muted-foreground">{task.building.address}</span>
             </Row>
-            <Row icon={MapPin} label="Этаж и помещение">
-              {task.floor} этаж · пом. {task.premise}
-            </Row>
+            {task.premise && (
+              <Row icon={MapPin} label="Этаж и помещение">
+                {task.floor} этаж · пом. {task.premise}
+              </Row>
+            )}
             {task.tenant && (
               <Row icon={Store} label="Арендатор">
                 {task.tenant.company || task.tenant.name}

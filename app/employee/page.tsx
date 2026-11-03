@@ -138,7 +138,13 @@ export default async function EmployeeTasksPage({
                     <span className="mt-2 flex items-start gap-2 text-sm">
                       <Building2 className="mt-0.5 h-4 w-4 flex-none text-muted-foreground" aria-hidden />
                       <span>
-                        {task.buildingName} · {task.floor} эт. · пом. {task.premise}
+                        {task.buildingName}
+                        {task.premise && (
+                          <>
+                            {" "}
+                            · {task.floor} эт. · пом. {task.premise}
+                          </>
+                        )}
                       </span>
                     </span>
                     {task.tenantName && (

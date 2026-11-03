@@ -163,6 +163,7 @@ export async function listTeam(departmentIds: string[]): Promise<{ tasks: TeamTa
         createdAt: true,
         departmentId: true,
         assignedTo: { select: { id: true, firstName: true, lastName: true } },
+        externalAddress: true,
         premise: { select: { number: true, building: { select: { name: true } } } },
       },
     }),
@@ -182,7 +183,8 @@ export async function listTeam(departmentIds: string[]): Promise<{ tasks: TeamTa
       createdAt: row.createdAt,
       departmentId: row.departmentId ?? "",
       assignee: row.assignedTo ? { id: row.assignedTo.id, name: `${row.assignedTo.lastName} ${row.assignedTo.firstName}`.trim() } : null,
-      place: `${row.premise.building.name} · пом. ${row.premise.number}`,
+      // Внешняя заявка (#11) идёт без помещения: место — адрес из заявки.
+      place: row.premise ? `${row.premise.building.name} · пом. ${row.premise.number}` : row.externalAddress,
     })),
     members: members.map((user) => ({ id: user.id, name: `${user.lastName} ${user.firstName}`.trim(), departmentId: user.departmentId ?? "" })),
   }
