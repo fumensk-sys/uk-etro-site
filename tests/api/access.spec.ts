@@ -1,7 +1,7 @@
 import { SAME_ORIGIN, expectJsonError } from "../fixtures/auth"
 import { ACCOUNTS, E2E_PASSWORD, IDS, TEXT } from "../fixtures/data"
 import { isFeatureOn } from "../fixtures/env"
-import { expect, knownDefect, pendingStage2, test } from "../fixtures/test"
+import { expect, pendingStage2, test } from "../fixtures/test"
 
 /**
  * Тесты прав прямыми запросами (сценарий 12 ТЗ 5.1, пункты 2.3–2.4; контракт платформы, раздел 4).
@@ -132,8 +132,8 @@ test.describe("арендатор не видит чужое", () => {
         data: { token: "e2e-forged-token", rating: 1, comment: "подделка" },
       })
     await expectJsonError(await rate("tenantA"), [400])
-    // Без сессии сейчас 401: ссылка из письма требует входа (дефект, см. smoke/rating.spec.ts). После исправления — 400.
-    await expectJsonError(await rate(null), [400, 401])
+    // Без сессии тоже 400: ссылка из письма работает без входа, проверяется только токен.
+    await expectJsonError(await rate(null), [400])
     expect((await db.request.findUniqueOrThrow({ where: { id: IDS.requestADone } })).rating).toBeNull()
   })
 })
@@ -316,13 +316,6 @@ test.describe("Этап 2: права по контракту платформы
 test.describe("служебные проверки", () => {
   for (const probe of ["live", "ready"] as const) {
     test(`health ${probe} отвечает 200`, async ({ apiAs }) => {
-      if (probe === "ready" && isFeatureOn("METERS")) {
-        knownDefect(
-          "lib/runtime-config.mjs запрещает UKETRO_FEATURE_METERS=true (FORBIDDEN_FEATURE_KEYS): с включённым " +
-            "модулем приборов /api/health/ready отдаёт 503 NOT_READY, а scripts/start-standalone.mjs не запустит сервер. " +
-            "PR #12 включает модуль, но запрет не снимает. Владельцы: чат 5 с чатом 1.",
-        )
-      }
       const response = await (await apiAs(null)).get(`/api/health/${probe}`)
       expect(response.status()).toBe(200)
       expect(await response.json()).toEqual(expect.objectContaining({ ok: true }))

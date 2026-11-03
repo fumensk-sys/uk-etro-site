@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test"
 import type { PrismaClient } from "@prisma/client"
 import { hashRatingToken } from "../../../lib/request-rating"
 import { ACCOUNTS, IDS } from "../../fixtures/data"
-import { expect, knownDefect, test, waitForHydration } from "../../fixtures/test"
+import { expect, test, waitForHydration } from "../../fixtures/test"
 
 /**
  * Smoke Этапа 1: оценка выполненной заявки по ссылке из письма (ТЗ 4.5; сценарий 1, шаг оценки).
@@ -65,12 +65,6 @@ test.describe("оценка заявки по токену @smoke", () => {
   })
 
   test("ссылка из письма работает без входа в кабинет", async ({ page, db, tag }) => {
-    knownDefect(
-      "Без входа оценка не отправляется: proxy пускает POST /api/requests/:id/rating только с сессией " +
-        "(lib/stage1-surface.ts:150, allow(ALL_ROLES)), хотя обработчик проверяет один токен " +
-        "(app/api/requests/[id]/rating/route.ts), и страница показывает код «UNAUTHORIZED». " +
-        "Владельцы: чат 2 (оценка) и чат 1 (поверхность). Если решат вести на /login?next=, поправить этот тест.",
-    )
     const { id, link } = await doneRequestWithRatingLink(db, tag)
     await submitRating(page, link, `E2E: оценка без входа ${tag}`)
     await expect(page.getByText("Спасибо за вашу оценку!")).toBeVisible()
