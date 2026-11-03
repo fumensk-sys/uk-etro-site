@@ -1,0 +1,23 @@
+{
+  "id": "cmg8x0000ingest0000example",
+  "state": "RECEIVING",
+  "duplicate": false,
+  "uploads": [
+    {
+      "sha256": "6798beb2037c53609e47de82beebf76040b5960fd4c90bb4413229d4b8786189",
+      "size": 38
+    }
+  ],
+  "attachments": [
+    {
+      "partKey": "2",
+      "state": "AWAITING_UPLOAD",
+      "reason": null
+    },
+    {
+      "partKey": "3",
+      "state": "QUARANTINED",
+      "reason": "INFECTED"
+    }
+  ]
+}

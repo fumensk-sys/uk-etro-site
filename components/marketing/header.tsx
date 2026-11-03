@@ -7,12 +7,19 @@ import { Menu, X, Phone, ArrowUpRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { siteConfig } from "@/lib/site-config"
+import { usePublicFeatures, type PublicFeatures } from "./public-features"
 
-const navItems = [
+const baseNavItems = [
   { href: "/properties", label: "Объекты" },
   { href: "/about", label: "О компании" },
   { href: "/contacts", label: "Контакты" },
 ]
+
+/** «Услуги» появляются в меню вместе с витриной (флаг services). */
+export function getMarketingNavItems(features: PublicFeatures) {
+  if (!features.services) return baseNavItems
+  return [baseNavItems[0], { href: "/services", label: "Услуги" }, ...baseNavItems.slice(1)]
+}
 
 export function Logo({ className, tone = "default" }: { className?: string; tone?: "default" | "invert" }) {
   return (
@@ -36,6 +43,7 @@ export function Header() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const pathname = usePathname()
+  const navItems = getMarketingNavItems(usePublicFeatures())
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 16)
@@ -69,7 +77,7 @@ export function Header() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative rounded-full px-4 py-2 text-sm font-medium transition-colors",
+                  "relative rounded-full px-2.5 py-2 text-sm font-medium transition-colors lg:px-4",
                   isActive
                     ? "text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -78,7 +86,7 @@ export function Header() {
                 {item.label}
                 <span
                   className={cn(
-                    "absolute inset-x-4 -bottom-0.5 h-px origin-left bg-brass transition-transform duration-300",
+                    "absolute inset-x-2.5 -bottom-0.5 h-px origin-left bg-brass transition-transform duration-300 lg:inset-x-4",
                     isActive ? "scale-x-100" : "scale-x-0",
                   )}
                 />

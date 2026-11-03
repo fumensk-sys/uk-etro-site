@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { Footer } from "../components/marketing/footer"
 import { Logo } from "../components/marketing/header"
 import { HomeHeroImage, HomeHeroIntro } from "../components/marketing/home-hero-brand"
+import { HomeServices } from "../components/marketing/home-services"
 import { siteConfig } from "../lib/site-config"
 import { filterPublicCatalog } from "../lib/catalog"
 import { metadata as aboutMetadata } from "../app/about/page"
@@ -78,6 +79,15 @@ test("home about and footer do not promise disabled next-stage modules", () => {
   assert.doesNotMatch(rendered, /интеграц/i)
   assert.doesNotMatch(rendered, /Практик/)
   assert.doesNotMatch(rendered, /Дзержинского, 1\/3/)
+})
+
+test("home links to UK services and services outside the territory only with the showcase on", () => {
+  const on = renderToStaticMarkup(createElement(HomeServices, { enabled: true }))
+  assert.match(on, /href="\/services"/)
+  assert.match(on, /href="\/services\/external"/)
+  assert.match(on, /Услуги за пределами территории/)
+  assert.equal(renderToStaticMarkup(createElement(HomeServices, { enabled: false })), "")
+  assert.match(read("app/page.tsx"), /<HomeServices enabled=\{getCapability\("services"\)\.enabled\} \/>/)
 })
 
 test("public catalog results drop rejected property IDs", () => {

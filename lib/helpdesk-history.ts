@@ -13,6 +13,7 @@ export function filterHelpdeskHistory<T extends { status: string }>(rows: T[], s
   return rows.filter((row) => row.status === status)
 }
 
+// Правило линии Этапа 1. Маршруты заявок перешли на requestAccessWhere (lib/access/requests.ts).
 export function helpdeskRequestAccessWhere(userId: string, role: string) {
   if (isStaffRole(role)) return {}
   if (role === "LANDLORD") {

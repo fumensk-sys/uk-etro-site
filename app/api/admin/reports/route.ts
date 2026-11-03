@@ -75,6 +75,7 @@ export async function GET(request: Request) {
         completedAt: true,
         slaDeadline: true,
         rating: true,
+        externalAddress: true,
         author: {
           select: { id: true, firstName: true, lastName: true },
         },
@@ -121,10 +122,10 @@ export async function GET(request: Request) {
             name: `${item.assignedTo.firstName} ${item.assignedTo.lastName}`.trim(),
           }
         : null,
-      property: {
-        id: item.premise.id,
-        label: `${item.premise.building.name}, помещение ${item.premise.number}`,
-      },
+      // Внешняя заявка (ТЗ 3.4) идёт без помещения — по адресу объекта заказчика
+      property: item.premise
+        ? { id: item.premise.id, label: `${item.premise.building.name}, помещение ${item.premise.number}` }
+        : { id: "external", label: item.externalAddress || "Объект заказчика" },
     }))
 
     return NextResponse.json({

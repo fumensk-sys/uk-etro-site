@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "connectorId": "etro-connector-01",
+  "version": "0.1.0",
+  "status": "OK",
+  "startedAt": "2026-10-06T01:00:00Z",
+  "sentAt": "2026-10-06T03:16:00Z",
+  "lastSuccessAt": "2026-10-06T03:15:30Z",
+  "queue": {
+    "pending": 0,
+    "uncertain": 0,
+    "failed": 1,
+    "quarantined": 1
+  },
+  "sources": [
+    {
+      "key": "exchange-main",
+      "kind": "EXCHANGE_MAILBOX",
+      "lastSyncAt": "2026-10-06T03:15:20Z",
+      "lastErrorCode": null
+    }
+  ]
+}

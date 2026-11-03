@@ -2,13 +2,7 @@ import Link from "next/link"
 import { Phone, Mail, MapPin, Clock, ArrowUpRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { siteConfig } from "@/lib/site-config"
-
-const sections = [
-  { href: "/properties", label: "Объекты в аренду" },
-  { href: "/about", label: "О компании" },
-  { href: "/contacts", label: "Контакты" },
-  { href: "/login", label: "Личный кабинет" },
-]
+import { FooterNav } from "./footer-nav"
 
 export function Footer() {
   const currentYear = new Date().getFullYear()
@@ -51,17 +45,7 @@ export function Footer() {
 
           <div>
             <h3 className="eyebrow text-primary-foreground/60">Разделы</h3>
-            <nav className="mt-5 flex flex-col items-start gap-3 text-sm">
-              {sections.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="link-underline w-fit text-primary-foreground/80 transition-colors hover:text-primary-foreground"
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </nav>
+            <FooterNav />
           </div>
 
           <div>

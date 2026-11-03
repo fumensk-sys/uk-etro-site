@@ -1,0 +1,30 @@
+{
+  "name": "@uketro/exchange-connector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Коннектор Exchange: читает служебный ящик по EWS и передаёт письма на платформу (ТЗ 2.5–2.7, 3.6)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "bin": {
+    "exchange-connector": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"test/**/*.test.ts\"",
+    "start": "node dist/cli.js run"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.11.2",
+    "mailparser": "^3.9.36",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.9.0",
+    "@types/node": "^22.20.5",
+    "tsx": "^4.23.15",
+    "typescript": "^5.7.3"
+  }
+}
