@@ -20,6 +20,8 @@
     "catalog:verify": "node scripts/verify-production-catalog.mjs",
     "catalog:import": "node scripts/import-production-catalog.mjs",
     "catalog:package-assets": "node scripts/package-production-catalog-assets.mjs",
+    "migrate1c:check": "tsx scripts/migrate/cli.ts check",
+    "migrate1c:control-data": "tsx scripts/migrate/cli.ts control-data",
     "package:source": "node scripts/package-source.mjs",
     "package:standalone": "node scripts/package-standalone.mjs"
   },

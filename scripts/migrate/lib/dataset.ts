@@ -1,0 +1,519 @@
+// Приём пакетов: файл по реестру → таблица → записи. Ничего не пишет на диск и в базу.
+import { createHash } from "node:crypto"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path"
+import { type DataKind, FIELDS, headerKey, KIND_ORDER, mapColumns } from "./columns"
+import { readTable, type Table } from "./readers"
+import {
+  DEFAULT_RENTAL_KINDS,
+  emptyRecords,
+  type Issue,
+  parseRows,
+  type RecordBase,
+  type RecordsByKind,
+  rentalKindKey,
+  type SkipReason,
+} from "./records"
+import type { Registry, RegistryPackage, RegistrySource } from "./registry"
+
+export type PackageStatus = "ok" | "missing" | "unreadable" | "badColumns" | "unsupported"
+
+export type DocumentFileCheck = {
+  listed: number
+  found: number
+  missing: number
+  unrecognized: number
+  duplicates: number
+  unlisted: number
+}
+
+export type PackageResult = {
+  id: string
+  sourceId: string
+  sourceCode: string
+  kind: DataKind | null
+  kindLabel: string
+  fileName: string
+  // Путь файла относительно каталога выгрузок (для отчёта)
+  path: string | null
+  sha256: string | null
+  sizeBytes: number | null
+  status: PackageStatus
+  message: string
+  headers: string[]
+  rowsRead: number
+  recordsValid: number
+  skipped: Record<SkipReason, number>
+  errors: number
+  warnings: number
+  declaredRecords: number | null
+  unknownColumns: string[]
+  missingColumns: string[]
+  contractKinds: Record<string, number>
+  files?: DocumentFileCheck
+}
+
+export type SkippedRecord = {
+  kind: DataKind
+  sourceCode: string
+  packageId: string
+  key: string
+  reason: SkipReason | "duplicate"
+  line: number
+}
+
+export type FileKind = "pdf" | "jpeg" | "png" | "gif" | "tiff" | "webp" | "office" | "ole" | "rtf" | "text" | "unknown"
+
+export type DocumentFile = {
+  packageId: string
+  line: number
+  fileName: string
+  path: string | null
+  exists: boolean
+  sizeBytes: number | null
+  sha256: string | null
+  type: FileKind
+  duplicateOf: string | null
+}
+
+export type Dataset = {
+  dir: string
+  snapshotDate: string
+  sources: RegistrySource[]
+  packages: PackageResult[]
+  records: RecordsByKind
+  skippedRecords: SkippedRecord[]
+  issues: Issue[]
+  registryProblems: string[]
+  // пакет → поле → пакеты, в которых искать ссылку (колонка «Ссылки на другие пакеты» реестра)
+  links: Map<string, Map<string, string[]>>
+  documentFiles: DocumentFile[]
+  unlistedFiles: Array<{ packageId: string; path: string }>
+  rentalKinds: string[]
+}
+
+export type LoadOptions = {
+  dir: string
+  registry: Registry
+  snapshotDate?: string | null
+  rentalKinds?: string[]
+  today?: string
+}
+
+const NOT_LOADED_KINDS: Array<[string, string]> = [
+  ["фотографии", "Фото помещений переносятся отдельным шагом фотобанка (п. 3.7.4), этот загрузчик их не читает"],
+  ["переписка", "Архив переписки загружается через API приёма писем (docs/CONNECTOR.md), не этим загрузчиком"],
+]
+
+// Путь внутри каталога выгрузок. Выход за его пределы (.., абсолютный путь на другой диск) запрещён.
+export function insideDir(dir: string, name: string): string | null {
+  const root = resolve(dir)
+  const full = resolve(root, name.replace(/\\/g, "/"))
+  const rel = relative(root, full)
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return null
+  return full
+}
+
+function sha256File(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex")
+}
+
+function wildcard(mask: string): RegExp {
+  const escaped = mask.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")
+  return new RegExp(`^${escaped}$`, "i")
+}
+
+function walk(dir: string, depth: number, out: string[], limit = 200000) {
+  if (depth < 0 || out.length >= limit) return
+  let entries: string[]
+  try {
+    entries = readdirSync(dir)
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (out.length >= limit) return
+    const full = join(dir, entry)
+    let isDir = false
+    try {
+      isDir = statSync(full).isDirectory()
+    } catch {
+      continue
+    }
+    if (isDir) walk(full, depth - 1, out, limit)
+    else out.push(full)
+  }
+}
+
+const TABLE_EXTENSIONS = new Set([".xlsx", ".xlsm", ".xls", ".csv", ".txt", ".json"])
+
+type Located = { path: string | null; problem: string | null; isDirectory: boolean }
+
+// Файл пакета: точное имя, маска в последней части пути или (если не нашёлся) то же имя глубже по папкам.
+function locate(dir: string, fileName: string): Located {
+  const name = fileName.trim()
+  if (!name) return { path: null, problem: "В реестре не указано имя файла", isDirectory: false }
+  const direct = insideDir(dir, name)
+  if (!direct) return { path: null, problem: "Имя файла ведёт за пределы каталога выгрузок", isDirectory: false }
+  if (/[*?]/.test(name)) {
+    const parent = dirname(direct)
+    const pattern = wildcard(basename(name.replace(/\\/g, "/")))
+    const matches = existsSync(parent) ? readdirSync(parent).filter((entry) => pattern.test(entry)) : []
+    if (matches.length === 1) return { path: join(parent, matches[0]), problem: null, isDirectory: false }
+    if (matches.length === 0) return { path: null, problem: "По маске не найдено ни одного файла", isDirectory: false }
+    return { path: null, problem: `Маска подходит к ${matches.length} файлам, для пакета нужен один`, isDirectory: false }
+  }
+  if (existsSync(direct)) return { path: direct, problem: null, isDirectory: statSync(direct).isDirectory() }
+  const found: string[] = []
+  walk(resolve(dir), 3, found)
+  const target = basename(name.replace(/\\/g, "/")).toLowerCase()
+  const same = found.filter((path) => basename(path).toLowerCase() === target)
+  if (same.length === 1) return { path: same[0], problem: null, isDirectory: false }
+  if (same.length > 1) return { path: null, problem: `Файл с таким именем есть в ${same.length} папках`, isDirectory: false }
+  return { path: null, problem: "Файл не найден в каталоге выгрузок", isDirectory: false }
+}
+
+// Опись документов: сам файл из реестра или единственная таблица (или таблица со словом «опись») в папке пакета.
+function locateInventory(folder: string): { path: string | null; problem: string | null } {
+  const tables = readdirSync(folder)
+    .filter((entry) => TABLE_EXTENSIONS.has(extname(entry).toLowerCase()))
+    .map((entry) => join(folder, entry))
+    .filter((path) => statSync(path).isFile())
+  if (tables.length === 1) return { path: tables[0], problem: null }
+  const named = tables.filter((path) => /опись/i.test(basename(path)))
+  if (named.length === 1) return { path: named[0], problem: null }
+  return { path: null, problem: tables.length ? "В папке несколько таблиц, опись не определить" : "В папке пакета нет описи" }
+}
+
+export function sniffFile(bytes: Uint8Array): FileKind {
+  const at = (offset: number, ...values: number[]) => values.every((value, index) => bytes[offset + index] === value)
+  if (at(0, 0x25, 0x50, 0x44, 0x46)) return "pdf"
+  if (at(0, 0xff, 0xd8, 0xff)) return "jpeg"
+  if (at(0, 0x89, 0x50, 0x4e, 0x47)) return "png"
+  if (at(0, 0x47, 0x49, 0x46, 0x38)) return "gif"
+  if (at(0, 0x49, 0x49, 0x2a, 0x00) || at(0, 0x4d, 0x4d, 0x00, 0x2a)) return "tiff"
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "webp"
+  if (at(0, 0x50, 0x4b, 0x03, 0x04)) return "office"
+  if (at(0, 0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)) return "ole"
+  if (at(0, 0x7b, 0x5c, 0x72, 0x74, 0x66)) return "rtf"
+  if (bytes.length > 0) {
+    const head = bytes.subarray(0, Math.min(bytes.length, 512))
+    if (head.every((byte) => byte === 0x09 || byte === 0x0a || byte === 0x0d || byte >= 0x20)) return "text"
+  }
+  return "unknown"
+}
+
+// Колонка «Ссылки на другие пакеты»: «Контрагент → P-001; Помещения → P-004».
+export function parseLinks(text: string): Array<{ field: string; packageId: string }> {
+  const result: Array<{ field: string; packageId: string }> = []
+  for (const part of text.split(/[;\n]+/)) {
+    const match = /^(.+?)\s*(?:→|->|=>|:|\s[-—]\s)\s*(P-\d+)\s*$/i.exec(part.trim())
+    if (match) result.push({ field: match[1].trim(), packageId: match[2].toUpperCase() })
+  }
+  return result
+}
+
+function linkField(kind: DataKind, label: string, headers: string[], columns: Map<string, number>): string | null {
+  const key = headerKey(label)
+  for (const [field, index] of columns) if (headerKey(headers[index] ?? "") === key) return field
+  for (const def of FIELDS[kind]) {
+    if (headerKey(def.label) === key || headerKey(def.key) === key) return def.key
+    if ((def.synonyms ?? []).some((synonym) => headerKey(synonym) === key)) return def.key
+  }
+  return null
+}
+
+function emptySkipped(): Record<SkipReason, number> {
+  return { group: 0, deleted: 0, notRental: 0, invalid: 0 }
+}
+
+function todayIso() {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
+}
+
+export function loadDataset(options: LoadOptions): Dataset {
+  const { registry } = options
+  const dir = resolve(options.dir)
+  const snapshotDate =
+    options.snapshotDate ??
+    registry.packages.map((item) => item.snapshotDate).filter((value): value is string => Boolean(value)).sort().pop() ??
+    options.today ??
+    todayIso()
+  const rentalKinds = (options.rentalKinds?.length ? options.rentalKinds : DEFAULT_RENTAL_KINDS).map(rentalKindKey)
+  const rentalSet = new Set(rentalKinds)
+  const sourceById = new Map(registry.sources.map((source) => [source.id, source]))
+  const records = emptyRecords()
+  const issues: Issue[] = []
+  const skippedRecords: SkippedRecord[] = []
+  const registryProblems = [...registry.problems]
+  const links = new Map<string, Map<string, string[]>>()
+  const documentFiles: DocumentFile[] = []
+  const unlistedFiles: Array<{ packageId: string; path: string }> = []
+  const packages: PackageResult[] = []
+  const knownPackages = new Set(registry.packages.map((item) => item.id))
+
+  // Сначала то, на что ссылаются: так в отчёте пакеты идут в порядке загрузки
+  const ordered = [...registry.packages].sort((left, right) => {
+    const leftIndex = left.kind ? KIND_ORDER.indexOf(left.kind) : KIND_ORDER.length
+    const rightIndex = right.kind ? KIND_ORDER.indexOf(right.kind) : KIND_ORDER.length
+    return leftIndex - rightIndex || left.id.localeCompare(right.id)
+  })
+
+  for (const item of ordered) {
+    const source = sourceById.get(item.sourceId)
+    const result: PackageResult = {
+      id: item.id,
+      sourceId: item.sourceId,
+      sourceCode: source?.code ?? `src:${item.sourceId.toLowerCase() || "unknown"}`,
+      kind: item.kind,
+      kindLabel: item.kindLabel,
+      fileName: item.fileName,
+      path: null,
+      sha256: null,
+      sizeBytes: null,
+      status: "ok",
+      message: "",
+      headers: [],
+      rowsRead: 0,
+      recordsValid: 0,
+      skipped: emptySkipped(),
+      errors: 0,
+      warnings: 0,
+      declaredRecords: item.declaredRecords,
+      unknownColumns: [],
+      missingColumns: [],
+      contractKinds: {},
+    }
+    packages.push(result)
+    if (!item.kind) {
+      const note = NOT_LOADED_KINDS.find(([label]) => headerKey(item.kindLabel).startsWith(label))
+      result.status = "unsupported"
+      result.message = note ? note[1] : `Вид данных «${item.kindLabel}» загрузчик не обрабатывает`
+      continue
+    }
+    const located = locate(dir, item.fileName)
+    let tablePath = located.path
+    let documentsRoot: string | null = null
+    if (tablePath && item.kind === "documents") {
+      if (located.isDirectory) {
+        documentsRoot = tablePath
+        const inventory = locateInventory(tablePath)
+        tablePath = inventory.path
+        if (!tablePath) {
+          result.status = "missing"
+          result.message = inventory.problem ?? "Нет описи"
+          continue
+        }
+      } else {
+        documentsRoot = dirname(tablePath)
+      }
+    } else if (tablePath && located.isDirectory) {
+      result.status = "missing"
+      result.message = "В реестре указана папка, а для этого вида данных нужен файл"
+      continue
+    }
+    if (!tablePath) {
+      result.status = "missing"
+      result.message = located.problem ?? "Файл не найден"
+      continue
+    }
+    result.path = relative(dir, tablePath)
+    result.sizeBytes = statSync(tablePath).size
+    result.sha256 = sha256File(tablePath)
+
+    let table: Table
+    try {
+      table = readTable(tablePath, { format: item.format, encoding: item.encoding })
+    } catch (error) {
+      result.status = "unreadable"
+      result.message = `Файл не читается: ${error instanceof Error ? error.message : String(error)}`
+      continue
+    }
+    result.headers = table.headers
+    result.rowsRead = table.rows.length
+
+    const overrides = new Map<string, string>()
+    for (const override of registry.overrides) {
+      if (override.packageId === item.id) overrides.set(override.column, override.platformField)
+    }
+    const columns = mapColumns(item.kind, table.headers, overrides)
+    result.unknownColumns = columns.unknown
+    result.missingColumns = columns.missing.map((def) => def.label)
+    const hasKey = columns.fields.has("externalId") || columns.fields.has("code")
+    const keyRequired = item.kind !== "contractPremises" && item.kind !== "documents" && item.kind !== "contacts"
+    if (columns.missing.length) {
+      result.status = "badColumns"
+      result.message = `Нет обязательных колонок: ${result.missingColumns.join(", ")}`
+      continue
+    }
+    if (keyRequired && !hasKey) {
+      issues.push({
+        level: "warning",
+        packageId: item.id,
+        line: null,
+        code: "NO_KEY_COLUMN",
+        message: "Нет колонки «Ссылка» или «Код»: повторная загрузка будет искать записи по естественному ключу",
+      })
+    }
+
+    const parsed = parseRows(
+      {
+        kind: item.kind,
+        packageId: item.id,
+        sourceId: item.sourceId,
+        sourceCode: result.sourceCode,
+        columns,
+        keyIsCode: /код/i.test(item.idField) && !/guid|ссылк/i.test(item.idField),
+        snapshotDate: item.snapshotDate ?? snapshotDate,
+        rentalKinds: rentalSet,
+      },
+      table.rows,
+      table.lineNumbers,
+    )
+    issues.push(...parsed.issues)
+    ;(records[item.kind] as RecordBase[]).push(...parsed.records)
+    for (const skipped of parsed.skippedKeys) {
+      skippedRecords.push({ kind: item.kind, sourceCode: result.sourceCode, packageId: item.id, ...skipped })
+    }
+    result.recordsValid = parsed.records.length
+    result.skipped = parsed.skipped
+    result.contractKinds = parsed.contractKinds
+
+    const fieldLinks = new Map<string, string[]>()
+    for (const link of parseLinks(item.links)) {
+      const field = linkField(item.kind, link.field, table.headers, columns.fields)
+      if (!field) {
+        registryProblems.push(`Пакет ${item.id}: в колонке ссылок поле «${link.field}» не найдено в файле`)
+        continue
+      }
+      if (!knownPackages.has(link.packageId)) {
+        registryProblems.push(`Пакет ${item.id}: ссылка на пакет ${link.packageId}, которого нет в реестре`)
+        continue
+      }
+      fieldLinks.set(field, [...(fieldLinks.get(field) ?? []), link.packageId])
+    }
+    if (fieldLinks.size) links.set(item.id, fieldLinks)
+
+    if (item.kind === "documents" && documentsRoot) {
+      result.files = checkDocumentFiles(item, documentsRoot, tablePath, records.documents, documentFiles, unlistedFiles)
+    }
+  }
+
+  removeDuplicateKeys(records, issues, skippedRecords)
+
+  const valid = new Map<string, number>()
+  for (const list of Object.values(records) as RecordBase[][]) {
+    for (const record of list) valid.set(record.packageId, (valid.get(record.packageId) ?? 0) + 1)
+  }
+  for (const result of packages) {
+    if (result.status === "ok") result.recordsValid = valid.get(result.id) ?? 0
+    for (const issue of issues) {
+      if (issue.packageId !== result.id) continue
+      if (issue.level === "error") result.errors += 1
+      else result.warnings += 1
+    }
+  }
+
+  return {
+    dir,
+    snapshotDate,
+    sources: registry.sources,
+    packages,
+    records,
+    skippedRecords,
+    issues,
+    registryProblems,
+    links,
+    documentFiles,
+    unlistedFiles,
+    rentalKinds,
+  }
+}
+
+function checkDocumentFiles(
+  item: RegistryPackage,
+  root: string,
+  inventoryPath: string,
+  documents: RecordsByKind["documents"],
+  out: DocumentFile[],
+  unlisted: Array<{ packageId: string; path: string }>,
+): DocumentFileCheck {
+  const check: DocumentFileCheck = { listed: 0, found: 0, missing: 0, unrecognized: 0, duplicates: 0, unlisted: 0 }
+  const seenPaths = new Set<string>([resolve(inventoryPath)])
+  const bySha = new Map<string, string>()
+  for (const document of documents) {
+    if (document.packageId !== item.id) continue
+    check.listed += 1
+    const full = insideDir(root, document.fileName)
+    const entry: DocumentFile = {
+      packageId: item.id,
+      line: document.line,
+      fileName: document.fileName,
+      path: full ? relative(root, full) : null,
+      exists: false,
+      sizeBytes: null,
+      sha256: null,
+      type: "unknown",
+      duplicateOf: null,
+    }
+    out.push(entry)
+    if (!full || !existsSync(full) || !statSync(full).isFile()) {
+      check.missing += 1
+      continue
+    }
+    seenPaths.add(resolve(full))
+    const bytes = readFileSync(full)
+    entry.exists = true
+    entry.sizeBytes = bytes.length
+    entry.sha256 = createHash("sha256").update(bytes).digest("hex")
+    entry.type = sniffFile(bytes)
+    check.found += 1
+    if (entry.type === "unknown" || bytes.length === 0) check.unrecognized += 1
+    const previous = bySha.get(entry.sha256)
+    if (previous) {
+      entry.duplicateOf = previous
+      check.duplicates += 1
+    } else {
+      bySha.set(entry.sha256, document.fileName)
+    }
+  }
+  const all: string[] = []
+  walk(root, 5, all)
+  for (const path of all) {
+    if (seenPaths.has(resolve(path))) continue
+    if (basename(path).startsWith("~$") || basename(path).toLowerCase() === "thumbs.db") continue
+    check.unlisted += 1
+    unlisted.push({ packageId: item.id, path: relative(root, path) })
+  }
+  return check
+}
+
+// Один ключ в одном источнике дважды: первая запись остаётся, повтор без изменений не считается ошибкой.
+function removeDuplicateKeys(records: RecordsByKind, issues: Issue[], skipped: SkippedRecord[]) {
+  for (const kind of KIND_ORDER) {
+    const list = records[kind] as RecordBase[]
+    const seen = new Map<string, RecordBase>()
+    const kept: RecordBase[] = []
+    for (const record of list) {
+      const id = `${record.sourceCode}|${record.key}`
+      const first = seen.get(id)
+      if (!first) {
+        seen.set(id, record)
+        kept.push(record)
+        continue
+      }
+      skipped.push({ kind, sourceCode: record.sourceCode, packageId: record.packageId, key: record.key, reason: "duplicate", line: record.line })
+      if (first.hash === record.hash) continue
+      issues.push({
+        level: "error",
+        packageId: record.packageId,
+        line: record.line,
+        code: "DUPLICATE_KEY",
+        message: `Ключ уже встречался (пакет ${first.packageId}, строка ${first.line}) с другими значениями; строка пропущена`,
+      })
+    }
+    ;(records[kind] as RecordBase[]).length = 0
+    ;(records[kind] as RecordBase[]).push(...kept)
+  }
+}
