@@ -1,0 +1,120 @@
+import { test as base, expect, type APIRequestContext, type BrowserContext, type Page, type TestInfo } from "@playwright/test"
+import type { PrismaClient } from "@prisma/client"
+import { authFile } from "./auth"
+import type { SessionAccount } from "./data"
+import { requireE2EDatabaseUrl } from "./env"
+import { createE2EPrisma } from "./seed"
+
+/**
+ * Общие фикстуры e2e и тестов прав (владелец: чат 7 QA).
+ *
+ *   db      — Prisma к базе e2e: подготовить то, что приходит письмом (токен оценки),
+ *             и проверить, что действие в интерфейсе дошло до базы.
+ *   pageAs  — страница под другой учётной записью (или анонимная) с устройством текущего проекта.
+ *   apiAs   — HTTP-клиент под учётной записью (или анонимный) для тестов прав прямыми запросами.
+ *   tag     — уникальная метка для данных, которые создаёт тест: проекты идут параллельно
+ *             на одной базе, поэтому тест ищет только свои записи.
+ */
+
+type TestFixtures = {
+  pageAs: (account: SessionAccount | null) => Promise<Page>
+  apiAs: (account: SessionAccount | null, headers?: Record<string, string>) => Promise<APIRequestContext>
+  tag: string
+}
+
+type WorkerFixtures = {
+  db: PrismaClient
+}
+
+/** Параметры контекста из `use` проекта, которые нужны второму браузерному контексту. */
+const CONTEXT_OPTION_KEYS = [
+  "baseURL",
+  "viewport",
+  "userAgent",
+  "deviceScaleFactor",
+  "isMobile",
+  "hasTouch",
+  "locale",
+  "timezoneId",
+  "extraHTTPHeaders",
+] as const
+
+function projectContextOptions(testInfo: TestInfo) {
+  const use = testInfo.project.use as Record<string, unknown>
+  const options: Record<string, unknown> = {}
+  for (const key of CONTEXT_OPTION_KEYS) {
+    if (use[key] !== undefined) options[key] = use[key]
+  }
+  return options
+}
+
+export const test = base.extend<TestFixtures, WorkerFixtures>({
+  db: [
+    async ({}, provide) => {
+      const prisma = createE2EPrisma(requireE2EDatabaseUrl())
+      await provide(prisma)
+      await prisma.$disconnect()
+    },
+    { scope: "worker" },
+  ],
+
+  pageAs: async ({ browser }, provide, testInfo) => {
+    const contexts: BrowserContext[] = []
+    await provide(async (account) => {
+      const context = await browser.newContext({
+        ...projectContextOptions(testInfo),
+        storageState: account ? authFile(account) : undefined,
+      })
+      contexts.push(context)
+      return context.newPage()
+    })
+    for (const context of contexts) await context.close()
+  },
+
+  apiAs: async ({ playwright }, provide, testInfo) => {
+    const contexts: APIRequestContext[] = []
+    await provide(async (account, headers = {}) => {
+      const options = projectContextOptions(testInfo)
+      const context = await playwright.request.newContext({
+        baseURL: options.baseURL as string | undefined,
+        extraHTTPHeaders: { ...(options.extraHTTPHeaders as Record<string, string> | undefined), ...headers },
+        storageState: account ? authFile(account) : undefined,
+      })
+      contexts.push(context)
+      return context
+    })
+    for (const context of contexts) await context.dispose()
+  },
+
+  tag: async ({}, provide, testInfo) => {
+    const random = Math.random().toString(36).slice(2, 7)
+    await provide(`${testInfo.project.name}-${random}`)
+  },
+})
+
+export { expect }
+
+/**
+ * Известный дефект: тест описывает правильное поведение и пока ожидаемо падает.
+ * Когда владелец исправит код, Playwright сообщит «expected to fail, but passed» —
+ * тогда отметку снимают в том же PR (с упоминанием чата 7).
+ */
+export function knownDefect(description: string) {
+  test.info().annotations.push({ type: "defect", description })
+  test.fail()
+}
+
+/** Требование Этапа 2, которого ещё нет в main: тест пропускается до PR владельца. */
+export function pendingStage2(description: string) {
+  test.info().annotations.push({ type: "stage2", description })
+  test.fixme(true, description)
+}
+
+/** На странице нет горизонтальной прокрутки (ТЗ 2.2: экраны от 320 px). */
+export async function expectNoHorizontalScroll(page: Page) {
+  const overflow = await page.evaluate(() => {
+    const root = document.scrollingElement ?? document.documentElement
+    return root.scrollWidth - root.clientWidth
+  })
+  expect(overflow, "ширина страницы больше экрана").toBeLessThanOrEqual(1)
+}
