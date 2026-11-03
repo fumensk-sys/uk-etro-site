@@ -262,6 +262,11 @@ export type TransitionGuard = (ctx: TransitionGuardContext) => Promise<void> | v
 
 const guards = new Map<RequestAction, TransitionGuard[]>()
 
+// Файлы проверок модулей перечислены в ./transition-guards и загружаются перед первым переходом
+// (статический импорт дал бы цикл: файлы модулей сами импортируют registerTransitionGuard).
+let moduleGuards: Promise<unknown> | null = null
+const loadModuleGuards = () => (moduleGuards ??= import("./transition-guards"))
+
 // Проверка модуля перед переходом (например, обязательные фото, чат 3). Отказ — throw ApiError.
 export function registerTransitionGuard(action: RequestAction, guard: TransitionGuard): () => void {
   const list = guards.get(action) ?? []
@@ -328,6 +333,7 @@ export async function transition(
     const previous = await replay(db, requestId, key)
     if (previous) return previous
   }
+  await loadModuleGuards()
   const scope = await (deps.loadScope ?? loadRequestScope)(actor)
   const now = (deps.now ?? (() => new Date()))()
 
