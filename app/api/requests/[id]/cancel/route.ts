@@ -1,4 +1,6 @@
+import { z } from "zod"
 import { ApiError } from "@/lib/api/errors"
+import { parseJson } from "@/lib/api/validation"
 import { withAuth } from "@/lib/api/with-auth"
 import { loadRequestCard } from "@/lib/requests/card-loader"
 import { transition } from "@/lib/requests/state-machine"
@@ -7,6 +9,8 @@ import { getClientAddress } from "@/lib/security/request-security"
 export const runtime = "nodejs"
 
 const IDEMPOTENCY_KEY = /^[\w.:-]{1,128}$/
+// Длину и обязательность причины проверяет машина состояний (одно правило для всех ролей).
+const cancelBody = z.object({ reason: z.string().optional().default("") })
 
 /**
  * Отмена заявки с причиной (машина состояний, контракт платформы, раздел 7): автор-арендатор, пока
@@ -15,8 +19,7 @@ const IDEMPOTENCY_KEY = /^[\w.:-]{1,128}$/
  */
 export const POST = withAuth<{ id: string }>(
   async ({ request, actor, params }) => {
-    const body = (await request.json().catch(() => null)) as { reason?: unknown } | null
-    const reason = typeof body?.reason === "string" ? body.reason : ""
+    const { reason } = await parseJson(request, cancelBody)
     const key = request.headers.get("idempotency-key")?.trim() || undefined
     if (key && !IDEMPOTENCY_KEY.test(key)) {
       throw new ApiError(400, "VALIDATION_ERROR", "Некорректный заголовок Idempotency-Key.")
