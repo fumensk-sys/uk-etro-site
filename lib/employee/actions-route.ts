@@ -10,7 +10,7 @@ import { transition, type PlatformActor, type TransitionResult } from "./platfor
 
 // POST /api/employee/tasks/:id/actions — действие исполнителя над своим заданием (ТЗ 3.2.2–3.2.5).
 
-type Actor = { id: string; role: string }
+type Actor = { id: string; role: string; departmentId?: string | null }
 type Task = { id: string; status: string; assignedToId: string | null; workType: PhotoRule | null }
 
 export type ActionDeps = {
@@ -57,7 +57,7 @@ export function createActionHandler(deps: ActionDeps) {
       }
     }
 
-    const platformActor: PlatformActor = { id: actor.id, role: actor.role }
+    const platformActor: PlatformActor = { id: actor.id, role: actor.role, departmentId: actor.departmentId ?? null }
     let result: TransitionResult
     try {
       result = await deps.transition(id, parsed.action, platformActor, parsed.payload, {

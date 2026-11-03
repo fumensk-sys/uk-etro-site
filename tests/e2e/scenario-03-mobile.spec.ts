@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client"
 import { ACCOUNTS, IDS, TEXT } from "../fixtures/data"
 import { isFeatureOn } from "../fixtures/env"
-import { expect, knownDefect, test } from "../fixtures/test"
+import { expect, test } from "../fixtures/test"
 
 /**
  * Сценарий 3 ТЗ 5.1 «Мобильная работа» (ТЗ 3.2.2–3.2.5; кабинет сотрудника чата 3, PR #6).
@@ -10,11 +10,6 @@ import { expect, knownDefect, test } from "../fixtures/test"
  * либо причиной её отсутствия. Тест создаёт свои задания мастеру (ACCOUNTS.employee): проекты
  * идут параллельно на одной базе. Фото с камеры и подпись пальцем — вручную на устройствах.
  */
-
-const STUB_DEFECT =
-  "Действия кабинета сотрудника отвечают 503 PLATFORM_PENDING: lib/employee/platform.ts в сборке — " +
-  "заглушка, хотя transition() и recordRequestEvent() уже есть в lib/requests/state-machine.ts " +
-  "(шапка заглушки: заменить реэкспортом после PR-3). Просмотр карточки тоже не записывается. Владелец: чат 3."
 
 /** Задание мастеру в помещении 102 арендатора «Альфа»; по умолчанию назначено и не принято. */
 async function assignedTask(db: PrismaClient, tag: string, data: Partial<Prisma.RequestUncheckedCreateInput> = {}) {
@@ -87,7 +82,6 @@ test.describe("сценарий 3: мобильная работа", () => {
   })
 
   test("мастер принимает, начинает, приостанавливает с причиной, возобновляет и завершает задание", async ({ pageAs, db, tag }) => {
-    knownDefect(STUB_DEFECT)
     const task = await assignedTask(db, tag)
     const page = await pageAs("employee")
     await page.goto(`/employee/tasks/${task.id}`)

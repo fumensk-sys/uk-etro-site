@@ -34,7 +34,7 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
     return (
       <FeaturePlaceholder
         title="Кабинет сотрудника"
-        description="Раздел включается на следующем этапе. Задания доступны в разделе «Заявки»."
+        description="Кабинет сотрудника пока не включён. Задания доступны в разделе «Заявки»."
       />
     )
   }
