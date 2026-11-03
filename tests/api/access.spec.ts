@@ -103,7 +103,7 @@ test.describe("арендатор не видит чужое", () => {
   test("статус заявки арендатор не меняет", async ({ apiAs, db }) => {
     const tenant = await apiAs("tenantA")
     for (const path of [`/api/requests/${IDS.requestA}/status`, `/api/requests/${IDS.requestA}`]) {
-      const response = await tenant.patch(path, { headers: JSON_HEADERS, data: { status: "DONE" } })
+      const response = await tenant.patch(path, { headers: JSON_HEADERS, data: { status: "done" } })
       await expectJsonError(response, [403])
     }
     expect((await db.request.findUniqueOrThrow({ where: { id: IDS.requestA } })).status).toBe("NEW")
@@ -240,7 +240,8 @@ test.describe("Этап 2: права по контракту платформы
     const head = await apiAs("deptHead")
     await expectJsonError(await head.get(`/api/requests/${IDS.requestB}`), [404])
     await expectJsonError(
-      await head.patch(`/api/requests/${IDS.requestB}/status`, { headers: JSON_HEADERS, data: { status: "DONE" } }),
+      // Допустимый статус (маршрут Этапа 1 принимает new, in_progress, done…): иначе 400 раньше проверки прав.
+      await head.patch(`/api/requests/${IDS.requestB}/status`, { headers: JSON_HEADERS, data: { status: "done" } }),
       [404],
     )
     expect((await head.get(`/api/requests/${IDS.requestA}`)).status()).toBe(200)
@@ -276,6 +277,39 @@ test.describe("Этап 2: права по контракту платформы
     )
     const tenant = await apiAs("tenantA")
     await expectJsonError(await tenant.get(`/api/tenant-documents/${IDS.tenantDocB}/download`), [404])
+  })
+
+  test("мастер не выполняет действий над чужим заданием (404)", async ({ apiAs }) => {
+    // requestA не назначена мастеру: обработчик кабинета отвечает 404, не раскрывая заявку (lib/employee/actions-route.ts).
+    const employee = await apiAs("employee")
+    const response = await employee.post(`/api/employee/tasks/${IDS.requestA}/actions`, {
+      headers: JSON_HEADERS,
+      data: { action: "accept", idempotencyKey: "e2e-foreign-task-accept" },
+    })
+    await expectJsonError(response, [404])
+  })
+
+  test("тарифы и начисления не видят мастер и арендатор (ТЗ 3.4.3, 3.5.4)", async ({ apiAs }) => {
+    // Денежные данные модуля приборов — BILLING_VIEW_ROLES (lib/billing/access.ts): ADMIN, DEPT_HEAD, CONTRACT_OFFICER.
+    for (const account of ["employee", "tenantA"] as const) {
+      const client = await apiAs(account)
+      for (const path of ["/api/tariffs", "/api/charges", "/api/meters/export?period=2026-10"]) {
+        expect.soft((await client.get(path)).status(), `${account}: ${path}`).toBe(404)
+      }
+    }
+    // С выключенным модулем приборов (флаги production) всем 404 — это проверяет flags.spec.ts.
+    if (!isFeatureOn("METERS")) return
+    for (const account of ["admin", "deptHead", "contractOfficer"] as const) {
+      const client = await apiAs(account)
+      for (const path of ["/api/tariffs", "/api/charges"]) {
+        expect.soft((await client.get(path)).status(), `${account}: ${path}`).toBe(200)
+      }
+    }
+  })
+
+  test("обращения с сайта не видит арендатор", async ({ apiAs }) => {
+    const tenant = await apiAs("tenantA")
+    await expectJsonError(await tenant.get("/api/inquiries"), [404])
   })
 })
 

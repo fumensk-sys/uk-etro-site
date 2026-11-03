@@ -160,6 +160,10 @@ export const IDS = {
   tenantDocB: "e2e-tdoc-beta",
   template: "e2e-tpl-plumbing",
   lead: "e2e-lead-1",
+  // Этап 2: витрина и обращения (ТЗ 3.1, сценарий 1), виды работ (ТЗ 3.2.4, сценарий 3).
+  serviceExternal: "e2e-svc-external",
+  routingExternal: "e2e-route-external",
+  workTypePhotos: "e2e-wt-photos",
 } as const
 
 export const TEXT = {
@@ -178,4 +182,8 @@ export const TEXT = {
   tenantDocA: "E2E Акт сверки Альфа",
   tenantDocB: "E2E Акт сверки Бета",
   lead: "Иван Лидов",
+  serviceExternal: "E2E Уборка на объекте заказчика",
+  serviceExternalSlug: "e2e-uborka-na-obekte",
+  serviceExternalTerritory: "Новосибирск и Новосибирская область",
+  workTypePhotos: "E2E Замена смесителя",
 } as const
