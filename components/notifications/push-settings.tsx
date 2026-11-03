@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { pushRegistration } from "./push-registration"
 
 type State =
   | { kind: "loading" }
@@ -15,8 +16,6 @@ type State =
   | { kind: "denied" }
   | { kind: "off"; publicKey: string }
   | { kind: "on"; publicKey: string; endpoint: string }
-
-const SW_URL = "/sw-push.js"
 
 function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4)
@@ -96,7 +95,7 @@ export function PushSettings() {
         setState(permission === "denied" ? { kind: "denied" } : { kind: "off", publicKey })
         return
       }
-      const registration = await navigator.serviceWorker.register(SW_URL)
+      const registration = await pushRegistration(navigator.serviceWorker, window.location.pathname)
       await navigator.serviceWorker.ready
       const subscription =
         (await registration.pushManager.getSubscription()) ??
