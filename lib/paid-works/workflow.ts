@@ -1,5 +1,5 @@
 import { z } from "zod"
-import type { PaidWorkStatusValue } from "./status"
+import { canExecutePaidWork, type PaidWorkStatusValue } from "./status"
 
 /**
  * Маршрут платных работ ТЗ 3.4.1–3.4.4:
@@ -12,9 +12,16 @@ import type { PaidWorkStatusValue } from "./status"
  * APPROVED_BEFORE_PAYMENT —record_payment→ APPROVED_PAID
  * PENDING, AWAITING_PAYMENT —decline→ DECLINED (с причиной, маршрут завершён)
  * PENDING, AWAITING_PAYMENT —terms→ без смены статуса (изменение условий в истории)
+ *
+ * Запрос согласования от исполнителя (заявка ON_APPROVAL, ТЗ 3.4.2), пока маршрут не открыт:
+ * ответственный открывает маршрут (require), отвечает «входит в договор» (include) или отказывает
+ * (decline; из NOT_REQUIRED статус становится DECLINED, из завершённого маршрута не меняется).
+ * Решение возвращает заявку исполнителю через машину состояний (approve / decline_approval):
+ * см. planPaidWorkAction. Повторный круг оплаты по той же заявке не ведём: одно согласование на заявку.
  */
 
-const reason = (message: string) => z.string({ invalid_type_error: "Ожидается текст" }).trim().min(1, message).max(2000)
+const reason = (message: string, min = 1) =>
+  z.string({ invalid_type_error: "Ожидается текст" }).trim().min(min, message).max(2000)
 const text = z.string({ invalid_type_error: "Ожидается текст" }).trim().max(4000)
 
 /** Сумма в рублях: число или строка «12 500,50»; хранится строкой Decimal(12,2). */
@@ -46,7 +53,9 @@ export const paidWorkActionSchema = z.discriminatedUnion(
       comment: text.optional(),
     }),
     z.object({ action: z.literal("permit_before_payment"), reason: reason("Укажите основание разрешения до оплаты") }),
-    z.object({ action: z.literal("decline"), reason: reason("Укажите причину отказа") }),
+    // Не короче 3 символов, как причина decline_approval в машине состояний: иначе отказ
+    // сохранился бы, а заявка осталась бы на согласовании.
+    z.object({ action: z.literal("decline"), reason: reason("Укажите причину отказа (не короче 3 символов)", 3) }),
     z.object({ action: z.literal("comment"), comment: reason("Напишите комментарий") }),
   ],
   { errorMap: () => ({ message: "Неизвестное действие" }) },
@@ -69,8 +78,63 @@ export const PAID_WORK_TRANSITIONS: Record<PaidWorkActionName, { from: readonly 
   },
 }
 
-export function paidWorkActionAllowed(action: PaidWorkActionName, status: PaidWorkStatusValue): boolean {
-  return PAID_WORK_TRANSITIONS[action].from.includes(status)
+/** Маршрут открыт: решение ещё не принято или оплата не получена — выполнять нельзя. */
+export const OPEN_PAID_WORK_STATUSES: readonly PaidWorkStatusValue[] = ["PENDING", "AWAITING_PAYMENT"]
+
+export function isPaidWorkRouteOpen(status: PaidWorkStatusValue): boolean {
+  return OPEN_PAID_WORK_STATUSES.includes(status)
+}
+
+/** Переход машины состояний заявки, которым решение возвращает её исполнителю. */
+export type PaidWorkResolution = "approve" | "decline_approval"
+
+export type PaidWorkStep = {
+  /** Новый статус платных работ; null — статус не меняется. */
+  to: PaidWorkStatusValue | null
+  /** Переход заявки, если она на согласовании (ON_APPROVAL); null — заявку не трогаем. */
+  resolves: PaidWorkResolution | null
+}
+
+/** Ответ на запрос согласования без открытого маршрута (заявка ON_APPROVAL). */
+const ON_APPROVAL_ANSWERS: Partial<Record<PaidWorkActionName, (status: PaidWorkStatusValue) => PaidWorkStatusValue | null>> = {
+  include: () => null,
+  decline: (status) => (status === "NOT_REQUIRED" ? "DECLINED" : null),
+}
+
+/**
+ * Что делает действие при текущих статусах платных работ и заявки; null — действие недоступно.
+ * Заявку возвращают исполнителю решения, после которых работы можно выполнять (include,
+ * разрешение до оплаты, оплата после согласования), и отказ.
+ */
+export function planPaidWorkAction(
+  action: PaidWorkActionName,
+  status: PaidWorkStatusValue,
+  requestStatus: string,
+): PaidWorkStep | null {
+  const rule = PAID_WORK_TRANSITIONS[action]
+  if (rule.from.includes(status)) {
+    const to = rule.to
+    let resolves: PaidWorkResolution | null = null
+    if (action === "include" || (to !== null && canExecutePaidWork(to) && !canExecutePaidWork(status))) resolves = "approve"
+    if (action === "decline") resolves = "decline_approval"
+    return { to, resolves }
+  }
+  const answer = ON_APPROVAL_ANSWERS[action]
+  if (answer && requestStatus === "ON_APPROVAL" && !isPaidWorkRouteOpen(status)) {
+    return { to: answer(status), resolves: action === "include" ? "approve" : "decline_approval" }
+  }
+  return null
+}
+
+export function paidWorkActionAllowed(action: PaidWorkActionName, status: PaidWorkStatusValue, requestStatus = ""): boolean {
+  return planPaidWorkAction(action, status, requestStatus) !== null
+}
+
+/** Действия, доступные ответственному сейчас (порядок — как в PAID_WORK_TRANSITIONS). */
+export function availablePaidWorkActions(status: PaidWorkStatusValue, requestStatus: string): PaidWorkActionName[] {
+  return (Object.keys(PAID_WORK_TRANSITIONS) as PaidWorkActionName[]).filter((action) =>
+    paidWorkActionAllowed(action, status, requestStatus),
+  )
 }
 
 /** Ставят признак, ведут согласование и видят суммы и финансовые вложения (ТЗ 3.4.1, 3.4.3). */

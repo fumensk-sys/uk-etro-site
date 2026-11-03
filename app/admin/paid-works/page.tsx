@@ -6,8 +6,13 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  PAID_WORK_DOCUMENT_KINDS,
+  PAID_WORK_DOCUMENT_LABELS,
+  type PaidWorkDocumentKindValue,
+} from "@/lib/paid-works/documents"
 import type { PaidWorkStatusValue } from "@/lib/paid-works/status"
-import { PAID_WORK_TRANSITIONS, type PaidWorkActionName } from "@/lib/paid-works/workflow"
+import type { PaidWorkActionName } from "@/lib/paid-works/workflow"
 
 type PaidWork = {
   requestId: string
@@ -15,6 +20,9 @@ type PaidWork = {
   status: PaidWorkStatusValue
   statusLabel: string
   canExecute: boolean
+  requestStatusLabel: string
+  awaitingDecision: boolean
+  actions: PaidWorkActionName[]
   object: string
   assigneeName: string | null
   basis: string
@@ -25,6 +33,15 @@ type PaidWork = {
   permitReason: string | null
   declineReason: string | null
   decidedAt: string | null
+  documents: Array<{
+    id: string
+    kindLabel: string
+    fileName: string
+    size: number
+    url: string
+    uploadedBy: { name: string } | null
+    createdAt: string
+  }>
   events: Array<{
     id: string
     type: string
@@ -47,8 +64,35 @@ const ACTION_LABELS: Record<PaidWorkActionName, string> = {
   comment: "Комментарий",
 }
 
+/** «Входит в договор» после завершённого маршрута — просто возврат заявки исполнителю. */
+function actionLabel(name: PaidWorkActionName, status: PaidWorkStatusValue): string {
+  if (name === "include" && (status === "APPROVED_PAID" || status === "APPROVED_BEFORE_PAYMENT")) {
+    return "Вернуть исполнителю"
+  }
+  return ACTION_LABELS[name]
+}
+
+function textLabelFor(action: PaidWorkActionName | "", status: PaidWorkStatusValue): string {
+  switch (action) {
+    case "require":
+      return "Основание: договор и категория работ"
+    case "include":
+      return actionLabel(action, status) === ACTION_LABELS.include ? "По какому договору работы входят в обслуживание" : "Комментарий"
+    case "permit_before_payment":
+      return "Основание разрешения до оплаты"
+    case "decline":
+      return "Причина отказа (её увидит исполнитель)"
+    case "terms":
+    case "approve":
+      return "Условия выполнения (видит исполнитель)"
+    default:
+      return "Комментарий"
+  }
+}
+
 const EVENT_LABELS: Record<string, string> = {
   REQUIRED: "Требует согласования",
+  INCLUDED: "Входит в договор",
   TERMS_SET: "Сумма и условия",
   APPROVED: "Согласовано",
   PAYMENT_RECORDED: "Оплата",
@@ -71,7 +115,13 @@ export default function AdminPaidWorksPage() {
   const [amount, setAmount] = useState("")
   const [paidAt, setPaidAt] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
+  const [notice, setNotice] = useState("")
   const [saving, setSaving] = useState(false)
+  const [documentKind, setDocumentKind] = useState<PaidWorkDocumentKindValue>("INVOICE")
+  const [documentFile, setDocumentFile] = useState<File | null>(null)
+  // Ключ повтора на выбранный файл: повторная отправка после обрыва связи не создаёт дубль.
+  const [documentKey, setDocumentKey] = useState("")
+  const [fileInputVersion, setFileInputVersion] = useState(0)
 
   const loadQueue = useCallback(async () => {
     const response = await fetch("/api/paid-works", { credentials: "include", cache: "no-store" })
@@ -95,6 +145,10 @@ export default function AdminPaidWorksPage() {
     setAmount(item.amount ?? "")
     setPaidAt("")
     setErrorMessage("")
+    setNotice("")
+    setDocumentFile(null)
+    setDocumentKey("")
+    setFileInputVersion((version) => version + 1)
   }
 
   async function open(requestId: string) {
@@ -143,32 +197,50 @@ export default function AdminPaidWorksPage() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
     })
-    const data = (await response.json().catch(() => ({}))) as { paidWork?: PaidWork; error?: string }
+    const data = (await response.json().catch(() => ({}))) as {
+      paidWork?: PaidWork
+      request?: { status: string } | null
+      warning?: string
+      error?: string
+    }
     setSaving(false)
     if (!response.ok || !data.paidWork) {
       setErrorMessage(data.error || "Не удалось сохранить.")
       return
     }
     choose(data.paidWork)
+    if (data.warning) setErrorMessage(data.warning)
+    else if (data.request) setNotice("Заявка возвращена исполнителю.")
     await loadQueue()
   }
 
-  const actions = selected
-    ? (Object.keys(PAID_WORK_TRANSITIONS) as PaidWorkActionName[]).filter((name) =>
-        PAID_WORK_TRANSITIONS[name].from.includes(selected.status),
-      )
-    : []
+  async function upload() {
+    if (!selected || !documentFile) return
+    setSaving(true)
+    setErrorMessage("")
+    setNotice("")
+    const form = new FormData()
+    form.set("kind", documentKind)
+    form.set("file", documentFile)
+    const response = await fetch(`/api/paid-works/${selected.requestId}/documents`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "idempotency-key": documentKey },
+      body: form,
+    })
+    const data = (await response.json().catch(() => ({}))) as { paidWork?: PaidWork; error?: string }
+    setSaving(false)
+    if (!response.ok || !data.paidWork) {
+      setErrorMessage(data.error || "Не удалось загрузить документ.")
+      return
+    }
+    choose(data.paidWork)
+    setNotice("Документ добавлен.")
+  }
+
+  const actions = selected?.actions ?? []
   const needsAmount = action === "terms" || action === "approve" || action === "record_payment"
-  const textLabel =
-    action === "require"
-      ? "Основание: договор и категория работ"
-      : action === "permit_before_payment"
-        ? "Основание разрешения до оплаты"
-        : action === "decline"
-          ? "Причина отказа"
-          : action === "terms" || action === "approve"
-            ? "Условия выполнения (видит исполнитель)"
-            : "Комментарий"
+  const textLabel = selected ? textLabelFor(action, selected.status) : "Комментарий"
 
   return (
     <div className="space-y-6">
@@ -198,7 +270,16 @@ export default function AdminPaidWorksPage() {
         </Button>
       </form>
 
-      {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+      {errorMessage ? (
+        <p role="alert" className="text-sm text-destructive">
+          {errorMessage}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="text-sm text-success">
+          {notice}
+        </p>
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_1.3fr] [&>*]:min-w-0">
         <section className="space-y-3">
@@ -209,6 +290,7 @@ export default function AdminPaidWorksPage() {
               <li key={item.requestId}>
                 <button
                   type="button"
+                  data-testid="paid-work-item"
                   onClick={() => choose(item)}
                   className={`w-full rounded-xl border px-4 py-3 text-left transition-colors hover:bg-muted/50 ${
                     selected?.requestId === item.requestId ? "border-primary" : "border-border"
@@ -218,6 +300,7 @@ export default function AdminPaidWorksPage() {
                   <p className="text-sm text-muted-foreground">
                     {item.statusLabel} · {item.object || "—"} · {money(item.amount)}
                   </p>
+                  {item.awaitingDecision ? <p className="text-sm text-warning">Исполнитель ждёт решения</p> : null}
                 </button>
               </li>
             ))}
@@ -228,8 +311,16 @@ export default function AdminPaidWorksPage() {
           <section className="space-y-4 rounded-xl border border-border p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-medium">{selected.subject}</h2>
-              <span className="rounded-full bg-muted px-3 py-1 text-sm">{selected.statusLabel}</span>
+              <span data-testid="paid-work-status" className="rounded-full bg-muted px-3 py-1 text-sm">
+                {selected.statusLabel}
+              </span>
             </div>
+            {selected.awaitingDecision ? (
+              <p className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm">
+                Исполнитель передал заявку на согласование. После решения она вернётся к нему: при согласовании,
+                оплате или разрешении до оплаты — к выполнению, при отказе — с причиной.
+              </p>
+            ) : null}
             <dl className="grid gap-2 text-sm sm:grid-cols-2 [&>*]:min-w-0">
               <div>
                 <dt className="text-muted-foreground">Объект</dt>
@@ -238,6 +329,10 @@ export default function AdminPaidWorksPage() {
               <div>
                 <dt className="text-muted-foreground">Исполнитель</dt>
                 <dd>{selected.assigneeName ?? "не назначен"}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Статус заявки</dt>
+                <dd data-testid="paid-work-request-status">{selected.requestStatusLabel}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">Сумма</dt>
@@ -282,6 +377,7 @@ export default function AdminPaidWorksPage() {
               <Label htmlFor="paid-action">Действие</Label>
               <select
                 id="paid-action"
+                data-testid="paid-work-action"
                 className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
                 value={action}
                 onChange={(event) => setAction(event.target.value as PaidWorkActionName | "")}
@@ -289,7 +385,7 @@ export default function AdminPaidWorksPage() {
                 <option value="">Выберите действие</option>
                 {actions.map((name) => (
                   <option key={name} value={name}>
-                    {ACTION_LABELS[name]}
+                    {actionLabel(name, selected.status)}
                   </option>
                 ))}
               </select>
@@ -323,8 +419,77 @@ export default function AdminPaidWorksPage() {
                   <Textarea id="paid-text" rows={3} value={text} onChange={(event) => setText(event.target.value)} />
                 </div>
               ) : null}
-              <Button type="button" disabled={!action || saving} onClick={() => void submit()}>
+              <Button
+                type="button"
+                data-testid="paid-work-submit"
+                disabled={!action || saving}
+                onClick={() => void submit()}
+              >
                 Сохранить
+              </Button>
+            </div>
+
+            <div className="space-y-3 border-t border-border pt-4">
+              <h3 className="font-medium">Документы</h3>
+              <p className="text-sm text-muted-foreground">
+                Предложение, договор, счёт в PDF и подтверждение оплаты. Исполнитель документы не видит.
+              </p>
+              {selected.documents.length === 0 ? <p className="text-sm text-muted-foreground">Документов нет.</p> : null}
+              <ul data-testid="paid-work-documents" className="space-y-2">
+                {selected.documents.map((document) => (
+                  <li key={document.id} className="text-sm">
+                    <a href={document.url} target="_blank" rel="noreferrer" className="break-words text-primary">
+                      {document.fileName}
+                    </a>
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · {document.kindLabel} · {new Date(document.createdAt).toLocaleDateString("ru-RU")}
+                      {document.uploadedBy ? ` · ${document.uploadedBy.name}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
+                <div className="space-y-1.5">
+                  <Label htmlFor="paid-document-kind">Вид документа</Label>
+                  <select
+                    id="paid-document-kind"
+                    data-testid="paid-work-document-kind"
+                    className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                    value={documentKind}
+                    onChange={(event) => setDocumentKind(event.target.value as PaidWorkDocumentKindValue)}
+                  >
+                    {PAID_WORK_DOCUMENT_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {PAID_WORK_DOCUMENT_LABELS[kind]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="paid-document-file">Файл</Label>
+                  <Input
+                    key={fileInputVersion}
+                    id="paid-document-file"
+                    data-testid="paid-work-document-file"
+                    type="file"
+                    accept={documentKind === "INVOICE" ? "application/pdf" : ".pdf,.docx,.xlsx,image/jpeg,image/png,image/webp"}
+                    className="w-full min-w-0"
+                    onChange={(event) => {
+                      setDocumentFile(event.target.files?.[0] ?? null)
+                      setDocumentKey(crypto.randomUUID())
+                    }}
+                  />
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                data-testid="paid-work-document-upload"
+                disabled={!documentFile || saving}
+                onClick={() => void upload()}
+              >
+                Загрузить документ
               </Button>
             </div>
 
