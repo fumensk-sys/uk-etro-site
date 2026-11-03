@@ -285,3 +285,17 @@ test("contract and document-replace APIs are allow", () => {
   assert.equal(decision("/api/tenant-contracts", "GET").kind, "allow")
   assert.equal(decision("/api/admin/documents/d1/replace", "POST").kind, "allow")
 })
+
+test("rating POST opens without login only while ratings is on; other request actions need a session", () => {
+  const on = { UKETRO_FEATURE_RATINGS: "true" }
+  assert.deepEqual(getStage1Surface("/api/requests/r1/rating", "POST", { env: on }), { kind: "allow" })
+  assert.deepEqual(getStage1Surface("/api/requests/r1/rating", "POST", { env: { UKETRO_FEATURE_RATINGS: "false" } }), {
+    kind: "notFound",
+    feature: "ratings",
+  })
+  for (const action of ["comments", "attachments", "status"]) {
+    const decision = getStage1Surface(`/api/requests/r1/${action}`, "POST", { env: on })
+    assert.equal(decision.kind, "allow")
+    assert.ok((decision.requiredRoles ?? []).length > 0, action)
+  }
+})

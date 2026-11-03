@@ -72,3 +72,37 @@ test("public forms are rate limited once, in the handler, not again in the proxy
   assert.equal(mutationPolicy("/api/inquiries"), null)
   assert.equal(mutationPolicy("/api/requests")?.scope, "mutation")
 })
+
+test("rating by one-time link passes the proxy without a session, limited per IP", async () => {
+  const env = { ...process.env, APP_BASE_URL: "https://uketro.ru", UKETRO_TRUST_PROXY: "true", UKETRO_FEATURE_RATINGS: "true" }
+  const keys: string[] = []
+  const proxy = createProxy({
+    env,
+    async readSession() {
+      throw new Error("оценка по ссылке не читает сессию в proxy")
+    },
+    async consumeRateLimit(input) {
+      keys.push(`${input.scope}:${input.key}`)
+      return { allowed: true, retryAfterSeconds: 0 }
+    },
+  })
+  const rate = (origin: string) =>
+    proxy(
+      new NextRequest("https://uketro.ru/api/requests/r1/rating", {
+        method: "POST",
+        headers: { origin, "x-real-ip": "203.0.113.7", "content-type": "application/json" },
+        body: JSON.stringify({ token: "t", rating: 5 }),
+      }),
+    )
+
+  const allowed = await rate("https://uketro.ru")
+  assert.equal(allowed.status, 200)
+  assert.deepEqual(keys, ["mutation:anon|203.0.113.7"])
+  // Проверка источника запроса остаётся: чужой сайт не отправит оценку.
+  assert.equal((await rate("https://evil.example")).status, 403)
+
+  const disabled = createProxy({ env: { ...env, UKETRO_FEATURE_RATINGS: "false" }, async readSession() { return null } })
+  const off = await disabled(new NextRequest("https://uketro.ru/api/requests/r1/rating", { method: "POST", headers: { origin: "https://uketro.ru" } }))
+  assert.equal(off.status, 404)
+  assert.equal((await off.json()).feature, "ratings")
+})
