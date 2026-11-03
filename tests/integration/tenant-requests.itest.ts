@@ -13,6 +13,7 @@ process.env.UPLOAD_DIR = mkdtempSync(join(tmpdir(), "uketro-itest-tenant-"))
 process.env.UKETRO_FEATURE_HELPDESK = "true"
 process.env.UKETRO_FEATURE_RATINGS = "true"
 process.env.UKETRO_FEATURE_DEPARTMENTS = "true"
+process.env.UKETRO_FEATURE_PAID_WORKS = "true"
 process.env.APP_BASE_URL = "http://127.0.0.1:3000"
 
 const prisma = new PrismaClient()
@@ -29,7 +30,7 @@ const PNG = Buffer.from(
 const PDF = Buffer.from("%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n")
 
 type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>
-let routes: Record<"create" | "get" | "upload" | "download" | "rating" | "cancel", Handler>
+let routes: Record<"create" | "get" | "upload" | "download" | "rating" | "cancel" | "premises", Handler>
 let machine: typeof import("../../lib/requests/state-machine")
 
 function call(handler: Handler, who: string, url: string, params: Record<string, string>, init: RequestInit = {}) {
@@ -53,17 +54,21 @@ function upload(who: string, id: string, name: string, type: string, bytes: Buff
 
 const card = async (who: string, id: string) => {
   const response = await call(routes.get, who, `/api/requests/${id}`, { id })
-  return { status: response.status, body: (await response.json()) as { request?: Record<string, unknown> & { history: Array<{ label: string; reason: string | null }>; permissions: { canCancel: boolean; canRate: boolean } } } }
+  return { status: response.status, body: (await response.json()) as { request?: Record<string, unknown> & { history: Array<{ label: string; reason: string | null }>; permissions: { canCancel: boolean; canRate: boolean; canManagePaidWork: boolean } } } }
 }
 
-async function createRequest(subject: string) {
-  const response = await call(routes.create, "tenant", "/api/requests", {}, json({
+function createAs(who: string, subject: string) {
+  return call(routes.create, who, "/api/requests", {}, json({
     premiseId: ids.premise,
     type: "electrical",
     priority: "medium",
     subject,
     description: "Не работает розетка у окна.",
   }))
+}
+
+async function createRequest(subject: string) {
+  const response = await createAs("tenant", subject)
   assert.equal(response.status, 201)
   return ((await response.json()) as { request: { id: string } }).request.id
 }
@@ -107,6 +112,7 @@ before(async () => {
     download: (await import("../../app/api/requests/[id]/attachments/[attachmentId]/route")).GET as unknown as Handler,
     rating: (await import("../../app/api/requests/[id]/rating/route")).POST as unknown as Handler,
     cancel: (await import("../../app/api/requests/[id]/cancel/route")).POST as unknown as Handler,
+    premises: (await import("../../app/api/helpdesk/premises/route")).GET as unknown as Handler,
   }
   machine = await import("../../lib/requests/state-machine")
 })
@@ -150,7 +156,8 @@ test("сценарий 2: заявка с фото и документом → �
   // Пока заявка новая, арендатор может её отменить, но не оценить.
   let view = await card("tenant", id)
   assert.equal(view.body.request?.status, "new")
-  assert.deepEqual(view.body.request?.permissions, { canCancel: true, canRate: false })
+  assert.deepEqual(view.body.request?.permissions, { canCancel: true, canRate: false, canManagePaidWork: false })
+  assert.equal(view.body.request?.paidWork, null, "состояние платных работ арендатору не отдаётся")
   assert.deepEqual((view.body.request?.attachments as Array<{ kind: string }>).map((item) => item.kind), ["image", "document"])
 
   // УК ведёт заявку по машине состояний; просмотр мастером в историю арендатора не попадает.
@@ -179,7 +186,12 @@ test("сценарий 2: заявка с фото и документом → �
   assert.equal(result.acceptanceLabel, "Работу принял представитель на объекте")
   assert.equal(result.acceptedByName, "Петрова Е. В.")
   assert.equal(result.comment, "Заменили розетку и автомат")
-  assert.deepEqual(view.body.request?.permissions, { canCancel: false, canRate: true })
+  assert.deepEqual(view.body.request?.permissions, { canCancel: false, canRate: true, canManagePaidWork: false })
+
+  // Администратор видит состояние платных работ и ссылку в раздел (ТЗ 3.4), арендатор — нет.
+  const adminView = await card("admin", id)
+  assert.equal(adminView.body.request?.permissions.canManagePaidWork, true)
+  assert.deepEqual(adminView.body.request?.paidWork, { status: "NOT_REQUIRED", label: "По договору", awaitingDecision: false })
 
   // Чужой арендатор: ни карточки, ни оценки, ни отмены.
   assert.equal((await card("stranger", id)).status, 404)
@@ -208,6 +220,8 @@ test("отмена: арендатор отменяет новую заявку 
   const short = await cancel("tenant", "-")
   assert.equal(short.status, 400)
   assert.equal(((await short.json()) as { code: string }).code, "VALIDATION_ERROR")
+  const garbled = await call(routes.cancel, "tenant", `/api/requests/${id}/cancel`, { id }, { method: "POST", body: "отменить" })
+  assert.equal(garbled.status, 400)
   assert.equal((await cancel("master", "Не моя заявка")).status, 404)
 
   const first = await cancel("tenant", "Проблема решилась сама", "cancel-1")
@@ -225,4 +239,18 @@ test("отмена: арендатор отменяет новую заявку 
 
   const audit = await prisma.auditLog.findFirst({ where: { entityId: id, action: "request.cancel" } })
   assert.equal(audit?.actorId, ids.tenant)
+})
+
+test("чужие объекты: в форме заявки только свои помещения, заявку на чужое помещение создать нельзя", async () => {
+  const premisesOf = async (who: string) => {
+    const response = await call(routes.premises, who, "/api/helpdesk/premises", {})
+    assert.equal(response.status, 200)
+    return ((await response.json()) as { premises: Array<{ id: string }> }).premises.map((premise) => premise.id)
+  }
+  assert.ok((await premisesOf("tenant")).includes(ids.premise))
+  assert.equal((await premisesOf("stranger")).includes(ids.premise), false)
+
+  const subject = `Чужое помещение ${tag}`
+  assert.equal((await createAs("stranger", subject)).status, 403)
+  assert.equal(await prisma.request.count({ where: { subject } }), 0)
 })

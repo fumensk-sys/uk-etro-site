@@ -49,7 +49,8 @@ type RequestDetail = {
   ratingComment: string | null
   history?: RequestHistoryEntry[]
   result?: RequestResultView | null
-  permissions?: { canCancel: boolean; canRate: boolean }
+  permissions?: { canCancel: boolean; canRate: boolean; canManagePaidWork?: boolean }
+  paidWork?: { status: string; label: string; awaitingDecision: boolean } | null
 }
 
 const priorityConfig = {
@@ -273,6 +274,24 @@ export default function RequestDetailPage() {
               </CardContent>
             </Card>
           )}
+
+          {request.paidWork ? (
+            <Card data-testid="request-paid-work">
+              <CardHeader>
+                <CardTitle className="text-lg">Платные работы</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className={`text-sm ${request.paidWork.awaitingDecision ? 'font-medium' : 'text-muted-foreground'}`}>
+                  {request.paidWork.label}
+                </p>
+                <Button variant="outline" className="w-full" asChild>
+                  <Link href={`/admin/paid-works?request=${encodeURIComponent(request.id)}`}>
+                    {request.paidWork.awaitingDecision ? 'Принять решение' : 'Открыть в «Платных работах»'}
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
 
           {request.permissions?.canCancel ? (
             <Card>

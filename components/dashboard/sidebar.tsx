@@ -22,6 +22,9 @@ import {
   History,
   Smartphone,
   Wrench,
+  Inbox,
+  Receipt,
+  BriefcaseBusiness,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -56,6 +59,9 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/admin/contracts": FileText,
   "/dashboard/contracts": FileText,
   "/admin/leads": MessageSquare,
+  "/admin/inquiries": Inbox,
+  "/admin/paid-works": Receipt,
+  "/admin/services": BriefcaseBusiness,
   "/admin/requests": Kanban,
   "/admin/reports": BarChart3,
   "/admin/templates": ClipboardList,

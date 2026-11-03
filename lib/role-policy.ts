@@ -68,7 +68,31 @@ export function isCreatableRole(role: string): role is ProductionRole {
   return isProductionRole(role)
 }
 
-export type NavOptions = { departments?: boolean; audit?: boolean; employeeCabinet?: boolean }
+export type NavOptions = {
+  departments?: boolean
+  audit?: boolean
+  employeeCabinet?: boolean
+  inquiries?: boolean
+  services?: boolean
+  paidWorks?: boolean
+}
+
+type NavItem = { name: string; href: string }
+
+function insertAfter(items: NavItem[], href: string, item: NavItem) {
+  const index = items.findIndex((entry) => entry.href === href)
+  items.splice(index === -1 ? items.length : index + 1, 0, item)
+}
+
+// Модули чата 2 (ТЗ 3.1, 3.4): обращения — после «Входящие», платные работы — после «Заявки»,
+// управление витриной услуг — администратору после «Шаблоны». Только при включённом флаге модуля.
+function addRequestModuleItems(items: NavItem[], role: ProductionRole, options: NavOptions) {
+  if (options.inquiries) insertAfter(items, "/admin/leads", { name: "Обращения", href: "/admin/inquiries" })
+  if (options.paidWorks && (role === "ADMIN" || role === "CONTRACT_OFFICER")) {
+    insertAfter(items, "/admin/requests", { name: "Платные работы", href: "/admin/paid-works" })
+  }
+  if (options.services && role === "ADMIN") insertAfter(items, "/admin/templates", { name: "Услуги", href: "/admin/services" })
+}
 
 export function getStage1NavItems(
   role: ProductionRole,
@@ -87,12 +111,14 @@ export function getStage1NavItems(
     ]
     // Пункты Этапа 2 видны только при включённом флаге модуля.
     if (options.departments) items.splice(2, 0, { name: "Подразделения", href: "/admin/departments" })
+    addRequestModuleItems(items, role, options)
     if (options.employeeCabinet) items.push({ name: "Виды работ", href: "/admin/work-types" })
     if (options.audit) items.push({ name: "Журнал", href: "/admin/audit" })
     return items
   }
   if (role === "EMPLOYEE" || role === "DEPT_HEAD" || role === "CONTRACT_OFFICER") {
     const items = [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
+    addRequestModuleItems(items, role, options)
     // Кабинет сотрудника (чат 3) — мастеру и руководителю подразделения.
     if (options.employeeCabinet && role !== "CONTRACT_OFFICER") items.push({ name: "Мои задания", href: "/employee" })
     return items

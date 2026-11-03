@@ -2,6 +2,7 @@ import type { RequestStatus } from "@prisma/client"
 import type { RequestScope } from "@/lib/access/requests"
 import { getCapability } from "@/lib/capabilities"
 import { getRequestStatusLabel } from "@/lib/labels"
+import { PAID_WORK_STATUS_LABELS, type PaidWorkStatusValue } from "@/lib/paid-works/status"
 import { planTransition, type PlannedRequest, type TransitionActor } from "@/lib/requests/state-machine"
 
 // Карточка заявки (ТЗ 3.1.4, сценарий приёмки 2): история статусов из RequestEvent, результат из
@@ -123,6 +124,8 @@ export type RequestCardPermissions = {
   canCancel: boolean
   /** Оценка из кабинета: автор выполненной и ещё не оценённой заявки (флаг ratings). */
   canRate: boolean
+  /** Раздел «Платные работы» (ТЗ 3.4): ADMIN и CONTRACT_OFFICER при флаге paidWorks. */
+  canManagePaidWork: boolean
 }
 
 type Env = NodeJS.ProcessEnv | Record<string, string | undefined>
@@ -147,5 +150,33 @@ export function requestCardPermissions(input: {
     request.rating === null &&
     request.authorId === actor.id &&
     getCapability("ratings", input.env ?? process.env).enabled
-  return { canCancel, canRate }
+  const canManagePaidWork =
+    PAID_WORK_MANAGERS.has(actor.role) && getCapability("paidWorks", input.env ?? process.env).enabled
+  return { canCancel, canRate, canManagePaidWork }
+}
+
+const PAID_WORK_MANAGERS = new Set(["ADMIN", "CONTRACT_OFFICER"])
+
+export type RequestPaidWorkSummary = {
+  status: PaidWorkStatusValue
+  label: string
+  /** Мастер передал заявку на согласование, решения ещё нет. */
+  awaitingDecision: boolean
+}
+
+/**
+ * Платные работы в карточке заявки для договорного отдела: состояние маршрута и признак, что мастер
+ * ждёт решения. Сумм и документов здесь нет, они в разделе «Платные работы».
+ */
+export function requestPaidWork(request: {
+  status: RequestStatus
+  paidWorkStatus: PaidWorkStatusValue | null
+}): RequestPaidWorkSummary {
+  const status = request.paidWorkStatus ?? "NOT_REQUIRED"
+  const awaitingDecision = request.status === "ON_APPROVAL"
+  return {
+    status,
+    label: awaitingDecision && status === "NOT_REQUIRED" ? "Мастер запросил согласование" : PAID_WORK_STATUS_LABELS[status],
+    awaitingDecision,
+  }
 }

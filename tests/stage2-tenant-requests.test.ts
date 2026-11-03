@@ -5,7 +5,7 @@ import test from "node:test"
 import type { RequestStatus } from "@prisma/client"
 import { filterHelpdeskHistory } from "../lib/helpdesk-history"
 import { attachmentKind } from "../lib/request-serializers"
-import { requestCardPermissions, requestHistory, requestResult, type CardEvent } from "../lib/requests/card"
+import { requestCardPermissions, requestHistory, requestPaidWork, requestResult, type CardEvent } from "../lib/requests/card"
 import { CLOSED_REQUEST_STATUSES, requestStatusGroup, requestStatusView } from "../lib/requests/status-view"
 import { getStage1Surface } from "../lib/stage1-surface"
 
@@ -156,6 +156,37 @@ test("действия карточки: отмена по таблице пер
   assert.equal(can(other, "DONE").canRate, false)
   assert.equal(can(admin, "DONE").canRate, false)
   assert.equal(can(tenant, "DONE", null, {}).canRate, false, "флаг ratings выключен")
+
+  // Раздел «Платные работы» — договорному отделу и администратору при флаге модуля.
+  const paid = { ...env, UKETRO_FEATURE_PAID_WORKS: "true" }
+  const officer: Actor = { id: "officer", role: "CONTRACT_OFFICER", departmentId: null }
+  assert.equal(can(officer, "ON_APPROVAL", null, paid).canManagePaidWork, true)
+  assert.equal(can(admin, "NEW", null, paid).canManagePaidWork, true)
+  assert.equal(can(admin, "NEW", null, env).canManagePaidWork, false, "флаг paidWorks выключен")
+  for (const actor of [tenant, master]) assert.equal(can(actor, "ON_APPROVAL", null, paid).canManagePaidWork, false, actor.role)
+})
+
+test("платные работы в карточке: запрос мастера без решения и состояние маршрута", () => {
+  assert.deepEqual(requestPaidWork({ status: "ON_APPROVAL", paidWorkStatus: "NOT_REQUIRED" }), {
+    status: "NOT_REQUIRED",
+    label: "Мастер запросил согласование",
+    awaitingDecision: true,
+  })
+  assert.deepEqual(requestPaidWork({ status: "ON_APPROVAL", paidWorkStatus: "AWAITING_PAYMENT" }), {
+    status: "AWAITING_PAYMENT",
+    label: "Согласовано, ждём оплату",
+    awaitingDecision: true,
+  })
+  assert.deepEqual(requestPaidWork({ status: "ACCEPTED", paidWorkStatus: "APPROVED_PAID" }), {
+    status: "APPROVED_PAID",
+    label: "Согласовано и оплачено",
+    awaitingDecision: false,
+  })
+  assert.equal(requestPaidWork({ status: "NEW", paidWorkStatus: null }).label, "По договору")
+  // Карточка ведёт в раздел сразу на эту заявку.
+  const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8")
+  assert.match(read("app/admin/requests/[id]/page.tsx"), /\/admin\/paid-works\?request=/)
+  assert.match(read("app/admin/paid-works/page.tsx"), /get\("request"\)/)
 })
 
 test("вложение: фото или документ по расширению, которое выбрал сервер", () => {

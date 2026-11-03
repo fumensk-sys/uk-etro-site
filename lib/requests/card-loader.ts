@@ -1,7 +1,7 @@
 import { loadRequestScope, requestWhereForScope } from "@/lib/access/requests"
 import { prisma } from "@/lib/prisma"
 import { serializeRequest } from "@/lib/request-serializers"
-import { requestCardPermissions, requestHistory, requestResult } from "@/lib/requests/card"
+import { requestCardPermissions, requestHistory, requestPaidWork, requestResult } from "@/lib/requests/card"
 
 // Карточка заявки для GET /api/requests/[id] и ответов на действия с ней: заявка, история статусов,
 // результат и доступные открывшему действия. Невидимая заявка — null (маршрут отвечает 404).
@@ -30,11 +30,14 @@ export async function loadRequestCard(id: string, viewer: CardViewer, env: NodeJ
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, action: true, fromStatus: true, toStatus: true, payload: true, createdAt: true },
   })
+  const permissions = requestCardPermissions({ request: found, actor: viewer, scope, env })
   return {
     ...serializeRequest(found),
     history: requestHistory(events),
     result: requestResult(found, events),
-    permissions: requestCardPermissions({ request: found, actor: viewer, scope, env }),
+    permissions,
+    // Состояние платных работ — только тем, кто ими управляет; арендатор и мастер видят статус заявки.
+    paidWork: permissions.canManagePaidWork ? requestPaidWork(found) : null,
   }
 }
 

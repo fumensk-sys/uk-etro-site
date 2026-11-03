@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { getStage1NavItems } from "../lib/role-policy"
 import { getStage1Surface } from "../lib/stage1-surface"
 import { createInquiryToRequestHandler, type InquiryForRequest, type NewWorkRequest } from "../lib/inquiries/to-request"
 import { ApiError } from "../lib/api/errors"
@@ -496,4 +497,37 @@ test("paid works surface: hidden without the flag, open only to ADMIN and CONTRA
     kind: "allow",
     requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"],
   })
+})
+
+// ===== меню модулей чата 2 (TEAM.md, раздел 5, «Меню») =====
+
+test("меню: «Обращения», «Платные работы» и «Услуги» только при флагах модулей и по ролям доступа", () => {
+  const hrefs = (role: Parameters<typeof getStage1NavItems>[0], options = {}) =>
+    getStage1NavItems(role, options).map((item) => item.href)
+  const all = { inquiries: true, services: true, paidWorks: true }
+
+  assert.deepEqual(hrefs("ADMIN", all), [
+    "/admin", "/admin/users", "/admin/properties", "/admin/contracts", "/admin/leads", "/admin/inquiries",
+    "/admin/requests", "/admin/paid-works", "/admin/reports", "/admin/templates", "/admin/services",
+  ])
+  assert.deepEqual(hrefs("CONTRACT_OFFICER", all), ["/admin", "/admin/leads", "/admin/inquiries", "/admin/requests", "/admin/paid-works"])
+  assert.deepEqual(hrefs("DEPT_HEAD", all), ["/admin", "/admin/leads", "/admin/inquiries", "/admin/requests"])
+  assert.deepEqual(hrefs("EMPLOYEE", { ...all, employeeCabinet: true }), ["/admin", "/admin/leads", "/admin/inquiries", "/admin/requests", "/employee"])
+  assert.deepEqual(hrefs("TENANT", all), ["/dashboard", "/dashboard/contracts", "/dashboard/requests"])
+  // Флаги выключены — меню Этапа 1 без изменений.
+  for (const role of ["ADMIN", "CONTRACT_OFFICER", "EMPLOYEE"] as const) {
+    assert.deepEqual(hrefs(role), hrefs(role, {}))
+    assert.equal(hrefs(role).some((href) => /inquiries|paid-works|services/.test(href)), false, role)
+  }
+  // Пункт меню ведёт туда же, куда пускает поверхность модуля.
+  const env = { UKETRO_FEATURE_INQUIRIES: "true", UKETRO_FEATURE_SERVICES: "true", UKETRO_FEATURE_PAID_WORKS: "true" }
+  for (const [href, roles] of [
+    ["/admin/inquiries", ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"]],
+    ["/admin/paid-works", ["ADMIN", "CONTRACT_OFFICER"]],
+    ["/admin/services", ["ADMIN"]],
+  ] as const) {
+    const decision = getStage1Surface(href, "GET", { env })
+    assert.equal(decision.kind, "allow", href)
+    assert.deepEqual([...(decision as { requiredRoles: string[] }).requiredRoles].sort(), [...roles].sort(), href)
+  }
 })

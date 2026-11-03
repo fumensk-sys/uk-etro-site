@@ -138,6 +138,17 @@ export default function AdminPaidWorksPage() {
     void loadQueue()
   }, [loadQueue])
 
+  // Переход из карточки заявки: /admin/paid-works?request=<id> сразу открывает эту заявку.
+  useEffect(() => {
+    const requestId = new URLSearchParams(window.location.search).get("request")?.trim()
+    if (!requestId) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- заявка из ссылки открывается один раз
+    setRequestIdInput(requestId)
+    void open(requestId)
+    // open читает только setState, повторять при каждом рендере не нужно.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   function choose(item: PaidWork) {
     setSelected(item)
     setAction("")
