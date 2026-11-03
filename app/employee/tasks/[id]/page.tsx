@@ -33,7 +33,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
   const task = await getAssignedTask(currentUser.id, id)
   if (!task) notFound()
 
-  await registerTaskView(task.id, { id: currentUser.id, role: currentUser.role })
+  await registerTaskView(task.id, { id: currentUser.id, role: currentUser.role, departmentId: currentUser.departmentId ?? null })
 
   const now = new Date()
   const active = isActiveStage(taskStage(task.status))
