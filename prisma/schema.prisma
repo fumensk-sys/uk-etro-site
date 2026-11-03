@@ -296,16 +296,6 @@ model RequestTemplate {
   createdAt DateTime @default(now())
 }
 
-model Notification {
-  id        String   @id @default(cuid())
-  userId    String
-  title     String
-  body      String
-  isRead    Boolean  @default(false)
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
 model AuthSession {
   id             String    @id @default(cuid())
   tokenHash      String    @unique
@@ -864,4 +854,183 @@ model WorkType {
   requests             Request[]
 
   @@index([category])
+}
+
+// ===== 3.3 Уведомления и планировщик (владелец: чат 4) =====
+
+// Каналы доставки (ТЗ 3.3.1). IN_APP — внутренняя лента, есть у каждого уведомления.
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  PUSH
+}
+
+// ТЗ 3.3.5: создание события, передача каналу и ошибка различаются; передача ≠ прочтение.
+enum NotificationDeliveryStatus {
+  CREATED // создано, канал ещё не принял сообщение (в т. ч. ждёт повтора)
+  SENT // передано каналу: SMTP или push-сервис принял сообщение
+  FAILED // окончательная ошибка передачи
+  SKIPPED // канал не настроен, у получателя нет адреса/подписки или адрес не разрешён
+}
+
+enum EmailOutboxStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+  EXPIRED
+}
+
+enum ScheduledJobRunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+// Доменное событие (ТЗ 3.3.2). idempotencyKey = событие + объект + срок (ТЗ 3.3.3).
+model NotificationEvent {
+  id             String         @id @default(cuid())
+  type           String
+  entityType     String
+  entityId       String
+  actorId        String?
+  idempotencyKey String?        @unique
+  payload        Json
+  recipients     Int            @default(0)
+  createdAt      DateTime       @default(now())
+  notifications  Notification[]
+
+  @@index([entityType, entityId])
+  @@index([type, createdAt])
+}
+
+// Уведомление во внутренней ленте пользователя. Модель Этапа 1 расширена без потери данных.
+model Notification {
+  id         String                 @id @default(cuid())
+  userId     String
+  eventId    String?
+  eventType  String                 @default("legacy")
+  title      String
+  body       String
+  link       String?
+  isRead     Boolean                @default(false)
+  readAt     DateTime?
+  createdAt  DateTime               @default(now())
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event      NotificationEvent?     @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  deliveries NotificationDelivery[]
+
+  @@unique([eventId, userId])
+  @@index([userId, createdAt])
+  @@index([userId, isRead])
+}
+
+model NotificationDelivery {
+  id             String                     @id @default(cuid())
+  notificationId String
+  channel        NotificationChannel
+  status         NotificationDeliveryStatus @default(CREATED)
+  error          String?
+  attempts       Int                        @default(0)
+  sentAt         DateTime?
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+  notification   Notification               @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  emailOutbox    EmailOutbox?
+
+  @@unique([notificationId, channel])
+  @@index([channel, status, createdAt])
+}
+
+// Правило события (ТЗ 3.3.2): получатели, каналы, текст. Нет строки — значения по умолчанию из lib/notifications/events.ts.
+model NotificationRule {
+  id            String                @id @default(cuid())
+  eventType     String                @unique
+  enabled       Boolean               @default(true)
+  audiences     String[]
+  channels      NotificationChannel[]
+  titleTemplate String?
+  bodyTemplate  String?
+  updatedById   String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+}
+
+// Очередь писем (ТЗ 3.3.6): повторы, журнал ошибок, ограничения отправки, один разрешённый отправитель.
+model EmailOutbox {
+  id            String                @id @default(cuid())
+  category      String
+  deliveryId    String?               @unique
+  to            String
+  subject       String
+  text          String
+  html          String?
+  // Письмо со ссылкой-ключом (сброс пароля, оценка): текст стирается после отправки или истечения.
+  sensitive     Boolean               @default(false)
+  status        EmailOutboxStatus     @default(PENDING)
+  attempts      Int                   @default(0)
+  maxAttempts   Int                   @default(8)
+  nextAttemptAt DateTime              @default(now())
+  lockedUntil   DateTime?
+  lastAttemptAt DateTime?
+  lastError     String?
+  sentAt        DateTime?
+  expiresAt     DateTime?
+  dedupKey      String?               @unique
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  delivery      NotificationDelivery? @relation(fields: [deliveryId], references: [id], onDelete: SetNull)
+
+  @@index([status, nextAttemptAt])
+  @@index([status, sentAt])
+  @@index([createdAt])
+}
+
+// Журнал запусков планировщика: (задача, плановое время) выполняется один раз на все слоты.
+model ScheduledJobRun {
+  id           String                @id @default(cuid())
+  jobKey       String
+  scheduledFor DateTime
+  status       ScheduledJobRunStatus @default(RUNNING)
+  // Номер попытки слота: при ошибке слот повторяется, пока attempt < попыток задачи.
+  attempt      Int                   @default(1)
+  instanceId   String?
+  startedAt    DateTime              @default(now())
+  finishedAt   DateTime?
+  error        String?
+  result       Json?
+
+  @@unique([jobKey, scheduledFor])
+  @@index([status, startedAt])
+}
+
+// Аренда ведущего экземпляра: при двух слотах (blue/green) задачи выполняет один процесс.
+model SchedulerLease {
+  name            String   @id
+  holderId        String
+  holderStartedAt DateTime
+  acquiredAt      DateTime
+  expiresAt       DateTime
+}
+
+// Подписка браузера на веб-уведомления (ТЗ 3.3.4). Привязана к сеансу входа:
+// при выходе, истечении сеанса или блокировке пользователя отправка прекращается
+// и подписка отзывается (проверяется перед каждой отправкой).
+model PushSubscription {
+  id            String    @id @default(cuid())
+  userId        String
+  sessionId     String
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  userAgent     String?
+  createdAt     DateTime  @default(now())
+  lastSuccessAt DateTime?
+  failures      Int       @default(0)
+  revokedAt     DateTime?
+  revokeReason  String?
+
+  @@index([userId, revokedAt])
+  @@index([sessionId])
 }
