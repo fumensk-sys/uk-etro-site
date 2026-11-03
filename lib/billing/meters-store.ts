@@ -203,6 +203,11 @@ export interface MeterWriter extends MeterReader {
   createEvent(data: EventCreateData): Promise<EventRecord>
   /** Отменяет действующее событие; false — уже отменено. */
   cancelEvent(id: string, data: { cancelledById: string; cancelledAt: Date; cancelReason: string }): Promise<boolean>
+  /**
+   * Привязывает загруженное фото к показанию: файл вида "MeterReading", ещё без владельца,
+   * загружен этим пользователем и готов. false — такого файла нет.
+   */
+  attachPhoto(fileId: string, readingId: string, uploadedById: string): Promise<boolean>
   audit(entry: AuditEntry): Promise<void>
 }
 

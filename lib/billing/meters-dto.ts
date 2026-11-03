@@ -5,7 +5,7 @@
 
 import { getMeterTypeLabel } from "@/lib/labels"
 import { READING_STATUS_LABELS } from "./readings"
-import type { PhotoPort } from "./platform-stub"
+import { fileUrl } from "@/lib/files"
 import type { EventRecord, MeterRecord, PersonRef, QueueReadingRecord, ReadingRecord } from "./meters-store"
 
 export type MeterView = { kind: "staff" } | { kind: "tenant"; actorId: string; premiseIds: readonly string[] }
@@ -48,7 +48,7 @@ function person(ref: PersonRef | null, view: MeterView): PersonRef | null {
   return ref
 }
 
-export function readingDto(reading: ReadingRecord, view: MeterView, photos: PhotoPort) {
+export function readingDto(reading: ReadingRecord, view: MeterView) {
   return {
     id: reading.id,
     meterId: reading.meterId,
@@ -57,7 +57,7 @@ export function readingDto(reading: ReadingRecord, view: MeterView, photos: Phot
     period: reading.period,
     readAt: reading.readAt,
     value: reading.value,
-    photoUrl: reading.photoFileId ? photos.photoUrl(reading.photoFileId) : null,
+    photoUrl: reading.photoFileId ? fileUrl(reading.photoFileId) : null,
     note: reading.note,
     source: reading.source,
     status: reading.status,
@@ -76,9 +76,9 @@ export function readingDto(reading: ReadingRecord, view: MeterView, photos: Phot
 
 export type ReadingDto = ReturnType<typeof readingDto>
 
-export function queueReadingDto(reading: QueueReadingRecord, photos: PhotoPort) {
+export function queueReadingDto(reading: QueueReadingRecord) {
   return {
-    ...readingDto(reading, STAFF_VIEW, photos),
+    ...readingDto(reading, STAFF_VIEW),
     meter: {
       id: reading.meter.id,
       serialNumber: reading.meter.serialNumber,
@@ -91,7 +91,7 @@ export function queueReadingDto(reading: QueueReadingRecord, photos: PhotoPort) 
   }
 }
 
-export function eventDto(event: EventRecord, photos: PhotoPort) {
+export function eventDto(event: EventRecord) {
   return {
     id: event.id,
     meterId: event.meterId,
@@ -105,7 +105,7 @@ export function eventDto(event: EventRecord, photos: PhotoPort) {
     coefficientBefore: event.coefficientBefore,
     coefficientAfter: event.coefficientAfter,
     reason: event.reason,
-    photoUrl: event.photoFileId ? photos.photoUrl(event.photoFileId) : null,
+    photoUrl: event.photoFileId ? fileUrl(event.photoFileId) : null,
     createdBy: event.createdBy,
     createdAt: event.createdAt.toISOString(),
     isCancelled: event.cancelledAt !== null,
