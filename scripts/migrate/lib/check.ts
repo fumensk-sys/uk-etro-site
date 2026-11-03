@@ -6,7 +6,7 @@ import { escapesRoot, isSystemFile, loadDataset } from "./dataset"
 import { conflictProblems, type Decisions, matchDataset, type MatchResult } from "./matching"
 import { DEFAULT_SOURCE_CODES, packagesFromFileNames, readRegistry, type Registry } from "./registry"
 import { parseDate } from "./normalize"
-import { buildManifest, buildSummary, type Manifest, readDecisions, type ReportFiles, type Summary, writeReports } from "./report"
+import { buildManifest, buildSummary, explainDecisions, type Manifest, readDecisions, type ReportFiles, type Summary, writeReports } from "./report"
 
 export type CheckOptions = {
   registry?: string
@@ -186,13 +186,11 @@ export function runCheck(options: CheckOptions): CheckResult {
   const dataset = loadDataset({ dir, registry, snapshotDate: options.snapshotDate ?? null, rentalKinds: options.rentalKinds })
   dataset.registryProblems.push(...warnings)
   const match = matchDataset(dataset, decisions)
-  const known = new Set(match.conflicts.map((conflict) => conflict.id))
-  const stale = [...decisions.keys()].filter((id) => !known.has(id))
-  if (stale.length) {
-    const note = `Решений не применено: ${stale.length} (таких групп больше нет: изменились выгрузки или записи уже сопоставлены)`
-    dataset.registryProblems.push(note)
-    warnings.push(note)
-  }
+  // Решения групп, которых больше нет, и строки с чужой записью: по каждому ID и номера строк
+  const notes = explainDecisions(decisions, match.conflicts)
+  const more = (limit: number, tail: string) => (notes.length > limit ? [`И ещё решений не применено: ${notes.length - limit}${tail}`] : [])
+  dataset.registryProblems.push(...notes.slice(0, 50), ...more(50, ""))
+  warnings.push(...notes.slice(0, 10), ...more(10, "; все — в замечаниях к реестру"))
   const refused = match.conflicts.filter((conflict) => conflictProblems(conflict).length > 0)
   if (refused.length) {
     const ids = refused.slice(0, 50).map((conflict) => conflict.id).join(", ") + (refused.length > 50 ? ` и ещё ${refused.length - 50}` : "")

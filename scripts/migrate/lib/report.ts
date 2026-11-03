@@ -8,6 +8,7 @@ import { headerKey, isKnownHeader, KIND_LABELS } from "./columns"
 import type { Dataset, PackageResult } from "./dataset"
 import {
   CONFLICT_LABELS,
+  type Conflict,
   type ConflictSide,
   type ConflictType,
   conflictDecided,
@@ -17,11 +18,11 @@ import {
   type Decisions,
   type MatchResult,
 } from "./matching"
-import { cellText } from "./normalize"
+import { type CellValue, cellText, normalizeKey } from "./normalize"
 import { readWorkbook } from "./readers"
 import { DEFAULT_RENTAL_KINDS, type ContractStatus, rentalKindKey } from "./records"
 
-export const RULES_VERSION = "1.2.0"
+export const RULES_VERSION = "1.3.0"
 
 export type Manifest = {
   rulesVersion: string
@@ -116,6 +117,7 @@ export type Summary = {
   }
   crossSourceRefs: number
   premisesWithoutNumber: number
+  counterpartyBranches: number
   errors: number
   warnings: number
   registryProblems: string[]
@@ -294,6 +296,7 @@ export function buildSummary(dataset: Dataset, match: MatchResult): Summary {
     documents,
     crossSourceRefs: match.crossSourceRefs,
     premisesWithoutNumber: match.premisesWithoutNumber,
+    counterpartyBranches: match.counterpartyBranches,
     errors: dataset.issues.filter((issue) => issue.level === "error").length,
     warnings: dataset.issues.filter((issue) => issue.level === "warning").length,
     registryProblems: dataset.registryProblems,
@@ -388,7 +391,14 @@ function summaryMarkdown(summary: Summary, manifest: Manifest): string {
   add(`Контактных лиц: ${summary.contacts.records}, после объединения внутри контрагентов: ${summary.contacts.afterMerge}, без контрагента: ${summary.contacts.unresolved}.`)
   if (summary.crossSourceRefs) add(`Ссылок, найденных в пакете другой базы по GUID: ${summary.crossSourceRefs}.`)
   if (summary.premisesWithoutNumber) {
-    add(`Помещений с номером-заглушкой («б/н», «-», «0»): ${summary.premisesWithoutNumber}; по номеру они не сопоставляются ни между базами, ни внутри базы.`)
+    add(
+      `Помещений с номером-заглушкой («б/н», «нет номера», «н/д», «-», «0», пусто): ${summary.premisesWithoutNumber}; по номеру они не сопоставляются ни между базами, ни внутри базы.`,
+    )
+  }
+  if (summary.counterpartyBranches) {
+    add(
+      `Организаций с разными КПП в одной базе (головная и филиалы): ${summary.counterpartyBranches}; такие карточки загрузятся отдельными контрагентами, вопроса по ним нет.`,
+    )
   }
   add()
   add("### Неоднозначные записи")
@@ -779,6 +789,9 @@ export function parseDecision(text: string): Decision | null {
   return null
 }
 
+// ID группы, как его пишет отчёт: буква вида данных и восемь знаков отпечатка состава
+const GROUP_ID = /^[КЗП]-[0-9A-F]{8}$/
+
 export function readDecisions(bytes: Uint8Array): { decisions: Decisions; problems: string[] } {
   const workbook = readWorkbook(bytes)
   const worksheet = workbook.Sheets[DECISIONS_SHEET]
@@ -791,22 +804,46 @@ export function readDecisions(bytes: Uint8Array): { decisions: Decisions; proble
   const decisionColumn = header.indexOf(headerKey("Решение"))
   const sourceColumn = header.indexOf(headerKey("Источник"))
   const keyColumn = header.indexOf(headerKey("Ключ"))
+  const typeColumn = header.indexOf(headerKey("Тип"))
   if (idColumn < 0 || decisionColumn < 0) return { decisions, problems: ["В файле решений нет колонок «ID» и «Решение»"] }
+  const types = new Map(Object.entries(CONFLICT_LABELS).map(([type, label]) => [label, type as ConflictType]))
+  const groups = new Map<string, { nodes: Set<string>; type: ConflictType | null }>()
   const unrecognized: number[] = []
+  const badIds: number[] = []
   rows.slice(1).forEach((row, index) => {
     const id = cellText(row[idColumn] as string | null).toUpperCase()
+    if (!id) return
+    // ID попадает в замечания и сводку, поэтому принимается только в том виде, как его пишет отчёт
+    if (!GROUP_ID.test(id)) {
+      if (cellText(row[decisionColumn] as string | null)) badIds.push(index + 2)
+      return
+    }
+    // Запись строки: «Источник» и «Ключ», как в отчёте; GUID — без учёта регистра
+    const source = sourceColumn >= 0 ? cellText(row[sourceColumn] as string | null) : ""
+    const key = keyColumn >= 0 ? (normalizeKey(row[keyColumn] as CellValue) ?? "") : ""
+    const node = source && key ? `${source}|${key}` : null
+    const group = groups.get(id) ?? { nodes: new Set<string>(), type: null }
+    if (node) group.nodes.add(node)
+    group.type = group.type ?? (typeColumn >= 0 ? (types.get(cellText(row[typeColumn] as string | null)) ?? null) : null)
+    groups.set(id, group)
     const text = cellText(row[decisionColumn] as string | null)
-    if (!id || !text) return
+    if (!text) return
     const decision = parseDecision(text)
     if (!decision) {
       unrecognized.push(index + 2)
       return
     }
-    const entry: DecisionEntry = decisions.get(id) ?? { all: null, byNode: new Map(), mixedNodes: new Set(), mixedAll: false }
-    const source = sourceColumn >= 0 ? cellText(row[sourceColumn] as string | null) : ""
-    const key = keyColumn >= 0 ? cellText(row[keyColumn] as string | null) : ""
-    if (source && key) {
-      const node = `${source}|${key}`
+    const entry: DecisionEntry = decisions.get(id) ?? {
+      all: null,
+      byNode: new Map(),
+      mixedNodes: new Set(),
+      mixedAll: false,
+      type: null,
+      rows: [],
+      nodes: new Set(),
+    }
+    entry.rows.push({ row: index + 2, node })
+    if (node) {
       const previous = entry.byNode.get(node)
       if (previous && previous !== decision) entry.mixedNodes.add(node)
       else entry.byNode.set(node, decision)
@@ -817,9 +854,60 @@ export function readDecisions(bytes: Uint8Array): { decisions: Decisions; proble
     }
     decisions.set(id, entry)
   })
+  for (const [id, entry] of decisions) {
+    entry.nodes = groups.get(id)?.nodes ?? new Set()
+    entry.type = groups.get(id)?.type ?? null
+  }
+  const lines = (list: number[]) => list.slice(0, 20).join(", ") + (list.length > 20 ? ` и ещё ${list.length - 20}` : "")
   if (unrecognized.length) {
-    const lines = unrecognized.slice(0, 20).join(", ") + (unrecognized.length > 20 ? ` и ещё ${unrecognized.length - 20}` : "")
-    problems.push(`Решение не распознано в строках ${lines} листа «${DECISIONS_SHEET}»: нужно ровно «Объединить» или «Раздельно»`)
+    problems.push(`Решение не распознано в строках ${lines(unrecognized)} листа «${DECISIONS_SHEET}»: нужно ровно «Объединить» или «Раздельно»`)
+  }
+  if (badIds.length) {
+    problems.push(`ID группы не распознан в строках ${lines(badIds)} листа «${DECISIONS_SHEET}»: решение этих строк не применено, ID должен остаться как в отчёте`)
   }
   return { decisions, problems }
+}
+
+function rowsText(rows: number[], forms: [string, string]): string {
+  const sorted = [...new Set(rows)].sort((left, right) => left - right)
+  const shown = sorted.slice(0, 10).join(", ") + (sorted.length > 10 ? ` и ещё ${sorted.length - 10}` : "")
+  return `${sorted.length > 1 ? forms[1] : forms[0]} ${shown} листа «${DECISIONS_SHEET}»`
+}
+
+// Решения прошлого отчёта, которые не применились: группы с таким ID больше нет (сменился состав),
+// или «Источник» и «Ключ» строки не совпадают ни с одной записью группы (например, ключ перепечатан).
+// Только ID групп и номера строк: такие замечания попадают в сводку без ПДн.
+export function explainDecisions(decisions: Decisions, conflicts: Conflict[]): string[] {
+  const byId = new Map(conflicts.map((conflict) => [conflict.id, conflict]))
+  const groupsOf = new Map<string, Conflict[]>()
+  for (const conflict of conflicts) {
+    for (const side of conflict.sides) for (const member of side.members) groupsOf.set(member.node, [...(groupsOf.get(member.node) ?? []), conflict])
+  }
+  const stale: string[] = []
+  const foreign: string[] = []
+  for (const [id, entry] of [...decisions].sort(([left], [right]) => left.localeCompare(right))) {
+    const conflict = byId.get(id)
+    if (!conflict) {
+      const now = new Set<string>()
+      for (const node of entry.nodes) {
+        for (const other of groupsOf.get(node) ?? []) if (!entry.type || other.type === entry.type) now.add(other.id)
+      }
+      const rows = rowsText(entry.rows.map((item) => item.row), ["строка", "строки"])
+      const ids = [...now].sort()
+      stale.push(
+        ids.length
+          ? `Решение группы ${id} (${rows}) не применено: состав группы изменился, её записи теперь в ${ids.length > 1 ? "группах" : "группе"} ${ids.join(", ")}. Решите ${ids.length > 1 ? "их" : "её"} заново в новом отчёте`
+          : `Решение группы ${id} (${rows}) не применено: такой группы больше нет, её записи сопоставлены без вопроса или их нет в выгрузке`,
+      )
+      continue
+    }
+    const nodes = new Set(conflict.sides.flatMap((side) => side.members.map((member) => member.node)))
+    const lost = entry.rows.filter((item) => item.node && !nodes.has(item.node)).map((item) => item.row)
+    if (lost.length) {
+      foreign.push(
+        `Группа ${id}: в ${rowsText(lost, ["строке", "строках"])} «Источник» и «Ключ» не совпадают ни с одной записью группы, решение ${lost.length > 1 ? "этих строк" : "этой строки"} не применено`,
+      )
+    }
+  }
+  return [...stale, ...foreign]
 }

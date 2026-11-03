@@ -242,11 +242,16 @@ export function sniffFile(bytes: Uint8Array): FileKind {
 // Колонка «Ссылки на другие пакеты»: «Контрагент → P-001; Помещения → P-004», «Владелец – P-001, P-011».
 // Часть из одних номеров пакетов («…; P-011») относится к полю предыдущей части, пояснения в скобках
 // («P-001 (S1)») не мешают. Неразобранные части считаются, чтобы о них предупредить.
-export function parseLinks(text: string, unparsed?: { count: number }): Array<{ field: string; packageId: string }> {
-  const result: Array<{ field: string; packageId: string }> = []
+// Ссылки из колонки реестра: «Поле → P-001», через «;» или с новой строки. part — номер части
+// (непустого куска между «;»): по нему замечания называют место, не повторяя текст ячейки.
+// unparsed получает номера частей, которые не удалось разобрать.
+export function parseLinks(text: string, unparsed?: number[]): Array<{ field: string; packageId: string; part: number }> {
+  const result: Array<{ field: string; packageId: string; part: number }> = []
   const PACKAGES = /^P-\d+(?:\s*(?:,|и|\/)\s*P-\d+)*$/i
   let lastField: string | null = null
+  let number = 0
   for (const raw of text.split(/[;\n]+/)) {
+    if (raw.trim()) number += 1
     const part = raw.replace(/\([^()]*\)/g, " ").replace(/\s+/g, " ").trim()
     // «нет», «-»: ссылок нет
     if (!part || /^(?:нет|[-–—]+|не требуется|не применимо|отсутству\S*|n\/?a)$/i.test(part)) continue
@@ -261,13 +266,18 @@ export function parseLinks(text: string, unparsed?: { count: number }): Array<{ 
       list = part
     }
     if (!field) {
-      if (unparsed) unparsed.count += 1
+      unparsed?.push(number)
       continue
     }
     lastField = field
-    for (const id of list.match(/P-\d+/gi) ?? []) result.push({ field, packageId: id.toUpperCase() })
+    for (const id of list.match(/P-\d+/gi) ?? []) result.push({ field, packageId: id.toUpperCase(), part: number })
   }
   return result
+}
+
+function partList(parts: number[]): { many: boolean; text: string } {
+  const unique = [...new Set(parts)]
+  return { many: unique.length > 1, text: unique.join(", ") }
 }
 
 const HEADER_SCAN_ROWS = 30
@@ -503,15 +513,19 @@ export function loadDataset(options: LoadOptions): Dataset {
     result.contractKinds = parsed.contractKinds
 
     const fieldLinks = new Map<string, string[]>()
-    const unparsed = { count: 0 }
+    const unparsed: number[] = []
     const parsedLinks = parseLinks(item.links, unparsed)
-    if (unparsed.count) {
-      registryProblems.push(`Пакет ${item.id}: в колонке «Ссылки на другие пакеты» не разобрано частей: ${unparsed.count}. Пишите «Поле → P-001», несколько ссылок — через «;»`)
+    if (unparsed.length) {
+      const { many, text } = partList(unparsed)
+      registryProblems.push(
+        `Пакет ${item.id}: в колонке «Ссылки на другие пакеты» не ${many ? "разобраны части" : "разобрана часть"} ${text} (части разделяются «;»). Пишите «Поле → P-001»`,
+      )
     }
+    const missingFields: number[] = []
     for (const link of parsedLinks) {
       const field = linkField(item.kind, link.field, table.headers, columns.fields)
       if (!field) {
-        registryProblems.push(`Пакет ${item.id}: в колонке ссылок поле «${link.field}» не найдено в файле`)
+        missingFields.push(link.part)
         continue
       }
       if (!knownPackages.has(link.packageId)) {
@@ -519,6 +533,12 @@ export function loadDataset(options: LoadOptions): Dataset {
         continue
       }
       fieldLinks.set(field, [...(fieldLinks.get(field) ?? []), link.packageId])
+    }
+    if (missingFields.length) {
+      const { many, text } = partList(missingFields)
+      registryProblems.push(
+        `Пакет ${item.id}: в колонке «Ссылки на другие пакеты» ${many ? `поля из частей ${text} не найдены` : `поле из части ${text} не найдено`} в файле`,
+      )
     }
     if (fieldLinks.size) links.set(item.id, fieldLinks)
 

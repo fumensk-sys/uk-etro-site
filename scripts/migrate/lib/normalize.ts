@@ -311,10 +311,34 @@ export function premiseNumberKey(value: CellValue | undefined): string {
   return cleanText(value).toLowerCase().replace(/ё/g, "е").replace(/[\s.№]/g, "")
 }
 
-// Номер-заглушка помещения: пусто, «б/н», «без номера», «нет», «н/д», «-», «0», «?»
-const PLACEHOLDER_NUMBER = /^(?:б\/?н|без(?:номера)?|нет|н\/?д|[-–—_]+|0+|\?+)$/
+// Подписи перед номером: «пом. б/н», «Офис —» и «№ 0» проверяются без них
+const NUMBER_LABELS = new Set([
+  "пом", "помещ", "помещение", "оф", "офис", "каб", "кабинет", "комн", "комната", "ком", "ном", "номер", "no", "nr",
+])
+// Заглушка одним словом: «б/н», «бн», «б/номера», «н/д», «н/а», «n/a», «nd»
+const PLACEHOLDER_WORD = /^(?:б\/?н|б\/?номера|н\/?[да]|n\/?[ad])$/
+// Слова, которыми пишут отсутствие номера: «без номера», «нет», «не присвоен», «не указан», «отсутствует»
+const PLACEHOLDER_STEM = /^(?:без|нет|номер|нумер|присво|указ|отсутств|неизвест|уточн|none|null|unknown)/
 
+// Номер-заглушка помещения: пусто; только знаки («-», «-/-», «*», «?»); только нули («0», «00», «0,0»);
+// «б/н» и «б\н», «пом. б/н», «нет номера», «н/д», «N/A», «не присвоен». Обратная косая — как прямая.
+// Номер из одних букв («А», «IX», «Склад») заглушкой не считается: см. isDigitlessNumber.
 export function isPlaceholderNumber(value: CellValue | undefined): boolean {
-  const key = premiseNumberKey(value)
-  return !key || PLACEHOLDER_NUMBER.test(key)
+  const words = cleanText(value)
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/\\/g, "/")
+    .split(/[^0-9a-zа-я/]+/)
+    .map((word) => word.replace(/^\/+|\/+$/g, ""))
+    .filter((word) => word && !NUMBER_LABELS.has(word))
+  if (!words.length) return true
+  const joined = words.join("")
+  if (/\d/.test(joined)) return /^[0/]+$/.test(joined)
+  return PLACEHOLDER_WORD.test(joined) || words.some((word) => PLACEHOLDER_WORD.test(word) || PLACEHOLDER_STEM.test(word))
+}
+
+// Номер без цифр («А», «IX», «Склад»): буква может быть и номером, и пометкой вместо номера,
+// поэтому такие помещения двух баз сводятся только решением Заказчика, а не автоматически
+export function isDigitlessNumber(value: CellValue | undefined): boolean {
+  return !/\d/.test(cleanText(value))
 }

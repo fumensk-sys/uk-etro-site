@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto"
 import { type DataKind, headerKey, KIND_LABELS } from "./columns"
 import type { Dataset, SkippedRecord } from "./dataset"
-import { addressKey, isGuid, isPlaceholderNumber, nameKey, premiseNumberKey } from "./normalize"
+import { addressKey, isDigitlessNumber, isGuid, isPlaceholderNumber, nameKey, premiseNumberKey } from "./normalize"
 import type {
   AgreementRecord,
   BuildingRecord,
@@ -51,6 +51,12 @@ export type DecisionEntry = {
   byNode: Map<string, Decision>
   mixedNodes: Set<string>
   mixedAll: boolean
+  // Тип группы по колонке «Тип», если узнан
+  type: ConflictType | null
+  // Строки листа с решением: номер строки и запись (null — строка без «Источник» и «Ключ»)
+  rows: Array<{ row: number; node: string | null }>
+  // Все записи группы в прошлом отчёте, и в строках без решения: где они теперь, если ID сменился
+  nodes: Set<string>
 }
 
 export type Decisions = Map<string, DecisionEntry>
@@ -132,8 +138,10 @@ export type MatchResult = {
   sameNumberAcrossSources: number
   // Договоры, которые не загрузятся только из-за повтора номера в своей базе
   blockedByNumber: number
-  // Помещения с номером-заглушкой («б/н», «-», «0»): по номеру не сопоставляются
+  // Помещения с номером-заглушкой («б/н», «нет номера», «-», «0»): по номеру не сопоставляются
   premisesWithoutNumber: number
+  // ИНН с разными верными КПП в одной базе (филиалы): загружаются отдельными контрагентами без вопроса
+  counterpartyBranches: number
   premiseEntityOf: Map<string, Entity<PremiseRecord>>
   counterpartyEntityOf: Map<string, Entity<CounterpartyRecord>>
   buildingEntityOf: Map<string, Entity<BuildingRecord>>
@@ -582,13 +590,16 @@ function matchCounterparties(dataset: Dataset, decisions: Decisions, conflicts: 
     const record = byNode.get(member.node)
     return Boolean(record?.kppValid && record.kpp)
   })
+  let branches = 0
   for (const roots of byInn.values()) {
-    const sides = sidesOf(roots, members)
-    if (sides.length < 2) continue
-    // Один ИНН с разными верными КПП внутри одной базы — филиалы, а не вопрос
-    const sources = new Set(sides.flatMap((side) => [...sourcesOfSide(side)]))
-    if (sources.size === 1 && sides.every(hasKpp)) continue
-    found.push(makeConflict("INN_KPP_MISMATCH", sides, decisions))
+    const all = sidesOf(roots, members)
+    if (all.length < 2) continue
+    // Разные верные КПП одной базы — головная организация и филиалы, 1С ведёт их отдельными
+    // карточками. Если КПП есть у всех, сторона сравнивается только со сторонами из других баз
+    // (смена КПП между базами). Без КПП запись может оказаться любой из них — тогда вопрос обо всех.
+    const sides = all.every(hasKpp) ? crossSourceSides(all) : all
+    if (sides.length < all.length) branches += 1
+    if (sides.length > 1) found.push(makeConflict("INN_KPP_MISMATCH", sides, decisions))
   }
 
   // Совпало только наименование, и хотя бы у одной стороны нет верного ИНН
@@ -623,12 +634,13 @@ function matchCounterparties(dataset: Dataset, decisions: Decisions, conflicts: 
   })
   conflicts.push(...found)
 
-  return buildEntities("К", groups, byNode, sourceRank(dataset, "counterparties"), [
+  const result = buildEntities("К", groups, byNode, sourceRank(dataset, "counterparties"), [
     ["Наименование", (record) => nameKey(record.name)],
     ["КПП", (record) => record.kpp ?? ""],
     ["ОГРН", (record) => record.ogrn ?? ""],
     ["Юридический адрес", (record) => addressKey(record.legalAddress)],
   ])
+  return { ...result, branches }
 }
 
 // ---------- Здания и помещения ----------
@@ -704,7 +716,7 @@ function matchPremises(
   const byNumber = new Map<string, PremiseRecord[]>()
   let withoutNumber = 0
   for (const { record, building } of placed) {
-    // «б/н», «-», «0»: такие номера не сопоставляются ни между базами, ни внутри базы
+    // «б/н», «нет номера», «-», «0»: такие номера не сопоставляются ни между базами, ни внутри базы
     if (isPlaceholderNumber(record.number)) {
       withoutNumber += 1
       continue
@@ -714,23 +726,21 @@ function matchPremises(
   }
   const premiseList = placed.map((item) => item.record)
   const found: Conflict[] = []
+  // Сами сводятся только номера с цифрами, по одному помещению из каждой базы
+  const automatic = (records: PremiseRecord[]) =>
+    new Set(records.map((record) => record.sourceCode)).size === records.length && !isDigitlessNumber(records[0].number)
   for (const records of byNumber.values()) {
-    if (records.length < 2) continue
-    const sources = records.map((record) => record.sourceCode)
-    if (new Set(sources).size === sources.length) {
-      for (const record of records.slice(1)) groups.union(nodeOf(records[0]), nodeOf(record))
-    }
+    if (records.length < 2 || !automatic(records)) continue
+    for (const record of records.slice(1)) groups.union(nodeOf(records[0]), nodeOf(record))
   }
   const members = membersOf(groups, premiseList, (record) => ({
     label: `№ ${record.number}`,
     details: `этаж ${record.floor}, ${record.area} м²`,
   }))
   for (const records of byNumber.values()) {
-    const sources = records.map((record) => record.sourceCode)
-    if (records.length > 1 && new Set(sources).size !== sources.length) {
-      const sides = sidesOf(records.map((record) => groups.find(nodeOf(record))), members)
-      if (sides.length > 1) found.push(makeConflict("PREMISE_NUMBER", sides, decisions))
-    }
+    if (records.length < 2 || automatic(records)) continue
+    const sides = sidesOf(records.map((record) => groups.find(nodeOf(record))), members)
+    if (sides.length > 1) found.push(makeConflict("PREMISE_NUMBER", sides, decisions))
   }
   applyDecisions(found, groups)
   conflicts.push(...found)
@@ -972,6 +982,7 @@ export function matchDataset(dataset: Dataset, decisions: Decisions = new Map())
     sameNumberAcrossSources,
     blockedByNumber,
     premisesWithoutNumber: premises.withoutNumber,
+    counterpartyBranches: counterparties.branches,
     premiseEntityOf: premises.entityOf,
     counterpartyEntityOf: counterparties.entityOf,
     buildingEntityOf: buildings.entityOf,
