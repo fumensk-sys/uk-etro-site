@@ -1,16 +1,19 @@
 // Загрузчик данных из 1С (ТЗ № 2, п. 3.8). Порядок работы — docs/MIGRATION-TRIAL.md.
 //
-//   npm run migrate1c:check -- --registry <реестр.xlsx> [--dir <каталог выгрузок>] [--out <папка отчёта>]
-//                              [--snapshot ГГГГ-ММ-ДД] [--rental-kinds "Аренда;СПокупателем"]
-//                              [--source-code S7=1c:new] [--decisions <Отчёт-сверки.xlsx>]
-//   npm run migrate1c:control-data -- <папка>
+//   node node_modules/tsx/dist/cli.mjs scripts/migrate/cli.ts check --registry <реестр.xlsx> [--dir <каталог выгрузок>]
+//        [--out <папка отчёта>] [--snapshot ГГГГ-ММ-ДД] [--rental-kinds "Аренда;СПокупателем"]
+//        [--source-code S7=1c:new] [--decisions <Отчёт-сверки.xlsx>]
+//   node node_modules/tsx/dist/cli.mjs scripts/migrate/cli.ts control-data <папка>
+// То же через npm: npm run migrate1c:check -- …, npm run migrate1c:control-data -- <папка>.
 //
 // check ничего не пишет в базу данных и никуда не отправляет данные: только читает файлы и
 // сохраняет отчёт в папку вне репозитория.
 import { CheckError, runCheck } from "./lib/check"
 import { writeControlData } from "./lib/control-data"
 
-const USAGE = `Использование:
+const RUN = "node node_modules/tsx/dist/cli.mjs scripts/migrate/cli.ts"
+
+const USAGE = `Использование: ${RUN} <команда> [ключи]
   check         проверка выгрузок без базы данных, отчёт сверки
     --registry <файл>      реестр выгрузок (XLSX по форме Реестр-выгрузок-v1)
     --dir <папка>          каталог выгрузок (по умолчанию папка реестра)
@@ -24,7 +27,9 @@ const USAGE = `Использование:
 type Parsed = { command: string; positional: string[]; options: Map<string, string[]> }
 
 function parse(argv: string[]): Parsed {
-  const [command = "", ...rest] = argv
+  const [first = "", ...others] = argv
+  // «--help» первым аргументом — не команда
+  const [command, rest] = first.startsWith("-") ? ["", argv] : [first, others]
   const positional: string[] = []
   const options = new Map<string, string[]>()
   for (let index = 0; index < rest.length; index += 1) {
@@ -59,7 +64,7 @@ function main(argv: string[]): number {
   const one = (name: string) => parsed.options.get(name)?.at(-1)
   if (!parsed.command || parsed.options.has("help")) {
     console.log(USAGE)
-    return parsed.command ? 0 : 2
+    return parsed.command || parsed.options.has("help") ? 0 : 2
   }
   try {
     if (parsed.command === "control-data") {
@@ -67,7 +72,7 @@ function main(argv: string[]): number {
       if (!dir) throw new CheckError("Укажите папку для контрольных данных")
       const result = writeControlData(dir)
       console.log(`Контрольные выгрузки записаны: ${result.dir}`)
-      console.log(`Проверка: npm run migrate1c:check -- --registry "${result.registryPath}"`)
+      console.log(`Проверка: ${RUN} check --registry "${result.registryPath}"`)
       return 0
     }
     if (parsed.command === "check") {
