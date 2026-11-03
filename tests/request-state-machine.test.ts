@@ -1,0 +1,151 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import type { RequestStatus } from "@prisma/client"
+import type { RequestScope } from "../lib/access/requests"
+import { planTransition, TRANSITIONS, type PlannedRequest, type TransitionPayload } from "../lib/requests/state-machine"
+
+const scope = (managed: string[] = ["d1"], narrowEmployees = true): RequestScope => ({ managedDepartmentIds: managed, narrowEmployees })
+const actors = {
+  admin: { id: "admin", role: "ADMIN", departmentId: null },
+  head: { id: "head", role: "DEPT_HEAD", departmentId: "d1" },
+  officer: { id: "officer", role: "CONTRACT_OFFICER", departmentId: "dc" },
+  master: { id: "master", role: "EMPLOYEE", departmentId: "d1" },
+  other: { id: "other", role: "EMPLOYEE", departmentId: "d1" },
+  tenant: { id: "tenant", role: "TENANT", departmentId: null },
+}
+const req = (status: RequestStatus, over: Partial<PlannedRequest> = {}): PlannedRequest => ({
+  status,
+  assignedToId: "master",
+  authorId: "tenant",
+  departmentId: "d1",
+  ...over,
+})
+
+function plan(
+  who: keyof typeof actors,
+  status: RequestStatus,
+  action: string,
+  payload: TransitionPayload = {},
+  over: Partial<PlannedRequest> = {},
+  extra: { scope?: RequestScope; assigneeAtSubmission?: string | null } = {},
+) {
+  const actor = actors[who]
+  return planTransition({
+    request: req(status, over),
+    action,
+    actor,
+    scope: extra.scope ?? (who === "head" ? scope(["d1"]) : scope([])),
+    payload,
+    assigneeAtSubmission: extra.assigneeAtSubmission,
+  })
+}
+
+function code(fn: () => unknown): string | undefined {
+  try {
+    fn()
+    return undefined
+  } catch (error) {
+    return (error as { code?: string }).code
+  }
+}
+
+test("happy path: assign → accept → start → complete", () => {
+  const assigned = plan("head", "NEW", "assign", { assigneeId: "master" }, { assignedToId: null })
+  assert.equal(assigned.toStatus, "ASSIGNED")
+  assert.equal(assigned.eventType, "request.assigned")
+  assert.equal(assigned.assignedToId, "master")
+  assert.equal(plan("master", "ASSIGNED", "accept").toStatus, "ACCEPTED")
+  assert.equal(plan("master", "ACCEPTED", "start").toStatus, "IN_PROGRESS")
+  const done = plan("master", "IN_PROGRESS", "complete", { acceptance: "ACCEPTED", acceptedByName: "Иван Петров" })
+  assert.equal(done.toStatus, "DONE")
+  assert.deepEqual(done.eventPayload, { acceptance: "ACCEPTED", acceptedByName: "Иван Петров", acceptedAt: null })
+})
+
+test("reassignment is request.reassigned and keeps ON_APPROVAL (ТЗ 3.2.3)", () => {
+  const re = plan("admin", "IN_PROGRESS", "assign", { assigneeId: "other" })
+  assert.equal(re.eventType, "request.reassigned")
+  assert.equal(re.toStatus, "ASSIGNED")
+  assert.equal(re.eventPayload.previousAssigneeId, "master")
+  assert.equal(plan("admin", "ON_APPROVAL", "assign", { assigneeId: "other" }).toStatus, "ON_APPROVAL")
+  assert.equal(code(() => plan("admin", "NEW", "assign", {})), "VALIDATION_ERROR")
+})
+
+test("approval: CONTRACT_OFFICER and ADMIN decide; new assignee must accept again", () => {
+  assert.equal(plan("master", "IN_PROGRESS", "submit_for_approval").toStatus, "ON_APPROVAL")
+  assert.equal(plan("officer", "ON_APPROVAL", "approve", {}, {}, { assigneeAtSubmission: "master" }).toStatus, "ACCEPTED")
+  assert.equal(plan("officer", "ON_APPROVAL", "approve", {}, { assignedToId: "other" }, { assigneeAtSubmission: "master" }).toStatus, "ASSIGNED")
+  assert.equal(plan("admin", "ON_APPROVAL", "decline_approval", { reason: "Нет бюджета" }).toStatus, "ACCEPTED")
+  assert.equal(code(() => plan("officer", "ON_APPROVAL", "decline_approval", {})), "VALIDATION_ERROR")
+  assert.equal(code(() => plan("head", "ON_APPROVAL", "approve")), "TRANSITION_FORBIDDEN")
+  assert.equal(code(() => plan("master", "ON_APPROVAL", "approve")), "TRANSITION_FORBIDDEN")
+})
+
+test("completion requires acceptance data (ТЗ 3.2.5)", () => {
+  assert.equal(code(() => plan("master", "IN_PROGRESS", "complete", {})), "VALIDATION_ERROR")
+  assert.equal(code(() => plan("master", "IN_PROGRESS", "complete", { acceptance: "ACCEPTED" })), "VALIDATION_ERROR")
+  assert.equal(code(() => plan("master", "IN_PROGRESS", "complete", { acceptance: "ABSENT" })), "VALIDATION_ERROR")
+  assert.equal(code(() => plan("master", "IN_PROGRESS", "complete", { acceptance: "MAYBE" })), "VALIDATION_ERROR")
+  const absent = plan("master", "IN_PROGRESS", "complete", { acceptance: "ABSENT", acceptanceReason: "Никого нет на объекте", acceptedAt: "2026-10-06T10:00:00+07:00" })
+  assert.equal(absent.eventPayload.acceptanceReason, "Никого нет на объекте")
+  assert.equal(absent.eventPayload.acceptedAt, "2026-10-06T10:00:00+07:00")
+  assert.equal(code(() => plan("other", "IN_PROGRESS", "complete", { acceptance: "REFUSED", acceptanceReason: "x" })), "TRANSITION_FORBIDDEN")
+})
+
+test("wrong status is 409 INVALID_TRANSITION, wrong role is 403 TRANSITION_FORBIDDEN", () => {
+  assert.equal(code(() => plan("master", "NEW", "accept")), "INVALID_TRANSITION")
+  assert.equal(code(() => plan("master", "DONE", "complete", { acceptance: "ACCEPTED", acceptedByName: "x" })), "INVALID_TRANSITION")
+  assert.equal(code(() => plan("other", "ASSIGNED", "accept")), "TRANSITION_FORBIDDEN")
+  assert.equal(code(() => plan("master", "NEW", "teleport")), "TRANSITION_FORBIDDEN")
+  assert.equal(code(() => plan("head", "NEW", "assign", { assigneeId: "x" }, { departmentId: "d2" })), "TRANSITION_FORBIDDEN")
+  assert.equal(code(() => plan("officer", "NEW", "assign", { assigneeId: "x" })), "TRANSITION_FORBIDDEN")
+})
+
+test("pause needs a reason; CLARIFICATION resumes like PAUSED", () => {
+  assert.equal(code(() => plan("master", "IN_PROGRESS", "pause", { reason: "  " })), "VALIDATION_ERROR")
+  assert.equal(plan("head", "IN_PROGRESS", "pause", { reason: "Ждём запчасть" }).eventPayload.reason, "Ждём запчасть")
+  assert.deepEqual(plan("master", "IN_PROGRESS", "pause", { reason: "Ждём запчасть", pauseReason: "PARTS" }).eventPayload, {
+    reason: "Ждём запчасть",
+    pauseReason: "PARTS",
+  })
+  assert.equal(plan("master", "CLARIFICATION", "resume").toStatus, "IN_PROGRESS")
+  assert.equal(plan("master", "PAUSED", "resume").toStatus, "IN_PROGRESS")
+})
+
+test("cancel, reject, return and reopen follow the role table", () => {
+  assert.equal(plan("tenant", "NEW", "cancel", { reason: "Сам починил" }).toStatus, "CANCELLED")
+  assert.equal(plan("tenant", "ASSIGNED", "cancel", { reason: "Сам починил" }).toStatus, "CANCELLED")
+  assert.equal(code(() => plan("tenant", "ACCEPTED", "cancel", { reason: "Сам починил" })), "TRANSITION_FORBIDDEN")
+  assert.equal(code(() => plan("tenant", "NEW", "cancel", { reason: "x x" }, { authorId: "someone" })), "TRANSITION_FORBIDDEN")
+  assert.equal(plan("officer", "NEW", "reject", { reason: "Не по договору" }).toStatus, "REJECTED")
+  assert.equal(code(() => plan("master", "NEW", "reject", { reason: "Не по договору" })), "TRANSITION_FORBIDDEN")
+  assert.equal(plan("head", "DONE", "return_for_rework", { reason: "Течёт снова" }).toStatus, "RETURNED")
+  assert.equal(plan("master", "RETURNED", "start").toStatus, "IN_PROGRESS")
+  assert.equal(plan("admin", "CANCELLED", "reopen").toStatus, "NEW")
+  assert.equal(code(() => plan("head", "REJECTED", "reopen")), "TRANSITION_FORBIDDEN")
+})
+
+test("with departments off a Stage 1 employee manages requests as before", () => {
+  const lineOne = scope([], false)
+  assert.equal(plan("other", "NEW", "assign", { assigneeId: "master" }, { departmentId: null }, { scope: lineOne }).toStatus, "ASSIGNED")
+  assert.equal(code(() => plan("other", "NEW", "assign", { assigneeId: "master" }, { departmentId: null }, { scope: scope([], true) })), "TRANSITION_FORBIDDEN")
+})
+
+test("transition table covers exactly the contract actions and never targets CLARIFICATION", () => {
+  assert.deepEqual(Object.keys(TRANSITIONS).sort(), [
+    "accept", "approve", "assign", "cancel", "complete", "decline_approval", "pause", "reject", "reopen", "resume", "return_for_rework", "start", "submit_for_approval",
+  ])
+  for (const [action, rule] of Object.entries(TRANSITIONS)) {
+    assert.ok(rule.from.length > 0, action)
+  }
+})
+
+test("CONTRACT_OFFICER only decides approvals and rejects, never drives the request", () => {
+  const officerActions = Object.entries(TRANSITIONS)
+    .filter(([, rule]) => rule.who.includes("approver") || rule.who.includes("contracts"))
+    .map(([action]) => action)
+    .sort()
+  assert.deepEqual(officerActions, ["approve", "decline_approval", "reject"])
+  for (const [action, status] of [["accept", "ASSIGNED"], ["start", "ACCEPTED"], ["pause", "IN_PROGRESS"], ["return_for_rework", "DONE"], ["cancel", "NEW"]] as const) {
+    assert.equal(code(() => plan("officer", status, action, { reason: "Причина" }, { departmentId: "dc", assignedToId: "master" }, { scope: scope(["dc"]) })), "TRANSITION_FORBIDDEN", action)
+  }
+})

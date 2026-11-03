@@ -13,7 +13,7 @@ function walk(dir, acc = []) {
 }
 
 export function verifyStandaloneLayout(root) {
-  const required = ["server.js", "public", ".next/static", "lib/runtime-config.mjs", "scripts/start-standalone.mjs", "scripts/verify-runtime.mjs"]
+  const required = ["server.js", "public", ".next/static", "lib/runtime-config.mjs", "lib/stage2-env.mjs", "scripts/start-standalone.mjs", "scripts/verify-runtime.mjs"]
   for (const rel of required) {
     if (!existsSync(join(root, rel))) {
       throw new Error(`MISSING_${rel}`)

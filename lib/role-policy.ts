@@ -68,7 +68,7 @@ export function isCreatableRole(role: string): role is ProductionRole {
   return isProductionRole(role)
 }
 
-export type NavOptions = { departments?: boolean }
+export type NavOptions = { departments?: boolean; audit?: boolean }
 
 export function getStage1NavItems(
   role: ProductionRole,
@@ -87,6 +87,7 @@ export function getStage1NavItems(
     ]
     // Пункты Этапа 2 видны только при включённом флаге модуля.
     if (options.departments) items.splice(2, 0, { name: "Подразделения", href: "/admin/departments" })
+    if (options.audit) items.push({ name: "Журнал", href: "/admin/audit" })
     return items
   }
   if (role === "EMPLOYEE" || role === "DEPT_HEAD" || role === "CONTRACT_OFFICER") {
