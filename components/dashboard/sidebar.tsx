@@ -36,7 +36,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { useState } from "react"
 import type { UserRole } from "@/lib/types"
-import { getStage1NavItems, normalizeUiRole, ROLE_LABELS, type NavOptions } from "@/lib/role-policy"
+import { activeNavHref, getStage1NavItems, normalizeUiRole, ROLE_LABELS, type NavOptions } from "@/lib/role-policy"
 
 interface NavItem {
   name: string
@@ -99,6 +99,7 @@ function SidebarContent({
   roleLabel,
   onNavigate,
 }: SidebarContentProps) {
+  const activeHref = activeNavHref(navItems.map((item) => item.href), pathname)
   return (
     <>
       <div className="flex h-16 items-center border-b border-sidebar-border px-4">
@@ -112,7 +113,7 @@ function SidebarContent({
 
       <nav className="flex-1 space-y-1 p-3">
         {navItems.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
+          const isActive = item.href === activeHref
           return (
             <Link
               key={item.href}

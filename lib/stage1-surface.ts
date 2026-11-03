@@ -301,3 +301,12 @@ export function canRenderStage1Surface(
   if (sessionRole === null) return false
   return roles.includes(sessionRole)
 }
+
+/** Может ли роль открыть страницу. Ссылки в кабинете и возврат после входа ведут только туда. */
+export function canOpenPage(
+  pathname: string,
+  role: Stage1Role | null,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): boolean {
+  return canRenderStage1Surface(getStage1Surface(pathname, "GET", { env }), role)
+}

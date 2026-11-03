@@ -1,5 +1,5 @@
 import { getRoleAccess, isStaffRole, type ProductionRole } from "@/lib/role-policy"
-import { canRenderStage1Surface, getStage1Surface } from "@/lib/stage1-surface"
+import { canOpenPage } from "@/lib/stage1-surface"
 
 export function getAuthenticatedLoginRedirect(role: string): "/admin" | "/dashboard" {
   const access = getRoleAccess(role)
@@ -43,7 +43,6 @@ export function safeNextPath(
   if (url.origin !== LOCAL_ORIGIN) return null
   if (url.pathname === "/login" || url.pathname.startsWith("/api/")) return null
   if (!isCabinetRole(role)) return null
-  const decision = getStage1Surface(url.pathname, "GET", { env })
-  if (decision.kind === "notFound" || !canRenderStage1Surface(decision, role)) return null
+  if (!canOpenPage(url.pathname, role, env)) return null
   return `${url.pathname}${url.search}${url.hash}`
 }
