@@ -205,10 +205,6 @@ test.describe("вход", () => {
 
 test.describe("обратная связь", () => {
   test("с одного адреса принимается 5 сообщений за 15 минут, шестое — 429", async ({ apiAs }) => {
-    knownDefect(
-      "Лимит формы обратной связи считается дважды: proxy.ts и app/api/feedback/route.ts " +
-        "оба списывают feedback-ip, поэтому третье сообщение уже получает 429. Владелец: чат 1.",
-    )
     const client = await apiAs(null, { "X-Real-IP": "198.51.100.25" })
     const send = (index: number) =>
       client.post("/api/feedback", {
@@ -234,7 +230,7 @@ test.describe("Этап 2: права по контракту платформы
   })
 
   test("договорной отдел и руководитель не видят заявки чужого подразделения (ТЗ 2.3–2.4)", async ({ apiAs }) => {
-    pendingStage2("Сужение прав по подразделению — lib/access/requests.ts из PR #10 чата 1; в main новые роли видят все заявки.")
+    // Сужение прав по подразделению (lib/access/requests.ts, PR #10) действует для этих ролей при любых флагах.
     // requestA — подразделение «Альфа» (руководитель deptHead), requestB — «Бета» (contractOfficer).
     const officer = await apiAs("contractOfficer")
     await expectJsonError(await officer.get(`/api/requests/${IDS.requestA}`), [404])
@@ -250,19 +246,36 @@ test.describe("Этап 2: права по контракту платформы
     expect((await head.get(`/api/requests/${IDS.requestA}`)).status()).toBe(200)
   })
 
-  test("мастер видит только назначенные ему заявки (ТЗ 2.3)", async ({ apiAs }) => {
-    pendingStage2("EMPLOYEE пока видит все заявки (lib/helpdesk-history.ts). Ждём requestAccessWhere из PR «Фундамент» чата 1 и правки чата 2.")
+  test("мастер видит назначенные ему заявки, с подразделениями — только их (ТЗ 2.3)", async ({ apiAs }) => {
     const employee = await apiAs("employee")
-    await expectJsonError(await employee.get(`/api/requests/${IDS.requestA}`), [404])
-    const { requests } = (await (await employee.get("/api/requests")).json()) as { requests: Array<{ id: string }> }
-    expect(requests.map((request) => request.id)).not.toContain(IDS.requestA)
+    const visibleIds = async () => {
+      const { requests } = (await (await employee.get("/api/requests")).json()) as { requests: Array<{ id: string }> }
+      return requests.map((request) => request.id)
+    }
+    // requestB назначена мастеру: видна при любых флагах. requestA — новая, без исполнителя.
+    expect(await visibleIds()).toContain(IDS.requestB)
+    if (isFeatureOn("DEPARTMENTS")) {
+      await expectJsonError(await employee.get(`/api/requests/${IDS.requestA}`), [404])
+      expect(await visibleIds()).not.toContain(IDS.requestA)
+    } else {
+      // Линия Этапа 1: пока флаг подразделений выключен, мастер видит все заявки, как раньше (docs/DEPLOY.md).
+      expect((await employee.get(`/api/requests/${IDS.requestA}`)).status()).toBe(200)
+      expect(await visibleIds()).toContain(IDS.requestA)
+    }
   })
 
-  test("невидимый объект отдаёт 404, а не 403 (контракт платформы, раздел 4)", async ({ apiAs }) => {
-    pendingStage2("Сейчас чужие фото заявки и документы арендатора отдают 403. Ждём /api/files и assertCanAccess чата 1.")
+  test("невидимый объект отдаёт 404, а не 403: фото чужой заявки (контракт платформы, раздел 4)", async ({ apiAs }) => {
     const tenant = await apiAs("tenantA")
-    expect((await tenant.get(`/api/requests/${IDS.requestB}/attachments/${IDS.attachmentB}`)).status()).toBe(404)
-    expect((await tenant.get(`/api/tenant-documents/${IDS.tenantDocB}/download`)).status()).toBe(404)
+    await expectJsonError(await tenant.get(`/api/requests/${IDS.requestB}/attachments/${IDS.attachmentB}`), [404])
+  })
+
+  test("невидимый объект отдаёт 404, а не 403: документ чужого арендатора", async ({ apiAs }) => {
+    pendingStage2(
+      "Документы арендатора на маршруте Этапа 1: lib/tenant-documents-route.ts:110 отвечает 403. " +
+        "Ждём перевода документов на /api/files и assertCanAccess (контракт платформы, раздел 6).",
+    )
+    const tenant = await apiAs("tenantA")
+    await expectJsonError(await tenant.get(`/api/tenant-documents/${IDS.tenantDocB}/download`), [404])
   })
 })
 
