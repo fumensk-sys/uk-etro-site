@@ -1,6 +1,7 @@
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
 import { prisma } from "@/lib/prisma"
+import { CLOSED_REQUEST_STATUSES } from "@/lib/requests/status-view"
 import { TenantDashboardView, buildTenantDashboardModel } from "@/lib/tenant-dashboard"
 import { siteConfig } from "@/lib/site-config"
 
@@ -38,7 +39,8 @@ export default async function TenantDashboard() {
       ? await prisma.request.count({
           where: {
             authorId: currentUser.id,
-            status: { in: ["NEW", "IN_PROGRESS", "CLARIFICATION"] },
+            // Открытые — все статусы машины состояний, кроме закрытых (назначена, принята, пауза…).
+            status: { notIn: [...CLOSED_REQUEST_STATUSES] },
           },
         })
       : 0
