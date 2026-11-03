@@ -32,6 +32,17 @@ test("production refuses missing APP_BASE_URL and relative storage roots", () =>
   assert.throws(() => validateRuntimeConfig({ ...valid, CATALOG_ASSET_DIR: "public/properties" }), RuntimeConfigError)
 })
 
+test("production requires https APP_BASE_URL except plain http on this machine", () => {
+  for (const url of ["http://uketro.ru", "http://192.168.1.10:3001", "ftp://localhost", "not a url"]) {
+    assert.throws(() => validateRuntimeConfig({ ...valid, APP_BASE_URL: url }), RuntimeConfigError, url)
+  }
+  // Стенд e2e на production-сборке: браузеры считают адреса этой машины защищёнными, cookie с Secure работают.
+  for (const url of ["http://localhost:3110", "http://127.0.0.1:3110", "http://[::1]:3110"]) {
+    assert.equal(validateRuntimeConfig({ ...valid, APP_BASE_URL: url }).appBaseUrl, url)
+  }
+  assert.equal(validateRuntimeConfig({ ...valid, NODE_ENV: "development", APP_BASE_URL: "http://dev.local:3000" }).appBaseUrl, "http://dev.local:3000")
+})
+
 test("production refuses invalid bind address, port, proxy mode, release and features", () => {
   assert.throws(() => validateRuntimeConfig({ ...valid, HOSTNAME: "0.0.0.0" }), RuntimeConfigError)
   assert.throws(() => validateRuntimeConfig({ ...valid, PORT: "abc" }), RuntimeConfigError)

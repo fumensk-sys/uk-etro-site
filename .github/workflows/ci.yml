@@ -103,13 +103,20 @@ jobs:
 
   # E2e на Playwright по docs/TEST-PLAN.md (тесты ведёт чат 7). Идёт после checks:
   # основная проверка не удлиняется, а на красной ветке e2e не тратит минуты.
-  # Базу e2e мигрирует, очищает и заполняет сетап-проект tests/fixtures/global.setup.ts,
-  # dev-сервер на 127.0.0.1:3100 (3101 для флагов production) поднимает Playwright.
+  # Сервер — production-сборка standalone, как на сервере заказчика (E2E_SERVER=build,
+  # scripts/e2e-standalone.mjs): в отличие от dev, страницы не компилируются во время тестов.
+  # Два набора флагов идут параллельно, у каждого своя сборка: stage2 — модули Этапа 2
+  # включены, production — флаги .env.example, выключенные модули отдают 404.
+  # Базу e2e мигрирует, очищает и заполняет сетап-проект tests/fixtures/global.setup.ts.
   e2e:
-    name: E2e и права (Playwright)
+    name: E2e и права (Playwright, флаги ${{ matrix.flags }})
     needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        flags: [stage2, production]
     services:
       postgres:
         image: postgres:16
@@ -127,6 +134,8 @@ jobs:
     env:
       # Сид e2e очищает базу целиком и откажется работать, если в имени базы нет e2e или test.
       E2E_DATABASE_URL: postgresql://uketro:uketro_ci@127.0.0.1:5432/uk_etro_e2e?schema=public
+      E2E_FLAGS: ${{ matrix.flags }}
+      E2E_SERVER: build
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v4
@@ -141,6 +150,15 @@ jobs:
 
       - name: Клиент Prisma
         run: npx prisma generate
+
+      # Кэш сборки сохраняет задача checks, здесь он только читается.
+      - name: Кэш сборки Next.js
+        uses: actions/cache/restore@v4
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'proxy.ts', 'next.config.mjs') }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
       - name: Кэш браузера Playwright
         id: playwright-cache
@@ -159,18 +177,13 @@ jobs:
 
       # mobile-safari и браузеры кроме Chromium в CI не гоняем: минуты ограничены,
       # полный набор устройств — перед демо (docs/TEST-PLAN.md).
-      - name: Smoke, права и сценарии (флаги Этапа 2)
+      - name: Сборка, smoke, права и сценарии
         run: npx playwright test --project=setup --project=api --project=desktop-chromium --project=mobile-chrome
-
-      - name: Флаги production (модули Этапа 2 выключены)
-        run: npx playwright test --grep @smoke --project=setup --project=desktop-chromium
-        env:
-          E2E_FLAGS: production
 
       - name: Отчёт Playwright
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.flags }}
           path: playwright-report
           retention-days: 7
