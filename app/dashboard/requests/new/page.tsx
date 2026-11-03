@@ -341,15 +341,19 @@ export default function NewRequestPage() {
               </div>
             )}
 
+            {/* Radix Select внутри <form> сбрасывает значение в «», если значение и пункты появляются
+                в одном рендере: скрытый native select ещё без <option>. Поэтому после загрузки списки
+                монтируются заново (key), и объект с типом обращения подставляются сразу. */}
             <div className="grid gap-6 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="property">Объект *</Label>
                 <Select
+                  key={isLoadingContracts ? 'premise-loading' : 'premise-ready'}
                   value={selectedPremiseId}
                   onValueChange={setSelectedPremiseId}
                   disabled={isLoadingContracts}
                 >
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="property" className="w-full">
                     <SelectValue placeholder="Выберите объект" />
                   </SelectTrigger>
                   <SelectContent>
@@ -376,8 +380,13 @@ export default function NewRequestPage() {
 
               <div className="space-y-2">
                 <Label htmlFor="template">Тип обращения *</Label>
-                <Select value={templateId} onValueChange={selectTemplate}>
-                  <SelectTrigger className="w-full">
+                <Select
+                  key={isLoadingContracts ? 'template-loading' : 'template-ready'}
+                  value={templateId}
+                  onValueChange={selectTemplate}
+                  disabled={isLoadingContracts}
+                >
+                  <SelectTrigger id="template" className="w-full">
                     <SelectValue placeholder="Выберите тип" />
                   </SelectTrigger>
                   <SelectContent>
@@ -399,7 +408,7 @@ export default function NewRequestPage() {
             <div className="space-y-2">
               <Label htmlFor="priority">Приоритет</Label>
               <Select value={priority} onValueChange={setPriority}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="priority" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -444,7 +453,7 @@ export default function NewRequestPage() {
                       setFieldValues((prev) => ({ ...prev, [field.key]: value }))
                     }
                   >
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger id={`field-${field.key}`} className="w-full">
                       <SelectValue placeholder="Выберите вариант" />
                     </SelectTrigger>
                     <SelectContent>
