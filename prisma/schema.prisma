@@ -540,23 +540,23 @@ enum FileVisibility {
 }
 
 model StoredFile {
-  id             String         @id @default(cuid())
-  ownerKind      String // вид объекта для assertCanAccess: "request", "inquiry", "mail", …
-  ownerId        String?
-  purpose        String?
-  originalName   String
-  mime           String // определён по сигнатуре файла, а не по заголовку клиента
-  size           Int
-  sha256         String
-  storageKey     String         @unique
-  visibility     FileVisibility @default(PRIVATE)
-  status         FileStatus     @default(READY)
-  uploadedById   String?
-  idempotencyKey String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  uploadedBy     User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
-  paidWorkDocuments PaidWorkDocument[] // relation for 3.4: документы платных работ (чат 2)
+  id               String            @id @default(cuid())
+  ownerKind        String // вид объекта для assertCanAccess: "request", "inquiry", "mail", …
+  ownerId          String?
+  purpose          String?
+  originalName     String
+  mime             String // определён по сигнатуре файла, а не по заголовку клиента
+  size             Int
+  sha256           String
+  storageKey       String            @unique
+  visibility       FileVisibility    @default(PRIVATE)
+  status           FileStatus        @default(READY)
+  uploadedById     String?
+  idempotencyKey   String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  uploadedBy       User?             @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  paidWorkDocument PaidWorkDocument? // relation for 3.4: документ платных работ (чат 2)
 
   @@unique([uploadedById, idempotencyKey])
   @@index([ownerKind, ownerId])
