@@ -19,6 +19,14 @@ export { STAFF_ROLES }
 export const METER_VIEW_ROLES: readonly AppRole[] = [...STAFF_ROLES, "TENANT"]
 export const READING_SUBMIT_ROLES: readonly AppRole[] = ["ADMIN", "DEPT_HEAD", "EMPLOYEE", "TENANT"]
 export const METER_MANAGER_ROLES: readonly AppRole[] = ["ADMIN"]
+/**
+ * Тарифы, расчёты начислений и выгрузки видят администратор, руководители подразделений
+ * и договорной отдел; сотрудник-исполнитель денежные данные не видит (ТЗ 3.4.3: доступ к
+ * финансовым данным — по роли). Тарифы и расчёты ведёт и подтверждает администратор
+ * («уполномоченный сотрудник», ТЗ 3.5.4).
+ */
+export const BILLING_VIEW_ROLES: readonly AppRole[] = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"]
+export const BILLING_MANAGER_ROLES: readonly AppRole[] = ["ADMIN"]
 
 export type MeterAction = "view" | "submit" | "manage" | "review"
 

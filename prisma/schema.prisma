@@ -123,6 +123,8 @@ model User {
   meterEvents         MeterEvent[]         @relation("MeterEventAuthor") // relation for 3.5
   cancelledEvents     MeterEvent[]         @relation("MeterEventCanceller") // relation for 3.5
   createdTariffs      Tariff[]             @relation("TariffAuthor") // relation for 3.5
+  createdChargeRuns   ChargeRun[]          @relation("ChargeRunAuthor") // relation for 3.5
+  confirmedChargeRuns ChargeRun[]          @relation("ChargeRunConfirmer") // relation for 3.5
   requestEvents       RequestEvent[]
   uploadedFiles       StoredFile[]
 
@@ -140,6 +142,7 @@ model Building {
   premises   Premise[]
   meters     Meter[]   // relation for 3.5
   tariffs    Tariff[]  // relation for 3.5
+  chargeRuns ChargeRun[] // relation for 3.5
 }
 
 model Premise {
@@ -163,6 +166,7 @@ model Premise {
   meterReadings LegacyMeterReading[]
   meters        Meter[]        // relation for 3.5
   meterShares   MeterShare[]   // relation for 3.5
+  chargeLines   ChargeLine[]   // relation for 3.5
 
   @@unique([buildingId, number])
   @@index([tenantId])
@@ -508,6 +512,7 @@ model Meter {
   readings      MeterReading[]
   events        MeterEvent[]
   shares        MeterShare[]
+  chargeLines   ChargeLine[]
 
   @@unique([resource, serialNumber])
   @@index([buildingId])
@@ -612,6 +617,67 @@ model Tariff {
   createdBy   User      @relation("TariffAuthor", fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([resource, isCurrent])
+}
+
+// ТЗ 3.5.4: расчёт начислений здания за период. Новый расчёт по тем же данным — новая
+// версия; подтверждает уполномоченный (ADMIN), прежняя подтверждённая версия становится
+// SUPERSEDED. Строки хранят использованные показания, события и версии тарифов.
+enum ChargeRunStatus {
+  DRAFT // посчитан, ждёт проверки
+  CONFIRMED // проверен и подтверждён
+  SUPERSEDED // заменён более новой версией
+}
+
+enum ChargeLineStatus {
+  OK // начислено на помещение
+  ISSUE // расчёт невозможен, причина в issueCode/issueMessage
+  UNASSIGNED // прибор здания без помещения и долей: расход для сведения
+}
+
+model ChargeRun {
+  id            String          @id @default(cuid())
+  period        String
+  buildingId    String
+  version       Int
+  status        ChargeRunStatus @default(DRAFT)
+  rules         Json
+  totalAmount   Decimal         @db.Decimal(14, 2)
+  linesCount    Int
+  issuesCount   Int
+  note          String          @default("")
+  createdById   String
+  createdAt     DateTime        @default(now())
+  confirmedById String?
+  confirmedAt   DateTime?
+  building      Building        @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  createdBy     User            @relation("ChargeRunAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  confirmedBy   User?           @relation("ChargeRunConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
+  lines         ChargeLine[]
+
+  @@unique([period, buildingId, version])
+  @@index([buildingId, period, status])
+}
+
+model ChargeLine {
+  id           String           @id @default(cuid())
+  runId        String
+  meterId      String
+  premiseId    String?
+  status       ChargeLineStatus
+  sharePercent Decimal?         @db.Decimal(7, 4)
+  consumption  Decimal?         @db.Decimal(18, 6)
+  amount       Decimal?         @db.Decimal(14, 2)
+  unit         String
+  issueCode    String?
+  issueMessage String?
+  details      Json
+  run          ChargeRun        @relation(fields: [runId], references: [id], onDelete: Cascade)
+  meter        Meter            @relation(fields: [meterId], references: [id], onDelete: Restrict)
+  premise      Premise?         @relation(fields: [premiseId], references: [id], onDelete: Restrict)
+
+  @@index([runId])
+  @@index([meterId])
+  @@index([premiseId])
 }
 
 // ===== 3.2.2 История заявки (владелец: чат 1) =====
