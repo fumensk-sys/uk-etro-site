@@ -24,7 +24,8 @@ export function notificationLink(entity: NotificationEntity, role: string): stri
     case "connector":
       return "/admin/mail"
     case "premise":
-      return `/admin/properties/${id}`
+      // Экран доступности помещений (чат 5, ТЗ 3.7): подсвечивает помещение из напоминания.
+      return `/admin/availability?premise=${id}`
   }
 }
 

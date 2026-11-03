@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { isCatalogListed } from "../lib/catalog"
+import { absoluteLink, isSafeInternalLink, notificationLink } from "../lib/notifications/links"
 import { getStage1Surface } from "../lib/stage1-surface"
 import { propertyStatusLabel } from "../lib/property-status"
 import {
@@ -185,4 +186,15 @@ test("surface: availability API is behind the flag; readiness for the contract o
   assert.deepEqual(getStage1Surface("/api/premises/p1/availability", "PATCH", { env: on }), { kind: "allow", requiredRoles: ["ADMIN"] })
   assert.deepEqual(getStage1Surface("/api/premises/display-rule", "PUT", { env: on }), { kind: "allow", requiredRoles: ["ADMIN"] })
   assert.equal(getStage1Surface("/api/premises/p1/availability", "DELETE", { env: on }).kind, "notFound")
+})
+
+test("availability reminder links to the availability screen with the premise highlighted", () => {
+  const link = notificationLink({ type: "premise", id: "p 1/2" }, "ADMIN")
+  assert.equal(link, "/admin/availability?premise=p%201%2F2")
+  assert.equal(isSafeInternalLink(link), true)
+  assert.equal(absoluteLink(link, "https://uketro.ru"), "https://uketro.ru/admin/availability?premise=p%201%2F2")
+  assert.deepEqual(getStage1Surface("/admin/availability", "GET", { env: { UKETRO_FEATURE_PREMISE_AVAILABILITY: "true" } }), {
+    kind: "allow",
+    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"],
+  })
 })
