@@ -168,12 +168,12 @@ test("the actions API is registered for EMPLOYEE and DEPT_HEAD under the cabinet
 test("opening the card records a separate view and never accepts the task (ТЗ 3.2.2)", async () => {
   const { registerTaskView } = await import("../lib/employee/view")
   const events: Array<{ id: string; action: string }> = []
-  await registerTaskView("r1", { id: "emp", role: "EMPLOYEE" }, async (id, _actor, action) => {
+  await registerTaskView("r1", { id: "emp", role: "EMPLOYEE", departmentId: null }, async (id, _actor, action) => {
     events.push({ id, action })
   })
   assert.deepEqual(events, [{ id: "r1", action: "view" }])
   // Сбой записи просмотра не ломает карточку.
-  await registerTaskView("r1", { id: "emp", role: "EMPLOYEE" }, async () => {
+  await registerTaskView("r1", { id: "emp", role: "EMPLOYEE", departmentId: null }, async () => {
     throw new Error("db down")
   })
   // Карточка вызывает только registerTaskView, без transition() и без accept.

@@ -35,7 +35,7 @@ const assignSchema = z
   })
   .strict()
 
-type Actor = { id: string; role: string }
+type Actor = { id: string; role: string; departmentId?: string | null }
 type TeamTask = { id: string; status: string; assignedToId: string | null; departmentId: string | null }
 type Member = { id: string; role: string; isActive: boolean; departmentId: string | null }
 
@@ -99,7 +99,7 @@ export function createAssignHandler(deps: AssignDeps) {
       result = await deps.transition(
         id,
         "assign",
-        { id: actor.id, role: actor.role },
+        { id: actor.id, role: actor.role, departmentId: actor.departmentId ?? null },
         {
           assigneeId,
           reason: reason ? (comment ? `${reason}: ${comment}` : reason) : undefined,
