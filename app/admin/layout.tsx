@@ -25,6 +25,7 @@ export default async function AdminLayout({
           audit: getCapability("audit").enabled,
           employeeCabinet: getCapability("employeeCabinet").enabled,
           premiseAvailability: getCapability("premiseAvailability").enabled,
+          meters: getCapability("meters").enabled,
         }}
         userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}
         userEmail={currentUser.email}

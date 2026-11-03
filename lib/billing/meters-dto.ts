@@ -91,6 +91,8 @@ export function queueReadingDto(reading: QueueReadingRecord) {
   }
 }
 
+export type QueueReadingDto = ReturnType<typeof queueReadingDto>
+
 export function eventDto(event: EventRecord) {
   return {
     id: event.id,

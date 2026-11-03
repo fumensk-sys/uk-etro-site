@@ -13,6 +13,7 @@ export const routes: RouteRule[] = [
   { path: "/api/meters", methods: ["GET"], access: VIEW, capability: "meters" },
   { path: "/api/meters", methods: ["POST"], access: MANAGE, capability: "meters" },
   { path: "/api/meters/readings", methods: ["GET"], access: STAFF, capability: "meters" },
+  { path: "/api/meters/options", methods: ["GET"], access: STAFF, capability: "meters" },
   { path: "/api/meters/photos", methods: ["POST"], access: SUBMIT, capability: "meters" },
   { path: "/api/meters/export", methods: ["GET"], access: BILLING, capability: "meters" },
   { path: "/api/meters/:id", methods: ["GET"], access: VIEW, capability: "meters" },
@@ -34,4 +35,10 @@ export const routes: RouteRule[] = [
   { path: "/api/charges/:id", methods: ["GET"], access: BILLING, capability: "meters" },
   { path: "/api/charges/:id", methods: ["PATCH"], access: MANAGE, capability: "meters" },
   { path: "/api/charges/:id/export", methods: ["GET"], access: BILLING, capability: "meters" },
+  // Экраны: реестр и карточка прибора — персоналу, тарифы и начисления — без исполнителя.
+  { path: "/admin/meters", methods: ["GET"], access: STAFF, capability: "meters" },
+  { path: "/admin/meters/:id", methods: ["GET"], access: STAFF, capability: "meters" },
+  { path: "/admin/tariffs", methods: ["GET"], access: BILLING, capability: "meters" },
+  { path: "/admin/charges", methods: ["GET"], access: BILLING, capability: "meters" },
+  { path: "/admin/charges/:id", methods: ["GET"], access: BILLING, capability: "meters" },
 ]

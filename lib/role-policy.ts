@@ -68,7 +68,13 @@ export function isCreatableRole(role: string): role is ProductionRole {
   return isProductionRole(role)
 }
 
-export type NavOptions = { departments?: boolean; audit?: boolean; employeeCabinet?: boolean; premiseAvailability?: boolean }
+export type NavOptions = {
+  departments?: boolean
+  audit?: boolean
+  employeeCabinet?: boolean
+  premiseAvailability?: boolean
+  meters?: boolean
+}
 
 export function getStage1NavItems(
   role: ProductionRole,
@@ -91,6 +97,11 @@ export function getStage1NavItems(
     if (options.premiseAvailability) {
       items.splice(items.findIndex((item) => item.href === "/admin/properties") + 1, 0, { name: "Доступность", href: "/admin/availability" })
     }
+    // Учёт ресурсов (чат 5, ТЗ 3.5) — сразу после «Заявок»; тарифы открываются из этих разделов.
+    if (options.meters) {
+      const at = items.findIndex((item) => item.href === "/admin/requests") + 1
+      items.splice(at, 0, { name: "Приборы учёта", href: "/admin/meters" }, { name: "Начисления", href: "/admin/charges" })
+    }
     if (options.employeeCabinet) items.push({ name: "Виды работ", href: "/admin/work-types" })
     if (options.audit) items.push({ name: "Журнал", href: "/admin/audit" })
     return items
@@ -101,9 +112,16 @@ export function getStage1NavItems(
     if (options.employeeCabinet && role !== "CONTRACT_OFFICER") items.push({ name: "Мои задания", href: "/employee" })
     // Подтверждение готовности помещений (чат 5, ТЗ 3.7.2) — руководителю и договорному отделу.
     if (options.premiseAvailability && role !== "EMPLOYEE") items.push({ name: "Доступность", href: "/admin/availability" })
+    // Показания вносят сотрудники и руководители; денежные данные — без исполнителя (lib/billing/access.ts).
+    if (options.meters) {
+      items.push({ name: "Приборы учёта", href: "/admin/meters" })
+      if (role !== "EMPLOYEE") items.push({ name: "Начисления", href: "/admin/charges" })
+    }
     return items
   }
-  return [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
+  const items = [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
+  if (options.meters) items.push({ name: "Счётчики", href: "/dashboard/meters" })
+  return items
 }
 
 export function normalizeUiRole(role: string): ProductionRole | null {

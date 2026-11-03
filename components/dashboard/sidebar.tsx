@@ -23,6 +23,7 @@ import {
   Smartphone,
   Wrench,
   CalendarClock,
+  ReceiptText,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -55,6 +56,9 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/admin/work-types": Wrench,
   "/admin/properties": Building,
   "/admin/availability": CalendarClock,
+  "/admin/meters": Gauge,
+  "/admin/charges": ReceiptText,
+  "/dashboard/meters": Gauge,
   "/admin/contracts": FileText,
   "/dashboard/contracts": FileText,
   "/admin/leads": MessageSquare,
