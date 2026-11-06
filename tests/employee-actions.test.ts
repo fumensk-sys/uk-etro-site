@@ -154,7 +154,7 @@ test("someone else's task or a missing one is 404; a stranger cannot accept it v
   assert.equal(response.status, 404)
   assert.equal(foreign.calls.length, 0)
   assert.equal((await harness().POST(post({ action: "accept", idempotencyKey: KEY }), ctx("nope"))).status, 404)
-  assert.equal((await harness({ role: "TENANT" }).POST(post({ action: "accept", idempotencyKey: KEY }), ctx())).status, 403)
+  assert.equal((await harness({ role: "TENANT" }).POST(post({ action: "accept", idempotencyKey: KEY }), ctx())).status, 404)
   assert.equal((await harness({ enabled: false }).POST(post({ action: "accept", idempotencyKey: KEY }), ctx())).status, 404)
 })
 
@@ -235,7 +235,9 @@ test("opening the card records a separate view and never accepts the task (ТЗ 
   // Карточка вызывает только registerTaskView, без transition() и без accept.
   const { readFileSync } = await import("node:fs")
   const card = readFileSync("app/employee/tasks/[id]/page.tsx", "utf8")
-  assert.match(card, /registerTaskView\(task\.id/)
+  // Просмотр пишется до чтения карточки: строка «Просмотрено» есть уже при первом открытии (ревью чата 7, п. 5).
+  const view = card.indexOf("await registerTaskView(id,")
+  assert.ok(view > 0 && view < card.indexOf("await getAssignedTask(currentUser.id, id)"))
   assert.doesNotMatch(card, /transition\(/)
   assert.doesNotMatch(card, /"accept"/)
 })

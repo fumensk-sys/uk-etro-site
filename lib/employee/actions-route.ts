@@ -29,7 +29,8 @@ export function createActionHandler(deps: ActionDeps) {
     if (!deps.isEnabled()) return errorResponse(404, "FEATURE_DISABLED", "Раздел недоступен.")
     const actor = await deps.requireCurrentUser(request)
     if (!actor) return errorResponse(401, "UNAUTHORIZED", "Требуется авторизация.")
-    if (!canUseEmployeeCabinet(actor.role)) return errorResponse(403, "FORBIDDEN", "Доступ запрещён.")
+    // Роль не из кабинета — 404, как в proxy: маршрут не раскрываем (контракт платформы, раздел 3).
+    if (!canUseEmployeeCabinet(actor.role)) return errorResponse(404, "NOT_FOUND", "Задание не найдено.")
 
     const { id } = await context.params
     const task = await deps.findTask(id)

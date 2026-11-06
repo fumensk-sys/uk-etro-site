@@ -16,11 +16,16 @@ import { countSavedPhotos, lockRequestForPhotos } from "./photos-store"
  * ставит маршрут кабинета.
  *
  * Сначала берётся блокировка строки заявки, та же, что у загрузки и удаления фото: иначе фото, убранное
- * между подсчётом и сменой статуса, оставило бы DONE без обязательного фото.
+ * между подсчётом и сменой статуса, оставило бы DONE без обязательного фото. Если под блокировкой статус
+ * или исполнитель уже не те, что прочитала transition(), заявку изменил параллельный запрос: ответ тот же,
+ * что дала бы сама машина состояний (409 STATE_CONFLICT), а не «нужна подпись» от уже привязанной подписи.
  */
 
-export async function completionGuard({ requestId, actor, payload, tx }: TransitionGuardContext): Promise<void> {
-  await lockRequestForPhotos(tx, requestId)
+export async function completionGuard({ requestId, actor, request: read, payload, tx }: TransitionGuardContext): Promise<void> {
+  const locked = await lockRequestForPhotos(tx, requestId)
+  if (!locked || locked.status !== read.status || locked.assignedToId !== read.assignedToId) {
+    throw new ApiError(409, "STATE_CONFLICT", "Заявку только что изменил кто-то другой. Обновите страницу.")
+  }
   const request = await tx.request.findUnique({
     where: { id: requestId },
     select: { workType: { select: { photosBeforeRequired: true, photosAfterRequired: true } } },

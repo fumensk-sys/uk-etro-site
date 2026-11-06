@@ -7,7 +7,8 @@ import { PrismaClient } from "@prisma/client"
 
 // Сценарий приёмки 3 на PostgreSQL (ТЗ 3.2.2–3.2.5): фото «до» и «после» в общем хранилище, проверка
 // перехода complete в транзакции, подпись, привязанная к завершению и к имени принимающего, возврат на
-// доработку и гонка «Убрать фото» с «Завершить» (ревью чата 7).
+// доработку, гонки «Убрать фото» с «Завершить», загрузок с лимитом и с переназначением, вкладка
+// «Выполненные» и цикл «возврат → начать → завершить → возврат» (ревью чата 7).
 
 process.env.UPLOAD_DIR = mkdtempSync(join(tmpdir(), "uketro-itest-photos-"))
 process.env.UKETRO_FEATURE_DEPARTMENTS = "true"
@@ -36,7 +37,7 @@ before(async () => {
   machine = await import("../../lib/requests/state-machine")
   photoStore = await import("../../lib/employee/photos-store")
   ids.dept = (await prisma.department.create({ data: { name: `Отдел ${tag}`, kind: "MAINTENANCE" } })).id
-  for (const [key, role] of [["head", "DEPT_HEAD"], ["master", "EMPLOYEE"], ["tenant", "TENANT"]] as const) {
+  for (const [key, role] of [["head", "DEPT_HEAD"], ["master", "EMPLOYEE"], ["other", "EMPLOYEE"], ["tenant", "TENANT"]] as const) {
     ids[key] = (
       await prisma.user.create({
         data: { email: `${key}-${tag}@itest.local`, password: "x", firstName: key, lastName: "Т", phone: "+70000000000", role, departmentId: role === "TENANT" ? null : ids.dept },
@@ -67,14 +68,15 @@ before(async () => {
 })
 
 after(async () => {
-  const userIds = ["head", "master", "tenant"].map((key) => ids[key])
-  await prisma.storedFile.deleteMany({ where: { ownerKind: "request", ownerId: { in: [ids.request, ids.race].filter(Boolean) } } })
+  const userIds = ["head", "master", "other", "tenant"].map((key) => ids[key])
+  const requests = await prisma.request.findMany({ where: { premise: { buildingId: ids.building } }, select: { id: true } })
+  await prisma.storedFile.deleteMany({ where: { ownerKind: "request", ownerId: { in: requests.map((row) => row.id) } } })
   await prisma.request.deleteMany({ where: { premise: { buildingId: ids.building } } })
   await prisma.auditLog.deleteMany({ where: { actorId: { in: userIds } } })
   await prisma.premise.deleteMany({ where: { buildingId: ids.building } })
   await prisma.building.deleteMany({ where: { id: ids.building } })
   await prisma.workType.deleteMany({ where: { id: ids.workType } })
-  await prisma.department.update({ where: { id: ids.dept }, data: { headId: null } })
+  await prisma.department.update({ where: { id: ids.dept }, data: { headId: null, deputyId: null } })
   await prisma.user.deleteMany({ where: { id: { in: userIds } } })
   await prisma.department.delete({ where: { id: ids.dept } })
   await prisma.$disconnect()
@@ -104,10 +106,30 @@ function upload(stage: string, key: string, signer = "Анна Смирнова"
 
 const ctx = () => ({ params: Promise.resolve({ id: ids.request }) })
 
-const actions = () =>
+async function newTask(over: Record<string, unknown> = {}) {
+  return (
+    await prisma.request.create({
+      data: {
+        premiseId: ids.premise,
+        authorId: ids.tenant,
+        assignedToId: ids.master,
+        type: "PLUMBING",
+        priority: "MEDIUM",
+        status: "IN_PROGRESS",
+        subject: `Задание ${tag}`,
+        description: "—",
+        slaDeadline: new Date(Date.now() + 86_400_000),
+        departmentId: ids.dept,
+        ...over,
+      },
+    })
+  ).id
+}
+
+const actions = (who = "master") =>
   actionsRoute.createActionHandler({
     isEnabled: () => true,
-    requireCurrentUser: async () => actor("master", "EMPLOYEE"),
+    requireCurrentUser: async () => actor(who, "EMPLOYEE"),
     findTask: async (id) =>
       prisma.request.findUnique({
         where: { id },
@@ -280,4 +302,151 @@ test("photo changes and the completion take the same request lock: no DONE witho
   assert.equal(removed.status, 409)
   assert.equal((await removed.json()).code, "PHOTOS_LOCKED")
   assert.ok(await prisma.requestPhoto.findUnique({ where: { id: secondAfter } }))
+})
+
+test("parallel uploads at the stage limit stop at the limit; the extra file is removed", async () => {
+  const id = await newTask({ workTypeId: ids.workType })
+  const limit = (await import("../../lib/employee/photos")).MAX_PHOTOS_PER_STAGE
+  await prisma.requestPhoto.createMany({
+    data: Array.from({ length: limit - 1 }, (_, index) => ({ requestId: id, stage: "AFTER" as const, fileId: `seed-${tag}-${index}`, uploadedById: ids.master })),
+  })
+  const handler = photos("master")
+  const taskCtx = () => ({ params: Promise.resolve({ id }) })
+  let pending: Promise<Response[]> = Promise.resolve([])
+  await prisma.$transaction(async (tx) => {
+    await photoStore.lockRequestForPhotos(tx, id)
+    pending = Promise.all([handler.POST(upload("after", `${tag}-limit-1`), taskCtx()), handler.POST(upload("after", `${tag}-limit-2`), taskCtx())])
+    pending.catch(() => undefined)
+    await sleep(400)
+    // Пока строка заявки заблокирована, обе загрузки ждут: подсчёт и запись идут по очереди под блокировкой.
+    assert.equal(await prisma.requestPhoto.count({ where: { requestId: id, stage: "AFTER" } }), limit - 1)
+  })
+  const responses = await pending
+  assert.deepEqual(responses.map((response) => response.status).sort(), [201, 409])
+  const refused = responses.find((response) => response.status === 409)!
+  assert.equal((await refused.json()).code, "PHOTO_LIMIT")
+  assert.equal(await prisma.requestPhoto.count({ where: { requestId: id, stage: "AFTER" } }), limit)
+  // Файл отказанной загрузки удалён, остался только файл той, что прошла.
+  assert.equal(await prisma.storedFile.count({ where: { ownerKind: "request", ownerId: id } }), 1)
+})
+
+test("a new signature replaces the previous unbound one; the completion takes only the new one", async () => {
+  ids.signed = await newTask()
+  const taskCtx = () => ({ params: Promise.resolve({ id: ids.signed }) })
+  const handler = photos("master")
+  const first = (await (await handler.POST(upload("signature", `${tag}-sign-1`), taskCtx())).json()).photo.id as string
+  const firstFile = (await prisma.requestPhoto.findUniqueOrThrow({ where: { id: first } })).fileId
+  const second = (await (await handler.POST(upload("signature", `${tag}-sign-2`), taskCtx())).json()).photo.id as string
+  assert.equal(await prisma.requestPhoto.findUnique({ where: { id: first } }), null)
+  assert.equal(await prisma.storedFile.findUnique({ where: { id: firstFile } }), null)
+  assert.equal(await prisma.requestPhoto.count({ where: { requestId: ids.signed, stage: "SIGNATURE" } }), 1)
+
+  const accepted = { acceptance: "ACCEPTED", acceptedByName: "Анна Смирнова" }
+  const complete = (signatureId: string, key: string) =>
+    actions()(
+      new Request("http://localhost/api/employee/tasks/x/actions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "complete", idempotencyKey: key, payload: { ...accepted, signatureId } }),
+      }),
+      taskCtx(),
+    )
+  const stale = await complete(first, `${tag}-sign-complete-1`)
+  assert.equal(stale.status, 422)
+  assert.match((await stale.json()).error, /подпись принимающего/)
+  const done = await complete(second, `${tag}-sign-complete-2`)
+  assert.equal(done.status, 200)
+  assert.equal((await prisma.requestPhoto.findUniqueOrThrow({ where: { id: second } })).completionKey, `employee:${tag}-sign-complete-2`)
+})
+
+test("a reassignment that wins the request lock: the late upload gets 404 and its file is removed", async () => {
+  const id = await newTask()
+  let late: Promise<Response> = Promise.resolve(new Response(null, { status: 500 }))
+  await prisma.$transaction(async (tx) => {
+    await photoStore.lockRequestForPhotos(tx, id)
+    late = photos("master").POST(upload("after", `${tag}-reassign`), { params: Promise.resolve({ id }) })
+    await sleep(300)
+    await tx.request.update({ where: { id }, data: { assignedToId: ids.other } })
+  })
+  const response = await late
+  assert.equal(response.status, 404)
+  assert.equal(await prisma.requestPhoto.count({ where: { requestId: id } }), 0)
+  assert.equal(await prisma.storedFile.count({ where: { ownerKind: "request", ownerId: id } }), 0)
+})
+
+test("«Выполненные»: acceptance not held is marked, a task closed without the cabinet has no report", async () => {
+  const absent = await newTask()
+  const done = await actions()(
+    new Request("http://localhost/api/employee/tasks/x/actions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "complete", idempotencyKey: `${tag}-absent`, payload: { acceptance: "ABSENT", acceptanceReason: "Офис закрыт" } }),
+    }),
+    { params: Promise.resolve({ id: absent }) },
+  )
+  assert.equal(done.status, 200)
+  const legacy = await newTask({ status: "DONE", completedAt: new Date() })
+  const { listTeamDone } = await import("../../lib/employee/team")
+  const rows = new Map((await listTeamDone([ids.dept])).map((row) => [row.id, row]))
+  assert.deepEqual(
+    [rows.get(absent)?.needsDecision, rows.get(absent)?.withoutReport, rows.get(absent)?.acceptance],
+    [true, false, "Принимающего не было на месте: Офис закрыт"],
+  )
+  assert.deepEqual([rows.get(legacy)?.needsDecision, rows.get(legacy)?.withoutReport, rows.get(legacy)?.acceptance], [false, true, null])
+  assert.equal(rows.get(ids.signed)?.hasSignature, true)
+  assert.equal(rows.get(ids.signed)?.needsDecision, false)
+})
+
+test("return → start → complete → return again; a substitute with the EMPLOYEE role can return", async () => {
+  const id = await newTask()
+  const { managedDepartmentsFor } = await import("../../lib/employee/team")
+  const { getAssignedTask } = await import("../../lib/employee/queries")
+  await prisma.department.update({ where: { id: ids.dept }, data: { deputyId: ids.other } })
+  const returner = (who: string, role: string) =>
+    returnRoute.createReturnHandler({
+      isEnabled: () => true,
+      requireCurrentUser: async () => actor(who, role),
+      managedDepartments: managedDepartmentsFor,
+      findTask: (taskId) => prisma.request.findUnique({ where: { id: taskId }, select: { id: true, status: true, departmentId: true } }),
+      transition: (taskId, action, by, payload, options) => machine.transition(taskId, action, by, payload, options, { db: prisma, ...noPublish }),
+      clientIp: () => null,
+    })
+  const send = (handler: ReturnType<typeof returner>, reason: string, key: string) =>
+    handler(
+      new Request("http://localhost/api/employee/team/tasks/x/return", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason, idempotencyKey: key }),
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+  const act = (action: string, key: string, payload: Record<string, unknown> = {}) =>
+    actions()(
+      new Request("http://localhost/api/employee/tasks/x/actions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, idempotencyKey: key, payload }),
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+  const absent = { acceptance: "ABSENT", acceptanceReason: "Офис закрыт" }
+
+  assert.equal((await act("complete", `${tag}-cycle-1`, absent)).status, 200)
+  // Исполнитель свою работу не возвращает: задание не его подразделения как руководителя — 404.
+  assert.equal((await send(returner("master", "EMPLOYEE"), "Сам себе верну", `${tag}-cycle-self`)).status, 404)
+  assert.equal((await send(returner("other", "EMPLOYEE"), "Переделать герметизацию", `${tag}-cycle-return-1`)).status, 200)
+  assert.equal((await getAssignedTask(ids.master, id))?.returnReason, "Переделать герметизацию")
+  assert.equal((await act("start", `${tag}-cycle-start`)).status, 200)
+  assert.equal((await getAssignedTask(ids.master, id))?.returnReason, "Переделать герметизацию")
+  assert.equal((await act("complete", `${tag}-cycle-2`, absent)).status, 200)
+  assert.equal((await getAssignedTask(ids.master, id))?.returnReason, null)
+  assert.equal((await send(returner("head", "DEPT_HEAD"), "Нет фото узла", `${tag}-cycle-return-2`)).status, 200)
+  const card = await getAssignedTask(ids.master, id)
+  assert.equal(card?.status, "RETURNED")
+  assert.equal(card?.returnReason, "Нет фото узла")
+  assert.deepEqual(
+    card?.history.filter((item) => item.kind === "event").map((item) => item.action),
+    ["complete", "return_for_rework", "start", "complete", "return_for_rework"],
+  )
+  await prisma.department.update({ where: { id: ids.dept }, data: { deputyId: null } })
 })

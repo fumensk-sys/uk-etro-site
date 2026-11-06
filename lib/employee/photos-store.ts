@@ -54,14 +54,17 @@ export async function listSavedPhotosFor(requestIds: readonly string[], db: Db =
   return result
 }
 
+export type LockedRequest = { status: string; assignedToId: string | null }
+
 /**
- * Блокирует строку заявки до конца транзакции и возвращает её статус. Завершение (охранник complete)
- * и изменение фотоотчёта берут одну и ту же блокировку: фото не убрать и не добавить между проверкой
- * фотоотчёта и сменой статуса на DONE, а после завершения запрос на изменение видит уже DONE.
+ * Блокирует строку заявки до конца транзакции и возвращает её статус и исполнителя. Завершение (охранник
+ * complete) и изменение фотоотчёта берут одну и ту же блокировку: фото не убрать и не добавить между
+ * проверкой фотоотчёта и сменой статуса на DONE, а после завершения или переназначения запрос на
+ * изменение видит уже новый статус и нового исполнителя.
  */
-export async function lockRequestForPhotos(tx: Prisma.TransactionClient, requestId: string): Promise<string | null> {
-  const rows = await tx.$queryRaw<Array<{ status: string }>>`SELECT "status"::text AS "status" FROM "Request" WHERE "id" = ${requestId} FOR UPDATE`
-  return rows[0]?.status ?? null
+export async function lockRequestForPhotos(tx: Prisma.TransactionClient, requestId: string): Promise<LockedRequest | null> {
+  const rows = await tx.$queryRaw<Array<LockedRequest>>`SELECT "status"::text AS "status", "assignedToId" FROM "Request" WHERE "id" = ${requestId} FOR UPDATE`
+  return rows[0] ?? null
 }
 
 export async function countSavedPhotos(requestId: string, db: Db = prisma): Promise<{ before: number; after: number }> {

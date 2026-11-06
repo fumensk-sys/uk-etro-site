@@ -18,25 +18,51 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
 type Row = NonNullable<Awaited<ReturnType<PhotoStore["find"]>>>
 
 function photoHarness(options: { status?: string; assignee?: string; role?: string; enabled?: boolean } = {}) {
+  // Сколько раз findByFile ещё «не видит» запись: параллельный повтор прочитал до фиксации первого запроса.
+  const unseen = { count: 0 }
   const rows: Row[] = []
   const files = new Map<string, StoredFileRecord>()
   const saved: SaveFileInput[] = []
   const deleted: string[] = []
-  // Статус, который видно под блокировкой заявки: тест меняет его, как параллельное завершение.
-  const locked = { status: options.status ?? "IN_PROGRESS" }
+  // Статус и исполнитель, которые видно под блокировкой заявки: тест меняет их, как параллельное
+  // завершение или переназначение.
+  const locked = { status: options.status ?? "IN_PROGRESS", assignee: options.assignee ?? "emp" }
   let seq = 0
   const store: PhotoStore = {
     findTask: async (id) => (id === "r1" ? { id, status: options.status ?? "IN_PROGRESS", assignedToId: options.assignee ?? "emp" } : null),
-    findByFile: async (fileId) => rows.find((row) => row.fileId === fileId) ?? null,
+    findByFile: async (fileId) => {
+      if (unseen.count > 0) {
+        unseen.count -= 1
+        return null
+      }
+      return rows.find((row) => row.fileId === fileId) ?? null
+    },
+    findByKey: async (uploadedById, fileKey) => {
+      const file = [...files.values()].find((item) => item.uploadedById === uploadedById && (item as StoredFileRecord & { key?: string }).key === fileKey)
+      return file ? (rows.find((row) => row.fileId === file.id) ?? null) : null
+    },
     find: async (id) => rows.find((row) => row.id === id) ?? null,
     createLocked: async (data, allowed) => {
+      const same = rows.find((row) => row.fileId === data.fileId)
+      if (same) return { photo: same, replacedFileIds: [], replayed: true }
+      if (locked.assignee !== data.uploadedById) return "gone"
       if (!allowed(locked.status)) return "locked"
-      if (rows.filter((row) => row.requestId === data.requestId && row.stage === data.stage).length >= MAX_PHOTOS_PER_STAGE) return "limit"
+      let replacedFileIds: string[] = []
+      if (data.stage === "SIGNATURE") {
+        const previous = rows.filter(
+          (row) => row.requestId === data.requestId && row.stage === "SIGNATURE" && row.uploadedById === data.uploadedById && !row.completionKey && row.fileId !== data.fileId,
+        )
+        replacedFileIds = previous.map((row) => row.fileId)
+        for (const row of previous) rows.splice(rows.indexOf(row), 1)
+      } else if (rows.filter((row) => row.requestId === data.requestId && row.stage === data.stage).length >= MAX_PHOTOS_PER_STAGE) {
+        return "limit"
+      }
       const row = { id: `p${++seq}`, completionKey: null, createdAt: new Date("2026-11-06T03:00:00Z"), ...data }
       rows.push(row)
-      return row
+      return { photo: row, replacedFileIds }
     },
     removeLocked: async ({ id, requestId, uploadedById }) => {
+      if (locked.assignee !== uploadedById) return "missing"
       if (!canChangePhotos(locked.status)) return "locked"
       const index = rows.findIndex((row) => row.id === id && row.requestId === requestId && row.uploadedById === uploadedById && !row.completionKey)
       if (index < 0) return "missing"
@@ -75,7 +101,7 @@ function photoHarness(options: { status?: string; assignee?: string; role?: stri
     },
     deleteFile: async (id) => void deleted.push(id),
   })
-  return { ...handlers, rows, files, saved, deleted, locked }
+  return { ...handlers, rows, files, saved, deleted, locked, unseen }
 }
 
 function upload(fields: { stage?: string; key?: string; file?: boolean; signer?: string } = {}) {
@@ -122,7 +148,7 @@ test("a repeated upload with the same key returns the same photo, not a duplicat
 test("photos are only for the assignee, after acceptance and before completion", async () => {
   assert.equal((await photoHarness({ assignee: "other" }).POST(upload({ stage: "after", key: KEY }), ctx())).status, 404)
   assert.equal((await photoHarness().POST(upload({ stage: "after", key: KEY }), ctx("nope"))).status, 404)
-  assert.equal((await photoHarness({ role: "TENANT" }).POST(upload({ stage: "after", key: KEY }), ctx())).status, 403)
+  assert.equal((await photoHarness({ role: "TENANT" }).POST(upload({ stage: "after", key: KEY }), ctx())).status, 404)
   assert.equal((await photoHarness({ enabled: false }).POST(upload({ stage: "after", key: KEY }), ctx())).status, 404)
   for (const status of ["ASSIGNED", "DONE", "CANCELLED"]) {
     const response = await photoHarness({ status }).POST(upload({ stage: "after", key: KEY }), ctx())
@@ -196,6 +222,69 @@ test("the status is re-read under the request lock: a completion that won the ra
   assert.deepEqual(h.deleted, ["f2"])
 })
 
+test("a saved upload repeated after the task was completed gets the previous answer (ревью чата 7, п. 3)", async () => {
+  const h = photoHarness()
+  const first = await h.POST(upload({ stage: "after", key: KEY }), ctx())
+  assert.equal(first.status, 201)
+  const done = photoHarness({ status: "DONE" })
+  done.rows.push(...h.rows)
+  for (const [id, file] of h.files) done.files.set(id, file)
+  const again = await done.POST(upload({ stage: "after", key: KEY }), ctx())
+  assert.equal(again.status, 200)
+  assert.equal((await again.json()).replayed, true)
+  // Новый ключ или другой этап с тем же ключом к завершённому заданию — по-прежнему 409.
+  assert.equal((await done.POST(upload({ stage: "after", key: `${KEY}-new` }), ctx())).status, 409)
+  assert.equal((await done.POST(upload({ stage: "before", key: KEY }), ctx())).status, 409)
+  assert.equal(done.saved.length, 0)
+})
+
+test("a parallel retry of the same signature upload gets the same record and keeps its file", async () => {
+  const h = photoHarness()
+  assert.equal((await h.POST(upload({ stage: "signature", key: KEY, signer: "Анна Смирнова" }), ctx())).status, 201)
+  // Повтор прочитал до фиксации первого запроса и дождался блокировки: замены подписи самой собой нет.
+  h.unseen.count = 1
+  const again = await h.POST(upload({ stage: "signature", key: KEY, signer: "Анна Смирнова" }), ctx())
+  assert.equal(again.status, 200)
+  assert.equal((await again.json()).replayed, true)
+  assert.equal(h.rows.length, 1)
+  assert.deepEqual(h.deleted, [])
+  h.unseen.count = 1
+  const other = await h.POST(upload({ stage: "signature", key: KEY, signer: "Пётр Второй" }), ctx())
+  assert.equal(other.status, 409)
+  assert.equal((await other.json()).code, "IDEMPOTENCY_CONFLICT")
+  assert.deepEqual(h.deleted, [])
+})
+
+test("a task reassigned while the photo was uploading gets no photo; the file is removed", async () => {
+  const h = photoHarness()
+  h.locked.assignee = "other"
+  const late = await h.POST(upload({ stage: "after", key: KEY }), ctx())
+  assert.equal(late.status, 404)
+  assert.equal(h.rows.length, 0)
+  assert.deepEqual(h.deleted, ["f1"])
+  // Убрать своё фото после переназначения тоже нельзя.
+  h.locked.assignee = "emp"
+  await h.POST(upload({ stage: "after", key: `${KEY}-2` }), ctx())
+  h.locked.assignee = "other"
+  assert.equal((await h.DELETE(deleteRequest(), del(h.rows[0].id))).status, 404)
+  assert.equal(h.rows.length, 1)
+})
+
+test("a new signature replaces the previous unbound one and does not count toward the stage limit", async () => {
+  const h = photoHarness()
+  for (let index = 0; index < MAX_PHOTOS_PER_STAGE + 2; index += 1) {
+    assert.equal((await h.POST(upload({ stage: "signature", key: `${KEY}-${index}`, signer: "Анна Смирнова" }), ctx())).status, 201)
+  }
+  const signatures = h.rows.filter((row) => row.stage === "SIGNATURE")
+  assert.equal(signatures.length, 1)
+  assert.equal(signatures[0].fileId, `f${MAX_PHOTOS_PER_STAGE + 2}`)
+  assert.equal(h.deleted.length, MAX_PHOTOS_PER_STAGE + 1)
+  // Подпись, уже привязанная к завершению, не заменяется: она — часть отчёта о том завершении.
+  signatures[0].completionKey = "employee:k1"
+  await h.POST(upload({ stage: "signature", key: `${KEY}-next`, signer: "Анна Смирнова" }), ctx())
+  assert.equal(h.rows.filter((row) => row.stage === "SIGNATURE").length, 2)
+})
+
 test("a signature is uploaded with the acceptor's name; the same key for another name is a conflict", async () => {
   const h = photoHarness()
   const unnamed = await h.POST(upload({ stage: "signature", key: KEY }), ctx())
@@ -219,14 +308,20 @@ test("a signature is uploaded with the acceptor's name; the same key for another
 
 type FakePhoto = { id: string; requestId: string; stage: string; fileId: string; uploadedById: string; completionKey: string | null; signerName: string | null }
 
-function fakeTx(options: { rule?: { photosBeforeRequired: boolean; photosAfterRequired: boolean } | null; photos?: FakePhoto[]; notReady?: string[] }) {
+function fakeTx(options: {
+  rule?: { photosBeforeRequired: boolean; photosAfterRequired: boolean } | null
+  photos?: FakePhoto[]
+  notReady?: string[]
+  // Что видно под блокировкой: по умолчанию то же, что прочитала transition().
+  locked?: { status: string; assignedToId: string | null }
+}) {
   const photos = options.photos ?? []
   const locks: string[] = []
   const tx = {
     // Блокировка строки заявки (SELECT … FOR UPDATE) — первым запросом охранника.
     $queryRaw: async (sql: TemplateStringsArray, ...values: unknown[]) => {
       if (/FOR UPDATE/.test(sql.join("?"))) locks.push(String(values[0]))
-      return [{ status: "IN_PROGRESS" }]
+      return [options.locked ?? { status: "IN_PROGRESS", assignedToId: "emp" }]
     },
     request: {
       findUnique: async () => {
@@ -303,6 +398,19 @@ test("the guard binds the signature to this completion; someone else's or a used
   await assert.rejects(completionGuard(guardContext(foreign.tx, { ...accepted, signatureId: "s2" })), /подпись принимающего/)
   const notSignature = fakeTx({ photos: [photo("a2", "AFTER")] })
   await assert.rejects(completionGuard(guardContext(notSignature.tx, { ...accepted, signatureId: "a2" })), /подпись принимающего/)
+})
+
+test("under the lock the guard sees a parallel change: 409 STATE_CONFLICT, nothing is bound", async () => {
+  // Повтор «Завершить» с тем же ключом ждал блокировку, пока первый запрос завершал задание: подпись уже
+  // привязана, но ответ — конфликт статуса, по которому transition() отдаёт прежний результат.
+  for (const locked of [{ status: "DONE", assignedToId: "emp" }, { status: "IN_PROGRESS", assignedToId: "other" }]) {
+    const { tx, photos } = fakeTx({ photos: [photo("s1", "SIGNATURE")], locked })
+    await assert.rejects(
+      completionGuard(guardContext(tx, { acceptance: "ACCEPTED", acceptedByName: "Анна Смирнова", signatureId: "s1", completionKey: "employee:k1" })),
+      (error: unknown) => error instanceof ApiError && error.status === 409 && error.code === "STATE_CONFLICT",
+    )
+    assert.equal(photos[0].completionKey, null)
+  }
 })
 
 test("a signature given for another acceptor is not bound to the completion (ревью чата 7)", async () => {

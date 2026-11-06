@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma"
 import { getCapability } from "@/lib/capabilities"
 import { getRequestCategoryLabel } from "@/lib/labels"
 import { PAID_WORK_ASSIGNEE_SELECT, paidWorkForAssignee, type PaidWorkForAssignee } from "@/lib/paid-works/status"
-import { buildHistory, lastResult, lastReturnReason, type HistoryEvent, type HistoryItem, type TaskResult } from "./history"
+import { activeReturnReason, buildHistory, lastResult, type HistoryEvent, type HistoryItem, type TaskResult } from "./history"
 import { listSavedPhotos, type SavedPhoto } from "./photos-store"
 import type { TaskListItem } from "./tasks"
 
@@ -52,6 +52,39 @@ function personName(user: { firstName: string; lastName: string } | null | undef
 function premiseLabel(premise: { number: string; title: string }): string {
   return premise.title ? `${premise.number} · ${premise.title}` : premise.number
 }
+
+type Person = { firstName: string; lastName: string }
+type Tenant = Person & { companyName: string | null; phone: string }
+type Inquiry = { name: string; phone: string; organization: string | null }
+
+/** Арендатор помещения или, у внешней заявки, заказчик из обращения (ТЗ 3.2.1). */
+export function pickCustomer(input: { tenant: Tenant | null; inquiry: Inquiry | null }): EmployeeTaskCard["customer"] {
+  if (input.tenant) return { label: "Арендатор", name: input.tenant.companyName || personName(input.tenant) }
+  if (input.inquiry) return { label: "Заказчик", name: input.inquiry.organization || input.inquiry.name }
+  return null
+}
+
+/**
+ * Контакт на объекте (ТЗ 3.2.1). Контакты на заявке не хранятся (решение чатов 2 и 3 от 06.10): берём из
+ * обращения, затем автора-арендатора, затем арендатора помещения. Исполнитель контактом не бывает.
+ */
+export function pickContact(input: {
+  inquiry: Inquiry | null
+  author: Person & { phone: string; role: string }
+  tenant: Tenant | null
+}): EmployeeTaskCard["contact"] {
+  if (input.inquiry) return { name: input.inquiry.name, phone: input.inquiry.phone, source: "inquiry" }
+  if (input.author.role === "TENANT") return { name: personName(input.author), phone: input.author.phone, source: "author" }
+  if (input.tenant) {
+    const name = personName(input.tenant)
+    return { name: input.tenant.companyName ? `${name}, ${input.tenant.companyName}` : name, phone: input.tenant.phone, source: "tenant" }
+  }
+  return null
+}
+
+// История на карточке — последние HISTORY_LIMIT событий: у длинной истории пропадают самые старые, а не
+// новые, на которых держатся «Результат» и причина возврата.
+export const HISTORY_LIMIT = 300
 
 export async function listAssignedTasks(userId: string): Promise<EmployeeTaskRow[]> {
   const rows = await prisma.request.findMany({
@@ -145,8 +178,8 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
         select: { id: true, userId: true, comment: true, createdAt: true, user: { select: { firstName: true, lastName: true } } },
       },
       events: {
-        orderBy: { createdAt: "asc" },
-        take: 300,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: HISTORY_LIMIT,
         select: {
           id: true,
           actorId: true,
@@ -163,7 +196,7 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
   if (!row) return null
 
   const photos = await listSavedPhotos(row.id)
-  const events: HistoryEvent[] = row.events.map((event) => ({
+  const events: HistoryEvent[] = [...row.events].reverse().map((event) => ({
     id: event.id,
     actorId: event.actorId,
     action: event.action,
@@ -213,20 +246,8 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
     building: row.premise?.building ?? { name: row.externalAddress, address: row.externalAddressNote },
     floor: row.premise?.floor ?? null,
     premise: row.premise ? premiseLabel(row.premise) : "",
-    customer: tenant
-      ? { label: "Арендатор", name: tenant.companyName || personName(tenant) }
-      : row.inquiry
-        ? { label: "Заказчик", name: row.inquiry.organization || row.inquiry.name }
-        : null,
-    // Контакты на заявке не хранятся (решение чатов 2 и 3 от 06.10): берём из обращения, затем автора-арендатора,
-    // затем арендатора помещения. Исполнитель контактом не бывает.
-    contact: row.inquiry
-      ? { name: row.inquiry.name, phone: row.inquiry.phone, source: "inquiry" }
-      : row.author.role === "TENANT"
-        ? { name: personName(row.author), phone: row.author.phone, source: "author" }
-        : tenant
-          ? { name: tenant.companyName ? `${personName(tenant)}, ${tenant.companyName}` : personName(tenant), phone: tenant.phone, source: "tenant" }
-          : null,
+    customer: pickCustomer({ tenant, inquiry: row.inquiry }),
+    contact: pickContact({ inquiry: row.inquiry, author: row.author, tenant }),
     attachments: row.attachments.map((file) => ({
       id: file.id,
       fileName: file.fileName,
@@ -251,6 +272,6 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
       events,
       photos.filter((photo) => photo.stage === "signature"),
     ),
-    returnReason: row.status === "RETURNED" ? lastReturnReason(events) : null,
+    returnReason: activeReturnReason(events, row.status),
   }
 }

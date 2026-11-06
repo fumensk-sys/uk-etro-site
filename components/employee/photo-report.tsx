@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Camera, ImagePlus, Loader2, RotateCcw, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { readErrorResponse } from "@/lib/employee/client-errors"
 import { compressImage } from "@/lib/employee/compress-image"
 import { PHOTO_STAGE_LABELS } from "@/lib/employee/photos"
 import { cn } from "@/lib/utils"
@@ -29,12 +30,6 @@ function newKey() {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
-async function readError(response: Response) {
-  const data = (await response.json().catch(() => ({}))) as { error?: string }
-  if (response.status === 413) return "Файл слишком большой."
-  return data.error || "Не удалось загрузить фото."
-}
-
 /**
  * Фотоотчёт исполнителя (ТЗ 3.2.4): фото «до» и «после» с камеры или из галереи. Пока фото не сохранено
  * на сервере, плитка показывает «Загружается» или «Не загрузилось» и в отчёт не идёт: кнопка «Завершить»
@@ -57,6 +52,11 @@ export function PhotoReport({
   const [busyDelete, setBusyDelete] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
+  // Доступность (ревью чата 7, п. 13): фокус переходит на «Убрать» в подтверждении, а после «Нет» —
+  // обратно на крестик того же фото.
+  const sectionRef = useRef<HTMLElement>(null)
+  const confirmRef = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef<string | null>(null)
   // Источник правды для плиток: обработчики меняют его и копируют в состояние для отрисовки.
   // Очередь загрузок читает отсюда, а не из замкнутого в функции состояния.
   const itemsRef = useRef<Item[]>([])
@@ -77,6 +77,21 @@ export function PhotoReport({
     [taskId],
   )
 
+  useEffect(() => {
+    if (confirm) {
+      confirmRef.current?.focus()
+      return
+    }
+    const photoId = returnFocus.current
+    returnFocus.current = null
+    if (photoId) sectionRef.current?.querySelector<HTMLButtonElement>(`[data-photo-remove="${CSS.escape(photoId)}"]`)?.focus()
+  }, [confirm])
+
+  function cancelConfirm(photoId: string) {
+    returnFocus.current = photoId
+    setConfirm(null)
+  }
+
   function patch(key: string, next: Partial<Item>) {
     itemsRef.current = itemsRef.current.map((item) => (item.key === key ? { ...item, ...next } : item))
     setItems(itemsRef.current)
@@ -95,7 +110,7 @@ export function PhotoReport({
       form.set("file", blob, item.name)
       const response = await fetch(`/api/employee/tasks/${encodeURIComponent(taskId)}/photos`, { method: "POST", body: form })
       if (!response.ok) {
-        patch(key, { state: "error", error: await readError(response) })
+        patch(key, { state: "error", error: await readErrorResponse(response, "Не удалось загрузить фото.") })
         return
       }
       const data = (await response.json()) as { photo: { id: string } }
@@ -138,7 +153,7 @@ export function PhotoReport({
     try {
       const response = await fetch(`/api/employee/tasks/${encodeURIComponent(taskId)}/photos/${encodeURIComponent(photoId)}`, { method: "DELETE" })
       if (!response.ok && response.status !== 404) {
-        setDeleteError(await readError(response))
+        setDeleteError(await readErrorResponse(response, "Не удалось убрать фото."))
         return
       }
       setConfirm(null)
@@ -153,7 +168,7 @@ export function PhotoReport({
   const needs = [required.before ? "до начала работ" : null, required.after ? "после выполнения" : null].filter(Boolean)
 
   return (
-    <section aria-labelledby="photos" data-testid="photo-report" className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4">
+    <section ref={sectionRef} aria-labelledby="photos" data-testid="photo-report" className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4">
       <div>
         <h2 id="photos" className="text-sm font-semibold">
           Фотоотчёт
@@ -182,39 +197,60 @@ export function PhotoReport({
             </div>
             {(saved.length > 0 || local.length > 0) && (
               <ul className="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-2">
-                {saved.map((photo) => (
-                  <li key={photo.id} data-testid="photo-saved" className="relative aspect-square overflow-hidden rounded-xl bg-muted">
-                    <a href={photo.url} target="_blank" rel="noreferrer" className="block h-full w-full">
-                      {/* Превью из закрытого хранилища: next/image не нужен, файл отдаёт /api/files. */}
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={photo.url} alt={`${PHOTO_STAGE_LABELS[stage]}: фото`} loading="lazy" className="h-full w-full object-cover" />
-                    </a>
-                    {editable && photo.mine && confirm !== photo.id && (
-                      <button
-                        type="button"
-                        aria-label="Убрать фото"
-                        className="absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground shadow"
-                        onClick={() => setConfirm(photo.id)}
-                      >
-                        <X className="h-4 w-4" aria-hidden />
-                      </button>
-                    )}
-                    {confirm === photo.id && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-background/90 p-1.5 text-center text-xs">
-                        <span className="font-semibold">Убрать фото?</span>
-                        <div className="flex gap-1.5">
-                          <Button type="button" size="sm" variant="destructive" className="h-8 px-2" disabled={busyDelete === photo.id} onClick={() => void remove(photo.id)}>
-                            {busyDelete === photo.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : "Убрать"}
-                          </Button>
-                          <Button type="button" size="sm" variant="outline" className="h-8 px-2" onClick={() => setConfirm(null)}>
-                            Нет
-                          </Button>
+                {saved.map((photo, index) => {
+                  const name = `${PHOTO_STAGE_LABELS[stage]}: фото ${index + 1}`
+                  return (
+                    <li key={photo.id} data-testid="photo-saved" className="relative aspect-square overflow-hidden rounded-xl bg-muted">
+                      <a href={photo.url} target="_blank" rel="noreferrer" className="block h-full w-full">
+                        {/* Превью из закрытого хранилища: next/image не нужен, файл отдаёт /api/files. */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={photo.url} alt={name} loading="lazy" className="h-full w-full object-cover" />
+                      </a>
+                      {editable && photo.mine && confirm !== photo.id && (
+                        <button
+                          type="button"
+                          aria-label={`Убрать: ${name.toLowerCase()}`}
+                          data-photo-remove={photo.id}
+                          className="absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground shadow"
+                          onClick={() => setConfirm(photo.id)}
+                        >
+                          <X className="h-4 w-4" aria-hidden />
+                        </button>
+                      )}
+                      {confirm === photo.id && (
+                        <div
+                          role="group"
+                          aria-label={`Убрать ${name.toLowerCase()}?`}
+                          className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-background/90 p-1.5 text-center text-xs"
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape" && busyDelete !== photo.id) cancelConfirm(photo.id)
+                          }}
+                        >
+                          <span className="font-semibold" aria-hidden>
+                            Убрать фото?
+                          </span>
+                          <div className="flex gap-1.5">
+                            <Button
+                              ref={confirmRef}
+                              type="button"
+                              size="sm"
+                              variant="destructive"
+                              className="h-8 px-2"
+                              disabled={busyDelete === photo.id}
+                              onClick={() => void remove(photo.id)}
+                            >
+                              {busyDelete === photo.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : "Убрать"}
+                            </Button>
+                            <Button type="button" size="sm" variant="outline" className="h-8 px-2" onClick={() => cancelConfirm(photo.id)}>
+                              Нет
+                            </Button>
+                          </div>
                         </div>
-                      </div>
-                    )}
-                  </li>
-                ))}
-                {local.map((item) => (
+                      )}
+                    </li>
+                  )
+                })}
+                {local.map((item, index) => (
                   <li
                     key={item.key}
                     data-testid="photo-pending"
@@ -236,10 +272,20 @@ export function PhotoReport({
                         </span>
                         <span className="line-clamp-2 text-[11px] leading-tight text-muted-foreground">{item.error}</span>
                         <div className="flex gap-1">
-                          <button type="button" aria-label="Повторить загрузку" className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background" onClick={() => enqueue(item.key)}>
+                          <button
+                            type="button"
+                            aria-label={`Повторить загрузку: ${PHOTO_STAGE_LABELS[stage].toLowerCase()}, новое фото ${index + 1}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background"
+                            onClick={() => enqueue(item.key)}
+                          >
                             <RotateCcw className="h-4 w-4" aria-hidden />
                           </button>
-                          <button type="button" aria-label="Убрать фото" className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background" onClick={() => drop(item.key)}>
+                          <button
+                            type="button"
+                            aria-label={`Убрать незагруженное: ${PHOTO_STAGE_LABELS[stage].toLowerCase()}, новое фото ${index + 1}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background"
+                            onClick={() => drop(item.key)}
+                          >
                             <X className="h-4 w-4" aria-hidden />
                           </button>
                         </div>
@@ -294,6 +340,10 @@ export function PhotoReport({
           Не сохранено фото: {unsaved}. Пока загрузка не закончена, они не входят в фотоотчёт.
         </p>
       )}
+      {/* Живая область есть всегда: экранный диктор сообщает, сколько фото ещё не сохранено, и когда всё сохранено. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {unsaved > 0 ? `Не сохранено фото: ${unsaved}.` : items.length > 0 ? "Все фото сохранены." : ""}
+      </p>
       {deleteError && (
         <p role="alert" className="text-sm text-destructive">
           {deleteError}

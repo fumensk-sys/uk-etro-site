@@ -14,9 +14,9 @@ import { dueState, dueText, formatDateTime, isActiveStage, taskNumber, taskStage
 
 export const dynamic = "force-dynamic"
 
-function Row({ icon: Icon, label, children }: { icon: React.ElementType; label: string; children: React.ReactNode }) {
+function Row({ icon: Icon, label, testId, children }: { icon: React.ElementType; label: string; testId?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-3 py-2.5">
+    <div data-testid={testId} className="flex items-start gap-3 py-2.5">
       <Icon className="mt-0.5 h-5 w-5 flex-none text-muted-foreground" aria-hidden />
       <div className="min-w-0">
         <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -31,11 +31,13 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
   const currentUser = await getCurrentUserFromCookies()
   if (!currentUser) redirect(`/login?next=/employee/tasks/${encodeURIComponent(id)}`)
 
+  // Просмотр пишется до чтения карточки, чтобы он был в истории уже при первом открытии. Чужую заявку
+  // платформа не отмечает (просмотр — только исполнителя), сбой записи карточку не закрывает.
+  await registerTaskView(id, { id: currentUser.id, role: currentUser.role, departmentId: currentUser.departmentId ?? null })
+
   // Чужая или несуществующая заявка — 404: не раскрываем, что она есть.
   const task = await getAssignedTask(currentUser.id, id)
   if (!task) notFound()
-
-  await registerTaskView(task.id, { id: currentUser.id, role: currentUser.role, departmentId: currentUser.departmentId ?? null })
 
   const now = new Date()
   const active = isActiveStage(taskStage(task.status))
@@ -72,7 +74,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
             )}
             {task.isPlanned && <span className="text-xs text-muted-foreground">Плановая задача</span>}
           </div>
-          <h1 className="text-xl font-semibold leading-snug">{task.subject}</h1>
+          <h1 className="text-xl font-semibold leading-snug break-words">{task.subject}</h1>
           <p className="text-sm text-muted-foreground">{task.workType}</p>
           <p
             className={cn(
@@ -91,7 +93,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
           <dl className="divide-y divide-border">
             {task.external ? (
               <>
-                <Row icon={MapPin} label="Адрес">
+                <Row icon={MapPin} label="Адрес" testId="task-external-address">
                   {task.external.address || "Адрес не указан"}
                   <span className="mt-1 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Внешний объект</span>
                 </Row>
@@ -103,23 +105,23 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
               </>
             ) : (
               <>
-                <Row icon={Building2} label="Здание">
+                <Row icon={Building2} label="Здание" testId="task-building">
                   {task.building.name}
                   <span className="block text-sm text-muted-foreground">{task.building.address}</span>
                 </Row>
                 {task.premise && (
-                  <Row icon={MapPin} label="Этаж и помещение">
+                  <Row icon={MapPin} label="Этаж и помещение" testId="task-place">
                     {task.floor} этаж · пом. {task.premise}
                   </Row>
                 )}
               </>
             )}
             {task.customer && (
-              <Row icon={Store} label={task.customer.label}>
+              <Row icon={Store} label={task.customer.label} testId="task-customer">
                 {task.customer.name}
               </Row>
             )}
-            <Row icon={UserRound} label="Контакт на объекте">
+            <Row icon={UserRound} label="Контакт на объекте" testId="task-contact">
               {task.contact ? (
                 <>
                   {task.contact.name || "Контакт заявителя"}
@@ -138,12 +140,12 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
         </section>
 
         {task.returnReason && (
-          <section aria-labelledby="returned" className="rounded-2xl border border-destructive/40 bg-destructive/5 px-4 py-3">
+          <section aria-labelledby="returned" data-testid="task-return-reason" className="rounded-2xl border border-destructive/40 bg-destructive/5 px-4 py-3">
             <h2 id="returned" className="flex items-center gap-2 text-sm font-semibold text-destructive">
               <Undo2 className="h-4 w-4" aria-hidden />
               Возвращено на доработку
             </h2>
-            <p className="mt-1 whitespace-pre-line text-sm">{task.returnReason}</p>
+            <p className="mt-1 whitespace-pre-line break-words text-sm">{task.returnReason}</p>
           </section>
         )}
 
@@ -156,9 +158,9 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
             {task.paidWork.decidedAt && (
               <p className="mt-1 text-sm text-muted-foreground">Решение от {formatDateTime(new Date(task.paidWork.decidedAt))}</p>
             )}
-            {task.paidWork.conditions && <p className="mt-1.5 whitespace-pre-line text-sm">Условия: {task.paidWork.conditions}</p>}
+            {task.paidWork.conditions && <p className="mt-1.5 whitespace-pre-line break-words text-sm">Условия: {task.paidWork.conditions}</p>}
             {task.paidWork.declineReason && (
-              <p className="mt-1.5 whitespace-pre-line text-sm">
+              <p className="mt-1.5 whitespace-pre-line break-words text-sm">
                 Причина отказа: {task.paidWork.declineReason}. Платную часть не выполняйте, работы по договору — как обычно.
               </p>
             )}
@@ -173,7 +175,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
 
         <section aria-labelledby="desc">
           <h2 id="desc" className="text-sm font-semibold text-muted-foreground">Описание</h2>
-          <p className="mt-1.5 whitespace-pre-line">{task.description || "Без описания"}</p>
+          <p className="mt-1.5 whitespace-pre-line break-words">{task.description || "Без описания"}</p>
         </section>
 
         {task.attachments.length > 0 && (
@@ -222,11 +224,11 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
               Результат
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">Выполнено {formatDateTime(task.result.completedAt)}</p>
-            {task.result.text && <p className="mt-1.5 text-sm">{task.result.text}</p>}
+            {task.result.text && <p className="mt-1.5 break-words text-sm">{task.result.text}</p>}
             {task.result.acceptance && task.result.acceptance !== "ACCEPTED" && (
               <p className="mt-1.5 text-sm text-muted-foreground">Результат передан руководителю подразделения.</p>
             )}
-            {task.result.comment && <p className="mt-1.5 whitespace-pre-line text-sm">Комментарий: {task.result.comment}</p>}
+            {task.result.comment && <p className="mt-1.5 whitespace-pre-line break-words text-sm">Комментарий: {task.result.comment}</p>}
             {task.result.signatureUrl && (
               // Подпись хранится картинкой на белом фоне: показываем как есть при любой теме.
               // eslint-disable-next-line @next/next/no-img-element
@@ -239,9 +241,9 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
           <h2 id="history" className="text-sm font-semibold text-muted-foreground">История</h2>
           <ol data-testid="task-history" className="mt-1.5 flex flex-col gap-3 border-l-2 border-border pl-4">
             {task.history.map((item) => (
-              <li key={item.id} data-kind={item.kind}>
-                <p className={cn("text-sm", item.kind === "view" ? "text-muted-foreground" : "font-medium")}>{item.title}</p>
-                {item.detail && <p className="whitespace-pre-line text-sm">{item.detail}</p>}
+              <li key={item.id} data-kind={item.kind} data-action={item.action} className="min-w-0">
+                <p className={cn("break-words text-sm", item.kind === "view" ? "text-muted-foreground" : "font-medium")}>{item.title}</p>
+                {item.detail && <p className="whitespace-pre-line break-words text-sm">{item.detail}</p>}
                 <p className="text-xs text-muted-foreground">
                   {item.actor ? `${item.actor} · ` : ""}
                   {formatDateTime(item.at)}

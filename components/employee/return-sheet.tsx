@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { readErrorResponse } from "@/lib/employee/client-errors"
 import { useOnline } from "./use-online"
 
 function newKey() {
@@ -37,8 +38,7 @@ export function ReturnSheet({ taskId, subject }: { taskId: string; subject: stri
         body: JSON.stringify({ reason: reason.trim(), idempotencyKey: attempt }),
       })
       if (!response.ok) {
-        const data = (await response.json().catch(() => ({}))) as { error?: string; details?: Array<{ message: string }> }
-        setError([data.error, data.details?.map((item) => item.message).join(", ")].filter(Boolean).join(" ") || "Не удалось вернуть задание.")
+        setError(await readErrorResponse(response, "Не удалось вернуть задание."))
         if (response.status === 409) router.refresh()
         return
       }
@@ -59,6 +59,8 @@ export function ReturnSheet({ taskId, subject }: { taskId: string; subject: stri
         variant="outline"
         className="h-10 gap-1.5"
         data-testid="task-return"
+        // У каждой карточки «Выполненных» своя кнопка: в имени — тема задания (ревью чата 7, п. 13).
+        aria-label={`Вернуть на доработку: ${subject}`}
         onClick={() => {
           setReason("")
           setError(null)

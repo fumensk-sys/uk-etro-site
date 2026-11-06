@@ -118,7 +118,7 @@ export default async function EmployeeTasksPage({
               const active = isActiveStage(taskStage(task.status))
               const due = dueState(task.deadline, now, active)
               return (
-                <li key={task.id} data-testid="task-item">
+                <li key={task.id} data-testid="task-item" className="break-words">
                   <Link
                     href={`/employee/tasks/${task.id}`}
                     className="block rounded-2xl border border-border bg-card p-3.5 shadow-sm transition-colors hover:border-primary/40"

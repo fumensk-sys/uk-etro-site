@@ -25,6 +25,8 @@ export type HistoryItem = {
   id: string
   at: Date
   kind: "created" | "view" | "event" | "comment"
+  /** Действие RequestEvent ("assign", "accept", "complete"…), "created" или "comment" — для e2e (data-action). */
+  action: string
   title: string
   detail: string | null
   actor: string | null
@@ -125,14 +127,14 @@ export function buildHistory(input: {
 }): HistoryItem[] {
   const names = input.names ?? {}
   const selfId = input.selfId ?? null
-  const items: HistoryItem[] = [{ id: "created", at: input.createdAt, kind: "created", title: "Заявка создана", detail: null, actor: null }]
+  const items: HistoryItem[] = [{ id: "created", at: input.createdAt, kind: "created", action: "created", title: "Заявка создана", detail: null, actor: null }]
   for (const event of input.events) {
     const described = describe(event, names, selfId)
     const actor = selfId && event.actorId === selfId ? "Вы" : event.actorName || null
-    if (described) items.push({ id: event.id, at: event.createdAt, actor, ...described })
+    if (described) items.push({ id: event.id, at: event.createdAt, action: event.action, actor, ...described })
   }
   for (const comment of input.comments) {
-    items.push({ id: `comment-${comment.id}`, at: comment.at, kind: "comment", title: "Комментарий", detail: comment.text, actor: comment.author || null })
+    items.push({ id: `comment-${comment.id}`, at: comment.at, kind: "comment", action: "comment", title: "Комментарий", detail: comment.text, actor: comment.author || null })
   }
   return items.sort((a, b) => a.at.getTime() - b.at.getTime())
 }
@@ -162,8 +164,18 @@ export function lastResult(events: readonly HistoryEvent[], signatures: Readonly
   }
 }
 
-/** Причина последнего возврата на доработку — её исполнитель видит над карточкой. */
+/** Причина последнего возврата на доработку. */
 export function lastReturnReason(events: readonly HistoryEvent[]): string | null {
   const returned = [...events].reverse().find((event) => event.action === "return_for_rework")
   return returned ? read(returned.payload, "reason") : null
+}
+
+/**
+ * Причина возврата над карточкой: видна, пока задание на доработке, — от возврата до следующего
+ * завершения, в том числе после «Начать работу» и у нового исполнителя (ТЗ 3.2.2).
+ */
+export function activeReturnReason(events: readonly HistoryEvent[], status: string): string | null {
+  if (status === "DONE") return null
+  const last = [...events].reverse().find((event) => event.action === "return_for_rework" || event.action === "complete")
+  return last?.action === "return_for_rework" ? read(last.payload, "reason") : null
 }

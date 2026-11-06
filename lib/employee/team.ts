@@ -56,7 +56,8 @@ export function createAssignHandler(deps: AssignDeps) {
     if (!deps.isEnabled()) return errorResponse(404, "FEATURE_DISABLED", "Раздел недоступен.")
     const actor = await deps.requireCurrentUser(request)
     if (!actor) return errorResponse(401, "UNAUTHORIZED", "Требуется авторизация.")
-    if (!canUseEmployeeCabinet(actor.role)) return errorResponse(403, "FORBIDDEN", "Доступ запрещён.")
+    // Роль не из кабинета — 404, как в proxy: маршрут не раскрываем (контракт платформы, раздел 3).
+    if (!canUseEmployeeCabinet(actor.role)) return errorResponse(404, "NOT_FOUND", "Задание не найдено.")
 
     const { id } = await context.params
     const managed = await deps.managedDepartments(actor)
@@ -201,6 +202,8 @@ export type DoneTaskRow = {
   place: string
   /** Приёмка не состоялась (нет на месте, отказ): результат у руководителя (ТЗ 3.2.5). */
   needsDecision: boolean
+  /** Закрыто без завершения в кабинете (старый маршрут статуса): ни приёмки, ни подписи нет. */
+  withoutReport: boolean
   acceptance: string | null
   comment: string | null
   photosAfter: string[]
@@ -254,6 +257,7 @@ export async function listTeamDone(departmentIds: string[], now = new Date()): P
       assignee: row.assignedTo ? { id: row.assignedTo.id, name: `${row.assignedTo.lastName} ${row.assignedTo.firstName}`.trim() } : null,
       place: row.premise ? `${row.premise.building.name} · пом. ${row.premise.number}` : row.externalAddress,
       needsDecision: result?.acceptance === "ABSENT" || result?.acceptance === "REFUSED",
+      withoutReport: result === null,
       acceptance: result ? acceptanceText(row.events[0]?.payload) : null,
       comment: result?.comment ?? null,
       photosAfter: saved.filter((photo) => photo.stage === "after").map((photo) => photo.url),

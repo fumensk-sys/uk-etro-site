@@ -17,6 +17,7 @@ import {
   type EmployeeAction,
   type PhotoRule,
 } from "@/lib/employee/actions"
+import { readErrorResponse } from "@/lib/employee/client-errors"
 import { cn } from "@/lib/utils"
 import { SignaturePad, type SignaturePadHandle } from "./signature-pad"
 import { usePendingUploads } from "./upload-store"
@@ -98,12 +99,6 @@ function missingFields(action: EmployeeAction, form: FormState): string[] {
   return out
 }
 
-async function readError(response: Response) {
-  const data = (await response.json().catch(() => ({}))) as { error?: string; details?: Array<{ message: string }> }
-  const details = data.details?.map((item) => item.message).join(", ")
-  return [data.error, details].filter(Boolean).join(" ") || "Не удалось выполнить действие."
-}
-
 type Props = {
   taskId: string
   actions: EmployeeAction[]
@@ -142,7 +137,7 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
     body.set("signerName", acceptorName(form))
     body.set("file", blob, "signature.png")
     const response = await fetch(`/api/employee/tasks/${encodeURIComponent(taskId)}/photos`, { method: "POST", body })
-    if (!response.ok) throw new Error(await readError(response))
+    if (!response.ok) throw new Error(await readErrorResponse(response, "Не удалось загрузить подпись."))
     const data = (await response.json()) as { photo: { id: string } }
     setSignature({ key: signature.key, photoId: data.photo.id })
     return data.photo.id
@@ -169,7 +164,7 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
         body: JSON.stringify({ action, idempotencyKey: attempt.key, payload: payloadFor(action, form, signatureId) }),
       })
       if (!response.ok) {
-        setError(await readError(response))
+        setError(await readErrorResponse(response, "Не удалось выполнить действие."))
         // Статус могли изменить на сервере (согласование, другой руководитель): кнопки — по свежим данным.
         if (response.status === 409) router.refresh()
         return
@@ -218,6 +213,14 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
     }
   }
   const namesReady = Boolean(form.firstName.trim() && form.lastName.trim())
+  // Холст подписи есть только у варианта «принял»: после смены варианта он снова пустой, поэтому и прежняя
+  // подпись в форме больше не считается (ревью чата 7, п. 2а).
+  const changeAcceptance = (acceptance: Acceptance) => {
+    setForm({ ...form, acceptance })
+    setSigned(false)
+    setSignature({ key: newKey() })
+    setResign(false)
+  }
 
   return (
     <>
@@ -313,7 +316,7 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
                         form.acceptance === value ? "border-primary bg-accent" : "border-border",
                       )}
                     >
-                      <input type="radio" name="acceptance" value={value} checked={form.acceptance === value} onChange={() => setForm({ ...form, acceptance: value })} />
+                      <input type="radio" name="acceptance" value={value} checked={form.acceptance === value} onChange={() => changeAcceptance(value)} />
                       {label}
                     </label>
                   ))}

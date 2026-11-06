@@ -75,7 +75,7 @@ async function ActiveTasks({ departments, now }: { departments: string[]; now: D
         {tasks.map((task) => {
           const due = dueState(task.deadline, now)
           return (
-            <li key={task.id} className="rounded-2xl border border-border bg-card p-3.5">
+            <li key={task.id} className="break-words rounded-2xl border border-border bg-card p-3.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[13px] text-muted-foreground">№ {taskNumber(task.id)}</span>
                 <StatusPill status={task.status} />
@@ -120,7 +120,7 @@ async function DoneTasks({ departments, now }: { departments: string[]; now: Dat
       {tasks.length === 0 && <p className="text-sm text-muted-foreground">Выполненных заданий нет.</p>}
       <ul className="flex flex-col gap-2.5">
         {tasks.map((task) => (
-          <li key={task.id} data-testid="team-done-item" className={cn("rounded-2xl border bg-card p-3.5", task.needsDecision ? "border-destructive/50" : "border-border")}>
+          <li key={task.id} data-testid="team-done-item" className={cn("break-words rounded-2xl border bg-card p-3.5", task.needsDecision ? "border-destructive/50" : "border-border")}>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[13px] text-muted-foreground">№ {taskNumber(task.id)}</span>
               <StatusPill status="DONE" />
@@ -137,7 +137,8 @@ async function DoneTasks({ departments, now }: { departments: string[]; now: Dat
               {task.assignee?.name ?? "Исполнитель не указан"} · {formatDateTime(task.completedAt)}
             </p>
             {task.acceptance && <p className="mt-1 text-sm">{task.acceptance}</p>}
-            {task.comment && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">Комментарий: {task.comment}</p>}
+            {task.withoutReport && <p className="mt-1 text-sm text-muted-foreground">Закрыто без отчёта о приёмке.</p>}
+            {task.comment && <p className="mt-1 whitespace-pre-line break-words text-sm text-muted-foreground">Комментарий: {task.comment}</p>}
             {(task.photosAfter.length > 0 || task.hasSignature) && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {task.photosAfter.slice(0, 4).map((url) => (
