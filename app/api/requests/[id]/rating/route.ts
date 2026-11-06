@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server"
+import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { loadRequestScope, requestWhereForScope } from "@/lib/access/requests"
+import { audit } from "@/lib/audit/log"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
 import { hashRatingToken, verifyRatingInput } from "@/lib/request-rating"
 import { loadRequestCard } from "@/lib/requests/card-loader"
 import { requireCapability } from "@/lib/route-guards"
 import { getAdminEmails, sendMailSafe } from "@/lib/mailer"
+import { getClientAddress } from "@/lib/security/request-security"
 
 export const dynamic = "force-dynamic"
 
@@ -25,6 +28,51 @@ function notifyAdmins(id: string, rating: number) {
   )
 }
 
+type RatingInput = ReturnType<typeof verifyRatingInput>
+
+/**
+ * Оценка одной транзакцией с историей и журналом (контракт платформы, разделы 5 и 7): условное
+ * обновление гарантирует одну оценку, событие «rate» в RequestEvent и запись «request.rate» в
+ * AuditLog пишутся только вместе с ней. false — условие не выполнено, ничего не записано.
+ */
+async function saveRating(
+  request: Request,
+  id: string,
+  where: Prisma.RequestWhereInput,
+  data: Prisma.RequestUpdateManyMutationInput,
+  input: RatingInput,
+  rater: { actorId: string | null; source: "cabinet" | "email" },
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const result = await tx.request.updateMany({ where: { AND: [{ id }, where] }, data })
+    if (result.count !== 1) return false
+    const { status } = await tx.request.findUniqueOrThrow({ where: { id }, select: { status: true } })
+    await tx.requestEvent.create({
+      data: {
+        requestId: id,
+        actorId: rater.actorId,
+        action: "rate",
+        fromStatus: status,
+        toStatus: status,
+        payload: { rating: input.rating, source: rater.source },
+      },
+    })
+    await audit(
+      {
+        actorId: rater.actorId,
+        action: "request.rate",
+        entity: "Request",
+        entityId: id,
+        before: { rating: null },
+        after: { rating: input.rating, ratingComment: input.comment, source: rater.source },
+        meta: { ip: getClientAddress(request), userAgent: request.headers.get("user-agent") },
+      },
+      tx,
+    )
+    return true
+  })
+}
+
 /**
  * Оценка из кабинета (ТЗ 3.1.4, сценарий 2): автор выполненной заявки оценивает её один раз, без
  * ссылки из письма. Ссылка из письма после этого недействительна.
@@ -38,7 +86,7 @@ async function rateFromCabinet(request: Request, body: unknown, id: string) {
     return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
   }
 
-  let ratingInput: ReturnType<typeof verifyRatingInput>
+  let ratingInput: RatingInput
   try {
     ratingInput = verifyRatingInput(body)
   } catch (error) {
@@ -64,17 +112,15 @@ async function rateFromCabinet(request: Request, body: unknown, id: string) {
     return NextResponse.json({ error: "Оценить можно выполненную заявку." }, { status: 409 })
   }
 
-  const now = new Date()
-  const result = await prisma.request.updateMany({
-    where: { id, authorId: user.id, status: "DONE", rating: null },
-    data: {
-      rating: ratingInput.rating,
-      ratingComment: ratingInput.comment,
-      ratedAt: now,
-      ratingTokenHash: null,
-    },
-  })
-  if (result.count !== 1) {
+  const saved = await saveRating(
+    request,
+    id,
+    { authorId: user.id, status: "DONE", rating: null },
+    { rating: ratingInput.rating, ratingComment: ratingInput.comment, ratedAt: new Date(), ratingTokenHash: null },
+    ratingInput,
+    { actorId: user.id, source: "cabinet" },
+  )
+  if (!saved) {
     return NextResponse.json({ error: "Заявка уже оценена." }, { status: 409 })
   }
 
@@ -105,7 +151,7 @@ export async function POST(
     return NextResponse.json({ error: "Ссылка для оценки недействительна." }, { status: 400 })
   }
 
-  let ratingInput: ReturnType<typeof verifyRatingInput>
+  let ratingInput: RatingInput
   try {
     ratingInput = verifyRatingInput(body)
   } catch (error) {
@@ -117,23 +163,23 @@ export async function POST(
 
   const { id } = await params
   const now = new Date()
-  const result = await prisma.request.updateMany({
-    where: {
-      id,
-      ratingTokenHash: hashRatingToken(token),
-      ratingTokenUsedAt: null,
-      ratingTokenExpiresAt: { gt: now },
-    },
-    data: {
+  // Ссылку из письма открывают без входа: кто оценил, неизвестно, поэтому actorId пустой.
+  const saved = await saveRating(
+    request,
+    id,
+    { ratingTokenHash: hashRatingToken(token), ratingTokenUsedAt: null, ratingTokenExpiresAt: { gt: now } },
+    {
       rating: ratingInput.rating,
       ratingComment: ratingInput.comment,
       ratedAt: now,
       ratingTokenUsedAt: now,
       ratingTokenHash: null,
     },
-  })
+    ratingInput,
+    { actorId: null, source: "email" },
+  )
 
-  if (result.count !== 1) {
+  if (!saved) {
     return NextResponse.json(
       { error: "Ссылка для оценки недействительна или срок её действия истёк." },
       { status: 400 }

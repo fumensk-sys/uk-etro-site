@@ -49,7 +49,11 @@ export async function POST(
     return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })
   }
 
-  const formData = await request.formData()
+  // Тело не multipart/form-data (или оборвано) — ошибка клиента, а не сервера.
+  const formData = await request.formData().catch(() => null)
+  if (!formData) {
+    return NextResponse.json({ error: "Ожидается форма multipart/form-data с полем file." }, { status: 400 })
+  }
   const file = formData.get("file")
 
   if (!(file instanceof File)) {

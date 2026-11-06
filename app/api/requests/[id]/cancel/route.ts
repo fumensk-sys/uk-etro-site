@@ -15,7 +15,7 @@ const cancelBody = z.object({ reason: z.string().optional().default("") })
 /**
  * Отмена заявки с причиной (машина состояний, контракт платформы, раздел 7): автор-арендатор, пока
  * заявка новая или назначена; руководитель подразделения и администратор — по таблице переходов.
- * Невидимая заявка — 404, недоступное действие — 403 или 409 от transition().
+ * Невидимая заявка — 404 (и при повторе с чужим ключом), недоступное действие — 403 или 409 от transition().
  */
 export const POST = withAuth<{ id: string }>(
   async ({ request, actor, params }) => {
@@ -29,7 +29,11 @@ export const POST = withAuth<{ id: string }>(
       idempotencyKey: key ? `cancel:${key}` : undefined,
       meta: { ip: getClientAddress(request), userAgent: request.headers.get("user-agent") },
     })
-    return Response.json({ request: await loadRequestCard(params.id, viewer), replayed: result.replayed })
+    // Повтор с тем же ключом transition() отдаёт сохранённый ответ раньше проверки видимости:
+    // карточки нет — заявку этому пользователю не раскрываем (404).
+    const card = await loadRequestCard(params.id, viewer)
+    if (!card) throw new ApiError(404, "NOT_FOUND", "Заявка не найдена.")
+    return Response.json({ request: card, replayed: result.replayed })
   },
   { capability: "helpdesk" },
 )

@@ -140,19 +140,30 @@ export default function NewRequestPage() {
     const incoming = Array.from(e.target.files ?? [])
     e.target.value = ''
 
+    const problems: string[] = []
     const valid = incoming.filter((file) => {
       if (!ALLOWED_EXTENSION.test(file.name)) {
-        setError(`«${file.name}»: допустимы фото JPG и PNG и документы PDF и DOCX`)
+        problems.push(`«${file.name}»: допустимы фото JPG и PNG и документы PDF и DOCX.`)
         return false
       }
       if (file.size > MAX_FILE_SIZE) {
-        setError(`«${file.name}»: файл больше 10 МБ`)
+        problems.push(`«${file.name}»: файл больше 10 МБ.`)
         return false
       }
       return true
     })
 
-    setFiles((prev) => [...prev, ...valid].slice(0, MAX_FILES))
+    // Сверх десяти файлов не добавляем, но и не отбрасываем молча: называем, какие не вошли.
+    const accepted = valid.slice(0, Math.max(MAX_FILES - files.length, 0))
+    const skipped = valid.slice(accepted.length)
+    if (skipped.length > 0) {
+      problems.push(
+        `К заявке можно приложить не больше ${MAX_FILES} файлов. Не добавлены: ${skipped.map((file) => `«${file.name}»`).join(', ')}.`,
+      )
+    }
+    if (problems.length > 0) setError(problems.join(' '))
+
+    setFiles([...files, ...accepted])
   }
 
   const removeFile = (index: number) => {
@@ -228,17 +239,23 @@ export default function NewRequestPage() {
           const formData = new FormData()
           formData.append('file', file)
 
-          const uploadResponse = await fetch(`/api/requests/${requestId}/attachments`, {
-            method: 'POST',
-            body: formData,
-          })
+          // Заявка уже создана: обрыв связи на файле — это незагруженный файл, а не ошибка создания,
+          // иначе арендатор отправит заявку ещё раз и получит дубль.
+          try {
+            const uploadResponse = await fetch(`/api/requests/${requestId}/attachments`, {
+              method: 'POST',
+              body: formData,
+            })
 
-          if (uploadResponse.ok) {
-            uploaded += 1
-            setUploadNote(`Загрузка файлов: ${uploaded} из ${files.length}…`)
-          } else {
-            const uploadError = await uploadResponse.json().catch(() => ({})) as { error?: string }
-            failed.push(`«${file.name}»: ${uploadError.error || 'не удалось загрузить'}`)
+            if (uploadResponse.ok) {
+              uploaded += 1
+              setUploadNote(`Загрузка файлов: ${uploaded} из ${files.length}…`)
+            } else {
+              const uploadError = await uploadResponse.json().catch(() => ({})) as { error?: string }
+              failed.push(`«${file.name}»: ${uploadError.error || 'не удалось загрузить'}`)
+            }
+          } catch {
+            failed.push(`«${file.name}»: связь прервалась, файл не загружен`)
           }
         }
       }

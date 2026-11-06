@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
+import { crc32 } from "node:zlib"
 import { PrismaClient } from "@prisma/client"
 
 // Сценарий приёмки 2 (ТЗ 3.1.4) на PostgreSQL маршрутами с настоящими сессиями: арендатор создаёт
@@ -28,6 +29,57 @@ const PNG = Buffer.from(
   "base64",
 )
 const PDF = Buffer.from("%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n")
+
+/** Настоящий ZIP без сжатия: минимальный DOCX из [Content_Types].xml и word/document.xml. */
+function storedZip(entries: Record<string, string>): Buffer {
+  const parts: Buffer[] = []
+  const directory: Buffer[] = []
+  let offset = 0
+  for (const [name, content] of Object.entries(entries)) {
+    const fileName = Buffer.from(name)
+    const data = Buffer.from(content)
+    const header = Buffer.alloc(30)
+    header.writeUInt32LE(0x04034b50, 0)
+    header.writeUInt16LE(20, 4)
+    header.writeUInt16LE(0x21, 12)
+    header.writeUInt32LE(crc32(data), 14)
+    header.writeUInt32LE(data.length, 18)
+    header.writeUInt32LE(data.length, 22)
+    header.writeUInt16LE(fileName.length, 26)
+    parts.push(header, fileName, data)
+    const entry = Buffer.alloc(46)
+    entry.writeUInt32LE(0x02014b50, 0)
+    entry.writeUInt16LE(20, 4)
+    entry.writeUInt16LE(20, 6)
+    entry.writeUInt16LE(0x21, 14)
+    entry.writeUInt32LE(crc32(data), 16)
+    entry.writeUInt32LE(data.length, 20)
+    entry.writeUInt32LE(data.length, 24)
+    entry.writeUInt16LE(fileName.length, 28)
+    entry.writeUInt32LE(offset, 42)
+    directory.push(entry, fileName)
+    offset += header.length + fileName.length + data.length
+  }
+  const count = Object.keys(entries).length
+  const size = directory.reduce((total, part) => total + part.length, 0)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(count, 8)
+  end.writeUInt16LE(count, 10)
+  end.writeUInt32LE(size, 12)
+  end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...parts, ...directory, end])
+}
+
+const DOCX = storedZip({
+  "[Content_Types].xml":
+    '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  "word/document.xml":
+    '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    "<w:body><w:p><w:r><w:t>Акт осмотра</w:t></w:r></w:p></w:body></w:document>",
+})
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>
 let routes: Record<"create" | "get" | "upload" | "download" | "rating" | "cancel" | "premises", Handler>
@@ -239,6 +291,104 @@ test("отмена: арендатор отменяет новую заявку 
 
   const audit = await prisma.auditLog.findFirst({ where: { entityId: id, action: "request.cancel" } })
   assert.equal(audit?.actorId, ids.tenant)
+})
+
+test("вложения: DOCX принимается; пустой файл, файл больше 10 МБ, одиннадцатый файл и тело не multipart — 400", async () => {
+  const id = await createRequest(`Вложения ${tag}`)
+  const error = async (response: Response) => ((await response.json()) as { error: string }).error
+
+  const docx = await upload("tenant", id, "письмо арендатора.docx", DOCX_MIME, DOCX)
+  assert.equal(docx.status, 201)
+  const attachment = ((await docx.json()) as { attachment: { id: string; kind: string } }).attachment
+  assert.equal(attachment.kind, "document")
+  const download = await call(routes.download, "tenant", `/api/requests/${id}/attachments/${attachment.id}`, {
+    id,
+    attachmentId: attachment.id,
+  })
+  assert.equal(download.status, 200)
+  assert.equal(download.headers.get("content-type"), DOCX_MIME)
+
+  const empty = await upload("tenant", id, "пусто.png", "image/png", Buffer.alloc(0))
+  assert.equal(empty.status, 400)
+  assert.match(await error(empty), /от 1 байта до 10 МБ/)
+  const huge = Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024 + 1 - PDF.length)])
+  const tooBig = await upload("tenant", id, "скан.pdf", "application/pdf", huge)
+  assert.equal(tooBig.status, 400)
+  assert.match(await error(tooBig), /от 1 байта до 10 МБ/)
+  const notMultipart = await call(routes.upload, "tenant", `/api/requests/${id}/attachments`, { id }, json({ file: "фото.png" }))
+  assert.equal(notMultipart.status, 400)
+
+  for (let index = 2; index <= 10; index += 1) {
+    assert.equal((await upload("tenant", id, `фото ${index}.png`, "image/png", PNG)).status, 201, `файл ${index}`)
+  }
+  const eleventh = await upload("tenant", id, "фото 11.png", "image/png", PNG)
+  assert.equal(eleventh.status, 400)
+  assert.match(await error(eleventh), /не более 10 файлов/)
+  assert.equal(await prisma.requestAttachment.count({ where: { requestId: id } }), 10)
+})
+
+test("отмена: принятую исполнителем заявку арендатор не отменяет (403); повтор чужим ключом — 404", async () => {
+  const accepted = await createRequest(`Течёт кран ${tag}`)
+  await machine.transition(accepted, "assign", actor("admin", "ADMIN"), { assigneeId: ids.master })
+  await machine.transition(accepted, "accept", actor("master", "EMPLOYEE"))
+  const forbidden = await call(routes.cancel, "tenant", `/api/requests/${accepted}/cancel`, { id: accepted }, json({ reason: "Уже не нужно" }))
+  assert.equal(forbidden.status, 403)
+  assert.equal(((await forbidden.json()) as { code: string }).code, "TRANSITION_FORBIDDEN")
+  assert.equal((await prisma.request.findUniqueOrThrow({ where: { id: accepted } })).status, "ACCEPTED")
+
+  // Повтор с тем же ключом отдаёт сохранённый ответ раньше проверки видимости: чужому — 404, без данных.
+  const id = await createRequest(`Мигает свет ${tag}`)
+  const key = { "idempotency-key": "cancel-shared-1" }
+  assert.equal((await call(routes.cancel, "tenant", `/api/requests/${id}/cancel`, { id }, json({ reason: "Починили сами" }, key))).status, 200)
+  const foreign = await call(routes.cancel, "stranger", `/api/requests/${id}/cancel`, { id }, json({ reason: "Починили сами" }, key))
+  assert.equal(foreign.status, 404)
+  assert.equal(((await foreign.json()) as { request?: unknown }).request, undefined)
+})
+
+test("оценка: гостю 401, без модуля оценок 404, невыполненной заявке 409; оценка пишет историю и журнал один раз", async () => {
+  const id = await createRequest(`Не закрывается дверь ${tag}`)
+  const rate = (who: string, body: unknown = { rating: 4, comment: "Хорошо" }) =>
+    call(routes.rating, who, `/api/requests/${id}/rating`, { id }, json(body))
+
+  const guest = await routes.rating(
+    new Request(`${ORIGIN}/api/requests/${id}/rating`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN },
+      body: JSON.stringify({ rating: 4, comment: "" }),
+    }),
+    { params: Promise.resolve({ id }) },
+  )
+  assert.equal(guest.status, 401)
+
+  const previous = process.env.UKETRO_FEATURE_RATINGS
+  process.env.UKETRO_FEATURE_RATINGS = "false"
+  try {
+    assert.equal((await rate("tenant")).status, 404)
+  } finally {
+    process.env.UKETRO_FEATURE_RATINGS = previous
+  }
+
+  assert.equal((await rate("tenant")).status, 409, "новую заявку оценить нельзя")
+
+  await machine.transition(id, "assign", actor("admin", "ADMIN"), { assigneeId: ids.master })
+  await machine.transition(id, "accept", actor("master", "EMPLOYEE"))
+  await machine.transition(id, "start", actor("master", "EMPLOYEE"))
+  await machine.transition(id, "complete", actor("master", "EMPLOYEE"), { acceptance: "ABSENT", acceptanceReason: "Офис закрыт" })
+
+  const [first, second] = await Promise.all([rate("tenant"), rate("tenant", { rating: 1, comment: "" })])
+  assert.deepEqual([first.status, second.status].sort(), [200, 409])
+  const events = await prisma.requestEvent.findMany({ where: { requestId: id, action: "rate" } })
+  assert.equal(events.length, 1)
+  assert.equal(events[0].actorId, ids.tenant)
+  assert.equal(events[0].toStatus, "DONE")
+  const audits = await prisma.auditLog.findMany({ where: { entityId: id, action: "request.rate" } })
+  assert.equal(audits.length, 1)
+  assert.equal(audits[0].actorId, ids.tenant)
+  const stored = await prisma.request.findUniqueOrThrow({ where: { id } })
+  assert.equal((events[0].payload as { rating: number }).rating, stored.rating)
+  // В историю арендатора оценка не попадает: там только смены статуса.
+  const view = await card("tenant", id)
+  assert.equal(view.body.request?.history.some((item) => item.label.includes("оцен")), false)
 })
 
 test("чужие объекты: в форме заявки только свои помещения, заявку на чужое помещение создать нельзя", async () => {
