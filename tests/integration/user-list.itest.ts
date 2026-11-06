@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { PrismaClient } from "@prisma/client"
+import { parsePagination } from "../../lib/api/pagination"
 import { userListOrderBy, userListWhere, type UserListFilters } from "../../lib/users/user-list-query"
 
 // Поиск и страницы списка пользователей на настоящем PostgreSQL: кириллица без учёта
@@ -63,4 +64,10 @@ test("pages go newest first without gaps or repeats", async () => {
   assert.deepEqual(await list({ status: "all" }, 0, 2), ["Иванов", "Сидорова"])
   assert.deepEqual(await list({ status: "all" }, 2, 2), ["Петров"])
   assert.equal(await prisma.user.count({ where: userListWhere({ q: tag, role: null, status: "all" }) }), 3)
+})
+
+test("the farthest page is empty, not a Prisma error", async () => {
+  // page=1e19 давал skip вне int64: PrismaClientValidationError и 500 на всех списках.
+  const far = parsePagination(new Request("http://x/api/users?page=1e19&pageSize=100"))
+  assert.deepEqual(await list({ status: "all" }, far.skip, far.take), [])
 })
