@@ -306,17 +306,29 @@ function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
 }
 
-async function replay(db: PrismaClient, requestId: string, idempotencyKey: string): Promise<TransitionResult | null> {
+// Повтор по ключу отдаёт прежний результат только тому, кто видит заявку: чужая заявка с совпавшим
+// ключом — 404, как и без ключа.
+async function replay(
+  db: PrismaClient,
+  requestId: string,
+  idempotencyKey: string,
+  actor: TransitionActor,
+  scope: RequestScope,
+): Promise<TransitionResult | null> {
   const event = await db.requestEvent.findUnique({
     where: { requestId_idempotencyKey: { requestId, idempotencyKey } },
     select: { id: true, action: true },
   })
   if (!event) return null
-  const request = await db.request.findUniqueOrThrow({
-    where: { id: requestId },
-    select: { id: true, status: true, assignedToId: true },
-  })
-  return { request, event, replayed: true }
+  const request = await db.request.findUnique({ where: { id: requestId }, select: requestSelect })
+  if (!request || !canSeeRequest(actor, request, scope)) {
+    throw new ApiError(404, "NOT_FOUND", "Заявка не найдена.")
+  }
+  return {
+    request: { id: request.id, status: request.status, assignedToId: request.assignedToId },
+    event,
+    replayed: true,
+  }
 }
 
 export async function transition(
@@ -329,12 +341,12 @@ export async function transition(
 ): Promise<TransitionResult> {
   const db = deps.db ?? prisma
   const key = options.idempotencyKey?.trim() || undefined
+  const scope = await (deps.loadScope ?? loadRequestScope)(actor)
   if (key) {
-    const previous = await replay(db, requestId, key)
+    const previous = await replay(db, requestId, key, actor, scope)
     if (previous) return previous
   }
   await loadModuleGuards()
-  const scope = await (deps.loadScope ?? loadRequestScope)(actor)
   const now = (deps.now ?? (() => new Date()))()
 
   let committed: { result: TransitionResult; domainEvent: DomainEvent }
@@ -444,7 +456,7 @@ export async function transition(
   } catch (error) {
     // Параллельный повтор с тем же ключом: вторая транзакция упала на уникальном индексе.
     if (key && isUniqueViolation(error)) {
-      const previous = await replay(db, requestId, key)
+      const previous = await replay(db, requestId, key, actor, scope)
       if (previous) return previous
     }
     throw error

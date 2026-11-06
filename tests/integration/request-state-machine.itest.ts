@@ -94,6 +94,19 @@ test("same idempotency key returns the previous result without a second event", 
   assert.equal(await prisma.requestEvent.count({ where: { requestId: id } }), 1)
 })
 
+test("a key replay on a request the actor cannot see is 404, not the previous result", async () => {
+  const id = await newRequest({ departmentId: null })
+  const first = await transition(id, "assign", actor("admin", "ADMIN"), { assigneeId: ids.master }, { idempotencyKey: "k-vis" }, deps)
+  assert.equal(first.replayed, false)
+  await assert.rejects(
+    transition(id, "assign", actor("head", "DEPT_HEAD", ids.dept), { assigneeId: ids.other }, { idempotencyKey: "k-vis" }, deps),
+    (error: { status: number }) => error.status === 404,
+  )
+  const again = await transition(id, "assign", actor("admin", "ADMIN"), { assigneeId: ids.other }, { idempotencyKey: "k-vis" }, deps)
+  assert.equal(again.replayed, true)
+  assert.equal(await prisma.requestEvent.count({ where: { requestId: id } }), 1)
+})
+
 test("a concurrent change between read and write is 409 STATE_CONFLICT and nothing is written", async () => {
   const id = await newRequest({ status: "ASSIGNED", assignedToId: ids.master })
   const unregister = registerTransitionGuard("accept", async ({ requestId }) => {
