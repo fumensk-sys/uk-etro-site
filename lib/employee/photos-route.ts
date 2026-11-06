@@ -5,29 +5,45 @@ import { ApiError, apiErrorResponse, errorResponse } from "@/lib/api/errors"
 import { getCapability } from "@/lib/capabilities"
 import { deleteFile, FILE_POLICIES, fileUrl, saveFile, type SaveFileInput, type StoredFileRecord } from "@/lib/files"
 import { prisma } from "@/lib/prisma"
-import { canChangePhotos, DB_STAGE, isUploadKey, MAX_PHOTOS_PER_STAGE, parsePhotoStage, stageFromDb, type DbPhotoStage } from "./photos"
+import { canChangePhotos, DB_STAGE, isUploadKey, MAX_PHOTOS_PER_STAGE, parsePhotoStage, parseSignerName, stageFromDb, type DbPhotoStage } from "./photos"
+import { lockRequestForPhotos } from "./photos-store"
 import { canUseEmployeeCabinet } from "./tasks"
 
 /**
  * POST /api/employee/tasks/:id/photos — фото «до», «после» или подпись принимающего (ТЗ 3.2.4, 3.2.5).
  * DELETE /api/employee/tasks/:id/photos/:photoId — убрать своё фото, пока задание не завершено.
  *
- * Тело POST — multipart: stage (before | after | signature), idempotencyKey, file. Файл ложится в общее
- * хранилище платформы (saveFile, FILE_POLICIES.images, ownerKind "request"), запись RequestPhoto
- * создаётся только после того, как файл сохранён целиком. Повтор с тем же ключом возвращает ту же запись.
+ * Тело POST — multipart: stage (before | after | signature), idempotencyKey, file; у подписи ещё signerName —
+ * имя и фамилия принимающего. Файл ложится в общее хранилище платформы (saveFile, FILE_POLICIES.images,
+ * ownerKind "request"), запись RequestPhoto создаётся только после того, как файл сохранён целиком.
+ * Повтор с тем же ключом возвращает ту же запись.
+ *
+ * Запись создаётся и удаляется в транзакции с блокировкой строки заявки, как и завершение (охранник
+ * complete): статус проверяется заново под блокировкой, поэтому фото не меняются после DONE.
  */
 
 type Actor = { id: string; role: string }
 type Task = { id: string; status: string; assignedToId: string | null }
-type PhotoRow = { id: string; requestId: string; stage: DbPhotoStage; fileId: string; uploadedById: string | null; completionKey: string | null; createdAt: Date }
+type PhotoRow = {
+  id: string
+  requestId: string
+  stage: DbPhotoStage
+  fileId: string
+  uploadedById: string | null
+  completionKey: string | null
+  signerName: string | null
+  createdAt: Date
+}
+type NewPhoto = { requestId: string; stage: DbPhotoStage; fileId: string; uploadedById: string; signerName: string | null }
 
 export type PhotoStore = {
   findTask: (id: string) => Promise<Task | null>
-  countStage: (requestId: string, stage: DbPhotoStage) => Promise<number>
   findByFile: (fileId: string) => Promise<PhotoRow | null>
-  create: (data: { requestId: string; stage: DbPhotoStage; fileId: string; uploadedById: string }) => Promise<PhotoRow>
   find: (id: string) => Promise<PhotoRow | null>
-  remove: (id: string) => Promise<void>
+  /** Под блокировкой заявки: статус ещё позволяет (allowed) и лимит этапа не исчерпан — запись создаётся. */
+  createLocked: (data: NewPhoto, allowed: (status: string) => boolean) => Promise<PhotoRow | "locked" | "limit">
+  /** Под блокировкой заявки: своё непривязанное фото убирается, пока статус позволяет менять фотоотчёт. */
+  removeLocked: (photo: { id: string; requestId: string; uploadedById: string }) => Promise<"removed" | "locked" | "missing">
 }
 
 export type PhotoDeps = {
@@ -75,18 +91,19 @@ export function createPhotoHandlers(deps: PhotoDeps) {
     const stage = parsePhotoStage(form.get("stage"))
     const key = form.get("idempotencyKey")
     const file = form.get("file")
+    const signerName = stage === "signature" ? parseSignerName(form.get("signerName")) : null
     const issues: Array<{ path: string; message: string }> = []
     if (!stage) issues.push({ path: "stage", message: "Укажите, к чему фото: before, after или signature" })
     if (!isUploadKey(key)) issues.push({ path: "idempotencyKey", message: "Неверный ключ запроса" })
     if (!(file instanceof Blob) || file.size === 0) issues.push({ path: "file", message: "Выберите фото" })
+    if (stage === "signature" && !signerName) issues.push({ path: "signerName", message: "Укажите имя и фамилию принимающего" })
     if (issues.length > 0 || !stage || !isUploadKey(key) || !(file instanceof Blob)) {
       return errorResponse(400, "VALIDATION_ERROR", "Проверьте поля формы.", { details: issues })
     }
     // Подпись ставится в момент завершения: к заданию «в работе» (ТЗ 3.2.5).
-    const allowed = stage === "signature" ? task.status === "IN_PROGRESS" : canChangePhotos(task.status)
-    if (!allowed) {
-      return errorResponse(409, "PHOTOS_LOCKED", stage === "signature" ? "Подпись ставится при завершении задания в работе." : LOCKED)
-    }
+    const allowed = (status: string) => (stage === "signature" ? status === "IN_PROGRESS" : canChangePhotos(status))
+    const lockedMessage = stage === "signature" ? "Подпись ставится при завершении задания в работе." : LOCKED
+    if (!allowed(task.status)) return errorResponse(409, "PHOTOS_LOCKED", lockedMessage)
 
     const dbStage = DB_STAGE[stage]
     try {
@@ -106,23 +123,26 @@ export function createPhotoHandlers(deps: PhotoDeps) {
       }
       const existing = await deps.store.findByFile(stored.id)
       if (existing) {
-        if (existing.requestId !== task.id || existing.stage !== dbStage) {
+        // Тот же ключ с другим этапом или за другое имя — это уже другая подпись, а не повтор.
+        if (existing.requestId !== task.id || existing.stage !== dbStage || existing.signerName !== signerName) {
           return errorResponse(409, "IDEMPOTENCY_CONFLICT", "Этот ключ уже использован для другого файла.")
         }
         return NextResponse.json({ photo: serialize(existing), replayed: true }, { headers: { "Cache-Control": "no-store" } })
       }
-      if ((await deps.store.countStage(task.id, dbStage)) >= MAX_PHOTOS_PER_STAGE) {
-        await deps.deleteFile(stored.id).catch(() => undefined)
-        return errorResponse(409, "PHOTO_LIMIT", `Не больше ${MAX_PHOTOS_PER_STAGE} фото на этап. Уберите лишние.`)
-      }
-      let row: PhotoRow
+      let row: PhotoRow | "locked" | "limit"
       try {
-        row = await deps.store.create({ requestId: task.id, stage: dbStage, fileId: stored.id, uploadedById: actor.id })
+        row = await deps.store.createLocked({ requestId: task.id, stage: dbStage, fileId: stored.id, uploadedById: actor.id, signerName }, allowed)
       } catch (error) {
         // Параллельный повтор с тем же ключом: запись уже создал первый запрос.
         const raced = isUniqueViolation(error) ? await deps.store.findByFile(stored.id) : null
         if (!raced) throw error
         row = raced
+      }
+      if (row === "locked" || row === "limit") {
+        await deps.deleteFile(stored.id).catch(() => undefined)
+        return row === "locked"
+          ? errorResponse(409, "PHOTOS_LOCKED", lockedMessage)
+          : errorResponse(409, "PHOTO_LIMIT", `Не больше ${MAX_PHOTOS_PER_STAGE} фото на этап. Уберите лишние.`)
       }
       return NextResponse.json({ photo: serialize(row), replayed: false }, { status: 201, headers: { "Cache-Control": "no-store" } })
     } catch (error) {
@@ -141,7 +161,10 @@ export function createPhotoHandlers(deps: PhotoDeps) {
       return errorResponse(404, "NOT_FOUND", "Фото не найдено.")
     }
     if (!canChangePhotos(task.status) || photo.completionKey) return errorResponse(409, "PHOTOS_LOCKED", LOCKED)
-    await deps.store.remove(photo.id)
+    // Статус проверяется ещё раз под блокировкой заявки: завершение могло пройти после чтения выше.
+    const removed = await deps.store.removeLocked({ id: photo.id, requestId: task.id, uploadedById: actor.id })
+    if (removed === "missing") return errorResponse(404, "NOT_FOUND", "Фото не найдено.")
+    if (removed === "locked") return errorResponse(409, "PHOTOS_LOCKED", LOCKED)
     await deps.deleteFile(photo.fileId).catch(() => undefined)
     return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } })
   }
@@ -149,17 +172,26 @@ export function createPhotoHandlers(deps: PhotoDeps) {
   return { POST, DELETE }
 }
 
-const photoSelect = { id: true, requestId: true, stage: true, fileId: true, uploadedById: true, completionKey: true, createdAt: true } as const
+const photoSelect = { id: true, requestId: true, stage: true, fileId: true, uploadedById: true, completionKey: true, signerName: true, createdAt: true } as const
 
 export const prismaPhotoStore: PhotoStore = {
   findTask: (id) => prisma.request.findUnique({ where: { id }, select: { id: true, status: true, assignedToId: true } }),
-  countStage: (requestId, stage) => prisma.requestPhoto.count({ where: { requestId, stage } }),
   findByFile: (fileId) => prisma.requestPhoto.findUnique({ where: { fileId }, select: photoSelect }),
-  create: (data) => prisma.requestPhoto.create({ data, select: photoSelect }),
   find: (id) => prisma.requestPhoto.findUnique({ where: { id }, select: photoSelect }),
-  remove: async (id) => {
-    await prisma.requestPhoto.delete({ where: { id } })
-  },
+  createLocked: (data, allowed) =>
+    prisma.$transaction(async (tx) => {
+      const status = await lockRequestForPhotos(tx, data.requestId)
+      if (!status || !allowed(status)) return "locked" as const
+      if ((await tx.requestPhoto.count({ where: { requestId: data.requestId, stage: data.stage } })) >= MAX_PHOTOS_PER_STAGE) return "limit" as const
+      return tx.requestPhoto.create({ data, select: photoSelect })
+    }),
+  removeLocked: ({ id, requestId, uploadedById }) =>
+    prisma.$transaction(async (tx) => {
+      const status = await lockRequestForPhotos(tx, requestId)
+      if (!status || !canChangePhotos(status)) return "locked" as const
+      const removed = await tx.requestPhoto.deleteMany({ where: { id, requestId, uploadedById, completionKey: null } })
+      return removed.count === 1 ? ("removed" as const) : ("missing" as const)
+    }),
 }
 
 export const { POST, DELETE } = createPhotoHandlers({

@@ -3,6 +3,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react"
 import { Eraser } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 
 export type SignaturePadHandle = { toBlob: () => Promise<Blob | null>; clear: () => void }
 
@@ -23,16 +24,23 @@ function blank(canvas: HTMLCanvasElement | null) {
   context.strokeStyle = INK
 }
 
+type Props = {
+  onChange: (signed: boolean) => void
+  label: string
+  /** Холст не принимает штрихи: например, пока не указано, за кого подпись. */
+  disabled?: boolean
+  hint?: string
+}
+
 /**
  * Подпись пальцем (ТЗ 3.2.5, сценарий приёмки 3). Белый фон и тёмные чернила при любой теме: подпись
- * сохраняется картинкой PNG и так же выглядит в отчёте. onChange(true) — на холсте есть штрих.
+ * сохраняется картинкой PNG и так же выглядит в отчёте. onChange(true) — после каждого штриха (рисунок
+ * изменился), onChange(false) — холст очищен.
  */
-export const SignaturePad = forwardRef<SignaturePadHandle, { onChange: (signed: boolean) => void; label: string }>(function SignaturePad(
-  { onChange, label },
-  ref,
-) {
+export const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad({ onChange, label, disabled = false, hint }, ref) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawing = useRef(false)
+  const stroked = useRef(false)
   const signed = useRef(false)
   const last = useRef<{ x: number; y: number } | null>(null)
 
@@ -67,6 +75,16 @@ export const SignaturePad = forwardRef<SignaturePadHandle, { onChange: (signed: 
     return { x: event.clientX - rect.left, y: event.clientY - rect.top }
   }
 
+  // Конец штриха: рисунок изменился, загруженная раньше подпись больше ему не соответствует.
+  function finish() {
+    drawing.current = false
+    last.current = null
+    if (!stroked.current) return
+    stroked.current = false
+    signed.current = true
+    onChange(true)
+  }
+
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between">
@@ -89,8 +107,9 @@ export const SignaturePad = forwardRef<SignaturePadHandle, { onChange: (signed: 
         role="img"
         aria-labelledby="signature-label"
         data-testid="signature-pad"
-        className="h-40 w-full touch-none rounded-xl border border-border bg-white"
+        className={cn("h-40 w-full touch-none rounded-xl border border-border bg-white", disabled && "cursor-not-allowed opacity-50")}
         onPointerDown={(event) => {
+          if (disabled) return
           event.currentTarget.setPointerCapture(event.pointerId)
           drawing.current = true
           last.current = point(event)
@@ -112,21 +131,12 @@ export const SignaturePad = forwardRef<SignaturePadHandle, { onChange: (signed: 
           context.lineTo(next.x, next.y)
           context.stroke()
           last.current = next
-          if (!signed.current) {
-            signed.current = true
-            onChange(true)
-          }
+          stroked.current = true
         }}
-        onPointerUp={() => {
-          drawing.current = false
-          last.current = null
-        }}
-        onPointerCancel={() => {
-          drawing.current = false
-          last.current = null
-        }}
+        onPointerUp={finish}
+        onPointerCancel={finish}
       />
-      <p className="text-xs text-muted-foreground">Принимающий расписывается пальцем на экране.</p>
+      <p className="text-xs text-muted-foreground">{hint ?? "Принимающий расписывается пальцем на экране."}</p>
     </div>
   )
 })

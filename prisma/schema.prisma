@@ -903,6 +903,8 @@ model RequestPhoto {
   uploadedById  String?
   // Только у подписи: ключ идемпотентности события complete, к которому она относится
   completionKey String?
+  // Только у подписи: за кого расписались; завершение принимает её лишь с тем же acceptedByName
+  signerName    String?
   createdAt     DateTime          @default(now())
   request       Request           @relation(fields: [requestId], references: [id], onDelete: Cascade)
 

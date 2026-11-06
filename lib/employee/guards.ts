@@ -1,7 +1,8 @@
 import { ApiError } from "@/lib/api/errors"
 import { registerTransitionGuard, type TransitionGuardContext } from "@/lib/requests/state-machine"
 import { completionBlockedMessage, completionIssues, missingForCompletion } from "./actions"
-import { countSavedPhotos } from "./photos-store"
+import { sameSigner } from "./photos"
+import { countSavedPhotos, lockRequestForPhotos } from "./photos-store"
 
 /**
  * Проверка перехода complete для кабинета сотрудника (ТЗ 3.2.4, 3.2.5; контракт платформы, раздел 7).
@@ -10,11 +11,16 @@ import { countSavedPhotos } from "./photos-store"
  *
  * В транзакции перехода: обязательные по виду работ фото «до» и «после» сохранены (незавершённая загрузка
  * записи не имеет и не считается); если передана подпись (payload.signatureId), она загружена этим
- * исполнителем к этой заявке и ещё не использована — тогда она привязывается к завершению ключом
- * payload.completionKey. Требование подписи при приёмке ставит маршрут кабинета.
+ * исполнителем к этой заявке, ещё не использована и поставлена за того, кто указан в acceptedByName, —
+ * тогда она привязывается к завершению ключом payload.completionKey. Требование подписи при приёмке
+ * ставит маршрут кабинета.
+ *
+ * Сначала берётся блокировка строки заявки, та же, что у загрузки и удаления фото: иначе фото, убранное
+ * между подсчётом и сменой статуса, оставило бы DONE без обязательного фото.
  */
 
 export async function completionGuard({ requestId, actor, payload, tx }: TransitionGuardContext): Promise<void> {
+  await lockRequestForPhotos(tx, requestId)
   const request = await tx.request.findUnique({
     where: { id: requestId },
     select: { workType: { select: { photosBeforeRequired: true, photosAfterRequired: true } } },
@@ -24,7 +30,7 @@ export async function completionGuard({ requestId, actor, payload, tx }: Transit
   const signature = signatureId
     ? await tx.requestPhoto.findFirst({
         where: { id: signatureId, requestId, stage: "SIGNATURE", uploadedById: actor.id, completionKey: null },
-        select: { id: true, fileId: true },
+        select: { id: true, fileId: true, signerName: true },
       })
     : null
   const signatureReady = signature
@@ -36,6 +42,12 @@ export async function completionGuard({ requestId, actor, payload, tx }: Transit
     throw new ApiError(422, "COMPLETION_BLOCKED", completionBlockedMessage(missing), completionIssues(missing))
   }
   if (signature && signatureReady) {
+    if (!sameSigner(signature.signerName, payload.acceptedByName)) {
+      const message = signature.signerName
+        ? `Подпись поставлена за «${signature.signerName}», а принимающий указан другой. Попросите принимающего расписаться заново.`
+        : "Подпись поставлена без имени принимающего. Попросите принимающего расписаться заново."
+      throw new ApiError(422, "SIGNATURE_MISMATCH", message, [{ path: "signature", message }])
+    }
     const completionKey = typeof payload.completionKey === "string" && payload.completionKey ? payload.completionKey : signature.id
     await tx.requestPhoto.update({ where: { id: signature.id }, data: { completionKey } })
   }

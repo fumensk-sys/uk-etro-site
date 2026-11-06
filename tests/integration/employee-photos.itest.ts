@@ -6,7 +6,8 @@ import { after, before, test } from "node:test"
 import { PrismaClient } from "@prisma/client"
 
 // Сценарий приёмки 3 на PostgreSQL (ТЗ 3.2.2–3.2.5): фото «до» и «после» в общем хранилище, проверка
-// перехода complete в транзакции, подпись, привязанная к завершению, и возврат на доработку.
+// перехода complete в транзакции, подпись, привязанная к завершению и к имени принимающего, возврат на
+// доработку и гонка «Убрать фото» с «Завершить» (ревью чата 7).
 
 process.env.UPLOAD_DIR = mkdtempSync(join(tmpdir(), "uketro-itest-photos-"))
 process.env.UKETRO_FEATURE_DEPARTMENTS = "true"
@@ -26,6 +27,7 @@ let machine: typeof import("../../lib/requests/state-machine")
 let photoStore: typeof import("../../lib/employee/photos-store")
 
 const noPublish = { publish: async () => undefined }
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 before(async () => {
   photosRoute = await import("../../lib/employee/photos-route")
@@ -66,7 +68,7 @@ before(async () => {
 
 after(async () => {
   const userIds = ["head", "master", "tenant"].map((key) => ids[key])
-  await prisma.storedFile.deleteMany({ where: { ownerKind: "request", ownerId: ids.request } })
+  await prisma.storedFile.deleteMany({ where: { ownerKind: "request", ownerId: { in: [ids.request, ids.race].filter(Boolean) } } })
   await prisma.request.deleteMany({ where: { premise: { buildingId: ids.building } } })
   await prisma.auditLog.deleteMany({ where: { actorId: { in: userIds } } })
   await prisma.premise.deleteMany({ where: { buildingId: ids.building } })
@@ -91,10 +93,11 @@ function photos(key: string, role = "EMPLOYEE") {
   })
 }
 
-function upload(stage: string, key: string) {
+function upload(stage: string, key: string, signer = "Анна Смирнова") {
   const form = new FormData()
   form.set("stage", stage)
   form.set("idempotencyKey", key)
+  if (stage === "signature") form.set("signerName", signer)
   form.set("file", new Blob([png], { type: "image/png" }), `${stage}.png`)
   return new Request("http://localhost/api/employee/tasks/x/photos", { method: "POST", body: form })
 }
@@ -164,6 +167,23 @@ test("acceptance on site needs the signature; it is bound to the completion in t
   const head = await photos("head", "DEPT_HEAD").POST(upload("signature", `${tag}-head-signature`), ctx())
   assert.equal(head.status, 404)
 
+  // Подпись, поставленная за другого человека, к завершению не привязывается (ревью чата 7).
+  const wrong = await photos("master").POST(upload("signature", `${tag}-wrong-signature`, "Иван Первый"), ctx())
+  assert.equal(wrong.status, 201)
+  const wrongId = (await wrong.json()).photo.id as string
+  const mismatch = await actions()(
+    new Request("http://localhost/api/employee/tasks/x/actions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "complete", idempotencyKey: `${KEY}-wrong`, payload: { ...accepted, signatureId: wrongId } }),
+    }),
+    ctx(),
+  )
+  assert.equal(mismatch.status, 422)
+  assert.equal((await mismatch.json()).code, "SIGNATURE_MISMATCH")
+  assert.equal((await prisma.request.findUniqueOrThrow({ where: { id: ids.request } })).status, "IN_PROGRESS")
+  assert.equal((await prisma.requestPhoto.findUniqueOrThrow({ where: { id: wrongId } })).completionKey, null)
+
   const signature = await photos("master").POST(upload("signature", `${tag}-signature`), ctx())
   assert.equal(signature.status, 201)
   const signatureId = (await signature.json()).photo.id as string
@@ -208,4 +228,56 @@ test("the department head returns the done task with a reason; the master can ad
   const event = await prisma.requestEvent.findFirstOrThrow({ where: { requestId: ids.request, action: "return_for_rework" } })
   assert.equal((event.payload as { reason?: string }).reason, "Переделать герметизацию")
   assert.equal((await photos("master").POST(upload("after", `${tag}-rework`), ctx())).status, 201)
+})
+
+test("photo changes and the completion take the same request lock: no DONE without a required photo", async () => {
+  ids.race = (
+    await prisma.request.create({
+      data: {
+        premiseId: ids.premise,
+        authorId: ids.tenant,
+        assignedToId: ids.master,
+        type: "PLUMBING",
+        priority: "MEDIUM",
+        status: "IN_PROGRESS",
+        subject: "Гонка фото и завершения",
+        description: "—",
+        slaDeadline: new Date(Date.now() + 86_400_000),
+        departmentId: ids.dept,
+        workTypeId: ids.workType,
+      },
+    })
+  ).id
+  const raceCtx = () => ({ params: Promise.resolve({ id: ids.race }) })
+  const handler = photos("master")
+  assert.equal((await handler.POST(upload("before", `${tag}-race-before`), raceCtx())).status, 201)
+  const firstAfter = (await (await handler.POST(upload("after", `${tag}-race-after`), raceCtx())).json()).photo.id as string
+
+  // 1) Фото убирают, пока завершение ждёт ту же блокировку: охранник считает уже без него.
+  let completion: Promise<unknown> = Promise.resolve()
+  await prisma.$transaction(async (tx) => {
+    await photoStore.lockRequestForPhotos(tx, ids.race)
+    await tx.requestPhoto.delete({ where: { id: firstAfter } })
+    completion = machine.transition(ids.race, "complete", actor("master", "EMPLOYEE"), { acceptance: "ABSENT", acceptanceReason: "Офис закрыт" }, {}, { db: prisma, ...noPublish })
+    completion.catch(() => undefined)
+    await sleep(300)
+  })
+  await assert.rejects(completion, /фото после выполнения/)
+  assert.equal((await prisma.request.findUniqueOrThrow({ where: { id: ids.race } })).status, "IN_PROGRESS")
+
+  // 2) Завершение держит блокировку, «Убрать фото» приходит следом: после DONE фото уже не убрать.
+  const secondAfter = (await (await handler.POST(upload("after", `${tag}-race-after-2`), raceCtx())).json()).photo.id as string
+  let removal: Promise<Response> = Promise.resolve(new Response(null, { status: 500 }))
+  await prisma.$transaction(async (tx) => {
+    await photoStore.lockRequestForPhotos(tx, ids.race)
+    removal = handler.DELETE(new Request("http://localhost/api/employee/tasks/x/photos/y", { method: "DELETE" }), {
+      params: Promise.resolve({ id: ids.race, photoId: secondAfter }),
+    })
+    await sleep(300)
+    await tx.request.update({ where: { id: ids.race }, data: { status: "DONE" } })
+  })
+  const removed = await removal
+  assert.equal(removed.status, 409)
+  assert.equal((await removed.json()).code, "PHOTOS_LOCKED")
+  assert.ok(await prisma.requestPhoto.findUnique({ where: { id: secondAfter } }))
 })

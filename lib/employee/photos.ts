@@ -39,6 +39,21 @@ export const MAX_PHOTOS_PER_STAGE = 20
 /** Длинная сторона снимка после сжатия на телефоне: текст и шильдики читаются, файл около 0,5–1,5 МБ. */
 export const PHOTO_MAX_SIDE = 2048
 
+/**
+ * Имя и фамилия принимающего, за которого поставлена подпись: та же форма, что acceptedByName
+ * завершения (не меньше двух слов). Подпись без имени или за другое имя к завершению не привяжется.
+ */
+export function parseSignerName(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  const name = value.trim().replace(/\s+/g, " ")
+  return name.length <= 200 && name.split(" ").length >= 2 ? name : null
+}
+
+export function sameSigner(signerName: string | null | undefined, acceptedByName: unknown): boolean {
+  const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase("ru").replaceAll("ё", "е")
+  return typeof signerName === "string" && typeof acceptedByName === "string" && normalize(signerName) === normalize(acceptedByName)
+}
+
 /** Ключ идемпотентности загрузки: один на снимок, повтор после сбоя связи шлёт тот же ключ. */
 export function isUploadKey(value: unknown): value is string {
   return typeof value === "string" && /^[\w-]{8,100}$/.test(value)

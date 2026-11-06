@@ -5,7 +5,7 @@ import { ApiError } from "../lib/api/errors"
 import type { SaveFileInput, StoredFileRecord } from "../lib/files"
 import { completionGuard } from "../lib/employee/guards"
 import { acceptanceText, buildHistory, lastResult, lastReturnReason, type HistoryEvent } from "../lib/employee/history"
-import { canChangePhotos, MAX_PHOTOS_PER_STAGE } from "../lib/employee/photos"
+import { canChangePhotos, MAX_PHOTOS_PER_STAGE, sameSigner } from "../lib/employee/photos"
 import { createPhotoHandlers, type PhotoStore } from "../lib/employee/photos-route"
 import { attachmentKind } from "../lib/employee/queries"
 import { createReturnHandler, type ReturnDeps } from "../lib/employee/return-route"
@@ -15,29 +15,33 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
 
 // ===== Фото «до», «после» и подпись: маршрут (ТЗ 3.2.4, 3.2.5) =====
 
-type Row = Awaited<ReturnType<PhotoStore["create"]>>
+type Row = NonNullable<Awaited<ReturnType<PhotoStore["find"]>>>
 
 function photoHarness(options: { status?: string; assignee?: string; role?: string; enabled?: boolean } = {}) {
   const rows: Row[] = []
   const files = new Map<string, StoredFileRecord>()
   const saved: SaveFileInput[] = []
   const deleted: string[] = []
+  // Статус, который видно под блокировкой заявки: тест меняет его, как параллельное завершение.
+  const locked = { status: options.status ?? "IN_PROGRESS" }
   let seq = 0
   const store: PhotoStore = {
     findTask: async (id) => (id === "r1" ? { id, status: options.status ?? "IN_PROGRESS", assignedToId: options.assignee ?? "emp" } : null),
-    countStage: async (requestId, stage) => rows.filter((row) => row.requestId === requestId && row.stage === stage).length,
     findByFile: async (fileId) => rows.find((row) => row.fileId === fileId) ?? null,
-    create: async (data) => {
+    find: async (id) => rows.find((row) => row.id === id) ?? null,
+    createLocked: async (data, allowed) => {
+      if (!allowed(locked.status)) return "locked"
+      if (rows.filter((row) => row.requestId === data.requestId && row.stage === data.stage).length >= MAX_PHOTOS_PER_STAGE) return "limit"
       const row = { id: `p${++seq}`, completionKey: null, createdAt: new Date("2026-11-06T03:00:00Z"), ...data }
       rows.push(row)
       return row
     },
-    find: async (id) => rows.find((row) => row.id === id) ?? null,
-    remove: async (id) => {
-      rows.splice(
-        rows.findIndex((row) => row.id === id),
-        1,
-      )
+    removeLocked: async ({ id, requestId, uploadedById }) => {
+      if (!canChangePhotos(locked.status)) return "locked"
+      const index = rows.findIndex((row) => row.id === id && row.requestId === requestId && row.uploadedById === uploadedById && !row.completionKey)
+      if (index < 0) return "missing"
+      rows.splice(index, 1)
+      return "removed"
     },
   }
   const handlers = createPhotoHandlers({
@@ -71,13 +75,14 @@ function photoHarness(options: { status?: string; assignee?: string; role?: stri
     },
     deleteFile: async (id) => void deleted.push(id),
   })
-  return { ...handlers, rows, files, saved, deleted }
+  return { ...handlers, rows, files, saved, deleted, locked }
 }
 
-function upload(fields: { stage?: string; key?: string; file?: boolean } = {}) {
+function upload(fields: { stage?: string; key?: string; file?: boolean; signer?: string } = {}) {
   const form = new FormData()
   if (fields.stage !== undefined) form.set("stage", fields.stage)
   if (fields.key !== undefined) form.set("idempotencyKey", fields.key)
+  if (fields.signer !== undefined) form.set("signerName", fields.signer)
   if (fields.file !== false) form.set("file", new Blob([PNG], { type: "image/png" }), "photo.png")
   return new Request("http://localhost/api/employee/tasks/r1/photos", { method: "POST", body: form })
 }
@@ -126,8 +131,8 @@ test("photos are only for the assignee, after acceptance and before completion",
   }
   assert.equal((await photoHarness({ status: "RETURNED" }).POST(upload({ stage: "after", key: KEY }), ctx())).status, 201)
   // Подпись — только к заданию в работе, при завершении.
-  assert.equal((await photoHarness({ status: "PAUSED" }).POST(upload({ stage: "signature", key: KEY }), ctx())).status, 409)
-  assert.equal((await photoHarness({ status: "IN_PROGRESS" }).POST(upload({ stage: "signature", key: KEY }), ctx())).status, 201)
+  assert.equal((await photoHarness({ status: "PAUSED" }).POST(upload({ stage: "signature", key: KEY, signer: "Анна Смирнова" }), ctx())).status, 409)
+  assert.equal((await photoHarness({ status: "IN_PROGRESS" }).POST(upload({ stage: "signature", key: KEY, signer: "Анна Смирнова" }), ctx())).status, 201)
   assert.equal(canChangePhotos("accepted"), true)
   assert.equal(canChangePhotos("NEW"), false)
 })
@@ -168,20 +173,67 @@ test("the uploader removes their photo until the task is done; nobody else can",
   assert.deepEqual(h.deleted, ["f1"])
 
   const done = photoHarness({ status: "DONE" })
-  done.rows.push({ id: "p9", requestId: "r1", stage: "AFTER", fileId: "f9", uploadedById: "emp", completionKey: null, createdAt: new Date() })
+  done.rows.push({ id: "p9", requestId: "r1", stage: "AFTER", fileId: "f9", uploadedById: "emp", completionKey: null, signerName: null, createdAt: new Date() })
   const locked = await done.DELETE(deleteRequest(), del("p9"))
   assert.equal(locked.status, 409)
   assert.equal(done.rows.length, 1)
 })
 
+test("the status is re-read under the request lock: a completion that won the race keeps its photos", async () => {
+  // Задание завершили между чтением статуса и удалением (ревью чата 7: «Убрать фото» через 9–15 мс после «Завершить»).
+  const h = photoHarness()
+  await h.POST(upload({ stage: "after", key: KEY }), ctx())
+  h.locked.status = "DONE"
+  const removed = await h.DELETE(deleteRequest(), del(h.rows[0].id))
+  assert.equal(removed.status, 409)
+  assert.equal((await removed.json()).code, "PHOTOS_LOCKED")
+  assert.equal(h.rows.length, 1)
+  assert.deepEqual(h.deleted, [])
+  // Загрузка, которая закончилась после завершения, не попадает в отчёт, а файл убирается.
+  const late = await h.POST(upload({ stage: "after", key: `${KEY}-late` }), ctx())
+  assert.equal(late.status, 409)
+  assert.equal(h.rows.length, 1)
+  assert.deepEqual(h.deleted, ["f2"])
+})
+
+test("a signature is uploaded with the acceptor's name; the same key for another name is a conflict", async () => {
+  const h = photoHarness()
+  const unnamed = await h.POST(upload({ stage: "signature", key: KEY }), ctx())
+  assert.equal(unnamed.status, 400)
+  assert.deepEqual((await unnamed.json()).details.map((item: { path: string }) => item.path), ["signerName"])
+  assert.equal((await h.POST(upload({ stage: "signature", key: KEY, signer: "Иван" }), ctx())).status, 400)
+  assert.equal((await h.POST(upload({ stage: "signature", key: KEY, signer: "  Иван   Первый " }), ctx())).status, 201)
+  assert.equal(h.rows[0].signerName, "Иван Первый")
+  assert.equal((await (await h.POST(upload({ stage: "signature", key: KEY, signer: "Иван Первый" }), ctx())).json()).replayed, true)
+  const other = await h.POST(upload({ stage: "signature", key: KEY, signer: "Пётр Второй" }), ctx())
+  assert.equal(other.status, 409)
+  assert.equal((await other.json()).code, "IDEMPOTENCY_CONFLICT")
+  assert.equal(h.rows.length, 1)
+  assert.equal(sameSigner("Иван Первый", " иван  первый"), true)
+  assert.equal(sameSigner("Алёна Пётрова", "Алена Петрова"), true)
+  assert.equal(sameSigner("Иван Первый", "Пётр Второй"), false)
+  assert.equal(sameSigner(null, "Иван Первый"), false)
+})
+
 // ===== Проверка перехода complete в транзакции =====
 
-type FakePhoto = { id: string; requestId: string; stage: string; fileId: string; uploadedById: string; completionKey: string | null }
+type FakePhoto = { id: string; requestId: string; stage: string; fileId: string; uploadedById: string; completionKey: string | null; signerName: string | null }
 
 function fakeTx(options: { rule?: { photosBeforeRequired: boolean; photosAfterRequired: boolean } | null; photos?: FakePhoto[]; notReady?: string[] }) {
   const photos = options.photos ?? []
+  const locks: string[] = []
   const tx = {
-    request: { findUnique: async () => ({ workType: options.rule ?? null }) },
+    // Блокировка строки заявки (SELECT … FOR UPDATE) — первым запросом охранника.
+    $queryRaw: async (sql: TemplateStringsArray, ...values: unknown[]) => {
+      if (/FOR UPDATE/.test(sql.join("?"))) locks.push(String(values[0]))
+      return [{ status: "IN_PROGRESS" }]
+    },
+    request: {
+      findUnique: async () => {
+        assert.equal(locks.at(-1), "r1", "заявка блокируется до чтения фотоотчёта")
+        return { workType: options.rule ?? null }
+      },
+    },
     requestPhoto: {
       findMany: async ({ where }: { where: { requestId: { in: string[] } } }) => photos.filter((photo) => where.requestId.in.includes(photo.requestId)),
       findFirst: async ({ where }: { where: Partial<FakePhoto> }) =>
@@ -198,7 +250,7 @@ function fakeTx(options: { rule?: { photosBeforeRequired: boolean; photosAfterRe
       findFirst: async ({ where }: { where: { id: string } }) => ((options.notReady ?? []).includes(where.id) ? null : { id: where.id }),
     },
   }
-  return { tx, photos }
+  return { tx, photos, locks }
 }
 
 function guardContext(tx: unknown, payload: Record<string, unknown>) {
@@ -220,6 +272,7 @@ const photo = (id: string, stage: string, extra: Partial<FakePhoto> = {}): FakeP
   fileId: `file-${id}`,
   uploadedById: "emp",
   completionKey: null,
+  signerName: stage === "SIGNATURE" ? "Анна Смирнова" : null,
   ...extra,
 })
 
@@ -240,15 +293,35 @@ test("the complete guard blocks without saved required photos; a file not ready 
 })
 
 test("the guard binds the signature to this completion; someone else's or a used one is refused", async () => {
+  const accepted = { acceptance: "ACCEPTED", acceptedByName: "Анна Смирнова" }
   const { tx, photos } = fakeTx({ photos: [photo("s1", "SIGNATURE")] })
-  await completionGuard(guardContext(tx, { acceptance: "ACCEPTED", signatureId: "s1", completionKey: "employee:k1" }))
+  await completionGuard(guardContext(tx, { ...accepted, signatureId: "s1", completionKey: "employee:k1" }))
   assert.equal(photos[0].completionKey, "employee:k1")
   // Уже привязанная подпись второй раз не годится.
-  await assert.rejects(completionGuard(guardContext(tx, { acceptance: "ACCEPTED", signatureId: "s1", completionKey: "employee:k2" })), /подпись принимающего/)
+  await assert.rejects(completionGuard(guardContext(tx, { ...accepted, signatureId: "s1", completionKey: "employee:k2" })), /подпись принимающего/)
   const foreign = fakeTx({ photos: [photo("s2", "SIGNATURE", { uploadedById: "other" })] })
-  await assert.rejects(completionGuard(guardContext(foreign.tx, { acceptance: "ACCEPTED", signatureId: "s2" })), /подпись принимающего/)
+  await assert.rejects(completionGuard(guardContext(foreign.tx, { ...accepted, signatureId: "s2" })), /подпись принимающего/)
   const notSignature = fakeTx({ photos: [photo("a2", "AFTER")] })
-  await assert.rejects(completionGuard(guardContext(notSignature.tx, { acceptance: "ACCEPTED", signatureId: "a2" })), /подпись принимающего/)
+  await assert.rejects(completionGuard(guardContext(notSignature.tx, { ...accepted, signatureId: "a2" })), /подпись принимающего/)
+})
+
+test("a signature given for another acceptor is not bound to the completion (ревью чата 7)", async () => {
+  const { tx, photos } = fakeTx({ photos: [photo("s1", "SIGNATURE", { signerName: "Иван Первый" })] })
+  await assert.rejects(completionGuard(guardContext(tx, { acceptance: "ACCEPTED", acceptedByName: "Пётр Второй", signatureId: "s1" })), (error: unknown) => {
+    assert.ok(error instanceof ApiError)
+    assert.equal(error.status, 422)
+    assert.equal(error.code, "SIGNATURE_MISMATCH")
+    assert.match(error.message, /за «Иван Первый».*расписаться заново/)
+    return true
+  })
+  assert.equal(photos[0].completionKey, null)
+  const unnamed = fakeTx({ photos: [photo("s2", "SIGNATURE", { signerName: null })] })
+  await assert.rejects(completionGuard(guardContext(unnamed.tx, { acceptance: "ACCEPTED", acceptedByName: "Пётр Второй", signatureId: "s2" })), /без имени/)
+  // То же имя с другими пробелами и регистром — та же подпись.
+  const same = fakeTx({ photos: [photo("s3", "SIGNATURE", { signerName: "Иван Первый" })] })
+  await completionGuard(guardContext(same.tx, { acceptance: "ACCEPTED", acceptedByName: "иван  первый", signatureId: "s3", completionKey: "employee:k3" }))
+  assert.equal(same.photos[0].completionKey, "employee:k3")
+  assert.deepEqual(same.locks, ["r1"])
 })
 
 test("the module guard file is connected through lib/requests/transition-guards.ts", () => {
