@@ -1,9 +1,14 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 
-/** Окно с формой для экранов приборов и начислений: снизу на телефоне, по центру на компьютере. */
+/**
+ * Окно с формой для экранов приборов, начислений и доступности помещений: снизу на телефоне,
+ * по центру на компьютере. Нативный модальный <dialog> (showModal): браузер сам делает
+ * страницу под окном недоступной, держит фокус внутри, закрывает по Esc и жесту «назад» и
+ * возвращает фокус на кнопку, которая открыла окно. Окно открыто, пока компонент смонтирован.
+ */
 export function MeterModal({
   title,
   subtitle,
@@ -25,10 +30,37 @@ export function MeterModal({
   onSubmit: () => void
   children: ReactNode
 }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const unmounting = useRef(false)
+  const titleId = useId()
+  const subtitleId = useId()
+
+  // Layout-эффект: при размонтировании окно закрывается, пока оно ещё в документе, — так
+  // браузер вернёт фокус на кнопку, которая его открыла.
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    unmounting.current = false
+    if (!dialog.open) dialog.showModal()
+    return () => {
+      unmounting.current = true
+      if (dialog.open) dialog.close()
+    }
+  }, [])
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center">
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      aria-describedby={subtitle ? subtitleId : undefined}
+      // Esc или жест «назад» закрыли окно: состояние экрана следует за ним.
+      onClose={() => {
+        if (!unmounting.current) onClose()
+      }}
+      className="m-0 mt-auto max-h-none w-full max-w-none overscroll-contain border-0 bg-transparent p-3 text-foreground backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/40 sm:m-auto sm:max-w-lg"
+    >
       <form
-        className="max-h-[92vh] w-full min-w-0 max-w-lg space-y-3 overflow-y-auto rounded-2xl border border-border bg-background p-4"
+        className="max-h-[92vh] w-full min-w-0 space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-background p-4"
         aria-label={title}
         onSubmit={(event) => {
           event.preventDefault()
@@ -36,8 +68,14 @@ export function MeterModal({
         }}
       >
         <div>
-          <h2 className="font-medium">{title}</h2>
-          {subtitle ? <p className="text-sm text-muted-foreground">{subtitle}</p> : null}
+          <h2 id={titleId} className="font-medium">
+            {title}
+          </h2>
+          {subtitle ? (
+            <p id={subtitleId} className="text-sm text-muted-foreground">
+              {subtitle}
+            </p>
+          ) : null}
         </div>
         {error ? (
           <p className="text-sm text-destructive" role="alert">
@@ -54,7 +92,7 @@ export function MeterModal({
           </Button>
         </div>
       </form>
-    </div>
+    </dialog>
   )
 }
 

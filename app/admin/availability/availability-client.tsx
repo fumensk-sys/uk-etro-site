@@ -1,6 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { requestJson } from "@/components/meters/http"
+import { MeterModal, selectClass } from "@/components/meters/modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -58,8 +60,6 @@ type Dialog =
   | { kind: "confirm"; item: Item }
   | { kind: "revoke"; item: Item }
 
-const selectClass = "h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
-
 const STATE_DOT: Record<InternalState, string> = {
   FREE: "bg-success",
   SOON: "bg-brass",
@@ -75,16 +75,10 @@ function date(value: string | null) {
   return value ? formatDateRu(value) : "—"
 }
 
+/** null — сохранено; иначе текст ошибки по-русски (components/meters/http.ts). */
 async function send(url: string, method: string, body: unknown) {
-  const response = await fetch(url, {
-    method,
-    credentials: "include",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  })
-  const data = (await response.json().catch(() => ({}))) as { error?: string; details?: Array<{ message: string }> }
-  if (response.ok) return null
-  return data.details?.[0]?.message ?? data.error ?? "Не удалось сохранить изменения."
+  const result = await requestJson(url, { method, body })
+  return result.ok ? null : result.error
 }
 
 export function AvailabilityClient({ canManage, focusId }: { canManage: boolean; focusId: string | null }) {
@@ -94,18 +88,19 @@ export function AvailabilityClient({ canManage, focusId }: { canManage: boolean;
   const [ruleDraft, setRuleDraft] = useState<DisplayRule>("ALL")
   const [loadError, setLoadError] = useState("")
   const [notice, setNotice] = useState("")
+  const [saved, setSaved] = useState("")
   const [buildingId, setBuildingId] = useState("")
   const [state, setState] = useState<"" | InternalState>("")
   const [hiddenOnly, setHiddenOnly] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
 
   const load = useCallback(async () => {
-    const response = await fetch("/api/premises/availability", { credentials: "include", cache: "no-store" })
-    const data = (await response.json().catch(() => ({}))) as { items?: Item[]; summary?: Summary; rule?: DisplayRule; error?: string }
-    if (!response.ok) {
-      setLoadError(data.error || "Не удалось загрузить помещения.")
+    const result = await requestJson<{ items?: Item[]; summary?: Summary; rule?: DisplayRule }>("/api/premises/availability")
+    if (!result.ok) {
+      setLoadError(result.error || "Не удалось загрузить помещения.")
       return
     }
+    const data = result.data
     setLoadError("")
     setItems(data.items ?? [])
     setSummary(data.summary ?? null)
@@ -134,6 +129,11 @@ export function AvailabilityClient({ canManage, focusId }: { canManage: boolean;
       (!state || item.state === state) &&
       (!hiddenOnly || item.visibility === "HIDDEN"),
   )
+
+  function open(next: Dialog) {
+    setSaved("")
+    setDialog(next)
+  }
 
   async function saveRule() {
     setNotice("")
@@ -247,6 +247,12 @@ export function AvailabilityClient({ canManage, focusId }: { canManage: boolean;
         </label>
       </div>
 
+      {saved ? (
+        <p className="text-sm text-success" role="status">
+          {saved}
+        </p>
+      ) : null}
+
       <ul className="space-y-3">
         {visible.map((item) => (
           <li
@@ -291,17 +297,17 @@ export function AvailabilityClient({ canManage, focusId }: { canManage: boolean;
               </div>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                 {canManage ? (
-                  <Button type="button" variant="outline" onClick={() => setDialog({ kind: "edit", item })}>
+                  <Button type="button" variant="outline" onClick={() => open({ kind: "edit", item })}>
                     Изменить
                   </Button>
                 ) : null}
                 {item.status !== "FREE" ? (
-                  <Button type="button" variant="outline" onClick={() => setDialog({ kind: "confirm", item })}>
+                  <Button type="button" variant="outline" onClick={() => open({ kind: "confirm", item })}>
                     {item.readyAt ? "Изменить дату готовности" : "Подтвердить готовность"}
                   </Button>
                 ) : null}
                 {item.readyAt ? (
-                  <Button type="button" variant="outline" onClick={() => setDialog({ kind: "revoke", item })}>
+                  <Button type="button" variant="outline" onClick={() => open({ kind: "revoke", item })}>
                     Отменить подтверждение
                   </Button>
                 ) : null}
@@ -316,8 +322,9 @@ export function AvailabilityClient({ canManage, focusId }: { canManage: boolean;
         <AvailabilityDialog
           dialog={dialog}
           onClose={() => setDialog(null)}
-          onSaved={async () => {
+          onSaved={async (message) => {
             setDialog(null)
+            setSaved(message)
             await load()
           }}
         />
@@ -326,7 +333,15 @@ export function AvailabilityClient({ canManage, focusId }: { canManage: boolean;
   )
 }
 
-function AvailabilityDialog({ dialog, onClose, onSaved }: { dialog: Dialog; onClose: () => void; onSaved: () => Promise<void> }) {
+function AvailabilityDialog({
+  dialog,
+  onClose,
+  onSaved,
+}: {
+  dialog: Dialog
+  onClose: () => void
+  onSaved: (message: string) => Promise<void>
+}) {
   const { item } = dialog
   const [visibility, setVisibility] = useState<Visibility>(item.visibility)
   const [status, setStatus] = useState<Occupancy>(item.status)
@@ -371,141 +386,121 @@ function AvailabilityDialog({ dialog, onClose, onSaved }: { dialog: Dialog; onCl
       setError(failure)
       return
     }
-    await onSaved()
+    const name = premiseName(item)
+    await onSaved(
+      dialog.kind === "edit"
+        ? `Изменения сохранены: ${name}.`
+        : dialog.kind === "confirm"
+          ? `Готовность подтверждена на ${formatDateRu(readyAt)}: ${name}.`
+          : `Подтверждение готовности отменено: ${name}.`,
+    )
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center">
-      <form
-        className="max-h-[92vh] w-full min-w-0 max-w-lg space-y-3 overflow-y-auto rounded-2xl border border-border bg-background p-4"
-        aria-label={title}
-        onSubmit={(event) => {
-          event.preventDefault()
-          void submit()
-        }}
-      >
-        <div>
-          <h2 className="font-medium">{title}</h2>
-          <p className="text-sm text-muted-foreground">{premiseName(item)}</p>
-        </div>
-        {error ? (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        ) : null}
-
-        {dialog.kind === "edit" ? (
-          <>
-            <div className="space-y-1.5">
-              <Label htmlFor="availability-visibility">Показ на сайте</Label>
-              <select
-                id="availability-visibility"
-                className={selectClass}
-                value={visibility}
-                onChange={(event) => setVisibility(event.target.value as Visibility)}
-              >
-                {VISIBILITIES.map((value) => (
-                  <option key={value} value={value}>
-                    {VISIBILITY_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="availability-status">Фактическая занятость</Label>
-              <select
-                id="availability-status"
-                className={selectClass}
-                value={status}
-                onChange={(event) => setStatus(event.target.value as Occupancy)}
-              >
-                {(Object.keys(OCCUPANCY_LABELS) as Occupancy[]).map((value) => (
-                  <option key={value} value={value}>
-                    {OCCUPANCY_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-              {status === "FREE" && item.tenant ? (
-                <p className="text-xs text-muted-foreground">Сначала отвяжите арендатора в разделе «Объекты».</p>
-              ) : null}
-            </div>
-            {status !== "FREE" ? (
-              <>
-                <div className="space-y-1.5">
-                  <Label htmlFor="availability-planned">Плановая дата освобождения</Label>
-                  <Input
-                    id="availability-planned"
-                    type="date"
-                    className="w-full min-w-0"
-                    value={plannedVacateAt}
-                    onChange={(event) => setPlannedVacateAt(event.target.value)}
-                  />
-                </div>
-                <label className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={autoPublish}
-                    onChange={(event) => setAutoPublish(event.target.checked)}
-                  />
-                  Разрешить автопубликацию: открыть помещение на сайте, когда наступит подтверждённая дата готовности
-                </label>
-              </>
-            ) : null}
-            <div className="space-y-1.5">
-              <Label htmlFor="availability-reason">Комментарий для журнала</Label>
-              <Textarea id="availability-reason" rows={2} value={text} onChange={(event) => setText(event.target.value)} />
-            </div>
-          </>
-        ) : null}
-
-        {dialog.kind === "confirm" ? (
-          <>
-            <p className="text-sm text-muted-foreground">
-              Укажите дату, с которой помещение готово к сдаче. Помещение откроется на сайте в эту дату, если
-              автопубликация разрешена и договор аренды на эту дату не действует.
-            </p>
-            <div className="space-y-1.5">
-              <Label htmlFor="availability-ready">Дата готовности</Label>
-              <Input
-                id="availability-ready"
-                type="date"
-                required
-                className="w-full min-w-0"
-                value={readyAt}
-                onChange={(event) => setReadyAt(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="availability-note">Основание (акт, осмотр)</Label>
-              <Textarea id="availability-note" rows={2} value={text} onChange={(event) => setText(event.target.value)} />
-            </div>
-          </>
-        ) : null}
-
-        {dialog.kind === "revoke" ? (
+    <MeterModal title={title} subtitle={premiseName(item)} error={error} saving={saving} onClose={onClose} onSubmit={() => void submit()}>
+      {dialog.kind === "edit" ? (
+        <>
           <div className="space-y-1.5">
-            <Label htmlFor="availability-revoke">Причина, например продление аренды</Label>
-            <Textarea
-              id="availability-revoke"
-              rows={3}
+            <Label htmlFor="availability-visibility">Показ на сайте</Label>
+            <select
+              id="availability-visibility"
+              className={selectClass}
+              value={visibility}
+              onChange={(event) => setVisibility(event.target.value as Visibility)}
+            >
+              {VISIBILITIES.map((value) => (
+                <option key={value} value={value}>
+                  {VISIBILITY_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="availability-status">Фактическая занятость</Label>
+            <select
+              id="availability-status"
+              className={selectClass}
+              value={status}
+              onChange={(event) => setStatus(event.target.value as Occupancy)}
+            >
+              {(Object.keys(OCCUPANCY_LABELS) as Occupancy[]).map((value) => (
+                <option key={value} value={value}>
+                  {OCCUPANCY_LABELS[value]}
+                </option>
+              ))}
+            </select>
+            {status === "FREE" && item.tenant ? (
+              <p className="text-xs text-muted-foreground">Сначала отвяжите арендатора в разделе «Объекты».</p>
+            ) : null}
+          </div>
+          {status !== "FREE" ? (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="availability-planned">Плановая дата освобождения</Label>
+                <Input
+                  id="availability-planned"
+                  type="date"
+                  className="w-full min-w-0"
+                  value={plannedVacateAt}
+                  onChange={(event) => setPlannedVacateAt(event.target.value)}
+                />
+              </div>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={autoPublish}
+                  onChange={(event) => setAutoPublish(event.target.checked)}
+                />
+                Разрешить автопубликацию: открыть помещение на сайте, когда наступит подтверждённая дата готовности
+              </label>
+            </>
+          ) : null}
+          <div className="space-y-1.5">
+            <Label htmlFor="availability-reason">Комментарий для журнала</Label>
+            <Textarea id="availability-reason" rows={2} value={text} onChange={(event) => setText(event.target.value)} />
+          </div>
+        </>
+      ) : null}
+
+      {dialog.kind === "confirm" ? (
+        <>
+          <p className="text-sm text-muted-foreground">
+            Укажите дату, с которой помещение готово к сдаче. Помещение откроется на сайте в эту дату, если
+            автопубликация разрешена и договор аренды на эту дату не действует.
+          </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="availability-ready">Дата готовности</Label>
+            <Input
+              id="availability-ready"
+              type="date"
               required
-              minLength={3}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
+              className="w-full min-w-0"
+              value={readyAt}
+              onChange={(event) => setReadyAt(event.target.value)}
             />
           </div>
-        ) : null}
+          <div className="space-y-1.5">
+            <Label htmlFor="availability-note">Основание (акт, осмотр)</Label>
+            <Textarea id="availability-note" rows={2} value={text} onChange={(event) => setText(event.target.value)} />
+          </div>
+        </>
+      ) : null}
 
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button type="submit" disabled={saving}>
-            Сохранить
-          </Button>
-          <Button type="button" variant="outline" onClick={onClose}>
-            Отмена
-          </Button>
+      {dialog.kind === "revoke" ? (
+        <div className="space-y-1.5">
+          <Label htmlFor="availability-revoke">Причина, например продление аренды</Label>
+          <Textarea
+            id="availability-revoke"
+            rows={3}
+            required
+            minLength={3}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
         </div>
-      </form>
-    </div>
+      ) : null}
+
+    </MeterModal>
   )
 }

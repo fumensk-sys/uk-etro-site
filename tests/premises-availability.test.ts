@@ -4,17 +4,23 @@ import { isCatalogListed } from "../lib/catalog"
 import { absoluteLink, isSafeInternalLink, notificationLink } from "../lib/notifications/links"
 import { getStage1Surface } from "../lib/stage1-surface"
 import { propertyStatusLabel } from "../lib/property-status"
+import type { PrismaClient } from "@prisma/client"
 import {
   autoOpenPreview,
   availabilityDecision,
+  hasReadinessCycle,
   internalState,
   isListed,
   openChanges,
+  pendingReminderKey,
   publicAvailability,
+  READINESS_CYCLE_RESET,
   reminderKey,
+  tenantChangeData,
   type AvailabilityFields,
   type LeaseContract,
 } from "../lib/premises/availability"
+import { canHandleAvailability } from "../lib/premises/access"
 import { availabilityPatchSchema, displayRuleSchema, readinessActionSchema } from "../lib/premises/availability-schemas"
 
 // Сценарий 10 (ТЗ 3.7) на чистых функциях: правило показа, «Скоро освободится» с датой,
@@ -146,6 +152,69 @@ test("auto-open changes: free, tenant unlinked, readiness cleared, visible under
   assert.equal(openChanges({ visibility: "HIDDEN" }, "MANUAL").visibility, "SHOWN")
 })
 
+test("tenant change closes the readiness cycle; the same tenant keeps it", () => {
+  assert.deepEqual(tenantChangeData({ tenantId: "a" }, "b"), { tenantId: "b", status: "OCCUPIED", ...READINESS_CYCLE_RESET })
+  assert.deepEqual(tenantChangeData({ tenantId: "a" }, null), { tenantId: null, status: "FREE", ...READINESS_CYCLE_RESET })
+  assert.deepEqual(tenantChangeData({ tenantId: "a" }, "a"), { tenantId: "a", status: "OCCUPIED" }, "повторное сохранение того же арендатора")
+  assert.deepEqual(tenantChangeData(undefined, "a"), { tenantId: "a", status: "OCCUPIED", ...READINESS_CYCLE_RESET }, "без текущего — закрыть")
+  assert.deepEqual(READINESS_CYCLE_RESET, {
+    plannedVacateAt: null,
+    readyAt: null,
+    readyConfirmedAt: null,
+    readyConfirmedById: null,
+    autoPublish: false,
+    availabilityNoticeKey: null,
+  })
+  const open = { plannedVacateAt: null, readyAt: null, autoPublish: false, availabilityNoticeKey: null }
+  assert.equal(hasReadinessCycle(open), false)
+  assert.equal(hasReadinessCycle({ ...open, readyAt: new Date() }), true)
+  assert.equal(hasReadinessCycle({ ...open, autoPublish: true }), true)
+  assert.equal(hasReadinessCycle({ ...open, availabilityNoticeKey: pendingReminderKey(reminderKey("not_confirmed", TODAY)) }), true)
+  assert.equal(pendingReminderKey("not_confirmed:2026-11-20"), "pending:not_confirmed:2026-11-20")
+})
+
+/** Подразделения для проверки доступа: руководитель, замещающий и вид. */
+function departmentsDb(rows: Array<{ id: string; kind: string; headId?: string; deputyId?: string }>, queries: string[] = []) {
+  const matches = (row: (typeof rows)[number], where: Record<string, any>): boolean => {
+    if (where.id?.in && !where.id.in.includes(row.id)) return false
+    if (typeof where.id === "string" && where.id !== row.id) return false
+    if (where.kind && where.kind !== row.kind) return false
+    if (where.OR) return where.OR.some((clause: Record<string, any>) => matches(row, clause))
+    if (where.headId && where.headId !== row.headId) return false
+    if (where.deputyId && where.deputyId !== row.deputyId) return false
+    return true
+  }
+  return {
+    department: {
+      findMany: async ({ where }: { where: Record<string, any> }) => {
+        queries.push(JSON.stringify(where))
+        return rows.filter((row) => matches(row, where)).map((row) => ({ id: row.id }))
+      },
+    },
+  } as unknown as PrismaClient
+}
+
+test("availability desk: admin, contract officer, head or deputy of a contracts department", async () => {
+  const queries: string[] = []
+  const db = departmentsDb(
+    [
+      { id: "contracts", kind: "CONTRACTS", headId: "head", deputyId: "deputy" },
+      { id: "maintenance", kind: "MAINTENANCE", headId: "mhead" },
+    ],
+    queries,
+  )
+  const who = (id: string, role: string, departmentId: string | null = null) => canHandleAvailability({ id, role, departmentId }, db)
+  assert.equal(await who("admin", "ADMIN"), true)
+  assert.equal(await who("officer", "CONTRACT_OFFICER"), true)
+  assert.deepEqual(queries, [], "администратору и договорному отделу подразделение не нужно")
+  assert.equal(await who("head", "DEPT_HEAD"), true)
+  assert.equal(await who("member-head", "DEPT_HEAD", "contracts"), true, "DEPT_HEAD в своём договорном подразделении")
+  assert.equal(await who("deputy", "EMPLOYEE"), true, "замещающий с ролью EMPLOYEE")
+  assert.equal(await who("mhead", "DEPT_HEAD"), false, "руководитель эксплуатации")
+  assert.equal(await who("emp", "EMPLOYEE", "contracts"), false, "сотрудник договорного подразделения без замещения")
+  assert.equal(await who("tenant", "TENANT"), false)
+})
+
 test("catalog: flag off keeps Stage 1 behaviour, flag on follows the rule", () => {
   const hidden = { status: "OCCUPIED" as const, visibility: "HIDDEN" as const, plannedVacateAt: null, readyAt: null }
   const free = { ...hidden, status: "FREE" as const, visibility: "AUTO" as const }
@@ -169,20 +238,15 @@ test("request schemas: patch needs a change, readiness is confirm or revoke with
   assert.equal(displayRuleSchema.safeParse({ rule: "NONE" }).success, false)
 })
 
-test("surface: availability API is behind the flag; readiness for the contract officer, changes for the admin", () => {
+test("surface: availability API is behind the flag; the desk passes by role and the handler checks the department", () => {
   const on = { UKETRO_FEATURE_PREMISE_AVAILABILITY: "true" }
+  const desk = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"]
   assert.deepEqual(getStage1Surface("/api/premises/availability", "GET", { env: {} }), {
     kind: "notFound",
     feature: "premiseAvailability",
   })
-  assert.deepEqual(getStage1Surface("/api/premises/availability", "GET", { env: on }), {
-    kind: "allow",
-    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"],
-  })
-  assert.deepEqual(getStage1Surface("/api/premises/p1/readiness", "POST", { env: on }), {
-    kind: "allow",
-    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"],
-  })
+  assert.deepEqual(getStage1Surface("/api/premises/availability", "GET", { env: on }), { kind: "allow", requiredRoles: desk })
+  assert.deepEqual(getStage1Surface("/api/premises/p1/readiness", "POST", { env: on }), { kind: "allow", requiredRoles: desk })
   assert.deepEqual(getStage1Surface("/api/premises/p1/availability", "PATCH", { env: on }), { kind: "allow", requiredRoles: ["ADMIN"] })
   assert.deepEqual(getStage1Surface("/api/premises/display-rule", "PUT", { env: on }), { kind: "allow", requiredRoles: ["ADMIN"] })
   assert.equal(getStage1Surface("/api/premises/p1/availability", "DELETE", { env: on }).kind, "notFound")
@@ -195,6 +259,6 @@ test("availability reminder links to the availability screen with the premise hi
   assert.equal(absoluteLink(link, "https://uketro.ru"), "https://uketro.ru/admin/availability?premise=p%201%2F2")
   assert.deepEqual(getStage1Surface("/admin/availability", "GET", { env: { UKETRO_FEATURE_PREMISE_AVAILABILITY: "true" } }), {
     kind: "allow",
-    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"],
+    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"],
   })
 })

@@ -72,6 +72,7 @@ export type NavOptions = {
   departments?: boolean
   audit?: boolean
   employeeCabinet?: boolean
+  /** Флаг 3.7 и доступ к разделу «Доступность» (lib/premises/access.ts) — решает layout. */
   premiseAvailability?: boolean
   meters?: boolean
 }
@@ -110,8 +111,8 @@ export function getStage1NavItems(
     const items = [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
     // Кабинет сотрудника (чат 3) — мастеру и руководителю подразделения.
     if (options.employeeCabinet && role !== "CONTRACT_OFFICER") items.push({ name: "Мои задания", href: "/employee" })
-    // Подтверждение готовности помещений (чат 5, ТЗ 3.7.2) — руководителю и договорному отделу.
-    if (options.premiseAvailability && role !== "EMPLOYEE") items.push({ name: "Доступность", href: "/admin/availability" })
+    // Доступность помещений (чат 5, ТЗ 3.7.2) — договорному отделу и руководителю или замещающему договорного подразделения.
+    if (options.premiseAvailability) items.push({ name: "Доступность", href: "/admin/availability" })
     // Показания вносят сотрудники и руководители; денежные данные — без исполнителя (lib/billing/access.ts).
     if (options.meters) {
       items.push({ name: "Приборы учёта", href: "/admin/meters" })

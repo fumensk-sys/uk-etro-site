@@ -51,17 +51,22 @@ async function callOptions(env: Record<string, string>, who: string) {
   return { status: response.status, body: (await response.json()) as Record<string, any>, seen }
 }
 
-test("meter form options: hidden without the flag and from tenants; staff get buildings, responsibles and units", async () => {
+test("meter form options: hidden without the flag and from tenants; staff get buildings and units, only the admin gets staff names", async () => {
   assert.equal((await callOptions({}, "admin")).status, 404)
   assert.equal((await callOptions(ON, "tenant")).status, 404)
   assert.equal((await callOptions(ON, "nobody")).status, 401)
 
+  const admin = await callOptions(ON, "admin")
+  assert.equal(admin.status, 200)
+  assert.deepEqual(admin.body.responsibles, [{ id: "emp", name: "Петров Иван", role: "EMPLOYEE" }])
+  assert.deepEqual(admin.seen.userWhere, { isActive: true, role: { in: ["ADMIN", "DEPT_HEAD", "EMPLOYEE"] } })
+
   const { status, body, seen } = await callOptions(ON, "emp")
   assert.equal(status, 200)
   assert.deepEqual(body.buildings, [{ id: "b1", name: "БЦ Сибирь", premises: [{ id: "p101", number: "101" }] }])
-  assert.deepEqual(body.responsibles, [{ id: "emp", name: "Петров Иван", role: "EMPLOYEE" }])
+  assert.deepEqual(body.responsibles, [], "ФИО и роли персонала — только тому, кто назначает ответственных")
+  assert.equal(seen.userWhere, undefined, "список сотрудников не запрашивается")
   assert.deepEqual(seen.premiseWhere, { isArchived: false })
-  assert.deepEqual(seen.userWhere, { isActive: true, role: { in: ["ADMIN", "DEPT_HEAD", "EMPLOYEE"] } })
   const electricity = body.resources.find((item: { value: string }) => item.value === "ELECTRICITY")
   assert.equal(electricity.label, "Электроэнергия")
   assert.ok(electricity.unit)

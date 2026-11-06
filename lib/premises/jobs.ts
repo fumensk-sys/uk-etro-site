@@ -9,6 +9,10 @@
  *   открывается, администратор получает одно напоминание на причину и дату
  *   (журнал: premise.autoOpenBlocked, уведомление premise.availabilityReminder).
  *
+ * Напоминание считается отправленным, только когда уведомление создано. Если уведомления
+ * выключены или правило отключено, журнал пишется один раз, а отправка повторяется при
+ * следующих запусках (счётчик pending).
+ *
  * Задача идемпотентна: повторный или пропущенный запуск не дублирует ни открытие, ни
  * напоминание. С выключенным флагом premiseAvailability ничего не делает.
  */
@@ -17,13 +21,14 @@ import type { Prisma, PrismaClient } from "@prisma/client"
 import { audit } from "@/lib/audit/log"
 import { CUSTOMER_TIME_ZONE, formatDateRu, isoDateToDate, toIsoDate, todayIn } from "@/lib/billing/period"
 import { getCapability } from "@/lib/capabilities"
-import { notificationKey, notify, type DomainEvent } from "@/lib/notifications"
+import { notificationKey, notify, type DomainEvent, type NotifyResult } from "@/lib/notifications"
 import { prisma } from "@/lib/prisma"
 import { registerJob } from "@/lib/scheduler/registry"
 import {
   availabilityDecision,
   leaseContract,
   openChanges,
+  pendingReminderKey,
   REMINDER_REASON_LABELS,
   reminderKey,
   type Occupancy,
@@ -34,11 +39,21 @@ import { readDisplayRule } from "./settings"
 export type PremiseJobDeps = {
   db?: PrismaClient
   enabled?: () => boolean
-  notify?: (event: DomainEvent, options: { tx: Prisma.TransactionClient }) => Promise<unknown>
+  notify?: (event: DomainEvent, options: { tx: Prisma.TransactionClient }) => Promise<NotifyResult>
   logError?: (message: string, details: Record<string, unknown>) => void
 }
 
-type Outcome = "opened" | "reminded" | "none"
+type Outcome = "opened" | "reminded" | "pending" | "none"
+
+/** Уведомление создано сейчас или раньше (тот же ключ идемпотентности). */
+function delivered(result: NotifyResult) {
+  return result.status === "created" || result.status === "duplicate"
+}
+
+/** Почему уведомление не создано — для журнала. */
+function notSentReason(result: NotifyResult) {
+  return result.status === "skipped" ? result.reason : result.status
+}
 
 async function processPremise(
   tx: Prisma.TransactionClient,
@@ -95,19 +110,9 @@ async function processPremise(
   if (decision.kind === "remind") {
     const key = reminderKey(decision.reason, decision.date)
     if (premise.availabilityNoticeKey === key) return "none"
-    await tx.premise.update({ where: { id: premiseId }, data: { availabilityNoticeKey: key } })
-    await audit(
-      {
-        actorId: null,
-        action: "premise.autoOpenBlocked",
-        entity: "Premise",
-        entityId: premiseId,
-        after: { reason: decision.reason, date: decision.date },
-        reason: REMINDER_REASON_LABELS[decision.reason],
-      },
-      tx,
-    )
-    await send(
+    // Решение уже в журнале, но уведомление не создано: только повторяем отправку.
+    const logged = premise.availabilityNoticeKey === pendingReminderKey(key)
+    const result = await send(
       {
         type: "premise.availabilityReminder",
         premiseId,
@@ -118,7 +123,24 @@ async function processPremise(
       },
       { tx },
     )
-    return "reminded"
+    const sent = delivered(result)
+    if (!logged) {
+      await audit(
+        {
+          actorId: null,
+          action: "premise.autoOpenBlocked",
+          entity: "Premise",
+          entityId: premiseId,
+          after: { reason: decision.reason, date: decision.date, ...(sent ? {} : { notification: notSentReason(result) }) },
+          reason: REMINDER_REASON_LABELS[decision.reason],
+        },
+        tx,
+      )
+    }
+    if (sent || !logged) {
+      await tx.premise.update({ where: { id: premiseId }, data: { availabilityNoticeKey: sent ? key : pendingReminderKey(key) } })
+    }
+    return sent ? "reminded" : "pending"
   }
   return "none"
 }
@@ -126,7 +148,7 @@ async function processPremise(
 export async function runPremiseAvailability(now: Date, deps: PremiseJobDeps = {}) {
   const db = deps.db ?? prisma
   const enabled = deps.enabled ?? (() => getCapability("premiseAvailability").enabled)
-  if (!enabled()) return { skipped: true, checked: 0, opened: 0, reminded: 0, failed: 0 }
+  if (!enabled()) return { skipped: true, checked: 0, opened: 0, reminded: 0, pending: 0, failed: 0 }
   const send = deps.notify ?? ((event, options) => notify(event, options))
   const today = todayIn(CUSTOMER_TIME_ZONE, now)
   const todayDate = isoDateToDate(today)
@@ -139,12 +161,13 @@ export async function runPremiseAvailability(now: Date, deps: PremiseJobDeps = {
     select: { id: true },
     orderBy: { id: "asc" },
   })
-  const result = { skipped: false, checked: candidates.length, opened: 0, reminded: 0, failed: 0 }
+  const result = { skipped: false, checked: candidates.length, opened: 0, reminded: 0, pending: 0, failed: 0 }
   for (const { id } of candidates) {
     try {
       const outcome = await db.$transaction((tx) => processPremise(tx, id, today, send))
       if (outcome === "opened") result.opened += 1
       if (outcome === "reminded") result.reminded += 1
+      if (outcome === "pending") result.pending += 1
     } catch (error) {
       result.failed += 1
       deps.logError?.("premises.availability.failed", { premiseId: id, error: error instanceof Error ? error.message : String(error) })

@@ -211,7 +211,7 @@ function TariffDialog({
 
   const unit = options.resources.find((item) => item.value === resource)?.unit ?? ""
 
-  async function create() {
+  async function create(replaceTariffId?: string) {
     return requestJson<{ tariff: Tariff }>("/api/tariffs", {
       method: "POST",
       body: {
@@ -222,6 +222,7 @@ function TariffDialog({
         validTo: validTo || null,
         buildingId: buildingId || null,
         ...(note.trim() ? { note: note.trim() } : {}),
+        ...(replaceTariffId ? { replaceTariffId } : {}),
       },
     })
   }
@@ -261,25 +262,18 @@ function TariffDialog({
     await onSaved(`Тариф «${result.data.tariff.name}» добавлен.`)
   }
 
-  /** Смена тарифа: прежний закрывается днём раньше (новая версия с причиной), затем добавляется новый. */
+  /**
+   * Смена тарифа одним запросом: сервер закрывает прежний днём раньше (новая версия с причиной)
+   * и добавляет новый в одной транзакции — при ошибке не меняется ни один тариф.
+   */
   async function closeAndCreate(previous: Tariff) {
     setSaving(true)
     setError("")
     const closeTo = addDays(validFrom, -1)
-    const closed = await requestJson(`/api/tariffs/${encodeURIComponent(previous.id)}`, {
-      method: "PATCH",
-      body: { reason: `Смена тарифа с ${formatDateRu(validFrom)}`, validTo: closeTo },
-    })
-    if (!closed.ok) {
-      setSaving(false)
-      setError(closed.error)
-      return
-    }
-    const result = await create()
+    const result = await create(previous.id)
     setSaving(false)
     if (!result.ok) {
-      setClash(null)
-      setError(`Прежний тариф закрыт по ${formatDateRu(closeTo)}, но новый не добавлен: ${result.error}`)
+      setError(`${result.error} Тарифы не изменены.`)
       return
     }
     await onSaved(`Тариф «${previous.name}» закрыт по ${formatDateRu(closeTo)}, новый тариф действует с ${formatDateRu(validFrom)}.`)

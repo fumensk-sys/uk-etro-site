@@ -2,9 +2,10 @@ import type { RouteRule } from "../types"
 
 // Маршруты модуля «premises». Владелец: чат 5. Формат — контракт платформы, раздел 8.
 // Доступность помещений (ТЗ 3.7) за флагом premiseAvailability. Статические пути — раньше :id.
-const VIEW = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"] as const
-// Подтверждение готовности — уполномоченный сотрудник (ТЗ 3.7.2).
-const READINESS = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"] as const
+// Сводка и подтверждение готовности (ТЗ 3.7.2): руководителю и замещающему (в том числе с ролью
+// EMPLOYEE) — только договорного подразделения, это проверяет lib/premises/access.ts.
+const VIEW = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"] as const
+const READINESS = VIEW
 const MANAGE = ["ADMIN"] as const
 
 export const routes: RouteRule[] = [

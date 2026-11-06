@@ -78,7 +78,10 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
               <PropertyGallery images={property.images} title={property.title} />
 
               <div className="mt-10">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1.5 text-xs font-medium ring-1 ring-border">
+                <span
+                  data-testid="property-status"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1.5 text-xs font-medium ring-1 ring-border"
+                >
                   <span className={cn("h-1.5 w-1.5 rounded-full", status.dot)} />
                   {propertyStatusLabel(property)}
                 </span>

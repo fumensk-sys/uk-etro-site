@@ -33,9 +33,11 @@ const PAGE_SIZE = 9
 
 interface PropertiesClientProps {
   properties: Property[]
+  /** Флаг доступности помещений (ТЗ 3.7): без него статуса «Скоро освободится» в каталоге нет. */
+  showSoon?: boolean
 }
 
-export function PropertiesClient({ properties }: PropertiesClientProps) {
+export function PropertiesClient({ properties, showSoon = false }: PropertiesClientProps) {
   const searchParams = useSearchParams()
 
   // Границы фильтров выводятся из каталога, чтобы ни один объект не выпадал из выдачи
@@ -60,7 +62,11 @@ export function PropertiesClient({ properties }: PropertiesClientProps) {
   const initialPriceMax = Number.parseInt(searchParams.get("priceMax") ?? "", 10)
 
   const [search, setSearch] = useState(searchParams.get("q") ?? "")
-  const [status, setStatus] = useState<string>(searchParams.get("status") ?? "all")
+  const [status, setStatus] = useState<string>(() => {
+    const value = searchParams.get("status") ?? "all"
+    // Ссылка со «Скоро освободится», пока модуль выключен, показывает весь каталог, а не пустую выдачу.
+    return value === "soon" && !showSoon ? "all" : value
+  })
   const [floor, setFloor] = useState<string>(searchParams.get("floor") ?? "all")
   const [areaRange, setAreaRange] = useState<number[]>(initialArea ?? [0, bounds.maxArea])
   const [priceRange, setPriceRange] = useState<number[]>([
@@ -193,6 +199,7 @@ export function PropertiesClient({ properties }: PropertiesClientProps) {
                   bounds={bounds}
                   activeFiltersCount={activeFiltersCount}
                   onReset={resetFilters}
+                  showSoon={showSoon}
                 />
               </div>
             </aside>
@@ -246,6 +253,7 @@ export function PropertiesClient({ properties }: PropertiesClientProps) {
                           bounds={bounds}
                           activeFiltersCount={activeFiltersCount}
                           onReset={resetFilters}
+                          showSoon={showSoon}
                         />
                       </div>
                     </SheetContent>

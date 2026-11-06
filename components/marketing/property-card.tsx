@@ -15,7 +15,10 @@ interface PropertyCardProps {
 function StatusBadge({ property }: { property: Pick<Property, "status" | "availableFrom"> }) {
   const config = PROPERTY_STATUS_CONFIG[property.status]
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-card/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-sm">
+    <span
+      data-testid="property-status"
+      className="inline-flex items-center gap-1.5 rounded-full bg-card/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-sm"
+    >
       <span className={cn("h-1.5 w-1.5 rounded-full", config.dot)} />
       {propertyStatusLabel(property)}
     </span>

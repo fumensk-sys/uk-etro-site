@@ -8,7 +8,7 @@
  * подтверждённой датой готовности или плановой датой освобождения.
  */
 
-import { CUSTOMER_TIME_ZONE, formatDateRu, todayIn, type IsoDate } from "@/lib/billing/period"
+import { CUSTOMER_TIME_ZONE, formatDateRu, toIsoDate, todayIn, type IsoDate } from "@/lib/billing/period"
 
 export const DISPLAY_RULES = ["ALL", "FREE_ONLY", "MANUAL"] as const
 export type DisplayRule = (typeof DISPLAY_RULES)[number]
@@ -165,6 +165,71 @@ export function reminderKey(reason: ReminderReason, date: IsoDate): string {
 }
 
 /**
+ * Ключ напоминания, которое задача решила отправить, но уведомление не создано (уведомления
+ * выключены или правило отключено): журнал уже записан, отправку задача повторит.
+ */
+export function pendingReminderKey(key: string): string {
+  return `pending:${key}`
+}
+
+/**
+ * Закрытый цикл готовности: плановая дата, подтверждение, разрешение автопубликации и ключ
+ * напоминания относятся к одной аренде. Цикл закрывается, когда помещение освобождено
+ * вручную, открыто задачей или сменился арендатор.
+ */
+export const READINESS_CYCLE_RESET = {
+  plannedVacateAt: null,
+  readyAt: null,
+  readyConfirmedAt: null,
+  readyConfirmedById: null,
+  autoPublish: false,
+  availabilityNoticeKey: null,
+} as const
+
+/** Есть ли у помещения незакрытый цикл готовности. */
+export function hasReadinessCycle(premise: {
+  plannedVacateAt: unknown
+  readyAt: unknown
+  autoPublish: boolean
+  availabilityNoticeKey: string | null
+}): boolean {
+  return premise.plannedVacateAt != null || premise.readyAt != null || premise.autoPublish || premise.availabilityNoticeKey != null
+}
+
+/**
+ * Смена арендатора вне раздела «Доступность» («Объекты», карточка пользователя): занятость
+ * как в Этапе 1, а при новом арендаторе — закрытый цикл готовности. Иначе задача
+ * автопубликации по датам прежней аренды отвязала бы нового арендатора и открыла помещение.
+ * Без известного текущего арендатора цикл закрывается.
+ */
+export function tenantChangeData(current: { tenantId: string | null } | undefined, tenantId: string | null) {
+  return {
+    tenantId,
+    status: tenantId ? ("OCCUPIED" as const) : ("FREE" as const),
+    ...(!current || current.tenantId !== tenantId ? READINESS_CYCLE_RESET : {}),
+  }
+}
+
+/** Поля доступности помещения для журнала. */
+export function availabilityAuditView(row: {
+  status: string
+  visibility: string
+  plannedVacateAt: Date | null
+  readyAt: Date | null
+  autoPublish: boolean
+  tenantId: string | null
+}) {
+  return {
+    status: row.status,
+    visibility: row.visibility,
+    plannedVacateAt: row.plannedVacateAt ? toIsoDate(row.plannedVacateAt) : null,
+    readyAt: row.readyAt ? toIsoDate(row.readyAt) : null,
+    autoPublish: row.autoPublish,
+    tenantId: row.tenantId,
+  }
+}
+
+/**
  * Изменения при автоматическом открытии: помещение свободно, привязка арендатора снята
  * (в Этапе 1 «свободно» означает «без арендатора»), цикл готовности закрыт, помещение
  * открыто в выдаче. Видимость меняется, только если иначе помещение не попало бы на сайт:
@@ -174,17 +239,7 @@ export function reminderKey(reason: ReminderReason, date: IsoDate): string {
 export function openChanges(premise: Pick<AvailabilityFields, "visibility">, rule: DisplayRule) {
   const listedAs = (visibility: Visibility) => isListed({ status: "FREE", visibility }, rule)
   const visibility: Visibility = listedAs(premise.visibility) ? premise.visibility : listedAs("AUTO") ? "AUTO" : "SHOWN"
-  return {
-    status: "FREE" as const,
-    tenantId: null,
-    visibility,
-    plannedVacateAt: null,
-    readyAt: null,
-    readyConfirmedAt: null,
-    readyConfirmedById: null,
-    autoPublish: false,
-    availabilityNoticeKey: null,
-  }
+  return { status: "FREE" as const, tenantId: null, visibility, ...READINESS_CYCLE_RESET }
 }
 
 /** Состояние для внутренних сводок: скрытые помещения считаются наравне с остальными. */

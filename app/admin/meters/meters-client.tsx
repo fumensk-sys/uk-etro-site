@@ -45,17 +45,26 @@ function query(params: Record<string, string | number | boolean | undefined>) {
 export function MetersClient({ access, initialTab }: { access: MeterScreenAccess; initialTab: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab)
   const [options, setOptions] = useState<MeterOptions | null>(null)
+  const [optionsError, setOptionsError] = useState("")
+  const [optionsAttempt, setOptionsAttempt] = useState(0)
   const [notice, setNotice] = useState("")
 
+  // Без справочников фильтры пусты, а «Добавить прибор» недоступна: ошибка видна и её можно повторить.
   useEffect(() => {
     let cancelled = false
     void requestJson<MeterOptions>("/api/meters/options").then((result) => {
-      if (!cancelled && result.ok) setOptions(result.data)
+      if (cancelled) return
+      if (result.ok) {
+        setOptions(result.data)
+        setOptionsError("")
+      } else {
+        setOptionsError(result.error)
+      }
     })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [optionsAttempt])
 
   function switchTab(next: Tab) {
     setTab(next)
@@ -99,6 +108,22 @@ export function MetersClient({ access, initialTab }: { access: MeterScreenAccess
           {notice}
         </p>
       ) : null}
+      {optionsError ? (
+        <div className="flex flex-wrap items-center gap-3" role="alert">
+          <p className="text-sm text-destructive">Не удалось загрузить здания и ресурсы для фильтров и форм. {optionsError}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setOptionsError("")
+              setOptionsAttempt((attempt) => attempt + 1)
+            }}
+          >
+            Повторить
+          </Button>
+        </div>
+      ) : null}
       {tab === "registry" ? (
         <Registry access={access} options={options} onNotice={setNotice} />
       ) : (
@@ -118,6 +143,8 @@ function Registry({
   onNotice: (message: string) => void
 }) {
   const [buildingId, setBuildingId] = useState("")
+  // ТЗ 3.5.5: приборы помещения — индивидуальные и общие с его долей; история — в карточке прибора.
+  const [premiseId, setPremiseId] = useState("")
   const [resource, setResource] = useState("")
   const [search, setSearch] = useState("")
   const [archived, setArchived] = useState(false)
@@ -129,7 +156,7 @@ function Registry({
   const load = useCallback(
     async (pageNumber = 1) => {
       const result = await requestJson<Page<MeterDto>>(
-        `/api/meters?${query({ buildingId, resource, q: search.trim(), archived, page: pageNumber, pageSize: 50 })}`,
+        `/api/meters?${query({ buildingId, premiseId, resource, q: search.trim(), archived, page: pageNumber, pageSize: 50 })}`,
       )
       if (!result.ok) {
         setError(result.error)
@@ -140,7 +167,7 @@ function Registry({
         pageNumber > 1 && current ? { ...result.data, items: [...current.items, ...result.data.items] } : result.data,
       )
     },
-    [buildingId, resource, search, archived],
+    [buildingId, premiseId, resource, search, archived],
   )
 
   useEffect(() => {
@@ -148,16 +175,43 @@ function Registry({
     return () => clearTimeout(timer)
   }, [load])
 
+  const premises = options?.buildings.find((building) => building.id === buildingId)?.premises ?? []
+
   return (
     <section className="space-y-4" aria-label="Реестр приборов">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
         <div className="space-y-1.5">
           <Label htmlFor="meters-building">Здание</Label>
-          <select id="meters-building" className={selectClass} value={buildingId} onChange={(event) => setBuildingId(event.target.value)}>
+          <select
+            id="meters-building"
+            className={selectClass}
+            value={buildingId}
+            onChange={(event) => {
+              setBuildingId(event.target.value)
+              setPremiseId("")
+            }}
+          >
             <option value="">Все здания</option>
             {options?.buildings.map((building) => (
               <option key={building.id} value={building.id}>
                 {building.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="meters-premise">Помещение</Label>
+          <select
+            id="meters-premise"
+            className={selectClass}
+            value={premiseId}
+            disabled={!buildingId}
+            onChange={(event) => setPremiseId(event.target.value)}
+          >
+            <option value="">{buildingId ? "Все помещения" : "Сначала выберите здание"}</option>
+            {premises.map((premise) => (
+              <option key={premise.id} value={premise.id}>
+                Помещение {premise.number}
               </option>
             ))}
           </select>

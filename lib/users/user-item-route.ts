@@ -6,6 +6,7 @@ import { hashPassword } from "@/lib/auth"
 import { revokeAllUserSessions } from "@/lib/auth/session-service"
 import { writeSecurityAudit } from "@/lib/security/audit-log"
 import { audit as writeAudit, type AuditEntry } from "@/lib/audit/log"
+import { releaseTenantPremises, setPremiseTenant } from "@/lib/premises/tenancy"
 import {
   ForbiddenAccountManagementError,
   assertAdminAccountManager,
@@ -61,6 +62,7 @@ export function createUserItemHandlers(deps: {
     id: string,
     patch: UserUpdatePatch,
     auditFor?: (updated: StoredUser) => AuditEntry | null,
+    actorId?: string,
   ) => Promise<StoredUser | null>
   findPremiseById: (id: string) => Promise<{ id: string } | null>
   findUserByEmail?: (email: string) => Promise<{ id: string } | null>
@@ -125,6 +127,7 @@ export function createUserItemHandlers(deps: {
             after: { role: row.role, departmentId: row.departmentId ?? null, isActive: row.isActive },
           }
         : null,
+      currentUser.id,
     )
     if (!updated) {
       return NextResponse.json({ error: "Пользователь не найден." }, { status: 404 })
@@ -177,6 +180,7 @@ export async function updateUserInTransaction(
   id: string,
   patch: UserUpdatePatch,
   auditFor?: (updated: StoredUser) => AuditEntry | null,
+  actorId: string | null = null,
 ): Promise<StoredUser | null> {
   const data: Prisma.UserUpdateInput = {}
   if (patch.role !== undefined) data.role = patch.role
@@ -203,10 +207,9 @@ export async function updateUserInTransaction(
       ? await tx.user.update({ where: { id }, data, select: userRequisiteSelect })
       : await tx.user.findUniqueOrThrow({ where: { id }, select: userRequisiteSelect })
     if (patch.premiseId !== undefined) {
-      await tx.premise.updateMany({ where: { tenantId: id }, data: { tenantId: null, status: "FREE" } })
-      if (patch.premiseId) {
-        await tx.premise.update({ where: { id: patch.premiseId }, data: { tenantId: id, status: "OCCUPIED" } })
-      }
+      // Новый арендатор закрывает цикл готовности помещения (чат 5, ТЗ 3.7).
+      await releaseTenantPremises(tx, id, patch.premiseId, actorId)
+      if (patch.premiseId) await setPremiseTenant(tx, patch.premiseId, id, actorId)
     }
     const bound = await tx.premise.findFirst({ where: { tenantId: id }, select: { id: true } })
     const updated: StoredUser = { ...user, premiseId: bound?.id ?? null }
@@ -224,7 +227,7 @@ const production = createUserItemHandlers({
     const bound = await prisma.premise.findFirst({ where: { tenantId: id }, select: { id: true } })
     return { ...user, premiseId: bound?.id ?? null }
   },
-  updateUser: (id, patch, auditFor) => updateUserInTransaction(prisma, id, patch, auditFor),
+  updateUser: (id, patch, auditFor, actorId) => updateUserInTransaction(prisma, id, patch, auditFor, actorId),
   findPremiseById: (id) => prisma.premise.findFirst({ where: { id, isArchived: false }, select: { id: true } }),
   findUserByEmail: (email) => prisma.user.findFirst({ where: { email }, select: { id: true } }),
   findActiveDepartmentById: (id) => prisma.department.findFirst({ where: { id, isActive: true }, select: { id: true } }),

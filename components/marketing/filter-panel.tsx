@@ -31,6 +31,8 @@ interface FilterPanelProps {
   bounds: FilterBounds
   activeFiltersCount: number
   onReset: () => void
+  /** Вариант «Скоро освободится» есть только с модулем доступности помещений (ТЗ 3.7). */
+  showSoon?: boolean
 }
 
 export function FilterPanel({
@@ -45,6 +47,7 @@ export function FilterPanel({
   bounds,
   activeFiltersCount,
   onReset,
+  showSoon = false,
 }: FilterPanelProps) {
   return (
     <div className="space-y-7">
@@ -70,7 +73,7 @@ export function FilterPanel({
           <SelectContent>
             <SelectItem value="all">Все статусы</SelectItem>
             <SelectItem value="free">Свободно</SelectItem>
-            <SelectItem value="soon">Скоро освободится</SelectItem>
+            {showSoon ? <SelectItem value="soon">Скоро освободится</SelectItem> : null}
             <SelectItem value="occupied">Занято</SelectItem>
             <SelectItem value="maintenance">На ремонте</SelectItem>
           </SelectContent>

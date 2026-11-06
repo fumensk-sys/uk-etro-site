@@ -5,11 +5,13 @@
  */
 
 import type { PrismaClient } from "@prisma/client"
+import { forbidden } from "@/lib/api/errors"
 import { parseJson, parseQuery } from "@/lib/api/validation"
-import { createWithAuth, type AppRole, type AuthDeps } from "@/lib/api/with-auth"
+import { createWithAuth, type Actor, type AppRole, type AuthDeps } from "@/lib/api/with-auth"
 import { CUSTOMER_TIME_ZONE, todayIn } from "@/lib/billing/period"
 import { prisma } from "@/lib/prisma"
 import { getClientAddress } from "@/lib/security/request-security"
+import { AVAILABILITY_DESK_ROLES, AVAILABILITY_FORBIDDEN_MESSAGE, canHandleAvailability } from "./access"
 import { DISPLAY_RULE_LABELS, DISPLAY_RULES } from "./availability"
 import {
   availabilityListQuerySchema,
@@ -18,16 +20,24 @@ import {
   readinessActionSchema,
 } from "./availability-schemas"
 import * as service from "./availability-service"
+import { revalidateCatalog } from "./revalidate"
 import { readDisplayRule, writeDisplayRule } from "./settings"
 
-/** Сводка и состояние помещений: персонал, который ведёт аренду (исполнителю не нужно). */
-export const AVAILABILITY_VIEW_ROLES: readonly AppRole[] = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"]
-/** Подтверждение готовности — уполномоченный сотрудник (ТЗ 3.7.2). */
-export const READINESS_ROLES: readonly AppRole[] = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"]
+/**
+ * Сводка с арендаторами и договорами и подтверждение готовности (ТЗ 3.7.2): роль проверяет
+ * withAuth, подразделение руководителя или замещающего — canHandleAvailability (lib/premises/access.ts).
+ */
+export const AVAILABILITY_VIEW_ROLES: readonly AppRole[] = AVAILABILITY_DESK_ROLES
+export const READINESS_ROLES: readonly AppRole[] = AVAILABILITY_DESK_ROLES
 /** Видимость, занятость, плановая дата, автопубликация и правило сайта — администратор. */
 export const AVAILABILITY_MANAGER_ROLES: readonly AppRole[] = ["ADMIN"]
 
-export type AvailabilityRouteDeps = AuthDeps & { client?: PrismaClient; now?: () => Date }
+export type AvailabilityRouteDeps = AuthDeps & {
+  client?: PrismaClient
+  now?: () => Date
+  /** Сброс кеша публичных страниц после изменения (по умолчанию revalidatePath). */
+  revalidate?: () => void
+}
 
 type IdParams = { id: string }
 
@@ -42,12 +52,17 @@ export function createAvailabilityRoutes(deps: AvailabilityRouteDeps = {}) {
   const withAuth = createWithAuth(deps)
   const client = () => deps.client ?? prisma
   const now = () => deps.now?.() ?? new Date()
+  const revalidate = () => (deps.revalidate ?? revalidateCatalog)()
   const today = () => todayIn(CUSTOMER_TIME_ZONE, now())
   const options = (roles: readonly AppRole[]) => ({ roles, capability: "premiseAvailability" as const })
   const meta = (request: Request) => ({ ip: getClientAddress(request), userAgent: request.headers.get("user-agent") })
+  const assertDesk = async (actor: Actor) => {
+    if (!(await canHandleAvailability(actor, client()))) throw forbidden(AVAILABILITY_FORBIDDEN_MESSAGE)
+  }
 
   return {
-    list: withAuth(async ({ request }) => {
+    list: withAuth(async ({ request, actor }) => {
+      await assertDesk(actor)
       const query = parseQuery(request, availabilityListQuerySchema)
       return Response.json(await service.listAvailability(query, today(), client()))
     }, options(AVAILABILITY_VIEW_ROLES)),
@@ -55,26 +70,32 @@ export function createAvailabilityRoutes(deps: AvailabilityRouteDeps = {}) {
     update: withAuth<IdParams>(async ({ request, actor, params }) => {
       const patch = await parseJson(request, availabilityPatchSchema)
       const premise = await service.updateAvailability(actor, params.id, patch, { today: today(), meta: meta(request) }, client())
+      revalidate()
       return Response.json({ premise })
     }, options(AVAILABILITY_MANAGER_ROLES)),
 
     readiness: withAuth<IdParams>(async ({ request, actor, params }) => {
+      await assertDesk(actor)
       const input = await parseJson(request, readinessActionSchema)
       const context = { today: today(), now: now(), meta: meta(request) }
       const premise =
         input.action === "CONFIRM"
           ? await service.confirmReadiness(actor, params.id, { readyAt: input.readyAt, note: input.note }, context, client())
           : await service.revokeReadiness(actor, params.id, { reason: input.reason }, context, client())
+      revalidate()
       return Response.json({ premise })
     }, options(READINESS_ROLES)),
 
-    getDisplayRule: withAuth(async () => {
+    getDisplayRule: withAuth(async ({ actor }) => {
+      await assertDesk(actor)
       return Response.json(ruleResponse(await readDisplayRule(client())))
     }, options(AVAILABILITY_VIEW_ROLES)),
 
     putDisplayRule: withAuth(async ({ request, actor }) => {
       const { rule } = await parseJson(request, displayRuleSchema)
-      return Response.json(ruleResponse(await writeDisplayRule(actor, rule, meta(request), client())))
+      const saved = await writeDisplayRule(actor, rule, meta(request), client())
+      revalidate()
+      return Response.json(ruleResponse(saved))
     }, options(AVAILABILITY_MANAGER_ROLES)),
   }
 }

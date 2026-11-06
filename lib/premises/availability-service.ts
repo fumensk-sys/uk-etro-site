@@ -13,12 +13,14 @@ import { filterPublicCatalog } from "@/lib/catalog"
 import { prisma as defaultPrisma } from "@/lib/prisma"
 import {
   autoOpenPreview,
+  availabilityAuditView,
   INTERNAL_STATE_LABELS,
   internalState,
   isListed,
   leaseContract,
   OCCUPANCY_LABELS,
   publicAvailability,
+  READINESS_CYCLE_RESET,
   VISIBILITY_LABELS,
   type DisplayRule,
   type InternalState,
@@ -56,19 +58,6 @@ function availabilityFields(row: PremiseRow) {
     autoPublish: row.autoPublish,
   }
 }
-
-/** Поля для журнала: что меняется в доступности помещения. */
-function auditView(row: Pick<PremiseRow, "status" | "visibility" | "plannedVacateAt" | "readyAt" | "autoPublish" | "tenantId">) {
-  return {
-    status: row.status,
-    visibility: row.visibility,
-    plannedVacateAt: row.plannedVacateAt ? toIsoDate(row.plannedVacateAt) : null,
-    readyAt: row.readyAt ? toIsoDate(row.readyAt) : null,
-    autoPublish: row.autoPublish,
-    tenantId: row.tenantId,
-  }
-}
-
 
 function availabilityDto(row: PremiseRow, rule: DisplayRule, today: IsoDate) {
   const fields = availabilityFields(row)
@@ -179,7 +168,7 @@ export async function updateAvailability(
           fail(409, "TENANT_BOUND", "Помещение привязано к арендатору: сначала отвяжите арендатора в разделе «Объекты».")
         }
         // Освобождение подтверждено вручную: цикл готовности закрыт.
-        Object.assign(data, { plannedVacateAt: null, readyAt: null, readyConfirmedAt: null, readyConfirmedById: null, autoPublish: false })
+        Object.assign(data, READINESS_CYCLE_RESET)
       }
       data.status = patch.status
     }
@@ -194,8 +183,8 @@ export async function updateAvailability(
         action: "premise.availabilityChange",
         entity: "Premise",
         entityId: premiseId,
-        before: auditView(current),
-        after: auditView(updated),
+        before: availabilityAuditView(current),
+        after: availabilityAuditView(updated),
         reason: patch.reason ?? null,
         meta: context.meta,
       },
