@@ -47,7 +47,8 @@ export const leadHandlers = createLeadHandlers({
     sendMailBackground({ to: "operations", subject: message.subject, text: "Новая заявка." })
   },
   smtpConfigured: isSmtpConfigured(),
-  listLeads: () => prisma.lead.findMany({ orderBy: { createdAt: "desc" } }),
+  listLeads: (where) => prisma.lead.findMany({ where, orderBy: { createdAt: "desc" } }),
+  findVisibleLead: (id, where) => prisma.lead.findFirst({ where: { AND: [{ id }, where] }, select: { id: true } }),
   async markProcessed(id) {
     const existing = await prisma.lead.findUnique({ where: { id } })
     if (!existing) return null
@@ -58,7 +59,8 @@ export const leadHandlers = createLeadHandlers({
   },
   async convertLead(input) {
     const lead = await prisma.lead.findUnique({ where: { id: input.leadId } })
-    if (!lead || lead.status === "PROCESSED") return null
+    // В задачу переводится только новое обращение, ещё не связанное с заявкой
+    if (!lead || lead.status !== "NEW" || lead.requestId) return null
     const premiseId = input.premiseId || lead.premiseId
     if (!premiseId) throw new Error("PREMISE_REQUIRED")
     let template = input.templateId

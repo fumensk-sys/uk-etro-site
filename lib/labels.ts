@@ -40,6 +40,11 @@ const requestStatusLabels: Record<string, string> = {
   DONE: "Завершена",
   REJECTED: "Отклонена",
   CANCELLED: "Отменена",
+  // 3.2.2 машина состояний (чат 1)
+  ACCEPTED: "Принята исполнителем",
+  ON_APPROVAL: "На согласовании",
+  PAUSED: "Приостановлена",
+  RETURNED: "Возвращена на доработку",
 }
 
 const requestStatusClasses: Record<string, string> = {
@@ -50,6 +55,11 @@ const requestStatusClasses: Record<string, string> = {
   DONE: "bg-success/10 text-success border-success/20",
   REJECTED: "bg-muted text-muted-foreground border-border",
   CANCELLED: "bg-muted text-muted-foreground border-border",
+  // 3.2.2 машина состояний (чат 1)
+  ACCEPTED: "bg-info/10 text-info border-info/20",
+  ON_APPROVAL: "bg-warning/10 text-warning border-warning/20",
+  PAUSED: "bg-muted text-muted-foreground border-border",
+  RETURNED: "bg-destructive/10 text-destructive border-destructive/20",
 }
 
 const priorityLabels: Record<string, string> = {
