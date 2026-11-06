@@ -117,6 +117,20 @@ export function canManageRequest(
   return Boolean(request.departmentId && scope.managedDepartmentIds.includes(request.departmentId))
 }
 
+// Отказ договорного отдела (reject): заявки своего подразделения и тех, где он руководит или замещает,
+// созданные им и назначенные ему, то есть те, что он видел бы и без очереди платных работ. Очередь даёт
+// видимость чужих заявок, но не право их отклонить (контракт платформы 1.5, раздел 4).
+export function canContractsReject(
+  actor: DepartmentActor,
+  request: { authorId: string; assignedToId: string | null; departmentId: string | null },
+  scope: RequestScope,
+): boolean {
+  if (actor.role !== "CONTRACT_OFFICER") return false
+  if (request.authorId === actor.id || request.assignedToId === actor.id) return true
+  if (!request.departmentId) return false
+  return request.departmentId === actor.departmentId || scope.managedDepartmentIds.includes(request.departmentId)
+}
+
 export async function requestAccessWhere(actor: DepartmentActor): Promise<Prisma.RequestWhereInput> {
   return requestWhereForScope(actor, await loadRequestScope(actor))
 }

@@ -123,12 +123,28 @@ test("cancel, reject, return and reopen follow the role table", () => {
   assert.equal(plan("tenant", "ASSIGNED", "cancel", { reason: "Сам починил" }).toStatus, "CANCELLED")
   assert.equal(code(() => plan("tenant", "ACCEPTED", "cancel", { reason: "Сам починил" })), "TRANSITION_FORBIDDEN")
   assert.equal(code(() => plan("tenant", "NEW", "cancel", { reason: "x x" }, { authorId: "someone" })), "TRANSITION_FORBIDDEN")
-  assert.equal(plan("officer", "NEW", "reject", { reason: "Не по договору" }).toStatus, "REJECTED")
+  assert.equal(plan("officer", "NEW", "reject", { reason: "Не по договору" }, { departmentId: "dc" }).toStatus, "REJECTED")
   assert.equal(code(() => plan("master", "NEW", "reject", { reason: "Не по договору" })), "TRANSITION_FORBIDDEN")
   assert.equal(plan("head", "DONE", "return_for_rework", { reason: "Течёт снова" }).toStatus, "RETURNED")
   assert.equal(plan("master", "RETURNED", "start").toStatus, "IN_PROGRESS")
   assert.equal(plan("admin", "CANCELLED", "reopen").toStatus, "NEW")
   assert.equal(code(() => plan("head", "REJECTED", "reopen")), "TRANSITION_FORBIDDEN")
+})
+
+// Очередь платных работ показывает договорному отделу чужие заявки, но отклоняет он только свои
+// (контракт платформы 1.5, раздел 4; замечание чата 2 к (д)).
+test("CONTRACT_OFFICER rejects only own requests, the paid-work queue gives visibility, not the reject", () => {
+  const officerRejects = (over: Partial<PlannedRequest>, managed: string[] = []) => {
+    const queue: RequestScope = { managedDepartmentIds: managed, narrowEmployees: true, paidWorkQueue: true }
+    return code(() => plan("officer", "NEW", "reject", { reason: "Не по договору" }, over, { scope: queue })) ?? "REJECTED"
+  }
+  assert.equal(officerRejects({ departmentId: "dc" }), "REJECTED", "own department")
+  assert.equal(officerRejects({ departmentId: "d1", authorId: "officer" }), "REJECTED", "created by the officer")
+  assert.equal(officerRejects({ departmentId: null, assignedToId: "officer" }), "REJECTED", "assigned to the officer")
+  assert.equal(officerRejects({ departmentId: "d2" }, ["d2"]), "REJECTED", "department the officer heads or deputises")
+  assert.equal(officerRejects({ departmentId: "d1" }), "TRANSITION_FORBIDDEN", "foreign department from the queue")
+  assert.equal(officerRejects({ departmentId: null }), "TRANSITION_FORBIDDEN", "no department, not theirs")
+  assert.equal(plan("head", "ASSIGNED", "reject", { reason: "Не по договору" }).toStatus, "REJECTED", "head rejects as manager")
 })
 
 test("with departments off a Stage 1 employee manages requests as before", () => {

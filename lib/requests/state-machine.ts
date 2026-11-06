@@ -1,6 +1,6 @@
 import { Prisma, type PaidWorkStatus, type PrismaClient, type RequestStatus } from "@prisma/client"
 import { z } from "zod"
-import { canManageRequest, canSeeRequest, loadRequestScope, type RequestScope } from "@/lib/access/requests"
+import { canContractsReject, canManageRequest, canSeeRequest, loadRequestScope, type RequestScope } from "@/lib/access/requests"
 import { ApiError } from "@/lib/api/errors"
 import { audit } from "@/lib/audit/log"
 import { getCapability } from "@/lib/capabilities"
@@ -29,7 +29,8 @@ export type RequestAction =
 export type TransitionActor = { id: string; role: string; departmentId: string | null }
 
 // Кто выполняет действие: manager — ADMIN, руководитель или замещающий подразделения заявки;
-// assignee — назначенный исполнитель; approver — ADMIN и CONTRACT_OFFICER; contracts — CONTRACT_OFFICER;
+// assignee — назначенный исполнитель; approver — ADMIN и CONTRACT_OFFICER; contracts — CONTRACT_OFFICER
+// по заявкам своего подразделения, созданным им или назначенным ему (canContractsReject);
 // tenantAuthor — автор-арендатор, пока заявка NEW или ASSIGNED; admin — только ADMIN.
 type Who = "manager" | "assignee" | "approver" | "contracts" | "tenantAuthor" | "admin"
 
@@ -130,7 +131,7 @@ function actorCan(who: Who, actor: TransitionActor, request: PlannedRequest, sco
     case "approver":
       return actor.role === "ADMIN" || actor.role === "CONTRACT_OFFICER"
     case "contracts":
-      return actor.role === "CONTRACT_OFFICER"
+      return canContractsReject(actor, request, scope)
     case "tenantAuthor":
       return actor.role === "TENANT" && request.authorId === actor.id && (request.status === "NEW" || request.status === "ASSIGNED")
     case "admin":

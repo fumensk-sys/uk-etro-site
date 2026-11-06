@@ -83,6 +83,30 @@ test("full cycle writes status, RequestEvent and AuditLog together and publishes
   assert.equal(completed?.departmentId, ids.dept)
 })
 
+// Очередь платных работ даёт договорному отделу видимость чужих заявок, но не отказ (контракт 1.5, раздел 4).
+test("CONTRACT_OFFICER sees a foreign request from the paid-work queue but cannot reject it", async () => {
+  const foreign = (await prisma.department.create({ data: { name: `Чужой ${tag}`, kind: "MAINTENANCE" } })).id
+  const queued = await newRequest({ departmentId: foreign, paidWorkStatus: "PENDING" })
+  const unrouted = await newRequest({ departmentId: null, paidWorkStatus: "PENDING" })
+  const own = await newRequest({ paidWorkStatus: "PENDING" })
+  const officer = actor("officer", "CONTRACT_OFFICER", ids.dept)
+  const reject = (id: string) => transition(id, "reject", officer, { reason: "Не по договору" }, {}, deps)
+  try {
+    await assert.rejects(reject(queued), (error: { status: number }) => error.status === 404, "module off: invisible as before")
+    process.env.UKETRO_FEATURE_PAID_WORKS = "true"
+    for (const id of [queued, unrouted]) {
+      await assert.rejects(reject(id), (error: { status: number; code: string }) => error.status === 403 && error.code === "TRANSITION_FORBIDDEN")
+      assert.equal((await prisma.request.findUniqueOrThrow({ where: { id } })).status, "NEW")
+      assert.equal(await prisma.requestEvent.count({ where: { requestId: id } }), 0)
+    }
+    assert.equal((await reject(own)).request.status, "REJECTED")
+  } finally {
+    delete process.env.UKETRO_FEATURE_PAID_WORKS
+    await prisma.request.deleteMany({ where: { id: queued } })
+    await prisma.department.delete({ where: { id: foreign } })
+  }
+})
+
 test("same idempotency key returns the previous result without a second event", async () => {
   const id = await newRequest()
   const first = await transition(id, "assign", actor("admin", "ADMIN"), { assigneeId: ids.master }, { idempotencyKey: "k-1" }, deps)
