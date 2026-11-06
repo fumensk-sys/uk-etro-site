@@ -20,6 +20,7 @@ export type RequestMeta = {
   assignedToId?: string | null
   departmentId?: string | null
   status?: string
+  paidWorkStatus?: string
   isPlanned: boolean
   premise?: {
     building?: {
@@ -65,6 +66,7 @@ export function canActorAccessRequest(
       departmentId: request.departmentId ?? null,
       isPlanned: request.isPlanned,
       status: request.status,
+      paidWorkStatus: request.paidWorkStatus,
       premise: request.premise,
     },
     scope,
@@ -85,6 +87,7 @@ export function createRequestAttachmentHandlers(deps?: RequestAttachmentDeps) {
           assignedToId: true,
           departmentId: true,
           status: true,
+          paidWorkStatus: true,
           isPlanned: true,
           premise: {
             select: {

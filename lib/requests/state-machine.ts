@@ -300,6 +300,7 @@ const requestSelect = {
   authorId: true,
   departmentId: true,
   isPlanned: true,
+  paidWorkStatus: true,
   premise: { select: { building: { select: { landlordId: true } } } },
 } as const
 

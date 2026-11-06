@@ -6,14 +6,19 @@ import { managedDepartmentIds, type DepartmentActor } from "./departments"
 // фильтр Prisma для списков (requestWhereForScope) и проверка загруженной заявки (canSeeRequest).
 //
 // ADMIN — все. DEPT_HEAD — заявки подразделений, которыми руководит или где замещает, и назначенные
-// ему. CONTRACT_OFFICER — заявки своего подразделения, созданные им, назначенные ему и все заявки
-// на согласовании (ON_APPROVAL), иначе он не может их согласовать; уточняет чат 2. EMPLOYEE —
+// ему. CONTRACT_OFFICER — заявки своего подразделения, созданные им, назначенные ему, все заявки
+// на согласовании (ON_APPROVAL), иначе он не может их согласовать, и при включённых платных работах
+// вся их очередь (PAID_WORK_QUEUE) независимо от подразделения (ТЗ 3.4.2, контракт 1.5). EMPLOYEE —
 // назначенные ему сейчас и заявки подразделений, где он замещающий. TENANT — свои, кроме плановых.
 //
 // Пока флаг departments выключен (линия Этапа 1 в production), EMPLOYEE видит все заявки, как раньше:
 // сужение включается вместе с подразделениями, чтобы не менять работу сотрудников до релиза Этапа 2.
 
-export type RequestScope = { managedDepartmentIds: string[]; narrowEmployees: boolean }
+// paidWorkQueue — включён модуль платных работ: договорной отдел видит всю их очередь.
+export type RequestScope = { managedDepartmentIds: string[]; narrowEmployees: boolean; paidWorkQueue?: boolean }
+
+// Очередь «Платных работ» (чат 2): маршрут открыт или работы разрешены до оплаты, оплату ещё отмечают.
+export const PAID_WORK_QUEUE = ["PENDING", "AWAITING_PAYMENT", "APPROVED_BEFORE_PAYMENT"] as const
 
 export type RequestVisibilityFields = {
   authorId: string
@@ -21,6 +26,7 @@ export type RequestVisibilityFields = {
   departmentId: string | null
   isPlanned: boolean
   status?: string
+  paidWorkStatus?: string
   premise?: { building?: { landlordId?: string | null } | null } | null
 }
 
@@ -33,11 +39,13 @@ export async function loadRequestScope(
     env?: NodeJS.ProcessEnv | Record<string, string | undefined>
   } = {},
 ): Promise<RequestScope> {
-  const narrowEmployees = getCapability("departments", deps.env ?? process.env).enabled
+  const env = deps.env ?? process.env
+  const narrowEmployees = getCapability("departments", env).enabled
+  const paidWorkQueue = getCapability("paidWorks", env).enabled
   if (actor.role === "ADMIN" || actor.role === "TENANT" || actor.role === "LANDLORD") {
-    return { managedDepartmentIds: [], narrowEmployees }
+    return { managedDepartmentIds: [], narrowEmployees, paidWorkQueue }
   }
-  return { managedDepartmentIds: await (deps.managedDepartmentIds ?? managedDepartmentIds)(actor), narrowEmployees }
+  return { managedDepartmentIds: await (deps.managedDepartmentIds ?? managedDepartmentIds)(actor), narrowEmployees, paidWorkQueue }
 }
 
 export function requestWhereForScope(actor: DepartmentActor, scope: RequestScope): Prisma.RequestWhereInput {
@@ -61,6 +69,7 @@ export function requestWhereForScope(actor: DepartmentActor, scope: RequestScope
   const departments = new Set(scope.managedDepartmentIds)
   if (actor.role === "CONTRACT_OFFICER") {
     or.push({ authorId: actor.id }, { status: "ON_APPROVAL" })
+    if (scope.paidWorkQueue) or.push({ paidWorkStatus: { in: [...PAID_WORK_QUEUE] } })
     if (actor.departmentId) departments.add(actor.departmentId)
   }
   if (departments.size > 0) or.push({ departmentId: { in: [...departments] } })
@@ -88,6 +97,7 @@ export function canSeeRequest(actor: DepartmentActor, request: RequestVisibility
   if (request.departmentId && scope.managedDepartmentIds.includes(request.departmentId)) return true
   if (actor.role === "CONTRACT_OFFICER") {
     if (request.authorId === actor.id || request.status === "ON_APPROVAL") return true
+    if (scope.paidWorkQueue && PAID_WORK_QUEUE.some((status) => status === request.paidWorkStatus)) return true
     if (request.departmentId && request.departmentId === actor.departmentId) return true
   }
   return false

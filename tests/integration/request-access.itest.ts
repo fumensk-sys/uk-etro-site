@@ -117,6 +117,23 @@ test("CONTRACT_OFFICER: foreign request GET, PATCH and status → 404; own depar
   assert.equal((await assign("officer", ids.reqContracts, ids.master)).status, 403)
 })
 
+test("CONTRACT_OFFICER sees a foreign paid work while its route is in the queue, only with the module on", async () => {
+  await prisma.request.update({ where: { id: ids.reqMaintenance }, data: { paidWorkStatus: "APPROVED_BEFORE_PAYMENT", status: "ACCEPTED" } })
+  try {
+    assert.equal((await get("officer", ids.reqMaintenance)).status, 404, "module off: as before")
+    process.env.UKETRO_FEATURE_PAID_WORKS = "true"
+    assert.equal((await get("officer", ids.reqMaintenance)).status, 200)
+    assert.deepEqual(await listedIds("officer"), [ids.reqContracts, ids.reqMaintenance].sort())
+    // Видеть не значит вести: статус и исполнителя договорной отдел не меняет.
+    assert.equal((await assign("officer", ids.reqMaintenance, ids.other)).status, 403)
+    await prisma.request.update({ where: { id: ids.reqMaintenance }, data: { paidWorkStatus: "APPROVED_PAID" } })
+    assert.equal((await get("officer", ids.reqMaintenance)).status, 404, "paid and closed: out of the queue")
+  } finally {
+    delete process.env.UKETRO_FEATURE_PAID_WORKS
+    await prisma.request.update({ where: { id: ids.reqMaintenance }, data: { paidWorkStatus: "NOT_REQUIRED", status: "NEW" } })
+  }
+})
+
 test("DEPT_HEAD: other department → 404, own department → 200 and can assign", async () => {
   assert.equal((await get("head", ids.reqContracts)).status, 404)
   assert.equal((await get("head", ids.reqNoDept)).status, 404)
