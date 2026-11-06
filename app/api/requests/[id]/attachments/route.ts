@@ -5,6 +5,7 @@ import { saveUploadFile } from "@/lib/file-storage"
 import { requireCapability } from "@/lib/route-guards"
 import { getRequestAttachmentUrl } from "@/lib/request-attachments"
 import { isStaffRole } from "@/lib/role-policy"
+import { requestAccessWhere } from "@/lib/access/requests"
 
 export const runtime = "nodejs"
 
@@ -30,8 +31,8 @@ export async function POST(
   }
 
   const { id } = await params
-  const existingRequest = await prisma.request.findUnique({
-    where: { id },
+  const existingRequest = await prisma.request.findFirst({
+    where: { AND: [{ id }, await requestAccessWhere(user)] },
     select: { id: true, authorId: true },
   })
 

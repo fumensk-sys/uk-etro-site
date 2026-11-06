@@ -68,7 +68,7 @@ export function isCreatableRole(role: string): role is ProductionRole {
   return isProductionRole(role)
 }
 
-export type NavOptions = { departments?: boolean; notifications?: boolean }
+export type NavOptions = { departments?: boolean; audit?: boolean; employeeCabinet?: boolean; notifications?: boolean }
 
 export function getStage1NavItems(
   role: ProductionRole,
@@ -87,11 +87,15 @@ export function getStage1NavItems(
     ]
     // Пункты Этапа 2 видны только при включённом флаге модуля.
     if (options.departments) items.splice(2, 0, { name: "Подразделения", href: "/admin/departments" })
+    if (options.employeeCabinet) items.push({ name: "Виды работ", href: "/admin/work-types" })
+    if (options.audit) items.push({ name: "Журнал", href: "/admin/audit" })
     if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
     return items
   }
   if (role === "EMPLOYEE" || role === "DEPT_HEAD" || role === "CONTRACT_OFFICER") {
     const items = [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
+    // Кабинет сотрудника (чат 3) — мастеру и руководителю подразделения.
+    if (options.employeeCabinet && role !== "CONTRACT_OFFICER") items.push({ name: "Мои задания", href: "/employee" })
     if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
     return items
   }

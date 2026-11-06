@@ -22,6 +22,8 @@ export default async function AdminLayout({
         role={currentUser.role.toLowerCase() as UserRole}
         navOptions={{
           departments: getCapability("departments").enabled,
+          audit: getCapability("audit").enabled,
+          employeeCabinet: getCapability("employeeCabinet").enabled,
           notifications: getCapability("notifications").enabled,
         }}
         userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}

@@ -30,26 +30,29 @@ import {
 } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/EmptyState'
 import { StatusLegend } from '@/components/StatusLegend'
+import { filterHelpdeskHistory } from '@/lib/helpdesk-history'
+import { requestStatusView } from '@/lib/requests/status-view'
 
 type RequestItem = {
   id: string
   subject: string
   description: string
   category: string
-  status: 'new' | 'in_progress' | 'done' | 'clarification' | 'rejected'
+  // Статус в нижнем регистре, включая статусы машины состояний Этапа 2 (lib/requests/status-view.ts)
+  status: string
   createdAt: string
   premise: {
     title: string
   } | null
 }
 
-const statusConfig = {
-  new: { label: 'Новая', color: 'bg-info/10 text-info' },
-  in_progress: { label: 'В работе', color: 'bg-warning/10 text-warning' },
-  done: { label: 'Выполнена', color: 'bg-success/10 text-success' },
-  clarification: { label: 'Уточнение', color: 'bg-brass/10 text-brass' },
-  rejected: { label: 'Отклонена', color: 'bg-destructive/10 text-destructive' },
-}
+// Фильтр — группа статусов (lib/helpdesk-history.ts), чтобы заявки в новых статусах не терялись.
+const statusFilters = [
+  { value: 'new', label: 'Новые' },
+  { value: 'in_progress', label: 'В работе' },
+  { value: 'done', label: 'Выполнена' },
+  { value: 'rejected', label: 'Отклонена' },
+]
 
 export default function LandlordRequestsPage() {
   const [requests, setRequests] = useState<RequestItem[]>([])
@@ -83,12 +86,11 @@ export default function LandlordRequestsPage() {
   }, [])
 
   const filteredRequests = useMemo(() => {
-    return requests.filter((request) => {
-      const matchesSearch =
+    return filterHelpdeskHistory(requests, statusFilter).filter((request) => {
+      return (
         request.subject.toLowerCase().includes(search.toLowerCase()) ||
         (request.premise?.title || '').toLowerCase().includes(search.toLowerCase())
-      const matchesStatus = statusFilter === 'all' || request.status === statusFilter
-      return matchesSearch && matchesStatus
+      )
     })
   }, [requests, search, statusFilter])
 
@@ -119,9 +121,9 @@ export default function LandlordRequestsPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Все статусы</SelectItem>
-                {Object.entries(statusConfig).map(([key, { label }]) => (
-                  <SelectItem key={key} value={key}>
-                    {label}
+                {statusFilters.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -183,8 +185,8 @@ export default function LandlordRequestsPage() {
                       </TableCell>
                       <TableCell className="text-muted-foreground">{request.category}</TableCell>
                       <TableCell>
-                        <Badge className={statusConfig[request.status].color}>
-                          {statusConfig[request.status].label}
+                        <Badge className={requestStatusView(request.status).className}>
+                          {requestStatusView(request.status).label}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-muted-foreground">
@@ -212,8 +214,8 @@ export default function LandlordRequestsPage() {
                               </div>
                               <div>
                                 <p className="text-sm text-muted-foreground">Статус</p>
-                                <Badge className={statusConfig[request.status].color}>
-                                  {statusConfig[request.status].label}
+                                <Badge className={requestStatusView(request.status).className}>
+                                  {requestStatusView(request.status).label}
                                 </Badge>
                               </div>
                               <div>

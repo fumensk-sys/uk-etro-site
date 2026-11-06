@@ -30,6 +30,7 @@ test("serializeRequest maps attachment fileUrl to scoped helpdesk attachment rou
     resolutionNote: null,
     contractId: null,
     departmentId: null,
+    workTypeId: null,
     assignedToId: null,
     createdAt: new Date("2026-09-01T10:00:00.000Z"),
     updatedAt: new Date("2026-09-01T10:00:00.000Z"),
@@ -40,6 +41,10 @@ test("serializeRequest maps attachment fileUrl to scoped helpdesk attachment rou
     ratingTokenHash: null,
     ratingTokenExpiresAt: null,
     ratingTokenUsedAt: null,
+    externalAddress: "",
+    externalAddressNote: "",
+    inquiryId: null,
+    paidWorkStatus: "NOT_REQUIRED" as const,
     attachments: [
       {
         id: "att-1",
@@ -90,7 +95,7 @@ test("tenant owner receives 200 and image bytes when HELPDESK=true and DOCUMENTS
   assert.deepEqual(body, imageBytes)
 })
 
-test("other tenant receives 403 Forbidden", async () => {
+test("other tenant receives 404: the request is not disclosed", async () => {
   const handlers = createRequestAttachmentHandlers({
     env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
     requireUser: async () => ({ id: "tenant-stranger", role: "TENANT" }),
@@ -107,9 +112,9 @@ test("other tenant receives 403 Forbidden", async () => {
     { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) }
   )
 
-  assert.equal(response.status, 403)
+  assert.equal(response.status, 404)
   const json = await response.json()
-  assert.equal(json.error, "Доступ запрещен.")
+  assert.equal(json.error, "Заявка не найдена.")
 })
 
 test("anonymous user receives 401 Unauthorized", async () => {
@@ -144,24 +149,40 @@ test("helpdesk disabled returns 404 FEATURE_DISABLED even with DOCUMENTS=true", 
   assert.deepEqual(json, { error: "FEATURE_DISABLED", feature: "helpdesk" })
 })
 
-test("staff (ADMIN and EMPLOYEE) can access request attachments", async () => {
+test("staff access to attachments follows department scope", async () => {
   const imageBytes = Buffer.from("admin-image")
-  for (const role of ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"]) {
+  const run = async (
+    role: string,
+    scope: { managedDepartmentIds: string[]; narrowEmployees: boolean },
+    request: { departmentId?: string | null; assignedToId?: string | null; authorId?: string },
+    departmentId: string | null = null,
+  ) => {
     const handlers = createRequestAttachmentHandlers({
       env: { UKETRO_FEATURE_HELPDESK: "true", UKETRO_FEATURE_DOCUMENTS: "false" },
-      requireUser: async () => ({ id: `staff-${role}`, role }),
-      findRequest: async () => ({ id: "req-100", authorId: "tenant-owner", isPlanned: false, premise: null }),
+      requireUser: async () => ({ id: `staff-${role}`, role, departmentId }),
+      findRequest: async () => ({ id: "req-100", authorId: "tenant-owner", isPlanned: false, premise: null, ...request }),
       findAttachment: async () => ({ id: "att-1", requestId: "req-100", fileUrl: "/api/uploads/pic.jpg", fileName: "pic.jpg" }),
       readStoredFile: async () => ({ buffer: imageBytes, size: imageBytes.length, contentType: "image/png" }),
+      loadScope: async () => scope,
     })
-
     const response = await handlers.GET(
       new Request("https://uketro.ru/api/requests/req-100/attachments/att-1"),
-      { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) }
+      { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) },
     )
-
-    assert.equal(response.status, 200, `role ${role}`)
+    return response.status
   }
+  const lineOne = { managedDepartmentIds: [], narrowEmployees: false }
+  const narrowed = { managedDepartmentIds: [], narrowEmployees: true }
+  assert.equal(await run("ADMIN", narrowed, { departmentId: "d-other" }), 200)
+  // Линия Этапа 1 (флаг departments выключен): сотрудник видит все заявки, как раньше.
+  assert.equal(await run("EMPLOYEE", lineOne, { departmentId: "d-other" }), 200)
+  assert.equal(await run("EMPLOYEE", narrowed, { departmentId: "d-other" }), 404)
+  assert.equal(await run("EMPLOYEE", narrowed, { assignedToId: "staff-EMPLOYEE" }), 200)
+  assert.equal(await run("DEPT_HEAD", { managedDepartmentIds: ["d-own"], narrowEmployees: false }, { departmentId: "d-own" }), 200)
+  assert.equal(await run("DEPT_HEAD", { managedDepartmentIds: ["d-own"], narrowEmployees: false }, { departmentId: "d-other" }), 404)
+  assert.equal(await run("CONTRACT_OFFICER", lineOne, { departmentId: "d-contracts" }, "d-contracts"), 200)
+  assert.equal(await run("CONTRACT_OFFICER", lineOne, { departmentId: "d-other" }, "d-contracts"), 404)
+  assert.equal(await run("CONTRACT_OFFICER", lineOne, { authorId: "staff-CONTRACT_OFFICER" }, "d-contracts"), 200)
 })
 
 test("landlord authorization is scoped to owned buildings", async () => {
@@ -187,12 +208,12 @@ test("landlord authorization is scoped to owned buildings", async () => {
   )
   assert.equal(allowedResp.status, 200)
 
-  // Other landlord -> 403
+  // Other landlord -> 404
   const deniedResp = await createHandlers("landlord-other").GET(
     new Request("https://uketro.ru/api/requests/req-100/attachments/att-1"),
     { params: Promise.resolve({ id: "req-100", attachmentId: "att-1" }) }
   )
-  assert.equal(deniedResp.status, 403)
+  assert.equal(deniedResp.status, 404)
 })
 
 test("non-existent request returns 404", async () => {
