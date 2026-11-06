@@ -69,19 +69,32 @@ const runJob = (offset: number, notify?: PremiseJobDeps["notify"]) =>
  * файла. Интеграционные тесты идут параллельно на общей базе: администратор другого файла, удалённый
  * в его after(), иначе ломает вставку Notification (FK) и вместе с ней транзакцию задачи.
  */
-const ownNotify: NonNullable<PremiseJobDeps["notify"]> = async (event, options) => {
-  const [{ createNotifier }, { createPrismaNotificationStore }, { getCapability }] = await Promise.all([
-    import("../../lib/notifications/service"),
-    import("../../lib/notifications/prisma-store"),
-    import("../../lib/capabilities"),
-  ])
-  const store = createPrismaNotificationStore(options.tx)
-  const own = new Set(Object.values(ids))
-  return createNotifier({
-    store: { ...store, findUsersByRoles: async (roles) => (await store.findUsersByRoles(roles)).filter((user) => own.has(user.id)) },
-    enabled: () => getCapability("notifications").enabled,
-  })(event)
-}
+const ownNotifier =
+  (options: { ruleDisabled?: boolean } = {}): NonNullable<PremiseJobDeps["notify"]> =>
+  async (event, { tx }) => {
+    const [{ createNotifier }, { createPrismaNotificationStore }, { getCapability }] = await Promise.all([
+      import("../../lib/notifications/service"),
+      import("../../lib/notifications/prisma-store"),
+      import("../../lib/capabilities"),
+    ])
+    const store = createPrismaNotificationStore(tx)
+    const own = new Set(Object.values(ids))
+    return createNotifier({
+      store: {
+        ...store,
+        findUsersByRoles: async (roles) => (await store.findUsersByRoles(roles)).filter((user) => own.has(user.id)),
+        // Выключенное правило — без записи в общую таблицу правил, её читают и другие файлы.
+        ...(options.ruleDisabled
+          ? { findRule: async () => ({ enabled: false, audiences: [], channels: [], titleTemplate: null, bodyTemplate: null }) }
+          : {}),
+      },
+      enabled: () => getCapability("notifications").enabled,
+    })(event)
+  }
+const ownNotify = ownNotifier()
+
+/** Ключ напоминания, которое ждёт повторной отправки (pendingReminderKey). */
+const isPending = (value: string | null, key: string) => Boolean(value?.startsWith(`pending:${key}@`))
 
 const createPremise = async (key: string, number: string, data: Record<string, unknown>) => {
   ids[key] = (
@@ -210,13 +223,14 @@ test("access: flag off is 404; the desk is the admin, the contract officer and t
   for (const who of ["admin", "officer", "head", "deputy"]) {
     assert.equal((await call(routes.list, who, { query: `?buildingId=${ids.building}` })).status, 200, who)
   }
-  // Руководитель другого подразделения и исполнитель — 403, в том числе на подтверждение готовности.
+  // Руководитель другого подразделения и исполнитель раздел не видят: 404, как страница и proxy
+  // (контракт платформы, раздел 3), в том числе на подтверждение готовности.
   for (const who of ["mhead", "emp"]) {
     const listed = await call(routes.list, who)
-    assert.deepEqual([listed.status, listed.body.code], [403, "FORBIDDEN"], who)
-    assert.equal((await call(routes.getDisplayRule, who)).status, 403, who)
+    assert.deepEqual([listed.status, listed.body.code], [404, "NOT_FOUND"], who)
+    assert.equal((await call(routes.getDisplayRule, who)).status, 404, who)
     const confirm = await call(routes.readiness, who, { method: "POST", params: { id: ids.p4 }, body: { action: "CONFIRM", readyAt: day(30) } })
-    assert.equal(confirm.status, 403, who)
+    assert.deepEqual([confirm.status, confirm.body.code], [404, "NOT_FOUND"], who)
   }
   assert.equal((await premise("p4")).readyAt, null)
   const officerPatch = await call(routes.update, "officer", { method: "PATCH", params: { id: ids.p4 }, body: { visibility: "SHOWN" } })
@@ -473,6 +487,37 @@ test("a new tenant from the user card closes the readiness cycle; re-saving the 
   assert.deepEqual([kept.status, kept.tenantId, kept.plannedVacateAt && toIsoDate(kept.plannedVacateAt)], ["OCCUPIED", ids.t4, day(20)])
 })
 
+test("saving «Объекты» or the user card keeps the occupancy set in «Доступность»", async () => {
+  const { updateAdminProperty } = await import("../../lib/admin-properties-production")
+  const { updateUserInTransaction } = await import("../../lib/users/user-item-route")
+  process.env.UKETRO_FEATURE_PREMISE_AVAILABILITY = "true"
+  try {
+    // Проба из повторного ревью: без арендатора «На ремонте» с плановой датой, в «Объектах» правят
+    // описание, форма отправляет tenantId: null. Помещение не становится свободным.
+    await createPremise("p12", "112", { status: "FREE" })
+    const repair = await call(routes.update, "admin", { method: "PATCH", params: { id: ids.p12 }, body: { status: "MAINTENANCE", plannedVacateAt: day(30) } })
+    assert.equal(repair.status, 200)
+    await updateAdminProperty(ids.p12, { description: "Новое описание", tenantId: null }, { actorId: ids.admin }, prisma)
+    const p12 = await premise("p12")
+    assert.deepEqual([p12.status, p12.tenantId, p12.plannedVacateAt && toIsoDate(p12.plannedVacateAt)], ["MAINTENANCE", null, day(30)])
+    assert.notEqual((await catalog.getCatalogPremise(ids.p12))?.status, "free", "в каталоге не «Свободно»")
+
+    // С арендатором «На ремонте»: сохранение карточки арендатора и «Объектов» не делает его «Занято».
+    await createPremise("p13", "113", { tenantId: ids.t3 })
+    const maintenance = await call(routes.update, "admin", { method: "PATCH", params: { id: ids.p13 }, body: { status: "MAINTENANCE" } })
+    assert.equal(maintenance.status, 200)
+    await updateUserInTransaction(prisma, ids.t3, { premiseId: ids.p13 }, undefined, ids.admin)
+    await updateAdminProperty(ids.p13, { tenantId: ids.t3, title: "Офис 113" }, { actorId: ids.admin }, prisma)
+    const p13 = await premise("p13")
+    assert.deepEqual([p13.status, p13.tenantId], ["MAINTENANCE", ids.t3])
+  } finally {
+    delete process.env.UKETRO_FEATURE_PREMISE_AVAILABILITY
+  }
+  // Без модуля — как в Этапе 1: занятость выводится из арендатора.
+  await updateAdminProperty(ids.p12, { description: "Этап 1", tenantId: null }, { actorId: ids.admin }, prisma)
+  assert.equal((await premise("p12")).status, "FREE")
+})
+
 test("with notifications off the reminder stays pending and is sent once they are on", async () => {
   delete process.env.UKETRO_FEATURE_NOTIFICATIONS
   const real = ownNotify
@@ -481,7 +526,7 @@ test("with notifications off the reminder stays pending and is sent once they ar
 
   const off = await runJob(0, real)
   assert.ok(off.pending >= 1)
-  assert.equal((await premise("p9")).availabilityNoticeKey, `pending:${key}`)
+  assert.ok(isPending((await premise("p9")).availabilityNoticeKey, key))
   await runJob(1, real)
   assert.equal(await prisma.notificationEvent.count({ where: { entityId: ids.p9 } }), 0)
   assert.deepEqual(await auditActions("p9"), ["premise.autoOpenBlocked"], "решение в журнале один раз")
@@ -512,4 +557,66 @@ test("parallel runs open a premise once and send one reminder", async () => {
   assert.equal(sent.filter((event) => "premiseId" in event && event.premiseId === ids.p11).length, 1)
   assert.deepEqual(await auditActions("p11"), ["premise.autoOpenBlocked"])
   assert.equal((await premise("p11")).availabilityNoticeKey, `not_confirmed:${day(-1)}`)
+})
+
+test("a data change brings the reminder back for the same reason and date; the same values do not", async () => {
+  // Проба из повторного ревью: аренда продлена, подтверждение отозвали и снова подтвердили ту же дату.
+  process.env.UKETRO_FEATURE_NOTIFICATIONS = "true"
+  try {
+    await createPremise("p14", "114", readyCycle())
+    await prisma.contract.create({
+      data: { contractNumber: `${tag}-14`, premiseId: ids.p14, tenantId: ids.t2, startDate: new Date("2025-01-01T00:00:00Z"), monthlyRent: 1000, status: "ACTIVE" },
+    })
+    const reminders = () => prisma.notificationEvent.count({ where: { entityId: ids.p14, type: "premise.availabilityReminder" } })
+    await runJob(0, ownNotify)
+    assert.equal(await reminders(), 1)
+    assert.equal((await premise("p14")).availabilityNoticeKey, `lease_extended:${day(-1)}`)
+
+    // Те же значения ещё раз: вводные не изменились, повтора нет.
+    const same = await call(routes.update, "admin", { method: "PATCH", params: { id: ids.p14 }, body: { autoPublish: true } })
+    assert.equal(same.status, 200)
+    await runJob(1, ownNotify)
+    assert.equal(await reminders(), 1)
+
+    const revoke = await call(routes.readiness, "officer", { method: "POST", params: { id: ids.p14 }, body: { action: "REVOKE", reason: "Проверка продления" } })
+    assert.equal(revoke.status, 200)
+    const confirm = await call(routes.readiness, "officer", { method: "POST", params: { id: ids.p14 }, body: { action: "CONFIRM", readyAt: day(-1) } })
+    assert.equal(confirm.status, 200)
+    await runJob(2, ownNotify)
+    assert.equal(await reminders(), 2, "после изменения данных та же причина и дата — новое напоминание")
+    await runJob(3, ownNotify)
+    assert.equal(await reminders(), 2)
+  } finally {
+    delete process.env.UKETRO_FEATURE_NOTIFICATIONS
+  }
+})
+
+test("a disabled rule keeps the reminder pending; a new date while pending is a new decision", async () => {
+  process.env.UKETRO_FEATURE_NOTIFICATIONS = "true"
+  try {
+    await createPremise("p15", "115", { plannedVacateAt: isoDateToDate(day(-3)) })
+    const ruleOff = ownNotifier({ ruleDisabled: true })
+    const off = await runJob(0, ruleOff)
+    assert.ok(off.pending >= 1)
+    assert.ok(isPending((await premise("p15")).availabilityNoticeKey, `not_confirmed:${day(-3)}`))
+    const blocked = await prisma.auditLog.findFirstOrThrow({ where: { entityId: ids.p15, action: "premise.autoOpenBlocked" } })
+    assert.equal((blocked.after as Record<string, unknown>).notification, "RULE_DISABLED")
+    await runJob(1, ruleOff)
+    assert.deepEqual(await auditActions("p15"), ["premise.autoOpenBlocked"], "повтор отправки журнал не дублирует")
+
+    // Пока напоминание ждёт отправки, плановую дату перенесли: решение новое, снова в журнал.
+    const moved = await call(routes.update, "admin", { method: "PATCH", params: { id: ids.p15 }, body: { plannedVacateAt: day(-1) } })
+    assert.equal(moved.status, 200)
+    await runJob(2, ruleOff)
+    assert.ok(isPending((await premise("p15")).availabilityNoticeKey, `not_confirmed:${day(-1)}`))
+    assert.deepEqual(await auditActions("p15"), ["premise.autoOpenBlocked", "premise.availabilityChange", "premise.autoOpenBlocked"])
+
+    // Правило включили: одно напоминание, по новой дате.
+    await runJob(3, ownNotify)
+    await runJob(4, ownNotify)
+    assert.equal(await prisma.notificationEvent.count({ where: { entityId: ids.p15, type: "premise.availabilityReminder" } }), 1)
+    assert.equal((await premise("p15")).availabilityNoticeKey, `not_confirmed:${day(-1)}`)
+  } finally {
+    delete process.env.UKETRO_FEATURE_NOTIFICATIONS
+  }
 })

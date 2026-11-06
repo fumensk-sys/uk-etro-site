@@ -159,17 +159,31 @@ export function autoOpenPreview(
   return { action: "none", date: null, message: null }
 }
 
-/** Ключ напоминания: одно напоминание на причину и дату. */
+/**
+ * Ключ напоминания в помещении: одно напоминание на причину и дату. Изменение вводных
+ * (занятость, плановая дата, автопубликация, подтверждение) сбрасывает ключ, и если помещение
+ * по-прежнему не открывается, задача напомнит снова, даже по той же причине и дате.
+ */
 export function reminderKey(reason: ReminderReason, date: IsoDate): string {
   return `${reason}:${date}`
 }
 
 /**
  * Ключ напоминания, которое задача решила отправить, но уведомление не создано (уведомления
- * выключены или правило отключено): журнал уже записан, отправку задача повторит.
+ * выключены или правило отключено): журнал уже записан, отправку задача повторит. `since` —
+ * запуск, на котором принято решение: с ним повтор создаёт то же уведомление, а новое решение
+ * после сброса ключа — новое.
  */
-export function pendingReminderKey(key: string): string {
-  return `pending:${key}`
+export function pendingReminderKey(key: string, since: string): string {
+  return `pending:${key}@${since}`
+}
+
+/** Разбор ключа из pendingReminderKey; другой ключ — null. */
+export function parsePendingReminder(value: string | null): { key: string; since: string } | null {
+  if (!value?.startsWith("pending:")) return null
+  const rest = value.slice("pending:".length)
+  const at = rest.lastIndexOf("@")
+  return at < 0 ? { key: rest, since: "" } : { key: rest.slice(0, at), since: rest.slice(at + 1) }
 }
 
 /**
@@ -197,17 +211,22 @@ export function hasReadinessCycle(premise: {
 }
 
 /**
- * Смена арендатора вне раздела «Доступность» («Объекты», карточка пользователя): занятость
- * как в Этапе 1, а при новом арендаторе — закрытый цикл готовности. Иначе задача
- * автопубликации по датам прежней аренды отвязала бы нового арендатора и открыла помещение.
- * Без известного текущего арендатора цикл закрывается.
+ * Смена арендатора вне раздела «Доступность» («Объекты», карточка пользователя). Другой
+ * арендатор задаёт занятость, как в Этапе 1, и закрывает цикл готовности прежней аренды: иначе
+ * задача автопубликации по датам прежней аренды отвязала бы нового арендатора и открыла
+ * помещение. Без известного текущего арендатора цикл закрывается.
+ * Тот же арендатор приходит при каждом сохранении формы. С модулем 3.7 занятость тогда не
+ * меняется: её ведёт «Доступность» («На ремонте», «Занято» без арендатора). Без модуля, как в
+ * Этапе 1, занятость выводится из арендатора.
  */
-export function tenantChangeData(current: { tenantId: string | null } | undefined, tenantId: string | null) {
-  return {
-    tenantId,
-    status: tenantId ? ("OCCUPIED" as const) : ("FREE" as const),
-    ...(!current || current.tenantId !== tenantId ? READINESS_CYCLE_RESET : {}),
-  }
+export function tenantChangeData(
+  current: { tenantId: string | null } | undefined,
+  tenantId: string | null,
+  availabilityEnabled: boolean,
+) {
+  const status = tenantId ? ("OCCUPIED" as const) : ("FREE" as const)
+  if (!current || current.tenantId !== tenantId) return { tenantId, status, ...READINESS_CYCLE_RESET }
+  return availabilityEnabled ? { tenantId } : { tenantId, status }
 }
 
 /** Поля доступности помещения для журнала. */

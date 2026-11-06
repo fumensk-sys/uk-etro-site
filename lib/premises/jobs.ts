@@ -11,7 +11,8 @@
  *
  * Напоминание считается отправленным, только когда уведомление создано. Если уведомления
  * выключены или правило отключено, журнал пишется один раз, а отправка повторяется при
- * следующих запусках (счётчик pending).
+ * следующих запусках (счётчик pending). После изменения вводных (ключ в помещении сброшен)
+ * задача напоминает снова, даже по той же причине и дате.
  *
  * Задача идемпотентна: повторный или пропущенный запуск не дублирует ни открытие, ни
  * напоминание. С выключенным флагом premiseAvailability ничего не делает.
@@ -28,6 +29,7 @@ import {
   availabilityDecision,
   leaseContract,
   openChanges,
+  parsePendingReminder,
   pendingReminderKey,
   REMINDER_REASON_LABELS,
   reminderKey,
@@ -45,7 +47,7 @@ export type PremiseJobDeps = {
 
 type Outcome = "opened" | "reminded" | "pending" | "none"
 
-/** Уведомление создано сейчас или раньше (тот же ключ идемпотентности). */
+/** Уведомление создано сейчас или раньше (тот же ключ идемпотентности, повтор отправки). */
 function delivered(result: NotifyResult) {
   return result.status === "created" || result.status === "duplicate"
 }
@@ -59,6 +61,7 @@ async function processPremise(
   tx: Prisma.TransactionClient,
   premiseId: string,
   today: string,
+  since: string,
   send: NonNullable<PremiseJobDeps["notify"]>,
 ): Promise<Outcome> {
   await tx.$queryRaw`SELECT "id" FROM "Premise" WHERE "id" = ${premiseId} FOR UPDATE`
@@ -110,8 +113,12 @@ async function processPremise(
   if (decision.kind === "remind") {
     const key = reminderKey(decision.reason, decision.date)
     if (premise.availabilityNoticeKey === key) return "none"
-    // Решение уже в журнале, но уведомление не создано: только повторяем отправку.
-    const logged = premise.availabilityNoticeKey === pendingReminderKey(key)
+    // Решение уже в журнале, но уведомление не создано: повторяем отправку с прежним ключом
+    // уведомления. Иначе решение новое (впервые или после сброса ключа изменением вводных) и
+    // уведомление тоже новое, даже если причина и дата прежние.
+    const pending = parsePendingReminder(premise.availabilityNoticeKey)
+    const logged = pending?.key === key
+    const decidedAt = logged ? pending.since : since
     const result = await send(
       {
         type: "premise.availabilityReminder",
@@ -119,7 +126,7 @@ async function processPremise(
         premiseLabel: `${premise.building.name}, помещение ${premise.number}`.slice(0, 200),
         reason: decision.reason,
         readyAt: isoDateToDate(decision.date),
-        idempotencyKey: notificationKey("premise.availabilityReminder", premiseId, key),
+        idempotencyKey: notificationKey("premise.availabilityReminder", premiseId, key, decidedAt),
       },
       { tx },
     )
@@ -138,7 +145,10 @@ async function processPremise(
       )
     }
     if (sent || !logged) {
-      await tx.premise.update({ where: { id: premiseId }, data: { availabilityNoticeKey: sent ? key : pendingReminderKey(key) } })
+      await tx.premise.update({
+        where: { id: premiseId },
+        data: { availabilityNoticeKey: sent ? key : pendingReminderKey(key, decidedAt) },
+      })
     }
     return sent ? "reminded" : "pending"
   }
@@ -164,7 +174,7 @@ export async function runPremiseAvailability(now: Date, deps: PremiseJobDeps = {
   const result = { skipped: false, checked: candidates.length, opened: 0, reminded: 0, pending: 0, failed: 0 }
   for (const { id } of candidates) {
     try {
-      const outcome = await db.$transaction((tx) => processPremise(tx, id, today, send))
+      const outcome = await db.$transaction((tx) => processPremise(tx, id, today, now.toISOString(), send))
       if (outcome === "opened") result.opened += 1
       if (outcome === "reminded") result.reminded += 1
       if (outcome === "pending") result.pending += 1

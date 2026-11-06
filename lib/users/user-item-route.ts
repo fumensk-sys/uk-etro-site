@@ -7,6 +7,7 @@ import { revokeAllUserSessions } from "@/lib/auth/session-service"
 import { writeSecurityAudit } from "@/lib/security/audit-log"
 import { audit as writeAudit, type AuditEntry } from "@/lib/audit/log"
 import { releaseTenantPremises, setPremiseTenant } from "@/lib/premises/tenancy"
+import { revalidateCatalog } from "@/lib/premises/revalidate"
 import {
   ForbiddenAccountManagementError,
   assertAdminAccountManager,
@@ -227,7 +228,12 @@ const production = createUserItemHandlers({
     const bound = await prisma.premise.findFirst({ where: { tenantId: id }, select: { id: true } })
     return { ...user, premiseId: bound?.id ?? null }
   },
-  updateUser: (id, patch, auditFor, actorId) => updateUserInTransaction(prisma, id, patch, auditFor, actorId),
+  async updateUser(id, patch, auditFor, actorId) {
+    const updated = await updateUserInTransaction(prisma, id, patch, auditFor, actorId)
+    // Привязка и отвязка помещения меняют занятость на сайте: сброс кеша после фиксации (ТЗ 3.7).
+    if (updated && patch.premiseId !== undefined) revalidateCatalog()
+    return updated
+  },
   findPremiseById: (id) => prisma.premise.findFirst({ where: { id, isArchived: false }, select: { id: true } }),
   findUserByEmail: (email) => prisma.user.findFirst({ where: { email }, select: { id: true } }),
   findActiveDepartmentById: (id) => prisma.department.findFirst({ where: { id, isActive: true }, select: { id: true } }),

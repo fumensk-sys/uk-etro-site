@@ -172,8 +172,13 @@ export async function updateAvailability(
       }
       data.status = patch.status
     }
-    // Новые вводные для задачи автопубликации: напоминание по ним может понадобиться снова.
-    if (data.status !== undefined || data.plannedVacateAt !== undefined || data.autoPublish !== undefined) {
+    // Новые вводные для задачи автопубликации: если помещение по-прежнему не откроется, она
+    // напомнит снова. Повторное сохранение тех же значений напоминание не повторяет.
+    const plannedChanged =
+      patch.plannedVacateAt !== undefined &&
+      patch.plannedVacateAt !== (current.plannedVacateAt ? toIsoDate(current.plannedVacateAt) : null)
+    const autoPublishChanged = patch.autoPublish !== undefined && patch.autoPublish !== current.autoPublish
+    if (data.status !== undefined || plannedChanged || autoPublishChanged) {
       data.availabilityNoticeKey = null
     }
     const updated = await tx.premise.update({ where: { id: premiseId }, data, include: premiseInclude })

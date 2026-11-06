@@ -138,15 +138,24 @@ export async function createTariff(actor: Actor, input: TariffInput, meta: Meta 
       // Закрытие прежнего и новый тариф — одна транзакция: при ошибке не меняется ничего.
       const previous = await tx.tariff.findUnique({
         where: { id: input.replaceTariffId },
-        select: { resource: true, buildingId: true, validFrom: true },
+        select: { resource: true, buildingId: true, validFrom: true, validTo: true, isCurrent: true },
       })
       if (!previous) fail(404, "TARIFF_NOT_FOUND", "Тариф не найден.")
       if (previous.resource !== input.resource || previous.buildingId !== buildingId) {
         fail(409, "TARIFF_SCOPE_MISMATCH", "Закрыть можно только тариф того же ресурса и здания.")
       }
+      if (!previous.isCurrent) fail(409, "TARIFF_SUPERSEDED", "Тариф уже исправлен: откройте действующую версию.")
       if (!isIsoDate(input.validFrom)) fail(400, "INVALID_DATE", "Дата начала действия в формате ГГГГ-ММ-ДД.")
       if (toIsoDate(previous.validFrom) >= input.validFrom) {
         fail(409, "TARIFF_REPLACE_DATE", "Новый тариф должен начинаться позже прежнего: прежний закрывается днём раньше.")
+      }
+      // Заменить можно только тариф, который действует на дату нового: закрытый раньше замена продлила бы.
+      if (previous.validTo && toIsoDate(previous.validTo) < input.validFrom) {
+        fail(
+          409,
+          "TARIFF_REPLACE_CLOSED",
+          `Прежний тариф действует только по ${formatDateRu(toIsoDate(previous.validTo))}: закрывать нечего, добавьте новый тариф без замены.`,
+        )
       }
       await correctTariffIn(
         tx,

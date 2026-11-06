@@ -12,6 +12,7 @@ import {
   internalState,
   isListed,
   openChanges,
+  parsePendingReminder,
   pendingReminderKey,
   publicAvailability,
   READINESS_CYCLE_RESET,
@@ -152,11 +153,15 @@ test("auto-open changes: free, tenant unlinked, readiness cleared, visible under
   assert.equal(openChanges({ visibility: "HIDDEN" }, "MANUAL").visibility, "SHOWN")
 })
 
-test("tenant change closes the readiness cycle; the same tenant keeps it", () => {
-  assert.deepEqual(tenantChangeData({ tenantId: "a" }, "b"), { tenantId: "b", status: "OCCUPIED", ...READINESS_CYCLE_RESET })
-  assert.deepEqual(tenantChangeData({ tenantId: "a" }, null), { tenantId: null, status: "FREE", ...READINESS_CYCLE_RESET })
-  assert.deepEqual(tenantChangeData({ tenantId: "a" }, "a"), { tenantId: "a", status: "OCCUPIED" }, "повторное сохранение того же арендатора")
-  assert.deepEqual(tenantChangeData(undefined, "a"), { tenantId: "a", status: "OCCUPIED", ...READINESS_CYCLE_RESET }, "без текущего — закрыть")
+test("tenant change closes the readiness cycle; the same tenant keeps it and, with 3.7, the occupancy", () => {
+  for (const enabled of [false, true]) {
+    assert.deepEqual(tenantChangeData({ tenantId: "a" }, "b", enabled), { tenantId: "b", status: "OCCUPIED", ...READINESS_CYCLE_RESET })
+    assert.deepEqual(tenantChangeData({ tenantId: "a" }, null, enabled), { tenantId: null, status: "FREE", ...READINESS_CYCLE_RESET })
+    assert.deepEqual(tenantChangeData(undefined, "a", enabled), { tenantId: "a", status: "OCCUPIED", ...READINESS_CYCLE_RESET }, "без текущего — закрыть")
+  }
+  assert.deepEqual(tenantChangeData({ tenantId: "a" }, "a", false), { tenantId: "a", status: "OCCUPIED" }, "Этап 1: занятость из арендатора")
+  assert.deepEqual(tenantChangeData({ tenantId: "a" }, "a", true), { tenantId: "a" }, "3.7: «На ремонте» из «Доступности» остаётся")
+  assert.deepEqual(tenantChangeData({ tenantId: null }, null, true), { tenantId: null }, "3.7: «Занято» без арендатора остаётся")
   assert.deepEqual(READINESS_CYCLE_RESET, {
     plannedVacateAt: null,
     readyAt: null,
@@ -169,8 +174,12 @@ test("tenant change closes the readiness cycle; the same tenant keeps it", () =>
   assert.equal(hasReadinessCycle(open), false)
   assert.equal(hasReadinessCycle({ ...open, readyAt: new Date() }), true)
   assert.equal(hasReadinessCycle({ ...open, autoPublish: true }), true)
-  assert.equal(hasReadinessCycle({ ...open, availabilityNoticeKey: pendingReminderKey(reminderKey("not_confirmed", TODAY)) }), true)
-  assert.equal(pendingReminderKey("not_confirmed:2026-11-20"), "pending:not_confirmed:2026-11-20")
+  const since = "2026-11-20T05:05:00.000Z"
+  assert.equal(hasReadinessCycle({ ...open, availabilityNoticeKey: pendingReminderKey(reminderKey("not_confirmed", TODAY), since) }), true)
+  assert.equal(pendingReminderKey("not_confirmed:2026-11-20", since), `pending:not_confirmed:2026-11-20@${since}`)
+  assert.deepEqual(parsePendingReminder(pendingReminderKey("not_confirmed:2026-11-20", since)), { key: "not_confirmed:2026-11-20", since })
+  assert.equal(parsePendingReminder("not_confirmed:2026-11-20"), null, "отправленное напоминание не ждёт повтора")
+  assert.equal(parsePendingReminder(null), null)
 })
 
 /** Подразделения для проверки доступа: руководитель, замещающий и вид. */

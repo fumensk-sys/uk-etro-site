@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import type { PrismaClient } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
+import { getCapability } from "@/lib/capabilities"
 import { getUploadsDirectory } from "@/lib/file-storage"
 import { propertyPhotoKey } from "@/lib/admin-properties"
 import { createAdminPropertyHandlers } from "@/lib/admin-properties-route"
@@ -24,9 +25,14 @@ type PropertyUpdatePatch = Partial<{
 
 /**
  * Данные обновления помещения. Смена арендатора закрывает цикл готовности (ТЗ 3.7): без
- * текущего арендатора (current) цикл закрывается при любом tenantId в запросе.
+ * текущего арендатора (current) цикл закрывается при любом tenantId в запросе. С модулем 3.7
+ * тот же арендатор не меняет занятость, выставленную в «Доступности» (tenantChangeData).
  */
-export function buildAdminPropertyUpdateData(patch: PropertyUpdatePatch, current?: { tenantId: string | null }) {
+export function buildAdminPropertyUpdateData(
+  patch: PropertyUpdatePatch,
+  current?: { tenantId: string | null },
+  availabilityEnabled = getCapability("premiseAvailability").enabled,
+) {
   return {
     ...(patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.number !== undefined ? { number: patch.number } : {}),
@@ -35,7 +41,7 @@ export function buildAdminPropertyUpdateData(patch: PropertyUpdatePatch, current
     ...(patch.isArchived !== undefined ? { isArchived: patch.isArchived } : {}),
     ...(patch.monthlyRent !== undefined ? { monthlyRent: patch.monthlyRent } : {}),
     ...(patch.description !== undefined ? { description: patch.description } : {}),
-    ...(patch.tenantId !== undefined ? tenantChangeData(current, patch.tenantId) : {}),
+    ...(patch.tenantId !== undefined ? tenantChangeData(current, patch.tenantId, availabilityEnabled) : {}),
   }
 }
 

@@ -204,12 +204,17 @@ test("a new tenant from «Объекты» closes the readiness cycle of the pre
     autoPublish: false,
     availabilityNoticeKey: null,
   }
-  assert.deepEqual(buildAdminPropertyUpdateData({ tenantId: "b" }, { tenantId: "a" }), { tenantId: "b", status: "OCCUPIED", ...reset })
-  assert.deepEqual(buildAdminPropertyUpdateData({ tenantId: null }, { tenantId: "a" }), { tenantId: null, status: "FREE", ...reset })
+  assert.deepEqual(buildAdminPropertyUpdateData({ tenantId: "b" }, { tenantId: "a" }, false), { tenantId: "b", status: "OCCUPIED", ...reset })
+  assert.deepEqual(buildAdminPropertyUpdateData({ tenantId: null }, { tenantId: "a" }, true), { tenantId: null, status: "FREE", ...reset })
   assert.deepEqual(
-    buildAdminPropertyUpdateData({ tenantId: "a", title: "Офис" }, { tenantId: "a" }),
+    buildAdminPropertyUpdateData({ tenantId: "a", title: "Офис" }, { tenantId: "a" }, false),
     { title: "Офис", tenantId: "a", status: "OCCUPIED" },
     "сохранение карточки с тем же арендатором не трогает цикл",
+  )
+  assert.deepEqual(
+    buildAdminPropertyUpdateData({ tenantId: null, description: "Новое описание" }, { tenantId: null }, true),
+    { description: "Новое описание", tenantId: null },
+    "с модулем 3.7 сохранение не затирает «На ремонте» и «Занято» из «Доступности»",
   )
 })
 

@@ -288,4 +288,24 @@ test("tariff change: the previous tariff closes the day before in the same trans
   )
   const log = await prisma.auditLog.findFirstOrThrow({ where: { entityId: current[0].id, action: "tariff.correct" } })
   assert.equal(log.reason, "Смена тарифа с 01.11.2026")
+
+  // Заменить можно только действующую версию того же ресурса и здания, действующую на дату нового.
+  const superseded = await gas({ price: "8.00", validFrom: "2027-01-01", replaceTariffId: old.body.tariff.id })
+  assert.deepEqual([superseded.status, superseded.body.code], [409, "TARIFF_SUPERSEDED"])
+  const closed = await gas({ price: "8.00", validFrom: "2027-03-01", replaceTariffId: current[0].id })
+  assert.deepEqual([closed.status, closed.body.code], [409, "TARIFF_REPLACE_CLOSED"], "закрытый тариф замена не продлевает")
+  const otherScope = await call(routes.createTariff, "admin", {
+    body: { buildingId: null, resource: "GAS", name: "Газ", price: "8.00", validFrom: "2027-01-01", replaceTariffId: current[1].id },
+  })
+  assert.deepEqual([otherScope.status, otherScope.body.code], [409, "TARIFF_SCOPE_MISMATCH"])
+  const after = await prisma.tariff.findMany({
+    where: { buildingId: ids.building, resource: "GAS", isCurrent: true },
+    orderBy: { validFrom: "asc" },
+  })
+  assert.deepEqual(
+    after.map((row) => [row.id, day(row.validTo)]),
+    current.map((row) => [row.id, day(row.validTo)]),
+    "отказы не меняют тарифы",
+  )
+  assert.equal(await prisma.tariff.count({ where: { buildingId: null, resource: "GAS", name: "Газ", validFrom: new Date("2027-01-01") } }), 0)
 })

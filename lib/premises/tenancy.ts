@@ -8,6 +8,7 @@
 
 import type { Prisma } from "@prisma/client"
 import { audit } from "@/lib/audit/log"
+import { getCapability } from "@/lib/capabilities"
 import { availabilityAuditView, hasReadinessCycle, tenantChangeData } from "./availability"
 
 type Tx = Prisma.TransactionClient
@@ -58,7 +59,8 @@ export async function auditTenantCycleClosed(tx: Tx, before: TenancyRow, after: 
 export async function setPremiseTenant(tx: Tx, premiseId: string, tenantId: string | null, actorId: string | null) {
   const current = await lockTenancy(tx, premiseId)
   if (!current) throw new Error("PREMISE_NOT_FOUND")
-  const updated = await tx.premise.update({ where: { id: premiseId }, data: tenantChangeData(current, tenantId), select: tenancySelect })
+  const data = tenantChangeData(current, tenantId, getCapability("premiseAvailability").enabled)
+  const updated = await tx.premise.update({ where: { id: premiseId }, data, select: tenancySelect })
   await auditTenantCycleClosed(tx, current, updated, actorId)
   return updated
 }

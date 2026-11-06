@@ -5,13 +5,13 @@
  */
 
 import type { PrismaClient } from "@prisma/client"
-import { forbidden } from "@/lib/api/errors"
+import { notFound } from "@/lib/api/errors"
 import { parseJson, parseQuery } from "@/lib/api/validation"
 import { createWithAuth, type Actor, type AppRole, type AuthDeps } from "@/lib/api/with-auth"
 import { CUSTOMER_TIME_ZONE, todayIn } from "@/lib/billing/period"
 import { prisma } from "@/lib/prisma"
 import { getClientAddress } from "@/lib/security/request-security"
-import { AVAILABILITY_DESK_ROLES, AVAILABILITY_FORBIDDEN_MESSAGE, canHandleAvailability } from "./access"
+import { AVAILABILITY_DESK_ROLES, canHandleAvailability } from "./access"
 import { DISPLAY_RULE_LABELS, DISPLAY_RULES } from "./availability"
 import {
   availabilityListQuerySchema,
@@ -26,6 +26,7 @@ import { readDisplayRule, writeDisplayRule } from "./settings"
 /**
  * Сводка с арендаторами и договорами и подтверждение готовности (ТЗ 3.7.2): роль проверяет
  * withAuth, подразделение руководителя или замещающего — canHandleAvailability (lib/premises/access.ts).
+ * Кто раздел не ведёт, получает 404, как от proxy для роли не из списка (контракт платформы, раздел 3).
  */
 export const AVAILABILITY_VIEW_ROLES: readonly AppRole[] = AVAILABILITY_DESK_ROLES
 export const READINESS_ROLES: readonly AppRole[] = AVAILABILITY_DESK_ROLES
@@ -57,7 +58,7 @@ export function createAvailabilityRoutes(deps: AvailabilityRouteDeps = {}) {
   const options = (roles: readonly AppRole[]) => ({ roles, capability: "premiseAvailability" as const })
   const meta = (request: Request) => ({ ip: getClientAddress(request), userAgent: request.headers.get("user-agent") })
   const assertDesk = async (actor: Actor) => {
-    if (!(await canHandleAvailability(actor, client()))) throw forbidden(AVAILABILITY_FORBIDDEN_MESSAGE)
+    if (!(await canHandleAvailability(actor, client()))) throw notFound()
   }
 
   return {

@@ -12,6 +12,7 @@ import {
 import { serializeUser, splitFullName, userRequisiteSelect } from "@/lib/user-serializers"
 import { parseUserCreate } from "@/lib/users/user-create"
 import { setPremiseTenant } from "@/lib/premises/tenancy"
+import { revalidateCatalog } from "@/lib/premises/revalidate"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -209,6 +210,8 @@ const production = createUsersCollectionHandlers({
         })
       }
     })
+    // Помещение стало занятым: сброс кеша каталога после фиксации (ТЗ 3.7).
+    revalidateCatalog()
     return { premiseId: input.premiseId, contractCreated: Boolean(input.contract) }
   },
   writeSecurityAudit,
