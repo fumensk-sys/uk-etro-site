@@ -64,6 +64,25 @@ const runJob = (offset: number, notify?: PremiseJobDeps["notify"]) =>
       }),
   })
 
+/**
+ * Настоящий сервис уведомлений и его хранилище, но получатели по ролям — только пользователи этого
+ * файла. Интеграционные тесты идут параллельно на общей базе: администратор другого файла, удалённый
+ * в его after(), иначе ломает вставку Notification (FK) и вместе с ней транзакцию задачи.
+ */
+const ownNotify: NonNullable<PremiseJobDeps["notify"]> = async (event, options) => {
+  const [{ createNotifier }, { createPrismaNotificationStore }, { getCapability }] = await Promise.all([
+    import("../../lib/notifications/service"),
+    import("../../lib/notifications/prisma-store"),
+    import("../../lib/capabilities"),
+  ])
+  const store = createPrismaNotificationStore(options.tx)
+  const own = new Set(Object.values(ids))
+  return createNotifier({
+    store: { ...store, findUsersByRoles: async (roles) => (await store.findUsersByRoles(roles)).filter((user) => own.has(user.id)) },
+    enabled: () => getCapability("notifications").enabled,
+  })(event)
+}
+
 const createPremise = async (key: string, number: string, data: Record<string, unknown>) => {
   ids[key] = (
     await prisma.premise.create({ data: { buildingId: ids.building, number, floor: 1, area: 10, monthlyRent: 1000, status: "OCCUPIED", ...data } })
@@ -323,8 +342,7 @@ test("extended lease blocks the opening even with confirmed readiness; the admin
   await call(routes.readiness, "officer", { method: "POST", params: { id: ids.p2 }, body: { action: "CONFIRM", readyAt: day(11) } })
 
   process.env.UKETRO_FEATURE_NOTIFICATIONS = "true"
-  const { notify } = await import("../../lib/notifications")
-  const result = await runJob(11, (event, options) => notify(event, options))
+  const result = await runJob(11, ownNotify)
   delete process.env.UKETRO_FEATURE_NOTIFICATIONS
   assert.equal(result.opened, 0)
   assert.equal((await premise("p2")).status, "OCCUPIED")
@@ -457,8 +475,7 @@ test("a new tenant from the user card closes the readiness cycle; re-saving the 
 
 test("with notifications off the reminder stays pending and is sent once they are on", async () => {
   delete process.env.UKETRO_FEATURE_NOTIFICATIONS
-  const { notify } = await import("../../lib/notifications")
-  const real: PremiseJobDeps["notify"] = (event, options) => notify(event, options)
+  const real = ownNotify
   await createPremise("p9", "109", { plannedVacateAt: isoDateToDate(day(-2)) })
   const key = `not_confirmed:${day(-2)}`
 

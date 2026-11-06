@@ -70,5 +70,9 @@ export async function releaseTenantPremises(tx: Tx, tenantId: string, keepPremis
     select: { id: true },
     orderBy: { id: "asc" },
   })
-  for (const row of rows) await setPremiseTenant(tx, row.id, null, actorId)
+  for (const row of rows) {
+    // Пока ждали блокировку, помещение могли передать другому арендатору: его привязку не трогаем.
+    const current = await lockTenancy(tx, row.id)
+    if (current?.tenantId === tenantId) await setPremiseTenant(tx, row.id, null, actorId)
+  }
 }
