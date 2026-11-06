@@ -30,14 +30,46 @@ function ascii(buffer: Uint8Array, start: number, end: number): string {
   return Buffer.from(buffer.subarray(start, end)).toString("latin1")
 }
 
-// DOCX и XLSX — ZIP-архивы OOXML. Имена файлов архива лежат открытым текстом в заголовках
-// записей: ищем [Content_Types].xml и корневую часть документа.
-function detectOoxml(buffer: Uint8Array): DetectedMime | null {
-  const text = Buffer.from(buffer).toString("latin1")
-  if (!text.includes("[Content_Types].xml")) return null
-  if (text.includes("word/document.xml") || text.includes("word/")) return MIME.docx
-  if (text.includes("xl/workbook.xml") || text.includes("xl/")) return MIME.xlsx
+const ZIP_END = 0x06054b50
+const ZIP_CENTRAL_ENTRY = 0x02014b50
+
+// Имена записей ZIP по центральному каталогу: конец каталога (EOCD, 22 байта) ищем с конца файла
+// в пределах комментария архива (до 65535 байт), затем читаем записи каталога по 46 байт и имя.
+// Не ZIP, обрезанный архив или ZIP64 (OOXML до 30 МБ его не пишет) — null.
+function zipEntryNames(buffer: Uint8Array): string[] | null {
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+  const lowest = Math.max(0, buffer.length - 22 - 0xffff)
+  for (let end = buffer.length - 22; end >= lowest; end -= 1) {
+    if (view.getUint32(end, true) !== ZIP_END) continue
+    const count = view.getUint16(end + 10, true)
+    const size = view.getUint32(end + 12, true)
+    const start = view.getUint32(end + 16, true)
+    // Каталог лежит сразу перед своим концом: подпись EOCD в комментарии или в хвосте файла не подходит.
+    if (start + size !== end) continue
+    const names: string[] = []
+    let cursor = start
+    for (let index = 0; index < count; index += 1) {
+      if (cursor + 46 > start + size || view.getUint32(cursor, true) !== ZIP_CENTRAL_ENTRY) return null
+      const nameEnd = cursor + 46 + view.getUint16(cursor + 28, true)
+      if (nameEnd > start + size) return null
+      names.push(ascii(buffer, cursor + 46, nameEnd))
+      cursor = nameEnd + view.getUint16(cursor + 30, true) + view.getUint16(cursor + 32, true)
+    }
+    return names
+  }
   return null
+}
+
+// DOCX и XLSX — ZIP-архивы OOXML: [Content_Types].xml и части документа в word/ или в xl/.
+// Смотрим имена записей каталога, а не текст всего файла: иначе «password/» в любом архиве
+// засчитывался бы как «word/» (замечание чата 7 к #18).
+function detectOoxml(buffer: Uint8Array): DetectedMime | null {
+  const names = zipEntryNames(buffer)
+  if (!names?.includes("[Content_Types].xml")) return null
+  const word = names.some((name) => name.startsWith("word/"))
+  const excel = names.some((name) => name.startsWith("xl/"))
+  if (word === excel) return null
+  return word ? MIME.docx : MIME.xlsx
 }
 
 export function detectMime(buffer: Uint8Array): DetectedMime | null {
