@@ -98,7 +98,8 @@ export const POST = createActionHandler({
     })
     return row
   },
-  // Сохранённые фото (RequestPhoto с файлом READY); незавершённая загрузка записи не имеет.
+  // Сохранённые фото (RequestPhoto с файлом READY) и новые фото «после» с начала доработки;
+  // незавершённая загрузка записи не имеет.
   countPhotos: async (id) => ({ ...(await countSavedPhotos(id)), uploading: 0 }),
   transition,
   now: () => new Date(),

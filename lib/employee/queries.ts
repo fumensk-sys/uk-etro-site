@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma"
 import { getCapability } from "@/lib/capabilities"
 import { getRequestCategoryLabel } from "@/lib/labels"
 import { PAID_WORK_ASSIGNEE_SELECT, paidWorkForAssignee, type PaidWorkForAssignee } from "@/lib/paid-works/status"
-import { activeReturnReason, buildHistory, lastResult, type HistoryEvent, type HistoryItem, type TaskResult } from "./history"
+import { activeReturn, buildHistory, lastResult, type HistoryEvent, type HistoryItem, type TaskResult } from "./history"
 import { listSavedPhotos, type SavedPhoto } from "./photos-store"
 import type { TaskListItem } from "./tasks"
 
@@ -33,6 +33,8 @@ export type EmployeeTaskCard = TaskListItem & {
   history: HistoryItem[]
   result: TaskResult | null
   returnReason: string | null
+  /** Начало действующей доработки: фото «после» с этого времени — новые (решение PM 06.11). */
+  reworkSince: Date | null
 }
 
 export type EmployeeTaskRow = TaskListItem & {
@@ -226,6 +228,7 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
   }))
   const paidWork = paidWorkForAssignee(row.paidWorkStatus ?? "NOT_REQUIRED", row.paidWork)
   const tenant = row.premise?.tenant ?? null
+  const rework = activeReturn(events, row.status)
 
   return {
     id: row.id,
@@ -272,6 +275,7 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
       events,
       photos.filter((photo) => photo.stage === "signature"),
     ),
-    returnReason: activeReturnReason(events, row.status),
+    returnReason: rework?.reason ?? null,
+    reworkSince: rework?.at ?? null,
   }
 }

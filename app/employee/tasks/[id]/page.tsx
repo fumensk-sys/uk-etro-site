@@ -52,6 +52,15 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
     task.photoRule?.photosBeforeRequired ? "до начала работ" : null,
     task.photoRule?.photosAfterRequired ? "после выполнения" : null,
   ].filter(Boolean)
+  // После возврата на доработку нужно новое фото «после» (решение PM 06.11): прежние остаются в отчёте.
+  const reworkSince = task.reworkSince
+  const freshAfter = reworkSince ? task.photos.after.filter((photo) => photo.createdAt > reworkSince).length : null
+  const completionHint = [
+    photoNeeds.length > 0 ? `Без фото ${photoNeeds.join(" и ")} задание не завершить.` : null,
+    reworkSince ? "После возврата на доработку нужно новое фото «после»." : null,
+  ]
+    .filter(Boolean)
+    .join(" ")
 
   return (
     <>
@@ -216,6 +225,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
           editable={canChangePhotos(task.status)}
           required={{ before: Boolean(task.photoRule?.photosBeforeRequired), after: Boolean(task.photoRule?.photosAfterRequired) }}
           photos={{ before: task.photos.before.map(mine), after: task.photos.after.map(mine) }}
+          freshAfter={freshAfter}
         />
 
         {task.status === "DONE" && task.result && (
@@ -256,8 +266,8 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
           taskId={task.id}
           actions={actions}
           photoRule={task.photoRule}
-          photoCounts={{ before: task.photos.before.length, after: task.photos.after.length }}
-          completionHint={photoNeeds.length > 0 ? `Без фото ${photoNeeds.join(" и ")} задание не завершить.` : undefined}
+          photoCounts={{ before: task.photos.before.length, after: task.photos.after.length, freshAfter }}
+          completionHint={completionHint || undefined}
         />
       </main>
     </>

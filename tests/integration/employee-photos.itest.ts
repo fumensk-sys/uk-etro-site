@@ -8,7 +8,7 @@ import { PrismaClient } from "@prisma/client"
 // Сценарий приёмки 3 на PostgreSQL (ТЗ 3.2.2–3.2.5): фото «до» и «после» в общем хранилище, проверка
 // перехода complete в транзакции, подпись, привязанная к завершению и к имени принимающего, возврат на
 // доработку, гонки «Убрать фото» с «Завершить», загрузок с лимитом и с переназначением, вкладка
-// «Выполненные» и цикл «возврат → начать → завершить → возврат» (ревью чата 7).
+// «Выполненные» и цикл «возврат → начать → завершить → возврат» с новым фото «после» (ревью чата 7, решение PM 06.11).
 
 process.env.UPLOAD_DIR = mkdtempSync(join(tmpdir(), "uketro-itest-photos-"))
 process.env.UKETRO_FEATURE_DEPARTMENTS = "true"
@@ -174,9 +174,9 @@ test("photos are saved once per key and counted only when the file is ready", as
 
   // Файл в карантине не входит в фотоотчёт.
   await prisma.storedFile.update({ where: { id: row.fileId }, data: { status: "QUARANTINED" } })
-  assert.deepEqual(await photoStore.countSavedPhotos(ids.request, prisma), { before: 1, after: 0 })
+  assert.deepEqual(await photoStore.countSavedPhotos(ids.request, prisma), { before: 1, after: 0, freshAfter: null })
   await prisma.storedFile.update({ where: { id: row.fileId }, data: { status: "READY" } })
-  assert.deepEqual(await photoStore.countSavedPhotos(ids.request, prisma), { before: 1, after: 1 })
+  assert.deepEqual(await photoStore.countSavedPhotos(ids.request, prisma), { before: 1, after: 1, freshAfter: null })
 })
 
 test("acceptance on site needs the signature; it is bound to the completion in the same transaction", async () => {
@@ -397,7 +397,7 @@ test("«Выполненные»: acceptance not held is marked, a task closed w
   assert.equal(rows.get(ids.signed)?.needsDecision, false)
 })
 
-test("return → start → complete → return again; a substitute with the EMPLOYEE role can return", async () => {
+test("return → start → complete → return again: re-completion needs a new photo «после»; a substitute EMPLOYEE can return", async () => {
   const id = await newTask()
   const { managedDepartmentsFor } = await import("../../lib/employee/team")
   const { getAssignedTask } = await import("../../lib/employee/queries")
@@ -430,7 +430,9 @@ test("return → start → complete → return again; a substitute with the EMPL
       { params: Promise.resolve({ id }) },
     )
   const absent = { acceptance: "ABSENT", acceptanceReason: "Офис закрыт" }
+  const shot = (key: string) => photos("master").POST(upload("after", key), { params: Promise.resolve({ id }) })
 
+  assert.equal((await shot(`${tag}-cycle-old`)).status, 201)
   assert.equal((await act("complete", `${tag}-cycle-1`, absent)).status, 200)
   // Исполнитель свою работу не возвращает: задание не его подразделения как руководителя — 404.
   assert.equal((await send(returner("master", "EMPLOYEE"), "Сам себе верну", `${tag}-cycle-self`)).status, 404)
@@ -438,6 +440,18 @@ test("return → start → complete → return again; a substitute with the EMPL
   assert.equal((await getAssignedTask(ids.master, id))?.returnReason, "Переделать герметизацию")
   assert.equal((await act("start", `${tag}-cycle-start`)).status, 200)
   assert.equal((await getAssignedTask(ids.master, id))?.returnReason, "Переделать герметизацию")
+  // Решение PM 06.11: прежнее фото «после» остаётся в отчёте, но новое завершение требует нового фото,
+  // и в маршруте кабинета, и при прямом вызове перехода (охранник под блокировкой).
+  const blocked = await act("complete", `${tag}-cycle-2`, absent)
+  assert.equal(blocked.status, 422)
+  assert.equal((await blocked.json()).error, "Чтобы завершить, нужно: новое фото после доработки.")
+  await assert.rejects(
+    machine.transition(id, "complete", actor("master", "EMPLOYEE"), absent, { idempotencyKey: `${tag}-cycle-direct` }, { db: prisma, ...noPublish }),
+    /новое фото после доработки/,
+  )
+  assert.equal((await getAssignedTask(ids.master, id))?.photos.after.length, 1)
+  assert.equal((await shot(`${tag}-cycle-new`)).status, 201)
+  // Повтор с тем же ключом, что получил 422: ключ не израсходован.
   assert.equal((await act("complete", `${tag}-cycle-2`, absent)).status, 200)
   assert.equal((await getAssignedTask(ids.master, id))?.returnReason, null)
   assert.equal((await send(returner("head", "DEPT_HEAD"), "Нет фото узла", `${tag}-cycle-return-2`)).status, 200)

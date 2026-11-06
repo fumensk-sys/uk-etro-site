@@ -175,7 +175,12 @@ export function lastReturnReason(events: readonly HistoryEvent[]): string | null
  * завершения, в том числе после «Начать работу» и у нового исполнителя (ТЗ 3.2.2).
  */
 export function activeReturnReason(events: readonly HistoryEvent[], status: string): string | null {
+  return activeReturn(events, status)?.reason ?? null
+}
+
+/** Действующий возврат: причина и время (с него считаются новые фото «после», решение PM 06.11). */
+export function activeReturn(events: readonly HistoryEvent[], status: string): { reason: string | null; at: Date } | null {
   if (status === "DONE") return null
   const last = [...events].reverse().find((event) => event.action === "return_for_rework" || event.action === "complete")
-  return last?.action === "return_for_rework" ? read(last.payload, "reason") : null
+  return last?.action === "return_for_rework" ? { reason: read(last.payload, "reason"), at: last.createdAt } : null
 }

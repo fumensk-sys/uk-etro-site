@@ -306,7 +306,17 @@ test("a signature is uploaded with the acceptor's name; the same key for another
 
 // ===== Проверка перехода complete в транзакции =====
 
-type FakePhoto = { id: string; requestId: string; stage: string; fileId: string; uploadedById: string; completionKey: string | null; signerName: string | null }
+type FakePhoto = {
+  id: string
+  requestId: string
+  stage: string
+  fileId: string
+  uploadedById: string
+  completionKey: string | null
+  signerName: string | null
+  createdAt: Date
+}
+type FakeEvent = { action: string; createdAt: Date }
 
 function fakeTx(options: {
   rule?: { photosBeforeRequired: boolean; photosAfterRequired: boolean } | null
@@ -314,8 +324,11 @@ function fakeTx(options: {
   notReady?: string[]
   // Что видно под блокировкой: по умолчанию то же, что прочитала transition().
   locked?: { status: string; assignedToId: string | null }
+  // События заявки: по последнему из complete и return_for_rework охранник видит доработку.
+  events?: FakeEvent[]
 }) {
   const photos = options.photos ?? []
+  const events = options.events ?? []
   const locks: string[] = []
   const tx = {
     // Блокировка строки заявки (SELECT … FOR UPDATE) — первым запросом охранника.
@@ -338,6 +351,12 @@ function fakeTx(options: {
         if (photo) photo.completionKey = data.completionKey
         return photo
       },
+    },
+    requestEvent: {
+      findFirst: async ({ where }: { where: { requestId: string; action: { in: string[] } } }) =>
+        events
+          .filter((event) => where.requestId === "r1" && where.action.in.includes(event.action))
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null,
     },
     storedFile: {
       findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
@@ -368,6 +387,7 @@ const photo = (id: string, stage: string, extra: Partial<FakePhoto> = {}): FakeP
   uploadedById: "emp",
   completionKey: null,
   signerName: stage === "SIGNATURE" ? "Анна Смирнова" : null,
+  createdAt: new Date(Date.UTC(2026, 10, 6, 3, 0)),
   ...extra,
 })
 
@@ -385,6 +405,33 @@ test("the complete guard blocks without saved required photos; a file not ready 
   await completionGuard(guardContext(ok.tx, { acceptance: "ABSENT" }))
   // Вид работ без обязательных фото завершается без них.
   await completionGuard(guardContext(fakeTx({ rule: null }).tx, { acceptance: "ABSENT" }))
+})
+
+test("after a return for rework the guard needs a new photo «после»; earlier ones stay but do not count", async () => {
+  const minute = (value: number) => new Date(Date.UTC(2026, 10, 6, 3, value))
+  const events = [
+    { action: "complete", createdAt: minute(10) },
+    { action: "return_for_rework", createdAt: minute(20) },
+  ]
+  const old = photo("a1", "AFTER", { createdAt: minute(5) })
+  const { tx } = fakeTx({ rule: null, photos: [old], events })
+  await assert.rejects(completionGuard(guardContext(tx, { acceptance: "ABSENT" })), (error: unknown) => {
+    assert.ok(error instanceof ApiError)
+    assert.equal(error.status, 422)
+    assert.equal(error.code, "COMPLETION_BLOCKED")
+    assert.equal(error.message, "Чтобы завершить, нужно: новое фото после доработки.")
+    return true
+  })
+  // Фото «до», снятое после возврата, нового «после» не заменяет.
+  const before = fakeTx({ rule: null, photos: [old, photo("b2", "BEFORE", { createdAt: minute(25) })], events })
+  await assert.rejects(completionGuard(guardContext(before.tx, { acceptance: "ABSENT" })), /новое фото после доработки/)
+  const fresh = fakeTx({ rule: { photosBeforeRequired: false, photosAfterRequired: true }, photos: [old, photo("a2", "AFTER", { createdAt: minute(25) })], events })
+  await completionGuard(guardContext(fresh.tx, { acceptance: "ABSENT" }))
+  // Новое фото ещё в карантине — не считается.
+  const quarantined = fakeTx({ rule: null, photos: [old, photo("a3", "AFTER", { createdAt: minute(25) })], events, notReady: ["file-a3"] })
+  await assert.rejects(completionGuard(guardContext(quarantined.tx, { acceptance: "ABSENT" })), /новое фото после доработки/)
+  // Первое завершение без возврата — только правило вида работ.
+  await completionGuard(guardContext(fakeTx({ rule: null, events: [] }).tx, { acceptance: "ABSENT" }))
 })
 
 test("the guard binds the signature to this completion; someone else's or a used one is refused", async () => {

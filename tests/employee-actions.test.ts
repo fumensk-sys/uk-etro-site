@@ -85,6 +85,21 @@ test("required photos block completion; unfinished uploads do not count", () => 
   assert.deepEqual(missingForCompletion(null, { before: 0, after: 0, uploading: 0 }, { signature: true }), ["подпись принимающего"])
 })
 
+test("after a return for rework a new photo «после» is needed for any work type (решение PM 06.11)", () => {
+  const after = { photosBeforeRequired: false, photosAfterRequired: true }
+  // Прежние фото «после» остаются в отчёте, но нового нет.
+  assert.deepEqual(missingForCompletion(after, { before: 0, after: 2, uploading: 0, freshAfter: 0 }), ["новое фото после доработки"])
+  assert.deepEqual(missingForCompletion(null, { before: 0, after: 0, uploading: 0, freshAfter: 0 }), ["новое фото после доработки"])
+  assert.deepEqual(missingForCompletion(after, { before: 0, after: 3, uploading: 0, freshAfter: 1 }), [])
+  assert.deepEqual(missingForCompletion(null, { before: 0, after: 1, uploading: 0, freshAfter: 1 }), [])
+  // Не на доработке — правило вида работ, как раньше; «до» по-прежнему по виду работ.
+  assert.deepEqual(missingForCompletion(after, { before: 0, after: 0, uploading: 0, freshAfter: null }), ["фото после выполнения"])
+  assert.deepEqual(
+    missingForCompletion({ photosBeforeRequired: true, photosAfterRequired: true }, { before: 0, after: 1, uploading: 0, freshAfter: 1 }),
+    ["фото до начала работ"],
+  )
+})
+
 test("a signature id is kept only when the work was accepted on site", () => {
   const signed = parseActionRequest(
     { action: "complete", idempotencyKey: KEY, payload: { acceptance: "ACCEPTED", acceptedByName: "Анна Смирнова", signatureId: "sig1" } },
@@ -102,7 +117,7 @@ test("a signature id is kept only when the work was accepted on site", () => {
 
 type Call = { id: string; action: string; payload?: Record<string, unknown>; key?: string }
 
-function harness(options: { status?: string; assignee?: string; role?: string; enabled?: boolean; photos?: number; fail?: ApiError } = {}) {
+function harness(options: { status?: string; assignee?: string; role?: string; enabled?: boolean; photos?: number; freshAfter?: number | null; fail?: ApiError } = {}) {
   const calls: Call[] = []
   const deps: ActionDeps = {
     isEnabled: () => options.enabled ?? true,
@@ -116,7 +131,7 @@ function harness(options: { status?: string; assignee?: string; role?: string; e
             workType: { photosBeforeRequired: false, photosAfterRequired: true },
           }
         : null,
-    countPhotos: async () => ({ before: 0, after: options.photos ?? 0, uploading: 0 }),
+    countPhotos: async () => ({ before: 0, after: options.photos ?? 0, uploading: 0, freshAfter: options.freshAfter ?? null }),
     transition: async (id, action, _actor, payload, opts) => {
       if (options.fail) throw options.fail
       calls.push({ id, action, payload, key: opts?.idempotencyKey })
@@ -168,6 +183,13 @@ test("completion without required photos is blocked before the transition", asyn
   const ready = harness({ status: "IN_PROGRESS", photos: 2 })
   assert.equal((await ready.POST(post(body), ctx())).status, 200)
   assert.equal(ready.calls[0].payload?.acceptance, "ABSENT")
+  // После возврата на доработку прежние фото «после» не закрывают завершение.
+  const rework = harness({ status: "IN_PROGRESS", photos: 2, freshAfter: 0 })
+  const again = await rework.POST(post(body), ctx())
+  assert.equal(again.status, 422)
+  assert.equal((await again.json()).error, "Чтобы завершить, нужно: новое фото после доработки.")
+  assert.equal(rework.calls.length, 0)
+  assert.equal((await harness({ status: "IN_PROGRESS", photos: 3, freshAfter: 1 }).POST(post(body), ctx())).status, 200)
 })
 
 test("acceptance on site needs a signature; it is bound to this completion by the event key", async () => {

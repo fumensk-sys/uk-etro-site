@@ -40,11 +40,14 @@ export function PhotoReport({
   editable,
   required,
   photos,
+  freshAfter = null,
 }: {
   taskId: string
   editable: boolean
   required: { before: boolean; after: boolean }
   photos: { before: ReportPhoto[]; after: ReportPhoto[] }
+  /** Сохранённые фото «после», снятые после возврата на доработку; null — задание не на доработке. */
+  freshAfter?: number | null
 }) {
   const router = useRouter()
   const [items, setItems] = useState<Item[]>([])
@@ -166,6 +169,7 @@ export function PhotoReport({
   }
 
   const needs = [required.before ? "до начала работ" : null, required.after ? "после выполнения" : null].filter(Boolean)
+  const rework = freshAfter !== null
 
   return (
     <section ref={sectionRef} aria-labelledby="photos" data-testid="photo-report" className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4">
@@ -175,6 +179,7 @@ export function PhotoReport({
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {needs.length > 0 ? `Обязательные фото: ${needs.join(" и ")}.` : "Фото по этому виду работ не обязательны."}
+          {rework && " После возврата на доработку нужно новое фото «после»: прежние остаются в отчёте."}
           {!editable && " Фото добавляются после принятия задания и до его завершения."}
         </p>
       </div>
@@ -182,15 +187,23 @@ export function PhotoReport({
         const saved = photos[stage]
         const local = items.filter((item) => item.stage === stage && !(item.photoId && savedIds.has(item.photoId)))
         const total = saved.length + local.filter((item) => item.state === "saved").length
+        // Загруженные сейчас фото — новые: снятые после возврата, пока страница не обновилась.
+        const fresh = stage === "after" && rework ? (freshAfter ?? 0) + local.filter((item) => item.state === "saved").length : null
         return (
           <div key={stage} data-testid={`photo-stage-${stage}`} className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">
                 {PHOTO_STAGE_LABELS[stage]}
-                {required[stage] && (
-                  <span className={cn("ml-2 text-xs font-semibold", total > 0 ? "text-success" : "text-destructive")}>
-                    {total > 0 ? "есть" : "обязательно"}
+                {fresh !== null ? (
+                  <span data-testid="photo-rework" className={cn("ml-2 text-xs font-semibold", fresh > 0 ? "text-success" : "text-destructive")}>
+                    {fresh > 0 ? "есть новое" : "нужно новое"}
                   </span>
+                ) : (
+                  required[stage] && (
+                    <span className={cn("ml-2 text-xs font-semibold", total > 0 ? "text-success" : "text-destructive")}>
+                      {total > 0 ? "есть" : "обязательно"}
+                    </span>
+                  )
                 )}
               </h3>
               <span className="text-xs text-muted-foreground tabular-nums">{total} фото</span>

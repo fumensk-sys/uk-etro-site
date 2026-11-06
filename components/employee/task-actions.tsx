@@ -104,7 +104,8 @@ type Props = {
   actions: EmployeeAction[]
   completionHint?: string
   photoRule?: PhotoRule | null
-  photoCounts?: { before: number; after: number }
+  /** freshAfter — новые фото «после» с начала доработки; null — задание не на доработке. */
+  photoCounts?: { before: number; after: number; freshAfter?: number | null }
 }
 
 export function TaskActions({ taskId, actions, completionHint, photoRule = null, photoCounts = { before: 0, after: 0 } }: Props) {
@@ -344,7 +345,7 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
                       disabled={!namesReady}
                       hint={
                         !namesReady
-                          ? "Сначала укажите имя и фамилию принимающего, затем он расписывается пальцем на экране."
+                          ? "Сначала укажите имя и фамилию принимающего, затем принимающий расписывается пальцем на экране."
                           : resign
                             ? "Имя принимающего изменилось — попросите расписаться заново."
                             : undefined

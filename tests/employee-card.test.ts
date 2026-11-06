@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { describeError } from "../lib/employee/client-errors"
-import { activeReturnReason, buildHistory, type HistoryEvent } from "../lib/employee/history"
+import { activeReturn, activeReturnReason, buildHistory, type HistoryEvent } from "../lib/employee/history"
 import { pickContact, pickCustomer } from "../lib/employee/queries"
 
 // Карточка задания (ТЗ 3.2.1, 3.2.2) и тексты ошибок экранов сотрудника: чистые функции, без БД.
@@ -47,6 +47,8 @@ test("the customer is the premise tenant or, for an external object, the inquiry
 test("the return reason stays on the card through the rework until the next completion", () => {
   const returned = [event("e1", "complete", 1), event("e2", "return_for_rework", 2, { reason: "Переделать герметизацию" })]
   assert.equal(activeReturnReason(returned, "RETURNED"), "Переделать герметизацию")
+  // С этого времени фото «после» считаются новыми (решение PM 06.11).
+  assert.deepEqual(activeReturn(returned, "RETURNED"), { reason: "Переделать герметизацию", at: at(2) })
   // После «Начать работу» и у нового исполнителя причина по-прежнему видна (ревью чата 7).
   const started = [...returned, event("e3", "start", 3), event("e4", "assign", 4, { assigneeId: "other" })]
   assert.equal(activeReturnReason(started, "IN_PROGRESS"), "Переделать герметизацию")
@@ -54,6 +56,7 @@ test("the return reason stays on the card through the rework until the next comp
   // Снова завершено — причина ушла в историю.
   const completed = [...started, event("e5", "complete", 5)]
   assert.equal(activeReturnReason(completed, "IN_PROGRESS"), null)
+  assert.equal(activeReturn(completed, "IN_PROGRESS"), null)
   assert.equal(activeReturnReason(returned, "DONE"), null)
   assert.equal(activeReturnReason([event("e1", "complete", 1)], "IN_PROGRESS"), null)
 })

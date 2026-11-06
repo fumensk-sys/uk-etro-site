@@ -67,10 +67,38 @@ export async function lockRequestForPhotos(tx: Prisma.TransactionClient, request
   return rows[0] ?? null
 }
 
-export async function countSavedPhotos(requestId: string, db: Db = prisma): Promise<{ before: number; after: number }> {
+/**
+ * Начало действующей доработки: последнее из событий «завершено» и «возвращено на доработку» — возврат.
+ * null — задание не возвращали или после возврата уже завершили снова.
+ */
+export async function reworkSince(requestId: string, db: Db = prisma): Promise<Date | null> {
+  const last = await db.requestEvent.findFirst({
+    where: { requestId, action: { in: ["complete", "return_for_rework"] } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { action: true, createdAt: true },
+  })
+  return last?.action === "return_for_rework" ? last.createdAt : null
+}
+
+export type SavedPhotoCounts = {
+  before: number
+  after: number
+  /** Фото «после», снятые после возврата на доработку; null — задание не на доработке. */
+  freshAfter: number | null
+}
+
+/**
+ * Сохранённые фото «до» и «после» для проверки завершения. После возврата на доработку прежние фото
+ * остаются в отчёте, но для нового завершения нужно хотя бы одно фото «после», снятое после возврата
+ * (решение PM 06.11 по ревью #20): его считает freshAfter.
+ */
+export async function countSavedPhotos(requestId: string, db: Db = prisma): Promise<SavedPhotoCounts> {
   const photos = await listSavedPhotos(requestId, db)
+  const since = await reworkSince(requestId, db)
+  const after = photos.filter((photo) => photo.stage === "after")
   return {
     before: photos.filter((photo) => photo.stage === "before").length,
-    after: photos.filter((photo) => photo.stage === "after").length,
+    after: after.length,
+    freshAfter: since ? after.filter((photo) => photo.createdAt > since).length : null,
   }
 }
