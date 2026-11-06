@@ -279,6 +279,8 @@ model Request {
   // relation for 3.2: вид работ (чат 3)
   workTypeId           String?
   workType             WorkType?           @relation(fields: [workTypeId], references: [id], onDelete: SetNull)
+  // relation for 3.2.4: фото «до» и «после» и подпись принимающего (чат 3)
+  photos               RequestPhoto[]
   // ===== 3.1/3.4 внешние заявки и платные работы (владелец: чат 2; TEAM.md, раздел 6, п. 6) =====
   externalAddress      String              @default("")
   externalAddressNote  String              @default("")
@@ -881,6 +883,30 @@ model WorkType {
   requests             Request[]
 
   @@index([category])
+}
+
+// Фото «до» и «после» работ и подпись принимающего (ТЗ 3.2.4, 3.2.5). Сам файл — в общем хранилище
+// (StoredFile, ownerKind "request", ownerId = заявка): скачивание через /api/files/<id> по правам на заявку.
+// Запись появляется только после того, как файл сохранён целиком: незавершённая загрузка видна лишь
+// мастеру на телефоне и в фотоотчёт не попадает. Подпись привязывается к завершению в транзакции перехода.
+enum RequestPhotoStage {
+  BEFORE
+  AFTER
+  SIGNATURE
+}
+
+model RequestPhoto {
+  id            String            @id @default(cuid())
+  requestId     String
+  stage         RequestPhotoStage
+  fileId        String            @unique
+  uploadedById  String?
+  // Только у подписи: ключ идемпотентности события complete, к которому она относится
+  completionKey String?
+  createdAt     DateTime          @default(now())
+  request       Request           @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, stage, createdAt])
 }
 
 // ===== 3.3 Уведомления и планировщик (владелец: чат 4) =====

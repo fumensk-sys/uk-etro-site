@@ -45,6 +45,7 @@ test("complete maps to the platform acceptance fields (ТЗ 3.2.5)", () => {
     acceptedByName: "Анна Смирнова",
     acceptedAt: NOW.toISOString(),
     acceptanceReason: undefined,
+    signatureId: undefined,
     comment: undefined,
   })
   const oneWord = parseActionRequest({ action: "complete", idempotencyKey: KEY, payload: { acceptance: "ACCEPTED", acceptedByName: "Анна" } }, NOW)
@@ -74,6 +75,23 @@ test("required photos block completion; unfinished uploads do not count", () => 
   assert.deepEqual(missingForCompletion(both, { before: 1, after: 1, uploading: 1 }), ["дождаться загрузки фото"])
   assert.deepEqual(missingForCompletion(both, { before: 1, after: 1, uploading: 0 }), [])
   assert.deepEqual(missingForCompletion(null, { before: 0, after: 0, uploading: 0 }), [])
+  // Подпись при приёмке представителем (сценарий приёмки 3).
+  assert.deepEqual(missingForCompletion(null, { before: 0, after: 0, uploading: 0 }, { signature: true }), ["подпись принимающего"])
+})
+
+test("a signature id is kept only when the work was accepted on site", () => {
+  const signed = parseActionRequest(
+    { action: "complete", idempotencyKey: KEY, payload: { acceptance: "ACCEPTED", acceptedByName: "Анна Смирнова", signatureId: "sig1" } },
+    NOW,
+  )
+  assert.ok(signed.ok)
+  assert.equal(signed.payload.signatureId, "sig1")
+  const absent = parseActionRequest(
+    { action: "complete", idempotencyKey: KEY, payload: { acceptance: "ABSENT", acceptanceReason: "Офис закрыт, никого нет", signatureId: "sig1" } },
+    NOW,
+  )
+  assert.ok(absent.ok)
+  assert.equal(absent.payload.signatureId, undefined)
 })
 
 type Call = { id: string; action: string; payload?: Record<string, unknown>; key?: string }
@@ -146,6 +164,29 @@ test("completion without required photos is blocked before the transition", asyn
   assert.equal(ready.calls[0].payload?.acceptance, "ABSENT")
 })
 
+test("acceptance on site needs a signature; it is bound to this completion by the event key", async () => {
+  const accepted = { acceptance: "ACCEPTED", acceptedByName: "Анна Смирнова" }
+  const unsigned = harness({ status: "IN_PROGRESS", photos: 1 })
+  const response = await unsigned.POST(post({ action: "complete", idempotencyKey: KEY, payload: accepted }), ctx())
+  assert.equal(response.status, 422)
+  const body = await response.json()
+  assert.equal(body.code, "COMPLETION_BLOCKED")
+  assert.match(body.error, /^Чтобы завершить, нужно: подпись принимающего\.$/)
+  assert.deepEqual(body.details, [{ path: "signature", message: "подпись принимающего" }])
+  assert.equal(unsigned.calls.length, 0)
+
+  // Без фото и без подписи — один список того, чего не хватает.
+  const nothing = await harness({ status: "IN_PROGRESS" }).POST(post({ action: "complete", idempotencyKey: KEY, payload: accepted }), ctx())
+  assert.match((await nothing.json()).error, /фото после выполнения, подпись принимающего/)
+
+  const signed = harness({ status: "IN_PROGRESS", photos: 1 })
+  const ok = await signed.POST(post({ action: "complete", idempotencyKey: KEY, payload: { ...accepted, signatureId: "sig1" } }), ctx())
+  assert.equal(ok.status, 200)
+  assert.equal(signed.calls[0].payload?.signatureId, "sig1")
+  assert.equal(signed.calls[0].payload?.completionKey, `employee:${KEY}`)
+  assert.equal(signed.calls[0].key, `employee:${KEY}`)
+})
+
 test("platform errors keep the platform code and status", async () => {
   const { POST } = harness({ fail: new ApiError(409, "INVALID_TRANSITION", "Нельзя") })
   const response = await POST(post({ action: "accept", idempotencyKey: KEY }), ctx())
@@ -163,6 +204,15 @@ test("the actions API is registered for EMPLOYEE and DEPT_HEAD under the cabinet
     requiredRoles: ["EMPLOYEE", "DEPT_HEAD"],
   })
   assert.equal(getStage1Surface("/api/employee/tasks/r1/actions", "GET", { env }).kind, "notFound")
+  for (const [path, method] of [
+    ["/api/employee/tasks/r1/photos", "POST"],
+    ["/api/employee/tasks/r1/photos/p1", "DELETE"],
+    ["/api/employee/team/tasks/r1/return", "POST"],
+  ] as const) {
+    assert.deepEqual(getStage1Surface(path, method, { env }), { kind: "allow", requiredRoles: ["EMPLOYEE", "DEPT_HEAD"] }, path)
+    assert.equal(getStage1Surface(path, method, { env: {} }).kind, "notFound", `${path} без флага`)
+  }
+  assert.equal(getStage1Surface("/api/employee/tasks/r1/photos", "GET", { env }).kind, "notFound")
 })
 
 test("opening the card records a separate view and never accepts the task (ТЗ 3.2.2)", async () => {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -8,8 +8,18 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { ACTION_LABELS, OTHER_REASON, PAUSE_REASONS, type EmployeeAction } from "@/lib/employee/actions"
+import {
+  ACTION_LABELS,
+  completionBlockedMessage,
+  missingForCompletion,
+  OTHER_REASON,
+  PAUSE_REASONS,
+  type EmployeeAction,
+  type PhotoRule,
+} from "@/lib/employee/actions"
 import { cn } from "@/lib/utils"
+import { SignaturePad, type SignaturePadHandle } from "./signature-pad"
+import { usePendingUploads } from "./upload-store"
 import { useOnline } from "./use-online"
 
 type Acceptance = "ACCEPTED" | "ABSENT" | "REFUSED"
@@ -48,7 +58,7 @@ function localNow() {
   return now.toISOString().slice(0, 16)
 }
 
-function payloadFor(action: EmployeeAction, form: FormState): Record<string, unknown> {
+function payloadFor(action: EmployeeAction, form: FormState, signatureId?: string): Record<string, unknown> {
   if (action === "pause") return { reason: form.reason, comment: form.comment.trim() || undefined }
   if (action === "submit_for_approval") return { comment: form.comment.trim() }
   if (action === "complete") {
@@ -57,6 +67,7 @@ function payloadFor(action: EmployeeAction, form: FormState): Record<string, unk
         acceptance: "ACCEPTED",
         acceptedByName: `${form.firstName.trim()} ${form.lastName.trim()}`,
         acceptedAt: form.acceptedAt ? new Date(form.acceptedAt).toISOString() : undefined,
+        signatureId,
         comment: form.comment.trim() || undefined,
       }
     }
@@ -88,17 +99,45 @@ async function readError(response: Response) {
   return [data.error, details].filter(Boolean).join(" ") || "Не удалось выполнить действие."
 }
 
-export function TaskActions({ taskId, actions, completionHint }: { taskId: string; actions: EmployeeAction[]; completionHint?: string }) {
+type Props = {
+  taskId: string
+  actions: EmployeeAction[]
+  completionHint?: string
+  photoRule?: PhotoRule | null
+  photoCounts?: { before: number; after: number }
+}
+
+export function TaskActions({ taskId, actions, completionHint, photoRule = null, photoCounts = { before: 0, after: 0 } }: Props) {
   const router = useRouter()
   const online = useOnline()
+  const uploading = usePendingUploads(taskId)
   const [open, setOpen] = useState<EmployeeAction | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm)
   const [busy, setBusy] = useState<EmployeeAction | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Один ключ на намерение: повтор после сбоя связи отправляет тот же ключ и не создаёт дубликат.
   const [pending, setPending] = useState<{ action: EmployeeAction; key: string } | null>(null)
+  // Подпись: есть ли штрих и загруженная запись. Ключ загрузки меняется, когда подпись стёрли.
+  const pad = useRef<SignaturePadHandle>(null)
+  const [signed, setSigned] = useState(false)
+  const [signature, setSignature] = useState<{ key: string; photoId?: string }>(() => ({ key: newKey() }))
 
   if (actions.length === 0) return null
+
+  async function uploadSignature(): Promise<string | null> {
+    if (signature.photoId) return signature.photoId
+    const blob = await pad.current?.toBlob()
+    if (!blob) return null
+    const body = new FormData()
+    body.set("stage", "signature")
+    body.set("idempotencyKey", signature.key)
+    body.set("file", blob, "signature.png")
+    const response = await fetch(`/api/employee/tasks/${encodeURIComponent(taskId)}/photos`, { method: "POST", body })
+    if (!response.ok) throw new Error(await readError(response))
+    const data = (await response.json()) as { photo: { id: string } }
+    setSignature({ key: signature.key, photoId: data.photo.id })
+    return data.photo.id
+  }
 
   async function submit(action: EmployeeAction) {
     const attempt = pending && pending.action === action ? pending : { action, key: newKey() }
@@ -106,18 +145,31 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
     setBusy(action)
     setError(null)
     try {
+      let signatureId: string | undefined
+      if (action === "complete" && form.acceptance === "ACCEPTED") {
+        try {
+          signatureId = (await uploadSignature()) ?? undefined
+        } catch (failure) {
+          setError(failure instanceof Error && failure.message ? `Подпись не сохранилась: ${failure.message}` : "Подпись не сохранилась.")
+          return
+        }
+      }
       const response = await fetch(`/api/employee/tasks/${encodeURIComponent(taskId)}/actions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, idempotencyKey: attempt.key, payload: payloadFor(action, form) }),
+        body: JSON.stringify({ action, idempotencyKey: attempt.key, payload: payloadFor(action, form, signatureId) }),
       })
       if (!response.ok) {
         setError(await readError(response))
+        // Статус могли изменить на сервере (согласование, другой руководитель): кнопки — по свежим данным.
+        if (response.status === 409) router.refresh()
         return
       }
       setPending(null)
       setOpen(null)
       setForm(emptyForm)
+      setSigned(false)
+      setSignature({ key: newKey() })
       router.refresh()
     } catch {
       setError("Нет связи. Проверьте интернет и повторите — действие не задвоится.")
@@ -138,6 +190,11 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
 
   const [primary, ...secondary] = actions
   const missing = open ? missingFields(open, form) : []
+  // Фото и подпись не блокируют кнопку, а объясняют, чего не хватает (ТЗ 3.2.4, 3.2.5).
+  const blockers =
+    open === "complete"
+      ? missingForCompletion(photoRule, { ...photoCounts, uploading }, { signature: form.acceptance === "ACCEPTED" && !signed })
+      : []
   const field = (key: keyof FormState) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm({ ...form, [key]: event.target.value })
 
@@ -181,7 +238,12 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
               className="flex flex-col gap-4 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
               onSubmit={(event) => {
                 event.preventDefault()
-                if (missing.length === 0) void submit(open)
+                if (missing.length > 0) return
+                if (blockers.length > 0) {
+                  setError(completionBlockedMessage(blockers))
+                  return
+                }
+                void submit(open)
               }}
             >
               <SheetHeader className="px-0">
@@ -249,6 +311,18 @@ export function TaskActions({ taskId, actions, completionHint }: { taskId: strin
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor="accepted-at">Дата и время приёмки</Label>
                     <Input id="accepted-at" type="datetime-local" value={form.acceptedAt} onChange={field("acceptedAt")} />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <SignaturePad
+                      ref={pad}
+                      label="Подпись принимающего"
+                      onChange={(value) => {
+                        setSigned(value)
+                        // Новая подпись — новая загрузка.
+                        setSignature({ key: newKey() })
+                        setError(null)
+                      }}
+                    />
                   </div>
                 </div>
               )}

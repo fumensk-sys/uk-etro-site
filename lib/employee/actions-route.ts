@@ -4,7 +4,8 @@ import { requireCurrentUser } from "@/lib/auth-server"
 import { ApiError, apiErrorResponse, errorResponse } from "@/lib/api/errors"
 import { getCapability } from "@/lib/capabilities"
 import { getClientAddress } from "@/lib/security/request-security"
-import { missingForCompletion, parseActionRequest, type PhotoCounts, type PhotoRule } from "./actions"
+import { completionBlockedMessage, completionIssues, missingForCompletion, parseActionRequest, type PhotoCounts, type PhotoRule } from "./actions"
+import { countSavedPhotos } from "./photos-store"
 import { canUseEmployeeCabinet } from "./tasks"
 import { transition, type PlatformActor, type TransitionResult } from "./platform"
 
@@ -47,21 +48,27 @@ export function createActionHandler(deps: ActionDeps) {
     }
 
     // Статус проверяет transition(): повтор с тем же ключом после успеха вернёт прежний результат,
-    // а не ошибку (ТЗ 3.2.3). Обязательные фото проверяем до перехода; после PR-3 — guard платформы.
-    if (parsed.action === "complete" && task.status === "IN_PROGRESS") {
-      const missing = missingForCompletion(task.workType, await deps.countPhotos(id))
-      if (missing.length > 0) {
-        return errorResponse(422, "COMPLETION_BLOCKED", `Чтобы завершить, нужно: ${missing.join(", ")}.`, {
-          details: missing.map((message) => ({ path: "photos", message })),
-        })
+    // а не ошибку (ТЗ 3.2.3). Обязательные фото и подпись при приёмке проверяем до перехода, чтобы
+    // ответить одним списком; в транзакции фото и подпись ещё раз проверяет guard (lib/employee/guards.ts).
+    const idempotencyKey = `employee:${parsed.idempotencyKey}`
+    let payload = parsed.payload
+    if (parsed.action === "complete") {
+      if (task.status === "IN_PROGRESS") {
+        const signature = payload.acceptance === "ACCEPTED" && !payload.signatureId
+        const missing = missingForCompletion(task.workType, await deps.countPhotos(id), { signature })
+        if (missing.length > 0) {
+          return errorResponse(422, "COMPLETION_BLOCKED", completionBlockedMessage(missing), { details: completionIssues(missing) })
+        }
       }
+      // Подпись привязывается к этому завершению ключом события complete.
+      payload = { ...payload, completionKey: idempotencyKey }
     }
 
     const platformActor: PlatformActor = { id: actor.id, role: actor.role, departmentId: actor.departmentId ?? null }
     let result: TransitionResult
     try {
-      result = await deps.transition(id, parsed.action, platformActor, parsed.payload, {
-        idempotencyKey: `employee:${parsed.idempotencyKey}`,
+      result = await deps.transition(id, parsed.action, platformActor, payload, {
+        idempotencyKey,
         meta: { ip: deps.clientIp(request), userAgent: request.headers.get("user-agent") },
       })
     } catch (error) {
@@ -90,8 +97,8 @@ export const POST = createActionHandler({
     })
     return row
   },
-  // Фото «до/после» (RequestPhoto) появятся вместе с файлами платформы (PR-3); до этого фото нет.
-  countPhotos: async () => ({ before: 0, after: 0, uploading: 0 }),
+  // Сохранённые фото (RequestPhoto с файлом READY); незавершённая загрузка записи не имеет.
+  countPhotos: async (id) => ({ ...(await countSavedPhotos(id)), uploading: 0 }),
   transition,
   now: () => new Date(),
   clientIp: (request) => getClientAddress(request),

@@ -7,6 +7,8 @@ import { ApiError, apiErrorResponse, errorResponse } from "@/lib/api/errors"
 import { getCapability } from "@/lib/capabilities"
 import { managedDepartmentIds } from "@/lib/access/departments"
 import { getClientAddress } from "@/lib/security/request-security"
+import { acceptanceText, lastResult, type HistoryEvent } from "./history"
+import { listSavedPhotosFor } from "./photos-store"
 import { canUseEmployeeCabinet } from "./tasks"
 import { transition, type TransitionResult } from "./platform"
 
@@ -188,6 +190,76 @@ export async function listTeam(departmentIds: string[]): Promise<{ tasks: TeamTa
     })),
     members: members.map((user) => ({ id: user.id, name: `${user.lastName} ${user.firstName}`.trim(), departmentId: user.departmentId ?? "" })),
   }
+}
+
+export type DoneTaskRow = {
+  id: string
+  subject: string
+  departmentId: string
+  completedAt: Date
+  assignee: { id: string; name: string } | null
+  place: string
+  /** Приёмка не состоялась (нет на месте, отказ): результат у руководителя (ТЗ 3.2.5). */
+  needsDecision: boolean
+  acceptance: string | null
+  comment: string | null
+  photosAfter: string[]
+  hasSignature: boolean
+}
+
+/** Сколько дней «Команда» показывает выполненные задания для возврата на доработку. */
+export const DONE_WINDOW_DAYS = 30
+
+/**
+ * Выполненные задания подразделений за DONE_WINDOW_DAYS дней (ТЗ 3.2.2, 3.2.5): итог приёмки,
+ * фото «после» и подпись — чтобы руководитель решил, принять результат или вернуть на доработку.
+ */
+export async function listTeamDone(departmentIds: string[], now = new Date()): Promise<DoneTaskRow[]> {
+  if (departmentIds.length === 0) return []
+  const since = new Date(now.getTime() - DONE_WINDOW_DAYS * 24 * 60 * 60 * 1000)
+  const rows = await prisma.request.findMany({
+    where: { departmentId: { in: departmentIds }, status: "DONE", completedAt: { gte: since } },
+    orderBy: { completedAt: "desc" },
+    take: 100,
+    select: {
+      id: true,
+      subject: true,
+      departmentId: true,
+      completedAt: true,
+      createdAt: true,
+      assignedTo: { select: { id: true, firstName: true, lastName: true } },
+      externalAddress: true,
+      premise: { select: { number: true, building: { select: { name: true } } } },
+      events: {
+        where: { action: "complete" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { id: true, actorId: true, action: true, toStatus: true, payload: true, idempotencyKey: true, createdAt: true },
+      },
+    },
+  })
+  const photos = await listSavedPhotosFor(rows.map((row) => row.id))
+  return rows.map((row) => {
+    const events: HistoryEvent[] = row.events.map((event) => ({ ...event, actorName: "" }))
+    const saved = photos.get(row.id) ?? []
+    const result = lastResult(
+      events,
+      saved.filter((photo) => photo.stage === "signature"),
+    )
+    return {
+      id: row.id,
+      subject: row.subject,
+      departmentId: row.departmentId ?? "",
+      completedAt: row.completedAt ?? row.createdAt,
+      assignee: row.assignedTo ? { id: row.assignedTo.id, name: `${row.assignedTo.lastName} ${row.assignedTo.firstName}`.trim() } : null,
+      place: row.premise ? `${row.premise.building.name} · пом. ${row.premise.number}` : row.externalAddress,
+      needsDecision: result?.acceptance === "ABSENT" || result?.acceptance === "REFUSED",
+      acceptance: result ? acceptanceText(row.events[0]?.payload) : null,
+      comment: result?.comment ?? null,
+      photosAfter: saved.filter((photo) => photo.stage === "after").map((photo) => photo.url),
+      hasSignature: Boolean(result?.signatureUrl),
+    }
+  })
 }
 
 export const POST = createAssignHandler({
