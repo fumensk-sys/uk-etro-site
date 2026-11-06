@@ -44,6 +44,8 @@ import {
   plannedTaskCategories,
 } from "@/lib/labels"
 import { isStaffRole } from "@/lib/role-policy"
+import { filterHelpdeskHistory } from "@/lib/helpdesk-history"
+import { requestStatusGroup } from "@/lib/requests/status-view"
 
 type RequestItem = {
   id: string
@@ -51,7 +53,8 @@ type RequestItem = {
   description: string
   category: string
   priority: "high" | "medium" | "low"
-  status: "new" | "in_progress" | "done" | "clarification" | "rejected"
+  // Статус в нижнем регистре, включая статусы машины состояний Этапа 2 (lib/requests/status-view.ts)
+  status: string
   createdAt: string
   slaDeadline?: string
   isPlanned?: boolean
@@ -190,7 +193,7 @@ export default function AdminRequestsPage() {
     void loadReferenceData()
   }, [loadRequests, loadReferenceData])
 
-  const handleStatusChange = async (requestId: string, newStatus: RequestItem["status"]) => {
+  const handleStatusChange = async (requestId: string, newStatus: string) => {
     const previousRequests = requests
     setError("")
     setRequests((prev) => prev.map((request) => (request.id === requestId ? { ...request, status: newStatus } : request)))
@@ -217,13 +220,13 @@ export default function AdminRequestsPage() {
   }
 
   const filteredRequests = useMemo(() => {
-    return requests.filter((request) => {
+    // Статус — группа (lib/helpdesk-history.ts): заявки в новых статусах Этапа 2 не теряются.
+    return filterHelpdeskHistory(requests, statusFilter).filter((request) => {
       const matchesSearch = request.subject.toLowerCase().includes(searchQuery.toLowerCase())
       const matchesPriority = priorityFilter === "all" || request.priority === priorityFilter
       const matchesCategory = categoryFilter === "all" || request.category === categoryFilter
-      const matchesStatus = statusFilter === "all" || request.status === statusFilter
       const matchesTenant = tenantFilter === "all" || request.tenantId === tenantFilter || request.authorId === tenantFilter
-      return matchesSearch && matchesPriority && matchesCategory && matchesStatus && matchesTenant
+      return matchesSearch && matchesPriority && matchesCategory && matchesTenant
     })
   }, [requests, searchQuery, priorityFilter, categoryFilter, statusFilter, tenantFilter])
 
@@ -374,16 +377,15 @@ export default function AdminRequestsPage() {
   }
 
   const advanceStatus = (request: RequestItem) => {
-    const nextStatus: RequestItem["status"] =
-      request.status === "new"
+    const group = requestStatusGroup(request.status)
+    const nextStatus =
+      group === "new"
         ? "in_progress"
-        : request.status === "in_progress"
+        : group === "in_progress"
           ? "done"
-          : request.status === "clarification"
-            ? "in_progress"
-            : request.status === "rejected"
-              ? "new"
-              : "in_progress"
+          : group === "rejected"
+            ? "new"
+            : "in_progress"
 
     void handleStatusChange(request.id, nextStatus)
   }

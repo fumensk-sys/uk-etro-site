@@ -138,7 +138,7 @@ export function LeadForm({ source, idPrefix = "lead" }: LeadFormProps) {
           onCheckedChange={(value) => setConsent(value === true)}
           className="mt-0.5"
         />
-        <Label htmlFor={`${idPrefix}-consent`} className="text-sm font-normal leading-relaxed">
+        <Label htmlFor={`${idPrefix}-consent`} className="block min-w-0 text-sm font-normal leading-relaxed">
           Согласен на обработку персональных данных согласно{" "}
           <Link href="/privacy" target="_blank" className="text-primary underline underline-offset-4">
             политике конфиденциальности

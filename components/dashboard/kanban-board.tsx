@@ -23,6 +23,7 @@ import {
   getRequestCategoryLabel,
   getRecurrenceLabel,
 } from "@/lib/labels"
+import { requestStatusGroup, requestStatusView, type RequestStatusGroup } from "@/lib/requests/status-view"
 
 interface KanbanRequest {
   id: string
@@ -30,7 +31,8 @@ interface KanbanRequest {
   description: string
   category: string
   priority: "high" | "medium" | "low"
-  status: "new" | "in_progress" | "done" | "clarification" | "rejected"
+  // Статус в нижнем регистре; колонка — группа статуса (lib/requests/status-view.ts)
+  status: string
   createdAt: string
   slaDeadline?: string
   isPlanned?: boolean
@@ -43,7 +45,7 @@ interface KanbanBoardProps {
   requests: KanbanRequest[]
   onStatusChange?: (
     requestId: string,
-    newStatus: KanbanRequest["status"]
+    newStatus: RequestStatusGroup
   ) => void | Promise<void>
   onAssign?: (requestId: string) => void
   detailBase?: string
@@ -52,11 +54,11 @@ interface KanbanBoardProps {
 /** ТЗ 4.3: визуальная индикация просрочки SLA */
 function isOverdue(request: KanbanRequest) {
   if (!request.slaDeadline) return false
-  if (request.status === "done" || request.status === "rejected") return false
+  if (requestStatusView(request.status).closed) return false
   return new Date(request.slaDeadline).getTime() < Date.now()
 }
 
-const columns: { id: KanbanRequest["status"]; title: string; color: string }[] = [
+const columns: { id: RequestStatusGroup; title: string; color: string }[] = [
   { id: "new", title: "Новые", color: "bg-info" },
   { id: "in_progress", title: "В работе", color: "bg-warning" },
   { id: "clarification", title: "Уточнение", color: "bg-brass" },
@@ -68,7 +70,7 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
   return (
     <div className="flex gap-4 overflow-x-auto pb-4">
       {columns.map((column) => {
-        const columnRequests = requests.filter((request) => request.status === column.id)
+        const columnRequests = requests.filter((request) => requestStatusGroup(request.status) === column.id)
 
         return (
           <div
@@ -131,7 +133,7 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
                           <DropdownMenuLabel>Перевести в статус</DropdownMenuLabel>
                           <DropdownMenuSeparator />
                           {columns
-                            .filter((target) => target.id !== request.status)
+                            .filter((target) => target.id !== requestStatusGroup(request.status))
                             .map((target) => (
                               <DropdownMenuItem
                                 key={target.id}

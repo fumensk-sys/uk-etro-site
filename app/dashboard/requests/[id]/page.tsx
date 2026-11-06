@@ -3,13 +3,14 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { ArrowLeft, Clock, AlertTriangle, Paperclip, User } from 'lucide-react'
+import { ArrowLeft, Clock, AlertTriangle, Paperclip, Star, User } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { getRequestCategoryLabel } from '@/lib/labels'
+import { requestStatusView } from '@/lib/requests/status-view'
 import { RequestCommentFeed } from '@/components/dashboard/request-comment-feed'
 
 type RequestCommentItem = {
@@ -27,7 +28,8 @@ type RequestDetail = {
   description: string
   category: string
   priority: 'high' | 'medium' | 'low'
-  status: 'new' | 'in_progress' | 'done' | 'clarification' | 'rejected'
+  // Статус в нижнем регистре, включая статусы машины состояний Этапа 2 (lib/requests/status-view.ts)
+  status: string
   createdAt: string
   slaDeadline: string
   assignedToId: string | null
@@ -36,16 +38,14 @@ type RequestDetail = {
     title: string
     address: string
   } | null
+  externalAddress?: string
+  externalAddressNote?: string
+  completedAt: string | null
+  rating: number | null
+  ratingComment: string | null
+  ratedAt: string | null
   comments: RequestCommentItem[]
   attachments: { id: string; fileUrl: string; fileName: string }[]
-}
-
-const statusConfig = {
-  new: { label: 'Новая', color: 'bg-info/10 text-info border-info/20' },
-  in_progress: { label: 'В работе', color: 'bg-warning/10 text-warning border-warning/20' },
-  done: { label: 'Выполнена', color: 'bg-success/10 text-success border-success/20' },
-  clarification: { label: 'Уточнение', color: 'bg-brass/10 text-brass border-brass/20' },
-  rejected: { label: 'Отклонена', color: 'bg-destructive/10 text-destructive border-destructive/20' },
 }
 
 const priorityConfig = {
@@ -141,9 +141,8 @@ export default function RequestDetailPage() {
     )
   }
 
-  const isOverdue =
-    new Date(request.slaDeadline) < new Date() &&
-    !['done', 'rejected'].includes(request.status)
+  const status = requestStatusView(request.status)
+  const isOverdue = new Date(request.slaDeadline) < new Date() && !status.closed
 
   return (
     <div className="space-y-6">
@@ -171,11 +170,13 @@ export default function RequestDetailPage() {
                 <div>
                   <CardTitle className="text-xl">{request.subject}</CardTitle>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {request.premise?.title} • {getRequestCategoryLabel(request.category)}
+                    {[request.premise?.title || request.externalAddress, getRequestCategoryLabel(request.category)]
+                      .filter(Boolean)
+                      .join(' • ')}
                   </p>
                 </div>
-                <Badge className={`${statusConfig[request.status].color} border`}>
-                  {statusConfig[request.status].label}
+                <Badge className={`${status.className} border`}>
+                  {status.label}
                 </Badge>
               </div>
             </CardHeader>
@@ -214,6 +215,41 @@ export default function RequestDetailPage() {
             </CardContent>
           </Card>
 
+          {request.status === 'done' && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Результат</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <p>
+                  Заявка выполнена
+                  {request.completedAt ? ` ${new Date(request.completedAt).toLocaleString('ru-RU')}` : ''}.
+                </p>
+                {request.rating ? (
+                  <div className="space-y-1">
+                    <p className="flex items-center gap-1" aria-label={`Ваша оценка: ${request.rating} из 5`}>
+                      <span className="mr-1 text-muted-foreground">Ваша оценка:</span>
+                      {[1, 2, 3, 4, 5].map((value) => (
+                        <Star
+                          key={value}
+                          aria-hidden="true"
+                          className={`h-4 w-4 ${value <= (request.rating ?? 0) ? 'fill-primary text-primary' : 'text-muted-foreground'}`}
+                        />
+                      ))}
+                    </p>
+                    {request.ratingComment ? (
+                      <p className="whitespace-pre-line text-muted-foreground">{request.ratingComment}</p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">
+                    Оценить выполнение можно по ссылке из письма о завершении заявки.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           <RequestCommentFeed
             comments={request.comments}
             value={comment}
@@ -231,8 +267,8 @@ export default function RequestDetailPage() {
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Статус</span>
-                <Badge className={statusConfig[request.status].color}>
-                  {statusConfig[request.status].label}
+                <Badge className={status.className}>
+                  {status.label}
                 </Badge>
               </div>
               <div className="flex items-center justify-between">
@@ -272,6 +308,20 @@ export default function RequestDetailPage() {
             </CardContent>
           </Card>
 
+          {!request.premise && request.externalAddress ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Объект</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="font-medium">{request.externalAddress}</p>
+                {request.externalAddressNote ? (
+                  <p className="mt-1 text-sm text-muted-foreground">{request.externalAddressNote}</p>
+                ) : null}
+              </CardContent>
+            </Card>
+          ) : null}
+
           {request.premise && (
             <Card>
               <CardHeader>
@@ -284,7 +334,7 @@ export default function RequestDetailPage() {
             </Card>
           )}
 
-          {request.status !== 'done' && request.status !== 'rejected' && (
+          {!status.closed && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Действия</CardTitle>

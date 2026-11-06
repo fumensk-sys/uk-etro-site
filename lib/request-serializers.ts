@@ -58,6 +58,9 @@ export function serializeRequest(request: RequestWithRelations) {
     authorName: getUserName(request.author),
     assignedToName: getUserName(request.assignedTo),
     premiseId: request.premiseId,
+    // Внешняя заявка (ТЗ 3.4) — адрес объекта заказчика вместо помещения
+    externalAddress: request.externalAddress ?? "",
+    externalAddressNote: request.externalAddressNote ?? "",
     premise: request.premise
       ? {
           id: request.premise.id,

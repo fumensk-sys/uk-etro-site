@@ -10,6 +10,17 @@ const files = [
   "app/admin/requests/page.tsx",
   "components/marketing/property-gallery.tsx",
   "app/globals.css",
+  "app/employee/layout.tsx",
+  "app/employee/page.tsx",
+  "app/employee/tasks/[id]/page.tsx",
+  "app/employee/profile/page.tsx",
+  "components/employee/bottom-nav.tsx",
+  "components/employee/install-hint.tsx",
+  "components/employee/task-actions.tsx",
+  "components/employee/assign-sheet.tsx",
+  "app/employee/team/page.tsx",
+  "components/employee/offline-banner.tsx",
+  "app/admin/work-types/page.tsx",
 ]
 
 test("object pages do not lock grids or widths above 320px", () => {

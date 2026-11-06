@@ -1,0 +1,19 @@
+{
+  "id": "/employee",
+  "name": "УК ЭТРО — кабинет сотрудника",
+  "short_name": "ЭТРО Задания",
+  "description": "Задания сотрудника управляющей компании ЭТРО: список, карточка, фотоотчёт.",
+  "lang": "ru",
+  "dir": "ltr",
+  "start_url": "/employee",
+  "scope": "/employee",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f7f5ef",
+  "theme_color": "#2c4a33",
+  "icons": [
+    { "src": "/icons/employee-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/employee-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/employee-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

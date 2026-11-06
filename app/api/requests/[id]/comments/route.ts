@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { requireCapability } from "@/lib/route-guards"
-import { helpdeskRequestAccessWhere } from "@/lib/helpdesk-history"
+import { requestAccessWhere } from "@/lib/access/requests"
 import { writeSecurityAudit } from "@/lib/security/audit-log"
 import {
   requireSameOrigin,
@@ -19,11 +19,10 @@ function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
 }
 
-async function canAccessRequest(requestId: string, userId: string, role: string) {
+async function canAccessRequest(requestId: string, user: { id: string; role: string; departmentId: string | null }) {
   return prisma.request.findFirst({
     where: {
-      id: requestId,
-      ...helpdeskRequestAccessWhere(userId, role),
+      AND: [{ id: requestId }, await requestAccessWhere(user)],
     },
     select: { id: true },
   })
@@ -71,7 +70,7 @@ export async function POST(
       return NextResponse.json({ error: "Требуется комментарий." }, { status: 400 })
     }
 
-    const requestAccess = await canAccessRequest(id, user.id, user.role)
+    const requestAccess = await canAccessRequest(id, user)
     if (!requestAccess) {
       return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
     }

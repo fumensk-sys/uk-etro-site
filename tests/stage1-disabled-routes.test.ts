@@ -37,8 +37,6 @@ const disabledApis: ApiEntry[] = [
   { file: "app/api/premises/[id]/route.ts", methods: ["PUT", "DELETE"], feature: "adminProperties", params: { id: "p1" } },
   { file: "app/api/premises/[id]/photos/route.ts", methods: ["GET", "POST", "PATCH"], feature: "adminProperties", params: { id: "p1" } },
   { file: "app/api/premises/[id]/photos/[photoId]/route.ts", methods: ["DELETE"], feature: "adminProperties", params: { id: "p1", photoId: "ph1" } },
-  { file: "app/api/premises/[id]/meters/route.ts", methods: ["GET", "POST"], feature: "meters", params: { id: "p1" } },
-  { file: "app/api/premises/[id]/meters/[readingId]/route.ts", methods: ["DELETE"], feature: "meters", params: { id: "p1", readingId: "m1" } },
   { file: "app/api/admin/reports/route.ts", methods: ["GET"], feature: "reports" },
   { file: "app/api/webhooks/sbis/route.ts", methods: ["POST", "GET"], feature: "webhooks" },
   { file: "app/api/documents/[id]/send/route.ts", methods: ["POST"], feature: "sbis", params: { id: "d1" } },

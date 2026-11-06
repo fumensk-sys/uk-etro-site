@@ -1,0 +1,4 @@
+{
+  "error": "Неверный токен коннектора.",
+  "code": "MACHINE_UNAUTHORIZED"
+}

@@ -52,13 +52,15 @@ function isApiMutation(method: string, pathname: string) {
   return pathname.startsWith("/api/") && ["POST", "PUT", "PATCH", "DELETE"].includes(method)
 }
 
-function mutationPolicy(pathname: string): { scope: RateLimitScope; limit: number; windowSeconds: number } | null {
+export function mutationPolicy(pathname: string): { scope: RateLimitScope; limit: number; windowSeconds: number } | null {
   if (pathname === "/api/auth/login" || pathname.startsWith("/api/auth/password-reset/")) {
     return null
   }
-  // Публичные формы (обратная связь, обращения ТЗ 3.1.3): лимит по IP без сессии.
+  // Публичные формы (обратная связь, обращения ТЗ 3.1.3): лимит feedback-ip по IP считает сам
+  // обработчик (app/api/feedback, withPublic({ rateLimit }) у обращений). Здесь не списываем,
+  // иначе одна отправка расходует лимит дважды и третья уже получает 429.
   if (pathname === "/api/feedback" || pathname === "/api/inquiries") {
-    return RATE_LIMITS.feedbackIp
+    return null
   }
   return RATE_LIMITS.mutation
 }

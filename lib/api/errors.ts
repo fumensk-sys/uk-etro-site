@@ -35,3 +35,15 @@ export function apiErrorResponse(error: ApiError): Response {
     headers: error.headers,
   })
 }
+
+export const badRequest = (message = "Неверный запрос.", details?: unknown) =>
+  new ApiError(400, "BAD_REQUEST", message, details)
+export const unauthorized = (message = "Требуется авторизация.") => new ApiError(401, "UNAUTHORIZED", message)
+export const forbidden = (message = "Доступ запрещён.", code = "FORBIDDEN") => new ApiError(403, code, message)
+export const notFound = (message = "Не найдено.", code = "NOT_FOUND") => new ApiError(404, code, message)
+export const conflict = (message: string, code = "CONFLICT", details?: unknown) =>
+  new ApiError(409, code, message, details)
+export const tooManyRequests = (retryAfterSeconds: number) =>
+  new ApiError(429, "RATE_LIMITED", "Слишком много запросов, повторите позже.", undefined, {
+    "Retry-After": String(retryAfterSeconds),
+  })
