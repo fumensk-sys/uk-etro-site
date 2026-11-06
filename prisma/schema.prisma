@@ -1294,26 +1294,6 @@ model ChargeLine {
   @@index([premiseId])
 }
 
-// ===== 3.7 Помещения и доступность (владелец: чат 5) =====
-
-// Публичная видимость помещения (ТЗ 3.7.1–3.7.2). Скрытое помещение остаётся в учёте и
-// внутренних сводках, наружу не показывается.
-enum PremiseVisibility {
-  AUTO // по правилу показа сайта
-  SHOWN // выбрано для показа вручную
-  HIDDEN // скрыто из публичной выдачи
-}
-
-// Настройки сайта ключ — значение, которые меняет администратор: правило показа
-// помещений (ТЗ 3.7.2) и т. п. Изменения пишутся в журнал.
-model SiteSetting {
-  key         String   @id
-  value       Json
-  updatedById String?
-  updatedAt   DateTime @updatedAt
-  updatedBy   User?    @relation("SiteSettingAuthor", fields: [updatedById], references: [id], onDelete: SetNull)
-}
-
 // ===== 3.4 Платные дополнительные работы (владелец: чат 2) =====
 
 // Состояние согласования платных работ по заявке (TEAM.md, раздел 6, п. 6).
@@ -1401,4 +1381,24 @@ model PaidWorkDocument {
   approval     PaidWorkApproval     @relation(fields: [approvalId], references: [id], onDelete: Cascade)
 
   @@index([approvalId])
+}
+
+// ===== 3.7 Помещения и доступность (владелец: чат 5) =====
+
+// Публичная видимость помещения (ТЗ 3.7.1–3.7.2). Скрытое помещение остаётся в учёте и
+// внутренних сводках, наружу не показывается.
+enum PremiseVisibility {
+  AUTO // по правилу показа сайта
+  SHOWN // выбрано для показа вручную
+  HIDDEN // скрыто из публичной выдачи
+}
+
+// Настройки сайта ключ — значение, которые меняет администратор: правило показа
+// помещений (ТЗ 3.7.2) и т. п. Изменения пишутся в журнал.
+model SiteSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+  updatedBy   User?    @relation("SiteSettingAuthor", fields: [updatedById], references: [id], onDelete: SetNull)
 }
