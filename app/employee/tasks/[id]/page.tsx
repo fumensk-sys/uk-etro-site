@@ -40,10 +40,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
   const now = new Date()
   const active = isActiveStage(taskStage(task.status))
   const due = dueState(task.deadline, now, active)
-  // Пока платные работы ждут решения договорного отдела, начать и возобновить нельзя (ТЗ 3.4.3).
-  const actions = availableActions(task.status).filter(
-    (action) => !(task.paidWork?.blocksStart && (action === "start" || action === "resume")),
-  )
+  const actions = availableActions(task.status, { paidWorkPending: task.paidWork?.blocksWork })
   const mine = (photo: { id: string; url: string; uploadedById: string | null }) => ({
     id: photo.id,
     url: photo.url,
@@ -165,10 +162,10 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
                 Причина отказа: {task.paidWork.declineReason}. Платную часть не выполняйте, работы по договору — как обычно.
               </p>
             )}
-            {task.paidWork.blocksStart && (
+            {task.paidWork.blocksWork && (
               <p className="mt-1.5 flex items-start gap-1.5 text-sm font-medium text-destructive">
                 <CircleAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
-                Начать работы можно после решения договорного отдела.
+                Начинать, возобновлять и завершать работы можно после решения договорного отдела.
               </p>
             )}
           </section>

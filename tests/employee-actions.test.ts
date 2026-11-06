@@ -18,6 +18,12 @@ test("actions follow the platform transition table for the assignee", () => {
   for (const status of ["NEW", "ON_APPROVAL", "DONE", "CANCELLED", "REJECTED"]) {
     assert.deepEqual(availableActions(status), [], status)
   }
+  // Платные работы ждут решения или оплаты (ТЗ 3.4.3): не начать, не возобновить и не завершить.
+  assert.deepEqual(availableActions("ASSIGNED", { paidWorkPending: true }), ["accept"])
+  assert.deepEqual(availableActions("ACCEPTED", { paidWorkPending: true }), ["pause", "submit_for_approval"])
+  assert.deepEqual(availableActions("IN_PROGRESS", { paidWorkPending: true }), ["pause", "submit_for_approval"])
+  assert.deepEqual(availableActions("PAUSED", { paidWorkPending: true }), [])
+  assert.deepEqual(availableActions("IN_PROGRESS", { paidWorkPending: false }), ["complete", "pause", "submit_for_approval"])
 })
 
 test("pause needs a listed reason; «Другая причина» needs a comment", () => {

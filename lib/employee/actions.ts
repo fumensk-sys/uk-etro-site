@@ -30,9 +30,15 @@ export const ACTION_LABELS: Record<EmployeeAction, string> = {
 // Порядок кнопок: первое действие — основное.
 const ORDER: EmployeeAction[] = ["accept", "start", "resume", "complete", "pause", "submit_for_approval"]
 
-export function availableActions(status: string): EmployeeAction[] {
+// Пока платные работы ждут решения договорного отдела или оплаты, работы не начинают, не возобновляют
+// и не завершают (ТЗ 3.4.3): машина состояний отвечает 409 PAID_WORK_NOT_APPROVED (охранник чата 2).
+const PAID_WORK_PENDING_BLOCKS: readonly EmployeeAction[] = ["start", "resume", "complete"]
+
+export function availableActions(status: string, options: { paidWorkPending?: boolean } = {}): EmployeeAction[] {
   const current = status.toUpperCase()
-  return ORDER.filter((action) => FROM[action].includes(current))
+  return ORDER.filter(
+    (action) => FROM[action].includes(current) && !(options.paidWorkPending && PAID_WORK_PENDING_BLOCKS.includes(action)),
+  )
 }
 
 // Список причин утверждается вместе с макетом (вопрос заказчику в inputs-from-customer.md).

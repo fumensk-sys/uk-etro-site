@@ -29,7 +29,7 @@ export type EmployeeTaskCard = TaskListItem & {
   attachments: Array<{ id: string; fileName: string; url: string; kind: "image" | "document" }>
   photos: { before: SavedPhoto[]; after: SavedPhoto[] }
   /** Решение по платным работам для исполнителя, без сумм (ТЗ 3.4.3); null — работы по договору. */
-  paidWork: (PaidWorkForAssignee & { blocksStart: boolean }) | null
+  paidWork: (PaidWorkForAssignee & { blocksWork: boolean }) | null
   history: HistoryItem[]
   result: TaskResult | null
   returnReason: string | null
@@ -107,7 +107,7 @@ export function attachmentKind(fileUrl: string): "image" | "document" {
   return IMAGE_EXTENSIONS.test(fileUrl) ? "image" : "document"
 }
 
-// Платные работы ждут решения договорного отдела: начать и возобновить нельзя (ТЗ 3.4.3, guard чата 2).
+// Платные работы ждут решения договорного отдела: начать, возобновить и завершить нельзя (ТЗ 3.4.3, guard чата 2).
 const PAID_ROUTE_OPEN = new Set(["PENDING", "AWAITING_PAYMENT"])
 
 export async function getAssignedTask(userId: string, id: string): Promise<EmployeeTaskCard | null> {
@@ -238,7 +238,7 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
       after: photos.filter((photo) => photo.stage === "after"),
     },
     paidWork: paidWork.isPaid
-      ? { ...paidWork, blocksStart: getCapability("paidWorks").enabled && PAID_ROUTE_OPEN.has(paidWork.status) }
+      ? { ...paidWork, blocksWork: getCapability("paidWorks").enabled && PAID_ROUTE_OPEN.has(paidWork.status) }
       : null,
     history: buildHistory({
       createdAt: row.createdAt,
