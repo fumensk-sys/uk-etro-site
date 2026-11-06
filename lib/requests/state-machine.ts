@@ -1,8 +1,9 @@
-import { Prisma, type PrismaClient, type RequestStatus } from "@prisma/client"
+import { Prisma, type PaidWorkStatus, type PrismaClient, type RequestStatus } from "@prisma/client"
 import { z } from "zod"
 import { canManageRequest, canSeeRequest, loadRequestScope, type RequestScope } from "@/lib/access/requests"
 import { ApiError } from "@/lib/api/errors"
 import { audit } from "@/lib/audit/log"
+import { getCapability } from "@/lib/capabilities"
 import { publishDomainEvent, type DomainEvent, type RequestEventType } from "@/lib/events/publish"
 import { prisma } from "@/lib/prisma"
 import { isStaffRole } from "@/lib/role-policy"
@@ -511,11 +512,56 @@ export async function recordRequestEvent(
   }
 }
 
-// Старый маршрут PATCH /api/requests/[id]/status (экран заявок Этапа 1): пишет историю и журнал
-// в той же транзакции, что и смену статуса. Заявку на согласовании он не меняет (409).
-export function assertLegacyStatusAllowed(current: RequestStatus): void {
-  if (current === "ON_APPROVAL") {
+// ===== Старый маршрут статуса =====
+
+export type LegacyStatusCheck = {
+  request: { status: RequestStatus; paidWorkStatus: PaidWorkStatus }
+  toStatus: RequestStatus
+  actor: { role: string }
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>
+}
+
+const CLOSED_STATUSES: readonly RequestStatus[] = ["CANCELLED", "REJECTED"]
+const EXECUTION_STATUSES: readonly RequestStatus[] = ["IN_PROGRESS", "DONE"]
+// Маршрут платных работ открыт, решения нет (ТЗ 3.4.4); то же правило у проверок чата 2 для start и resume.
+const PAID_WORK_UNDECIDED: readonly PaidWorkStatus[] = ["PENDING", "AWAITING_PAYMENT"]
+
+// Старый маршрут PATCH /api/requests/[id]/status (экран заявок Этапа 1) пишет историю и журнал в той же
+// транзакции, что и смену статуса, и не делает того, что запрещает машина состояний (контракт, раздел 7):
+// - заявку на согласовании не меняет: 409 INVALID_TRANSITION;
+// - отменённую или отклонённую заявку возвращает только ADMIN, как reopen: 403 TRANSITION_FORBIDDEN;
+// - при включённом кабинете сотрудника EMPLOYEE ведёт заявку только там, а завершает её исполнитель
+//   в кабинете, с фото и данными приёмки (ТЗ 3.2.4–3.2.5); здесь DONE ставит только ADMIN: иначе 403;
+// - пока платные работы не согласованы, заявку не переводят в работу и не завершают: 409.
+export function assertLegacyStatusAllowed({ request, toStatus, actor, env = process.env }: LegacyStatusCheck): void {
+  if (request.status === "ON_APPROVAL") {
     throw new ApiError(409, "INVALID_TRANSITION", "Заявка на согласовании: статус меняется после решения по согласованию.")
+  }
+  if (CLOSED_STATUSES.includes(request.status) && actor.role !== "ADMIN") {
+    throw new ApiError(403, "TRANSITION_FORBIDDEN", "Вернуть отменённую или отклонённую заявку может только администратор.")
+  }
+  if (getCapability("employeeCabinet", env).enabled) {
+    if (actor.role === "EMPLOYEE") {
+      throw new ApiError(403, "TRANSITION_FORBIDDEN", "Статус заявки сотрудник меняет в кабинете сотрудника.")
+    }
+    if (toStatus === "DONE" && actor.role !== "ADMIN") {
+      throw new ApiError(
+        403,
+        "TRANSITION_FORBIDDEN",
+        "Заявку завершает исполнитель в кабинете сотрудника, с фото и данными приёмки.",
+      )
+    }
+  }
+  if (
+    getCapability("paidWorks", env).enabled &&
+    PAID_WORK_UNDECIDED.includes(request.paidWorkStatus) &&
+    EXECUTION_STATUSES.includes(toStatus)
+  ) {
+    throw new ApiError(
+      409,
+      "PAID_WORK_NOT_APPROVED",
+      "Платные работы ещё не согласованы: выполнять их можно после решения договорного отдела.",
+    )
   }
 }
 

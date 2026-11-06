@@ -2,7 +2,14 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import type { RequestStatus } from "@prisma/client"
 import type { RequestScope } from "../lib/access/requests"
-import { planTransition, TRANSITIONS, type PlannedRequest, type TransitionPayload } from "../lib/requests/state-machine"
+import {
+  assertLegacyStatusAllowed,
+  planTransition,
+  TRANSITIONS,
+  type LegacyStatusCheck,
+  type PlannedRequest,
+  type TransitionPayload,
+} from "../lib/requests/state-machine"
 
 const scope = (managed: string[] = ["d1"], narrowEmployees = true): RequestScope => ({ managedDepartmentIds: managed, narrowEmployees })
 const actors = {
@@ -147,5 +154,66 @@ test("CONTRACT_OFFICER only decides approvals and rejects, never drives the requ
   assert.deepEqual(officerActions, ["approve", "decline_approval", "reject"])
   for (const [action, status] of [["accept", "ASSIGNED"], ["start", "ACCEPTED"], ["pause", "IN_PROGRESS"], ["return_for_rework", "DONE"], ["cancel", "NEW"]] as const) {
     assert.equal(code(() => plan("officer", status, action, { reason: "Причина" }, { departmentId: "dc", assignedToId: "master" }, { scope: scope(["dc"]) })), "TRANSITION_FORBIDDEN", action)
+  }
+})
+
+// Старый маршрут статуса (экран заявок Этапа 1) не обходит машину состояний (замечания чатов 3 и 7).
+function legacy(
+  role: string,
+  status: RequestStatus,
+  toStatus: RequestStatus,
+  over: { paidWorkStatus?: LegacyStatusCheck["request"]["paidWorkStatus"]; env?: Record<string, string> } = {},
+): string | null {
+  try {
+    assertLegacyStatusAllowed({
+      request: { status, paidWorkStatus: over.paidWorkStatus ?? "NOT_REQUIRED" },
+      toStatus,
+      actor: { role },
+      env: over.env ?? {},
+    })
+    return null
+  } catch (error) {
+    return `${(error as { status: number }).status} ${(error as { code: string }).code}`
+  }
+}
+
+test("legacy status: ON_APPROVAL is 409, closed requests are reopened only by ADMIN", () => {
+  assert.equal(legacy("ADMIN", "ON_APPROVAL", "IN_PROGRESS"), "409 INVALID_TRANSITION")
+  for (const status of ["CANCELLED", "REJECTED"] as const) {
+    assert.equal(legacy("ADMIN", status, "NEW"), null)
+    for (const role of ["DEPT_HEAD", "EMPLOYEE"]) {
+      assert.equal(legacy(role, status, "NEW"), "403 TRANSITION_FORBIDDEN", `${role} ${status}`)
+      assert.equal(legacy(role, status, "IN_PROGRESS"), "403 TRANSITION_FORBIDDEN", `${role} ${status}`)
+    }
+  }
+  // Без кабинета сотрудника экран Этапа 1 работает, как раньше.
+  assert.equal(legacy("EMPLOYEE", "NEW", "IN_PROGRESS"), null)
+  assert.equal(legacy("EMPLOYEE", "IN_PROGRESS", "DONE"), null)
+  assert.equal(legacy("EMPLOYEE", "NEW", "REJECTED"), null)
+})
+
+test("legacy status with the employee cabinet: EMPLOYEE works there, only ADMIN completes here", () => {
+  const env = { UKETRO_FEATURE_EMPLOYEE_CABINET: "true" }
+  for (const toStatus of ["IN_PROGRESS", "DONE", "CLARIFICATION", "REJECTED", "NEW"] as const) {
+    assert.equal(legacy("EMPLOYEE", "NEW", toStatus, { env }), "403 TRANSITION_FORBIDDEN", toStatus)
+  }
+  assert.equal(legacy("DEPT_HEAD", "IN_PROGRESS", "DONE", { env }), "403 TRANSITION_FORBIDDEN")
+  assert.equal(legacy("DEPT_HEAD", "NEW", "REJECTED", { env }), null)
+  assert.equal(legacy("DEPT_HEAD", "NEW", "IN_PROGRESS", { env }), null)
+  assert.equal(legacy("ADMIN", "IN_PROGRESS", "DONE", { env }), null)
+})
+
+test("legacy status: undecided paid works block work and completion for everyone (ТЗ 3.4.4)", () => {
+  const env = { UKETRO_FEATURE_PAID_WORKS: "true" }
+  for (const paidWorkStatus of ["PENDING", "AWAITING_PAYMENT"] as const) {
+    for (const toStatus of ["IN_PROGRESS", "DONE"] as const) {
+      assert.equal(legacy("ADMIN", "NEW", toStatus, { paidWorkStatus, env }), "409 PAID_WORK_NOT_APPROVED")
+    }
+    assert.equal(legacy("ADMIN", "NEW", "REJECTED", { paidWorkStatus, env }), null)
+    // Модуль выключен: маршрут вести некому, заявки работают как в Этапе 1.
+    assert.equal(legacy("ADMIN", "NEW", "IN_PROGRESS", { paidWorkStatus }), null)
+  }
+  for (const paidWorkStatus of ["NOT_REQUIRED", "APPROVED_PAID", "APPROVED_BEFORE_PAYMENT", "DECLINED"] as const) {
+    assert.equal(legacy("ADMIN", "NEW", "IN_PROGRESS", { paidWorkStatus, env }), null, paidWorkStatus)
   }
 })

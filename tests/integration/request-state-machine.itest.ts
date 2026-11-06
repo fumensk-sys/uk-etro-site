@@ -190,3 +190,58 @@ test("legacy status route writes legacy_status with the journal and refuses ON_A
   assert.equal((await refused.json()).code, "INVALID_TRANSITION")
   assert.equal((await prisma.request.findUniqueOrThrow({ where: { id: onApproval } })).status, "ON_APPROVAL")
 })
+
+test("legacy status route does not bypass the state machine: reopen, employee cabinet, paid works", async () => {
+  const { createUserSession } = await import("../../lib/auth/session-service")
+  const { PATCH } = await import("../../app/api/requests/[id]/status/route")
+  const cookies: Record<string, string> = {}
+  for (const [key, role] of [["admin", "ADMIN"], ["head", "DEPT_HEAD"], ["master", "EMPLOYEE"]] as const) {
+    const session = await createUserSession({ userId: ids[key], role, sessionVersion: 1, ipAddress: null, userAgent: null })
+    cookies[key] = session.cookieValue
+  }
+  const call = async (who: string, id: string, status: string) => {
+    const response = await PATCH(
+      new Request(`http://127.0.0.1:3000/api/requests/${id}/status`, {
+        method: "PATCH",
+        headers: { cookie: `uketro_session=${cookies[who]}`, origin: "http://127.0.0.1:3000", "content-type": "application/json" },
+        body: JSON.stringify({ status }),
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+    const body = (await response.json()) as { code?: string }
+    return `${response.status} ${body.code ?? ""}`.trim()
+  }
+  const statusOf = async (id: string) => (await prisma.request.findUniqueOrThrow({ where: { id } })).status
+
+  // Отменённую или отклонённую заявку возвращает только ADMIN, как reopen.
+  const rejected = await newRequest({ status: "REJECTED", assignedToId: ids.master })
+  assert.equal(await call("head", rejected, "new"), "403 TRANSITION_FORBIDDEN")
+  assert.equal(await call("master", rejected, "in_progress"), "403 TRANSITION_FORBIDDEN")
+  assert.equal(await statusOf(rejected), "REJECTED")
+  assert.equal(await call("admin", rejected, "new"), "200")
+
+  // С кабинетом сотрудника исполнитель завершает заявку там, с фото и данными приёмки (ТЗ 3.2.4–3.2.5).
+  process.env.UKETRO_FEATURE_EMPLOYEE_CABINET = "true"
+  try {
+    const working = await newRequest({ status: "IN_PROGRESS", assignedToId: ids.master })
+    assert.equal(await call("master", working, "done"), "403 TRANSITION_FORBIDDEN")
+    assert.equal(await call("master", working, "clarification"), "403 TRANSITION_FORBIDDEN")
+    assert.equal(await call("head", working, "done"), "403 TRANSITION_FORBIDDEN")
+    assert.equal(await statusOf(working), "IN_PROGRESS")
+    assert.equal(await call("head", working, "clarification"), "200")
+    assert.equal(await call("admin", working, "done"), "200")
+  } finally {
+    delete process.env.UKETRO_FEATURE_EMPLOYEE_CABINET
+  }
+
+  // Платные работы без решения: заявку не переводят в работу (ТЗ 3.4.4).
+  process.env.UKETRO_FEATURE_PAID_WORKS = "true"
+  try {
+    const paid = await newRequest({ paidWorkStatus: "PENDING" })
+    assert.equal(await call("admin", paid, "in_progress"), "409 PAID_WORK_NOT_APPROVED")
+    assert.equal(await statusOf(paid), "NEW")
+    assert.equal(await prisma.requestEvent.count({ where: { requestId: paid } }), 0)
+  } finally {
+    delete process.env.UKETRO_FEATURE_PAID_WORKS
+  }
+})
