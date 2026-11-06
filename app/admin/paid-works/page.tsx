@@ -22,6 +22,8 @@ type PaidWork = {
   canExecute: boolean
   requestStatusLabel: string
   awaitingDecision: boolean
+  /** Карточку заявки этот сотрудник открыть может: иначе ссылки на неё нет. */
+  canOpenRequest: boolean
   actions: PaidWorkActionName[]
   object: string
   assigneeName: string | null
@@ -302,6 +304,7 @@ export default function AdminPaidWorksPage() {
                 <button
                   type="button"
                   data-testid="paid-work-item"
+                  data-request-id={item.requestId}
                   onClick={() => choose(item)}
                   className={`w-full rounded-xl border px-4 py-3 text-left transition-colors hover:bg-muted/50 ${
                     selected?.requestId === item.requestId ? "border-primary" : "border-border"
@@ -378,11 +381,13 @@ export default function AdminPaidWorksPage() {
                 </div>
               ) : null}
             </dl>
-            <p className="text-sm">
-              <Link href={`/admin/requests/${selected.requestId}`} className="text-primary">
-                Открыть заявку
-              </Link>
-            </p>
+            {selected.canOpenRequest ? (
+              <p className="text-sm">
+                <Link href={`/admin/requests/${selected.requestId}`} className="text-primary">
+                  Открыть заявку
+                </Link>
+              </p>
+            ) : null}
 
             <div className="space-y-3 border-t border-border pt-4">
               <Label htmlFor="paid-action">Действие</Label>

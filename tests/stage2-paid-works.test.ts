@@ -91,7 +91,8 @@ function harness(role: string | null, status: PaidWorkRow["paidWorkStatus"] = "N
         paidAmount: change.paidAmount ?? row.approval?.paidAmount ?? null,
         paidAt: change.paidAt ?? row.approval?.paidAt ?? null,
         permitReason: change.permitReason ?? row.approval?.permitReason ?? null,
-        declineReason: change.declineReason ?? row.approval?.declineReason ?? null,
+        // null снимает прежнюю причину отказа, как в production.ts.
+        declineReason: change.declineReason !== undefined ? change.declineReason : (row.approval?.declineReason ?? null),
         decidedAt: change.decidedAt ?? row.approval?.decidedAt ?? null,
         events: [],
       }
@@ -318,20 +319,108 @@ test("decision is kept when the request cannot return to the assignee, with a wa
   assert.deepEqual(body.paidWork.actions, ["include", "record_payment", "decline", "comment"])
 })
 
-test("state machine guards: no approval, refusal, start or resume while the paid route is open", () => {
+test("«requires approval» is not set on a closed request; an open route is still finished there", async () => {
+  for (const closed of ["DONE", "REJECTED", "CANCELLED"]) {
+    assert.equal(planPaidWorkAction("require", "NOT_REQUIRED", closed), null, closed)
+    assert.deepEqual(availablePaidWorkActions("NOT_REQUIRED", closed), ["comment"], closed)
+  }
+  // Оплата после разрешения приходит и по выполненной заявке.
+  assert.deepEqual(planPaidWorkAction("record_payment", "APPROVED_BEFORE_PAYMENT", "DONE"), { to: "APPROVED_PAID", resolves: null })
+
+  const h = harness("CONTRACT_OFFICER", "NOT_REQUIRED", "DONE")
+  const response = await h.api.PATCH(patch({ action: "require", basis: "Договор № 12, разовые работы" }), params)
+  const body = await response.json()
+  assert.equal(response.status, 409)
+  assert.equal(body.code, "INVALID_TRANSITION")
+  assert.match(body.error, /Заявка закрыта/)
+  assert.equal(h.events.length, 0)
+})
+
+test("«included in the contract» after an earlier refusal clears the refusal and returns the request", async () => {
+  assert.deepEqual(planPaidWorkAction("include", "DECLINED", "ON_APPROVAL"), { to: "NOT_REQUIRED", resolves: "approve" })
+  assert.deepEqual(planPaidWorkAction("include", "APPROVED_PAID", "ON_APPROVAL"), { to: null, resolves: "approve" })
+  assert.equal(planPaidWorkAction("include", "DECLINED", "IN_PROGRESS"), null)
+
+  const h = harness("ADMIN", "DECLINED", "ON_APPROVAL")
+  h.row.approval = {
+    id: "pw-1",
+    basis: "",
+    conditions: "",
+    amount: null,
+    paidAmount: null,
+    paidAt: null,
+    permitReason: null,
+    declineReason: "Дорого",
+    decidedAt: NOW,
+    events: [],
+  }
+  const body = await (await h.api.PATCH(patch({ action: "include", comment: "Входит в договор № 12, п. 4" }), params)).json()
+  assert.equal(body.paidWork.status, "NOT_REQUIRED")
+  assert.equal(body.paidWork.declineReason, null)
+  assert.equal(body.request.status, "ACCEPTED")
+  assert.deepEqual(h.outcomes(), [{ outcome: "executable", reason: null }])
+  assert.equal(h.events[0].type, "INCLUDED")
+  assert.equal(h.events[0].fromStatus, "DECLINED")
+  assert.equal(h.events[0].toStatus, "NOT_REQUIRED")
+})
+
+test("a decision is written against the approval version it was read with", async () => {
+  const h = harness("ADMIN", "PENDING", "IN_PROGRESS")
+  const version = new Date(Date.UTC(2026, 9, 6, 9, 30, 0))
+  h.row.approval = {
+    id: "pw-1",
+    basis: "Договор № 12",
+    conditions: "",
+    amount: null,
+    paidAmount: null,
+    paidAt: null,
+    permitReason: null,
+    declineReason: null,
+    decidedAt: null,
+    updatedAt: version,
+    events: [],
+  }
+  const versions: Array<Date | null | undefined> = []
+  const api = createPaidWorkHandlers({
+    ...h.deps,
+    applyChange: async (...args) => {
+      versions.push(args[5])
+      return null
+    },
+  })
+  const response = await api.PATCH(patch({ action: "include", comment: "Входит в договор № 12" }), params)
+  assert.equal(response.status, 409)
+  assert.deepEqual(versions, [version])
+
+  const first = harness("ADMIN", "NOT_REQUIRED", "IN_PROGRESS")
+  const firstVersions: Array<Date | null | undefined> = []
+  await createPaidWorkHandlers({
+    ...first.deps,
+    applyChange: async (...args) => {
+      firstVersions.push(args[5])
+      return null
+    },
+  }).PATCH(patch({ action: "require", basis: "Договор № 12" }), params)
+  assert.deepEqual(firstVersions, [null])
+})
+
+test("state machine guards: no approval, refusal, start, resume or completion while the paid route is open", () => {
   for (const action of ["approve", "decline_approval"] as const) {
     assert.equal(paidWorkGuardError(action, "PENDING", ON)?.code, "PAID_WORK_UNDECIDED")
     assert.equal(paidWorkGuardError(action, "AWAITING_PAYMENT", ON)?.status, 409)
     assert.equal(paidWorkGuardError(action, "APPROVED_BEFORE_PAYMENT", ON), null)
     assert.equal(paidWorkGuardError(action, "DECLINED", ON), null)
   }
-  for (const action of ["start", "resume"] as const) {
+  // «Требует согласования» на заявке в работе: мастер не завершит её до решения (ТЗ 3.4.4).
+  for (const action of ["start", "resume", "complete"] as const) {
     assert.equal(paidWorkGuardError(action, "PENDING", ON)?.code, "PAID_WORK_NOT_APPROVED")
     assert.equal(paidWorkGuardError(action, "AWAITING_PAYMENT", ON)?.code, "PAID_WORK_NOT_APPROVED")
     assert.equal(paidWorkGuardError(action, "NOT_REQUIRED", ON), null)
+    assert.equal(paidWorkGuardError(action, "APPROVED_BEFORE_PAYMENT", ON), null)
   }
-  assert.equal(paidWorkGuardError("complete", "PENDING", ON), null)
-  assert.equal(paidWorkGuardError("cancel", "PENDING", ON), null)
+  for (const action of ["pause", "cancel", "reject", "submit_for_approval"] as const) {
+    assert.equal(paidWorkGuardError(action, "PENDING", ON), null, action)
+  }
   // Модуль выключен: маршрут вести некому, переходы как в Этапе 1.
   assert.equal(paidWorkGuardError("start", "PENDING", {}), null)
 })
@@ -389,6 +478,38 @@ test("documents are closed to assignees and tenants and hidden while the module 
   const off = harness("ADMIN")
   const disabled = createPaidWorkHandlers({ ...off.deps, env: {} })
   assert.equal((await disabled.POST_DOCUMENT(upload({ kind: "INVOICE", file: pdf() }), params)).status, 404)
+})
+
+test("the section shows only requests visible to the officer; the card link follows request access", async () => {
+  const h = harness("CONTRACT_OFFICER", "PENDING", "IN_PROGRESS")
+  const viewers: unknown[] = []
+  const hidden = createPaidWorkHandlers({
+    ...h.deps,
+    listQueue: async (_filter, viewer) => {
+      viewers.push(viewer)
+      return []
+    },
+    findPaidWork: async (_id, viewer, options) => {
+      viewers.push(viewer)
+      return options?.visibleOnly === false ? { ...h.row } : null
+    },
+  })
+  assert.equal((await (await hidden.GET(new Request("http://127.0.0.1:3000/api/paid-works"))).json()).items.length, 0)
+  assert.equal((await hidden.GET_ONE(new Request("http://127.0.0.1:3000/api/paid-works/req-1"), params)).status, 404)
+  assert.equal((await hidden.PATCH(patch({ action: "terms", conditions: "Срок — неделя" }), params)).status, 404)
+  const document = await hidden.POST_DOCUMENT(upload({ kind: "INVOICE", file: pdf() }), params)
+  assert.equal(document.status, 404)
+  assert.equal(h.events.length, 0)
+  assert.equal(h.documents.length, 0)
+  assert.deepEqual(viewers[0], { id: "contract_officer-1", role: "CONTRACT_OFFICER" })
+
+  // Маршрут виден, а карточка заявки — нет: ссылки «Открыть заявку» не будет.
+  h.row.canOpenRequest = false
+  const row = await (await h.api.GET_ONE(new Request("http://127.0.0.1:3000/api/paid-works/req-1"), params)).json()
+  assert.equal(row.paidWork.canOpenRequest, false)
+  delete h.row.canOpenRequest
+  const own = await (await h.api.GET_ONE(new Request("http://127.0.0.1:3000/api/paid-works/req-1"), params)).json()
+  assert.equal(own.paidWork.canOpenRequest, true)
 })
 
 test("invoice is PDF only, other documents also accept scans and office files", () => {

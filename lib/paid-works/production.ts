@@ -1,4 +1,5 @@
 import { Prisma, type RequestStatus } from "@prisma/client"
+import { requestAccessWhere } from "@/lib/access/requests"
 import { ApiError } from "@/lib/api/errors"
 import { audit } from "@/lib/audit/log"
 import { requireCurrentUser } from "@/lib/auth-server"
@@ -6,6 +7,7 @@ import { deleteFile, fileUrl, saveFile } from "@/lib/files"
 import { logger } from "@/lib/logger"
 import { prisma } from "@/lib/prisma"
 import { transition } from "@/lib/requests/state-machine"
+import type { StaffUser } from "@/lib/inquiries/route"
 import { getClientAddress, requireSameOrigin } from "@/lib/security/request-security"
 import { PAID_WORK_DOCUMENT_LABELS, PAID_WORK_FILE_OWNER, paidWorkDocumentPolicy } from "./documents"
 import { createPaidWorkHandlers, type PaidWorkDeps, type PaidWorkMeta, type PaidWorkRow } from "./route"
@@ -37,7 +39,7 @@ type RequestWithPaidWork = Prisma.RequestGetPayload<{ include: typeof rowInclude
 const decimal = (value: Prisma.Decimal | string | null | undefined) =>
   value === null || value === undefined ? null : new Prisma.Decimal(value).toFixed(2)
 
-function toRow(request: RequestWithPaidWork): PaidWorkRow {
+function toRow(request: RequestWithPaidWork, canOpenRequest: boolean): PaidWorkRow {
   const approval = request.paidWork
   return {
     requestId: request.id,
@@ -47,9 +49,11 @@ function toRow(request: RequestWithPaidWork): PaidWorkRow {
     externalAddress: request.externalAddress,
     premiseLabel: request.premise ? `${request.premise.building.name}, помещение ${request.premise.number}` : null,
     assigneeName: request.assignedTo ? `${request.assignedTo.firstName} ${request.assignedTo.lastName}`.trim() : null,
+    canOpenRequest,
     approval: approval
       ? {
           id: approval.id,
+          updatedAt: approval.updatedAt,
           basis: approval.basis,
           conditions: approval.conditions,
           amount: decimal(approval.amount),
@@ -167,6 +171,29 @@ async function recordPaidWorkHistory(
   )
 }
 
+/**
+ * Видимость в «Платных работах» (решение PM 06.11 по ТЗ 3.4, правило v1.5 контракта платформы у чата 1):
+ * договорной отдел видит все заявки маршрута платных работ и все ON_APPROVAL независимо от
+ * подразделения, любую другую заявку — как её карточку (requestAccessWhere). Администратор видит всё.
+ */
+function paidWorkVisibleWhere(viewer: StaffUser, access: Prisma.RequestWhereInput): Prisma.RequestWhereInput {
+  if (viewer.role !== "CONTRACT_OFFICER") return access
+  return { OR: [access, { paidWorkStatus: { not: "NOT_REQUIRED" } }, { status: "ON_APPROVAL" }] }
+}
+
+const accessOf = (viewer: StaffUser) =>
+  requestAccessWhere({ id: viewer.id, role: viewer.role, departmentId: viewer.departmentId ?? null })
+
+/** Заявки, карточку которых viewer может открыть: ссылка «Открыть заявку» не ведёт на 404. */
+async function openableIds(ids: string[], access: Prisma.RequestWhereInput): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  const rows = await prisma.request.findMany({ where: { AND: [{ id: { in: ids } }, access] }, select: { id: true } })
+  return new Set(rows.map((row) => row.id))
+}
+
+/** Решение по той же заявке уже записал кто-то другой: транзакция откатывается, ответ — 409. */
+class PaidWorkConflict extends Error {}
+
 async function staffUser(request: Request) {
   const user = await requireCurrentUser(request)
   return user ? { id: user.id, role: user.role, departmentId: user.departmentId ?? null } : null
@@ -176,25 +203,36 @@ export const paidWorkProductionDeps: PaidWorkDeps = {
   requireSameOrigin: (request) => requireSameOrigin(request),
   requireUser: staffUser,
   clientIp: (request) => getClientAddress(request),
-  async listQueue(filter) {
+  async listQueue(filter, viewer) {
+    const access = await accessOf(viewer)
     const rows = await prisma.request.findMany({
       where: {
-        OR: [
-          { paidWorkStatus: { in: filter.paidStatuses } },
-          { status: { in: filter.requestStatuses as RequestStatus[] } },
+        AND: [
+          {
+            OR: [
+              { paidWorkStatus: { in: filter.paidStatuses } },
+              { status: { in: filter.requestStatuses as RequestStatus[] } },
+            ],
+          },
+          paidWorkVisibleWhere(viewer, access),
         ],
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 200,
       include: rowInclude,
     })
-    return rows.map(toRow)
+    const openable = await openableIds(rows.map((row) => row.id), access)
+    return rows.map((row) => toRow(row, openable.has(row.id)))
   },
-  async findPaidWork(requestId) {
-    const row = await prisma.request.findUnique({ where: { id: requestId }, include: rowInclude })
-    return row ? toRow(row) : null
+  async findPaidWork(requestId, viewer, options) {
+    const access = await accessOf(viewer)
+    const where: Prisma.RequestWhereInput =
+      options?.visibleOnly === false ? { id: requestId } : { AND: [{ id: requestId }, paidWorkVisibleWhere(viewer, access)] }
+    const row = await prisma.request.findFirst({ where, include: rowInclude })
+    if (!row) return null
+    return toRow(row, (await openableIds([row.id], access)).has(row.id))
   },
-  async applyChange(requestId, expectedStatus, change, event, commit) {
+  async applyChange(requestId, expectedStatus, change, event, commit, expectedVersion = null) {
     const { status, ...fields } = change
     const data = {
       ...fields,
@@ -205,17 +243,23 @@ export const paidWorkProductionDeps: PaidWorkDeps = {
     return prisma.$transaction(async (tx) => {
       // Условие по статусу отсекает параллельное решение по той же заявке. Действие без
       // смены статуса записывает прежнее значение: updateMany с пустыми данными
-      // возвращает count 0 и выглядел бы как гонка.
+      // возвращает count 0 и выглядел бы как гонка. Запись в строку заявки держит её до конца
+      // транзакции, поэтому второе одновременное решение ждёт первое и ниже видит его версию.
       const updated = await tx.request.updateMany({
         where: { id: requestId, paidWorkStatus: expectedStatus },
         data: { paidWorkStatus: nextStatus },
       })
       if (updated.count === 0) return null
-      const previous = await tx.paidWorkApproval.findUnique({ where: { requestId }, select: auditSelect })
+      const previous = await tx.paidWorkApproval.findUnique({ where: { requestId }, select: { ...auditSelect, updatedAt: true } })
+      // «Входит в договор» на запрос мастера статус не меняет: без сверки версии два одновременных
+      // ответа записали бы два события, две строки истории и журнала.
+      if ((previous?.updatedAt.getTime() ?? null) !== (expectedVersion?.getTime() ?? null)) throw new PaidWorkConflict()
       const approval = await tx.paidWorkApproval.upsert({
         where: { requestId },
         create: { requestId, ...data },
-        update: data,
+        // Версия меняется при каждом действии, даже без изменённых полей (ответ «входит в договор»,
+        // комментарий): по ней второе одновременное решение видит, что его уже опередили.
+        update: { ...data, updatedAt: new Date() },
         select: { id: true },
       })
       const created = await tx.paidWorkEvent.create({
@@ -243,6 +287,11 @@ export const paidWorkProductionDeps: PaidWorkDeps = {
         after: auditView({ ...previous, ...fields }),
       })
       return { eventId: created.id }
+    }).catch((error: unknown) => {
+      if (error instanceof PaidWorkConflict) return null
+      // Первое действие по заявке: согласование одновременно создают оба запроса, второй упирается в requestId.
+      if (isUniqueViolation(error)) return null
+      throw error
     })
   },
   async onDecision(requestId, resolution, user, decision) {

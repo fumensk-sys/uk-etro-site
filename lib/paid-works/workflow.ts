@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { CLOSED_REQUEST_STATUSES } from "@/lib/requests/status-view"
 import { canExecutePaidWork, type PaidWorkStatusValue } from "./status"
 
 /**
@@ -14,7 +15,8 @@ import { canExecutePaidWork, type PaidWorkStatusValue } from "./status"
  * PENDING, AWAITING_PAYMENT —terms→ без смены статуса (изменение условий в истории)
  *
  * Запрос согласования от исполнителя (заявка ON_APPROVAL, ТЗ 3.4.2), пока маршрут не открыт:
- * ответственный открывает маршрут (require), отвечает «входит в договор» (include) или отказывает
+ * ответственный открывает маршрут (require), отвечает «входит в договор» (include; после прежнего
+ * отказа статус становится NOT_REQUIRED, после оплаты или разрешения не меняется) или отказывает
  * (decline; из NOT_REQUIRED статус становится DECLINED, из завершённого маршрута не меняется).
  * Решение возвращает заявку исполнителю через машину состояний (approve / decline_approval):
  * см. planPaidWorkAction. Повторный круг оплаты по той же заявке не ведём: одно согласование на заявку.
@@ -97,7 +99,7 @@ export type PaidWorkStep = {
 
 /** Ответ на запрос согласования без открытого маршрута (заявка ON_APPROVAL). */
 const ON_APPROVAL_ANSWERS: Partial<Record<PaidWorkActionName, (status: PaidWorkStatusValue) => PaidWorkStatusValue | null>> = {
-  include: () => null,
+  include: (status) => (status === "DECLINED" ? "NOT_REQUIRED" : null),
   decline: (status) => (status === "NOT_REQUIRED" ? "DECLINED" : null),
 }
 
@@ -111,6 +113,9 @@ export function planPaidWorkAction(
   status: PaidWorkStatusValue,
   requestStatus: string,
 ): PaidWorkStep | null {
+  // Завершённой, отклонённой или отменённой заявке признак не ставится: выполнять по ней уже нечего.
+  // Открытый раньше маршрут доводится до конца: оплата после разрешения приходит и по выполненной заявке.
+  if (action === "require" && (CLOSED_REQUEST_STATUSES as readonly string[]).includes(requestStatus)) return null
   const rule = PAID_WORK_TRANSITIONS[action]
   if (rule.from.includes(status)) {
     const to = rule.to

@@ -7,12 +7,13 @@ import { isPaidWorkRouteOpen } from "./workflow"
 /**
  * Проверки машины состояний для платных работ (контракт платформы, раздел 7; ТЗ 3.4.3–3.4.4).
  * Пока маршрут открыт (PENDING, AWAITING_PAYMENT), заявку нельзя согласовать или отклонить в обход
- * решения по платным работам, а исполнитель не может начать или продолжить работы. Файл
- * подключается в lib/requests/transition-guards.ts, поэтому проверки действуют в любом маршруте.
+ * решения по платным работам, а исполнитель не может начать, продолжить или завершить работы.
+ * Файл подключается в lib/requests/transition-guards.ts, поэтому проверки действуют в каждом
+ * маршруте, который меняет статус через машину состояний.
  */
 
 const DECISION_ACTIONS: readonly RequestAction[] = ["approve", "decline_approval"]
-const EXECUTION_ACTIONS: readonly RequestAction[] = ["start", "resume"]
+const EXECUTION_ACTIONS: readonly RequestAction[] = ["start", "resume", "complete"]
 
 export function paidWorkGuardError(
   action: RequestAction,

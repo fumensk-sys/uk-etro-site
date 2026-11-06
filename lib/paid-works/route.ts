@@ -13,6 +13,7 @@ import {
 import type { StaffUser } from "@/lib/inquiries/route"
 import { issuesFromZod } from "@/lib/inquiries/validation"
 import { getRequestStatusLabel } from "@/lib/labels"
+import { CLOSED_REQUEST_STATUSES } from "@/lib/requests/status-view"
 import {
   isPaidWorkDocumentKind,
   PAID_WORK_DOCUMENT_LABELS,
@@ -73,6 +74,8 @@ export type PaidWorkApprovalRow = {
   permitReason: string | null
   declineReason: string | null
   decidedAt: Date | null
+  /** Версия согласования: два одновременных решения по одной заявке не записываются дважды. */
+  updatedAt?: Date
   requiredBy?: Person
   decidedBy?: Person
   documents?: PaidWorkDocumentRow[]
@@ -97,6 +100,8 @@ export type PaidWorkRow = {
   externalAddress: string
   premiseLabel: string | null
   assigneeName: string | null
+  /** Карточку заявки этот пользователь открыть может (requestAccessWhere): иначе ссылки на неё нет. */
+  canOpenRequest?: boolean
   approval: PaidWorkApprovalRow | null
 }
 
@@ -108,7 +113,8 @@ export type PaidWorkChange = {
   paidAmount?: string
   paidAt?: Date
   permitReason?: string
-  declineReason?: string
+  /** null — снять прежнюю причину отказа: новый запрос мастера ответили «входит в договор». */
+  declineReason?: string | null
   requiredById?: string
   decidedById?: string
   decidedAt?: Date
@@ -152,12 +158,18 @@ export type PaidWorkDeps = {
   requireSameOrigin: (request: Request) => void
   requireUser: (request: Request) => Promise<StaffUser | null>
   clientIp?: (request: Request) => string | null
-  listQueue: (filter: PaidWorkQueueFilter) => Promise<PaidWorkRow[]>
-  findPaidWork: (requestId: string) => Promise<PaidWorkRow | null>
+  /** Очередь, которую видит viewer (правило видимости — в production.ts). */
+  listQueue: (filter: PaidWorkQueueFilter, viewer: StaffUser) => Promise<PaidWorkRow[]>
   /**
-   * Меняет статус, только если он всё ещё expectedStatus (иначе null), создаёт согласование при
-   * первом действии; в той же транзакции пишет событие маршрута, RequestEvent и AuditLog.
-   * Возвращает id события маршрута — по нему строится ключ идемпотентности перехода заявки.
+   * Заявка для раздела; null — её нет или viewer её в «Платных работах» не видит. После действия
+   * (visibleOnly: false) читается без проверки видимости: решение могло вывести заявку из маршрута.
+   */
+  findPaidWork: (requestId: string, viewer: StaffUser, options?: { visibleOnly?: boolean }) => Promise<PaidWorkRow | null>
+  /**
+   * Меняет статус, только если он всё ещё expectedStatus, а согласование — всё ещё версии
+   * expectedVersion (иначе null), создаёт согласование при первом действии; в той же транзакции
+   * пишет событие маршрута, RequestEvent и AuditLog. Возвращает id события маршрута — по нему
+   * строится ключ идемпотентности перехода заявки.
    */
   applyChange: (
     requestId: string,
@@ -165,6 +177,7 @@ export type PaidWorkDeps = {
     change: PaidWorkChange,
     event: PaidWorkEventDraft,
     commit: PaidWorkCommit,
+    expectedVersion?: Date | null,
   ) => Promise<{ eventId: string } | null>
   /**
    * Возврат заявки исполнителю после решения: transition("approve" | "decline_approval") с ключом
@@ -200,6 +213,7 @@ export function serializePaidWork(row: PaidWorkRow) {
     requestStatus: row.requestStatus,
     requestStatusLabel: getRequestStatusLabel(row.requestStatus),
     awaitingDecision: row.requestStatus === "ON_APPROVAL",
+    canOpenRequest: row.canOpenRequest ?? true,
     actions: availablePaidWorkActions(row.paidWorkStatus, row.requestStatus),
     object: row.premiseLabel ?? row.externalAddress,
     assigneeName: row.assigneeName,
@@ -245,7 +259,8 @@ function plan(input: PaidWorkAction, row: PaidWorkRow, step: PaidWorkStep, actor
     case "require":
       return { change: { basis: input.basis, requiredById: actor.id }, event: { type: "REQUIRED", comment: input.basis } }
     case "include":
-      return { change: {}, event: { type: "INCLUDED", comment: input.comment } }
+      // Работы входят в договор: прежняя причина отказа (новый запрос мастера после отказа) снимается.
+      return { change: step.to === "NOT_REQUIRED" ? { declineReason: null } : {}, event: { type: "INCLUDED", comment: input.comment } }
     case "terms": {
       if (input.amount === undefined && input.conditions === undefined) {
         return { error: validationError([{ field: "amount", message: "Укажите сумму или условия" }]) }
@@ -330,7 +345,7 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
   async function GET(request: Request): Promise<NextResponse> {
     const gate = await officer(request)
     if ("error" in gate) return gate.error
-    const rows = await deps.listQueue({ paidStatuses: QUEUE, requestStatuses: ["ON_APPROVAL"] })
+    const rows = await deps.listQueue({ paidStatuses: QUEUE, requestStatuses: ["ON_APPROVAL"] }, gate.user)
     return jsonOk({ items: rows.map(serializePaidWork) })
   }
 
@@ -338,7 +353,7 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
     const gate = await officer(request)
     if ("error" in gate) return gate.error
     const { requestId } = await context.params
-    const row = await deps.findPaidWork(requestId)
+    const row = await deps.findPaidWork(requestId, gate.user)
     if (!row) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
     return jsonOk({ paidWork: serializePaidWork(row) })
   }
@@ -349,7 +364,7 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
     const denied = sameOrigin(request)
     if (denied) return denied
     const { requestId } = await context.params
-    const row = await deps.findPaidWork(requestId)
+    const row = await deps.findPaidWork(requestId, gate.user)
     if (!row) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
 
     const body = await readJsonObject(request)
@@ -361,7 +376,14 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
     const from = row.paidWorkStatus
     const step = planPaidWorkAction(input.action, from, row.requestStatus)
     if (!step) {
-      return apiError(409, "INVALID_TRANSITION", `Действие недоступно в статусе «${PAID_WORK_STATUS_LABELS[from]}».`)
+      const closed = input.action === "require" && (CLOSED_REQUEST_STATUSES as readonly string[]).includes(row.requestStatus)
+      return apiError(
+        409,
+        "INVALID_TRANSITION",
+        closed
+          ? "Заявка закрыта: признак «Требует согласования» на ней не ставится."
+          : `Действие недоступно в статусе «${PAID_WORK_STATUS_LABELS[from]}».`,
+      )
     }
     const planned = plan(input, row, step, gate.user, now())
     if ("error" in planned) return planned.error
@@ -376,6 +398,7 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
       change,
       { ...planned.event, actorId: gate.user.id, fromStatus: to ? from : null, toStatus: to },
       { action: input.action, actorId: gate.user.id, reason, meta: requestMeta },
+      row.approval?.updatedAt ?? null,
     )
     if (!applied) return apiError(409, "CONFLICT", "Согласование уже изменили. Обновите страницу.")
 
@@ -402,7 +425,7 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
       }
     }
 
-    const updated = await deps.findPaidWork(requestId)
+    const updated = await deps.findPaidWork(requestId, gate.user, { visibleOnly: false })
     if (!updated) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
     return jsonOk({ paidWork: serializePaidWork(updated), request: transition, ...(warning ? { warning } : {}) })
   }
@@ -416,6 +439,8 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
     const denied = sameOrigin(request)
     if (denied) return denied
     const { requestId } = await context.params
+    // Документ прикладывают только к заявке, которую видно в разделе (как GET и PATCH): иначе 404.
+    if (!(await deps.findPaidWork(requestId, gate.user))) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
 
     const idempotencyKey = request.headers.get("idempotency-key")?.trim() || undefined
     if (idempotencyKey && !IDEMPOTENCY_KEY.test(idempotencyKey)) {
@@ -443,7 +468,7 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
       throw error
     }
     if (!saved) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
-    const updated = await deps.findPaidWork(requestId)
+    const updated = await deps.findPaidWork(requestId, gate.user, { visibleOnly: false })
     if (!updated) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
     return jsonOk({ paidWork: serializePaidWork(updated), documentId: saved.documentId }, saved.replayed ? 200 : 201)
   }
