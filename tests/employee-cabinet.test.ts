@@ -161,7 +161,8 @@ test("service worker is a shell only: no caching of task data, push hook is opti
 
 test("cabinet pages read only tasks assigned to the current user", () => {
   const queries = readFileSync(join(root, "lib/employee/queries.ts"), "utf8")
-  const wheres = [...queries.matchAll(/where: \{([^}]*)\}/g)].map((match) => match[1])
+  // Чтения заявок; имена исполнителей из истории читаются из User и сюда не входят.
+  const wheres = [...queries.matchAll(/prisma\.request\.find\w+\(\{\s*where: \{([^}]*)\}/g)].map((match) => match[1])
   assert.equal(wheres.length, 2)
   for (const where of wheres) assert.match(where, /assignedToId: userId/)
   const card = readFileSync(join(root, "app/employee/tasks/[id]/page.tsx"), "utf8")
