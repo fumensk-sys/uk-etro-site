@@ -21,6 +21,8 @@ const STAGE2_HREFS = [
   "/admin/availability",
   "/admin/notifications",
   "/admin/mail",
+  "/admin/counterparties",
+  "/admin/connector",
   "/employee",
   "/services",
   "/dashboard/notifications",

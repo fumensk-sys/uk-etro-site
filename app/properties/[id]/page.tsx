@@ -7,14 +7,12 @@ import { Separator } from "@/components/ui/separator"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb } from "@/components/Breadcrumb"
-import { PropertyCard } from "@/components/marketing/property-card"
+import { PropertyCard, StatusBadge } from "@/components/marketing/property-card"
 import { PropertyGallery } from "@/components/marketing/property-gallery"
 import { PropertyRequestDialog } from "@/components/marketing/property-request-dialog-lazy"
 import { getCatalogPremise, getSimilarPremises } from "@/lib/catalog"
-import { PROPERTY_STATUS_CONFIG, propertyStatusLabel } from "@/lib/property-status"
 import { siteConfig } from "@/lib/site-config"
 import { formatPrice } from "@/lib/plural"
-import { cn } from "@/lib/utils"
 
 export const revalidate = 120
 
@@ -52,7 +50,6 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
     notFound()
   }
 
-  const status = PROPERTY_STATUS_CONFIG[property.status]
   // «Скоро освободится» принимает обращения так же, как свободное помещение (ТЗ 3.7.4).
   const acceptsRequests = property.status === "free" || property.status === "soon"
   const similarProperties = await getSimilarPremises(property)
@@ -78,13 +75,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
               <PropertyGallery images={property.images} title={property.title} />
 
               <div className="mt-10">
-                <span
-                  data-testid="property-status"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1.5 text-xs font-medium ring-1 ring-border"
-                >
-                  <span className={cn("h-1.5 w-1.5 rounded-full", status.dot)} />
-                  {propertyStatusLabel(property)}
-                </span>
+                <StatusBadge property={property} className="px-4 py-2 text-sm" />
                 <h1 className="mt-4 font-display text-3xl tracking-tight sm:text-4xl">
                   {property.title}
                 </h1>
@@ -119,21 +110,27 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
               <div className="sticky top-24 overflow-hidden rounded-3xl bg-card p-7 shadow-[var(--shadow-md)] ring-1 ring-border">
                 <span className="mb-5 block h-1 w-12 rounded-full bg-brass" />
                 <p className="text-sm text-muted-foreground">Арендная ставка</p>
-                <p className="mt-2 font-display text-4xl">
+                <p className="mt-2 font-display text-4xl tabular-nums">
                   {formatPrice(property.price)} ₽
                   <span className="ml-1.5 font-sans text-sm text-muted-foreground">/ месяц</span>
                 </p>
 
+                {property.status === "soon" ? (
+                  <p className="mt-4 rounded-xl bg-[#f6e6dc] px-3 py-2.5 text-sm text-[#9a431c]" role="note">
+                    Помещение скоро освободится. Оставьте заявку заранее: мы свяжемся с вами, когда дата станет окончательной.
+                  </p>
+                ) : null}
+
                 <div className="mt-7 space-y-3">
                   {acceptsRequests ? (
                     <>
-                      <div className="fixed inset-x-0 bottom-0 z-40 space-y-2 border-t border-border bg-background p-3 md:static md:z-auto md:border-0 md:bg-transparent md:p-0">
+                      <div className="fixed inset-x-0 bottom-0 z-40 space-y-2 border-t border-border bg-background/90 p-3 backdrop-blur-md md:static md:z-auto md:border-0 md:bg-transparent md:p-0">
                       <PropertyRequestDialog
                         propertyId={property.id}
                         propertyTitle={property.title}
                         propertyAddress={property.address}
                       />
-                      <Button variant="outline" className="w-full" asChild>
+                      <Button variant="outline" className="min-h-11 w-full" asChild>
                         <Link href={`/contacts?property=${encodeURIComponent(property.title)}`}>
                           Задать вопрос
                         </Link>
@@ -190,7 +187,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                   <Link href="/properties">Все помещения</Link>
                 </Button>
               </div>
-              <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {similarProperties.map((item) => (
                   <PropertyCard key={item.id} property={item} />
                 ))}

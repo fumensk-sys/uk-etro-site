@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { DashboardSidebar } from "@/components/dashboard/sidebar"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
+import { countMailQueue } from "@/lib/mail/read/queue-count"
 import { canHandleAvailability } from "@/lib/premises/access"
 import { isStaffRole } from "@/lib/role-policy"
 import type { UserRole } from "@/lib/types"
@@ -17,11 +18,19 @@ export default async function AdminLayout({
     redirect("/login")
   }
 
+  const mailDesk = currentUser.role === "ADMIN" || currentUser.role === "CONTRACT_OFFICER"
+  const mailEnabled = mailDesk && getCapability("mail").enabled
+  const mailQueueCount = mailEnabled ? await countMailQueue() : 0
+
   return (
     <div className="min-h-screen bg-muted/30">
       <DashboardSidebar
         role={currentUser.role.toLowerCase() as UserRole}
+        mailQueueCount={mailQueueCount}
         navOptions={{
+          mail: mailEnabled,
+          counterparties: mailDesk && (getCapability("mail").enabled || getCapability("migration").enabled),
+          connector: currentUser.role === "ADMIN" && getCapability("ingest").enabled,
           departments: getCapability("departments").enabled,
           audit: getCapability("audit").enabled,
           employeeCabinet: getCapability("employeeCabinet").enabled,

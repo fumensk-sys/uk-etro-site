@@ -79,6 +79,12 @@ export type NavOptions = {
   premiseAvailability?: boolean
   meters?: boolean
   notifications?: boolean
+  /** Переписка (флаг mail, ТЗ 3.6): очередь разбора — ADMIN и договорному отделу. */
+  mail?: boolean
+  /** Реестр контрагентов (ТЗ 3.8) — ADMIN и договорному отделу; layout включает при mail или migration. */
+  counterparties?: boolean
+  /** Панель Exchange-коннектора (флаг ingest) — только ADMIN. */
+  connector?: boolean
 }
 
 type NavItem = { name: string; href: string }
@@ -96,6 +102,16 @@ function addRequestModuleItems(items: NavItem[], role: ProductionRole, options: 
     insertAfter(items, "/admin/requests", { name: "Платные работы", href: "/admin/paid-works" })
   }
   if (options.services && role === "ADMIN") insertAfter(items, "/admin/templates", { name: "Услуги", href: "/admin/services" })
+}
+
+// Реестр контрагентов и переписка (чат 6, ТЗ 3.6–3.8): только ADMIN и договорной отдел; панель коннектора — только ADMIN.
+function addMailModuleItems(items: NavItem[], role: ProductionRole, options: NavOptions) {
+  if (role !== "ADMIN" && role !== "CONTRACT_OFFICER") return
+  const found = items.findIndex((entry) => entry.href === "/admin/contracts")
+  let at = found === -1 ? items.length : found + 1
+  if (options.counterparties) items.splice(at++, 0, { name: "Контрагенты", href: "/admin/counterparties" })
+  if (options.mail) items.splice(at++, 0, { name: "Разбор почты", href: "/admin/mail/queue" })
+  if (options.connector && role === "ADMIN") items.push({ name: "Коннектор", href: "/admin/connector" })
 }
 
 /**
@@ -139,6 +155,7 @@ export function getStage1NavItems(
       items.splice(at, 0, { name: "Приборы учёта", href: "/admin/meters" }, { name: "Начисления", href: "/admin/charges" })
     }
     addRequestModuleItems(items, role, options)
+    addMailModuleItems(items, role, options)
     if (options.employeeCabinet) items.push({ name: "Виды работ", href: "/admin/work-types" })
     if (options.audit) items.push({ name: "Журнал", href: "/admin/audit" })
     if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
@@ -147,6 +164,7 @@ export function getStage1NavItems(
   if (role === "EMPLOYEE" || role === "DEPT_HEAD" || role === "CONTRACT_OFFICER") {
     const items = [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
     addRequestModuleItems(items, role, options)
+    addMailModuleItems(items, role, options)
     // Кабинет сотрудника (чат 3) — мастеру и руководителю подразделения.
     if (options.employeeCabinet && role !== "CONTRACT_OFFICER") items.push({ name: "Мои задания", href: "/employee" })
     // Доступность помещений (чат 5, ТЗ 3.7.2) — договорному отделу и руководителю или замещающему договорного подразделения.

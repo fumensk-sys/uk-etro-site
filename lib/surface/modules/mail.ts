@@ -17,4 +17,8 @@ export const routes: RouteRule[] = [
   { path: "/api/mail/messages/:id/attachments/:attachmentId", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/links", methods: ["POST"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/links/:linkId", methods: ["DELETE"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  // Экраны переписки (чат 6, фронтенд): очередь разбора и панель коннектора (только ADMIN, флаг ingest).
+  { path: "/admin/mail", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/admin/mail/queue", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/admin/connector", methods: ["GET"], access: ["ADMIN"], capability: "ingest" },
 ]

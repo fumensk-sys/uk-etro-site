@@ -13,13 +13,16 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet"
-import { Badge } from "@/components/ui/badge"
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/ui/drawer"
+import { HeroSurface, Reveal, StaggerList } from "@/components/ui/motion"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { PropertyCard } from "@/components/marketing/property-card"
@@ -76,6 +79,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   const [viewMode, setViewMode] = useState<ViewMode>("grid")
   const [sortBy, setSortBy] = useState("price-asc")
   const [page, setPage] = useState(1)
+  const [filtersOpen, setFiltersOpen] = useState(false)
 
   const filteredProperties = useMemo(() => {
     const searchTerm = search.toLowerCase()
@@ -165,165 +169,163 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
     }
   }
 
+  const panelProps = {
+    status,
+    onStatusChange: handleStatusChange,
+    floor,
+    onFloorChange: handleFloorChange,
+    areaRange,
+    onAreaChange: handleAreaChange,
+    priceRange,
+    onPriceChange: handlePriceChange,
+    bounds,
+    activeFiltersCount,
+    onReset: resetFilters,
+    showSoon,
+  }
+
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
 
       <main className="flex-1">
-        <div className="relative overflow-hidden border-b border-border/70 bg-background-secondary">
-          <div className="aurora opacity-70" aria-hidden="true" />
-          <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-            <p className="eyebrow-rule">Каталог · {properties.length} {pluralRu(properties.length, ["помещение", "помещения", "помещений"])}</p>
+        <HeroSurface className="border-b border-primary-foreground/10">
+          <Reveal trigger="mount" className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+            <p className="eyebrow-rule text-primary-foreground/80">Каталог · <span className="tabular-nums">{properties.length}</span> {pluralRu(properties.length, ["помещение", "помещения", "помещений"])}</p>
             <h1 className="mt-4 font-display text-4xl tracking-tight sm:text-5xl">
               Помещения в аренду
             </h1>
-            <p className="mt-4 max-w-xl text-lg text-muted-foreground">
+            <p className="mt-4 max-w-xl text-lg text-primary-foreground/80">
               Офисы, склады и торговые площади на Планетной, 30 под управлением УК «ЭТРО».
             </p>
-          </div>
-        </div>
+          </Reveal>
+        </HeroSurface>
 
-        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
           <div className="lg:grid lg:grid-cols-4 lg:gap-8">
             <aside className="hidden lg:block">
-              <div className="sticky top-24 rounded-3xl bg-card p-6 ring-1 ring-border">
-                <FilterPanel
-                  status={status}
-                  onStatusChange={handleStatusChange}
-                  floor={floor}
-                  onFloorChange={handleFloorChange}
-                  areaRange={areaRange}
-                  onAreaChange={handleAreaChange}
-                  priceRange={priceRange}
-                  onPriceChange={handlePriceChange}
-                  bounds={bounds}
-                  activeFiltersCount={activeFiltersCount}
-                  onReset={resetFilters}
-                  showSoon={showSoon}
-                />
+              <div className="sticky top-24 rounded-2xl border border-border bg-card p-6 shadow-sm">
+                <FilterPanel {...panelProps} idPrefix="filters-side" />
               </div>
             </aside>
 
             <div className="lg:col-span-3">
-              <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-1 items-center gap-3">
-                  <div className="relative max-w-md flex-1">
-                    <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      placeholder="Название или адрес…"
-                      value={search}
-                      onChange={(e) => {
-                        setSearch(e.target.value)
-                        setPage(1)
-                      }}
-                      className="pl-10"
-                    />
+              <div className="sticky top-16 z-30 -mx-4 mb-6 border-b border-border/60 bg-background/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:static lg:z-auto lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-1 items-center gap-3">
+                    <div className="relative max-w-md flex-1">
+                      <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                      <Input
+                        placeholder="Название или адрес…"
+                        aria-label="Поиск по названию или адресу"
+                        value={search}
+                        onChange={(e) => {
+                          setSearch(e.target.value)
+                          setPage(1)
+                        }}
+                        className="h-11 pl-10"
+                      />
+                    </div>
+
+                    <Drawer open={filtersOpen} onOpenChange={setFiltersOpen}>
+                      <DrawerTrigger asChild>
+                        <Button variant="outline" className="relative min-h-11 shrink-0 lg:hidden">
+                          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                          Фильтры
+                          {activeFiltersCount > 0 && (
+                            <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary text-xs tabular-nums text-primary-foreground">
+                              {activeFiltersCount}
+                              <span className="sr-only"> активных</span>
+                            </span>
+                          )}
+                        </Button>
+                      </DrawerTrigger>
+                      <DrawerContent className="max-h-[88vh]">
+                        <DrawerHeader className="sr-only">
+                          <DrawerTitle>Фильтры</DrawerTitle>
+                          <DrawerDescription>Статус, этаж, площадь и цена помещений</DrawerDescription>
+                        </DrawerHeader>
+                        <div className="overflow-y-auto px-4 pb-4 pt-2">
+                          <FilterPanel {...panelProps} idPrefix="filters-drawer" />
+                        </div>
+                        <DrawerFooter className="border-t border-border/70">
+                          <DrawerClose asChild>
+                            <Button size="lg" className="w-full">
+                              Показать <span className="tabular-nums">{count}</span> {pluralRu(count, ["помещение", "помещения", "помещений"])}
+                            </Button>
+                          </DrawerClose>
+                        </DrawerFooter>
+                      </DrawerContent>
+                    </Drawer>
                   </div>
 
-                  <Sheet>
-                    <SheetTrigger asChild>
+                  <div className="flex items-center gap-3">
+                    <Select value={sortBy} onValueChange={handleSortChange}>
+                      <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[200px]" aria-label="Сортировка">
+                        <SelectValue placeholder="Сортировка" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="price-asc">Сначала дешевле</SelectItem>
+                        <SelectItem value="price-desc">Сначала дороже</SelectItem>
+                        <SelectItem value="area-asc">По площади (возр.)</SelectItem>
+                        <SelectItem value="area-desc">По площади (убыв.)</SelectItem>
+                      </SelectContent>
+                    </Select>
+
+                    <div className="hidden items-center gap-1 rounded-full border border-border p-1 sm:flex">
                       <Button
-                        variant="outline"
+                        variant={viewMode === "grid" ? "secondary" : "ghost"}
                         size="icon"
-                        className="relative lg:hidden"
-                        aria-label="Открыть фильтры"
+                        className="size-11"
+                        onClick={() => setViewMode("grid")}
+                        aria-label="Показать сеткой"
+                        aria-pressed={viewMode === "grid"}
                       >
-                        <SlidersHorizontal className="h-4 w-4" />
-                        {activeFiltersCount > 0 && (
-                          <Badge className="absolute -right-2 -top-2 h-5 w-5 rounded-full p-0 text-xs">
-                            {activeFiltersCount}
-                          </Badge>
-                        )}
+                        <LayoutGrid className="h-4 w-4" />
                       </Button>
-                    </SheetTrigger>
-                    <SheetContent side="left" className="overflow-y-auto">
-                      <SheetHeader>
-                        <SheetTitle className="sr-only">Фильтры</SheetTitle>
-                      </SheetHeader>
-                      <div className="px-4 pb-6">
-                        <FilterPanel
-                          status={status}
-                          onStatusChange={handleStatusChange}
-                          floor={floor}
-                          onFloorChange={handleFloorChange}
-                          areaRange={areaRange}
-                          onAreaChange={handleAreaChange}
-                          priceRange={priceRange}
-                          onPriceChange={handlePriceChange}
-                          bounds={bounds}
-                          activeFiltersCount={activeFiltersCount}
-                          onReset={resetFilters}
-                          showSoon={showSoon}
-                        />
-                      </div>
-                    </SheetContent>
-                  </Sheet>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <Select value={sortBy} onValueChange={handleSortChange}>
-                    <SelectTrigger className="w-full min-w-0 sm:w-[180px]">
-                      <SelectValue placeholder="Сортировка" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="price-asc">Сначала дешевле</SelectItem>
-                      <SelectItem value="price-desc">Сначала дороже</SelectItem>
-                      <SelectItem value="area-asc">По площади (возр.)</SelectItem>
-                      <SelectItem value="area-desc">По площади (убыв.)</SelectItem>
-                    </SelectContent>
-                  </Select>
-
-                  <div className="hidden items-center rounded-full border border-border p-1 sm:flex">
-                    <Button
-                      variant={viewMode === "grid" ? "secondary" : "ghost"}
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => setViewMode("grid")}
-                      aria-label="Показать сеткой"
-                      aria-pressed={viewMode === "grid"}
-                    >
-                      <LayoutGrid className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant={viewMode === "list" ? "secondary" : "ghost"}
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => setViewMode("list")}
-                      aria-label="Показать списком"
-                      aria-pressed={viewMode === "list"}
-                    >
-                      <List className="h-4 w-4" />
-                    </Button>
+                      <Button
+                        variant={viewMode === "list" ? "secondary" : "ghost"}
+                        size="icon"
+                        className="size-11"
+                        onClick={() => setViewMode("list")}
+                        aria-label="Показать списком"
+                        aria-pressed={viewMode === "list"}
+                      >
+                        <List className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <p className="mb-5 text-sm text-muted-foreground" aria-live="polite">
+              <p className="mb-5 text-sm tabular-nums text-muted-foreground" aria-live="polite">
                 Найдено {count} {pluralRu(count, ["помещение", "помещения", "помещений"])}
               </p>
 
               {count > 0 ? (
                 <>
-                  <div
+                  <StaggerList
+                    trigger="mount"
                     className={
                       viewMode === "grid"
                         ? "grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3"
                         : "space-y-5"
                     }
                   >
-                    {pageItems.map((property) => (
-                      <PropertyCard key={property.id} property={property} variant={viewMode} />
+                    {pageItems.map((property, index) => (
+                      <PropertyCard key={property.id} property={property} variant={viewMode} priority={currentPage === 1 && index < 3} />
                     ))}
-                  </div>
+                  </StaggerList>
 
                   {totalPages > 1 && (
                     <nav
-                      className="mt-10 flex items-center justify-center gap-2"
+                      className="mt-10 flex flex-wrap items-center justify-center gap-2"
                       aria-label="Страницы каталога"
                     >
                       <Button
                         variant="outline"
                         size="icon"
+                        className="size-11"
                         onClick={() => goToPage(currentPage - 1)}
                         disabled={currentPage === 1}
                         aria-label="Предыдущая страница"
@@ -335,6 +337,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                           key={number}
                           variant={number === currentPage ? "default" : "ghost"}
                           size="icon"
+                          className="size-11 tabular-nums"
                           onClick={() => goToPage(number)}
                           aria-label={`Страница ${number}`}
                           aria-current={number === currentPage ? "page" : undefined}
@@ -345,6 +348,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                       <Button
                         variant="outline"
                         size="icon"
+                        className="size-11"
                         onClick={() => goToPage(currentPage + 1)}
                         disabled={currentPage === totalPages}
                         aria-label="Следующая страница"
@@ -357,13 +361,13 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
               ) : (
                 <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-border py-20 text-center">
                   <span className="flex h-14 w-14 items-center justify-center rounded-full bg-accent">
-                    <Search className="h-6 w-6 text-accent-foreground" />
+                    <Search className="h-6 w-6 text-accent-foreground" aria-hidden="true" />
                   </span>
                   <h3 className="mt-5 font-display text-2xl">Ничего не найдено</h3>
                   <p className="mt-2 max-w-sm text-sm text-muted-foreground">
                     Попробуйте изменить параметры поиска или сбросить фильтры
                   </p>
-                  <Button variant="outline" className="mt-6" onClick={resetFilters}>
+                  <Button variant="outline" className="mt-6 min-h-11" onClick={resetFilters}>
                     Сбросить фильтры
                   </Button>
                 </div>
