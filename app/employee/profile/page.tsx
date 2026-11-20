@@ -14,7 +14,7 @@ export default async function EmployeeProfilePage() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-border bg-background/95 px-4 py-2 backdrop-blur">
+      <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-border bg-background/90 px-4 py-2 backdrop-blur-md">
         <span className="flex size-9 flex-none items-center justify-center rounded-full bg-primary font-display text-primary-foreground" aria-hidden>
           Э
         </span>

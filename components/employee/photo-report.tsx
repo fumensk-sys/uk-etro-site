@@ -181,6 +181,10 @@ export function PhotoReport({
   ) as Record<Stage, { local: Item[]; total: number; localSaved: number }>
   const fresh = rework ? (freshAfter ?? 0) + stats.after.localSaved : null
   const needs = [required.before ? "до начала работ" : null, required.after ? "после выполнения" : null].filter(Boolean)
+  const steps = (["before", "after"] as const)
+    .filter((stage) => required[stage])
+    .map((stage) => ({ stage, done: stage === "after" && fresh !== null ? fresh > 0 : stats[stage].total > 0 }))
+  const stepsDone = steps.filter((step) => step.done).length
 
   return (
     <section
@@ -199,6 +203,35 @@ export function PhotoReport({
           {phase === "active" && rework && " После возврата на доработку нужно новое фото «после»: прежние остаются в отчёте."}
         </p>
       </div>
+
+      {steps.length > 0 && (
+        <div data-testid="photo-progress">
+          <div
+            role="progressbar"
+            aria-label="Обязательные фото"
+            aria-valuemin={0}
+            aria-valuemax={steps.length}
+            aria-valuenow={stepsDone}
+            aria-valuetext={`${stepsDone} из ${steps.length} обязательных`}
+            className="flex gap-1.5"
+          >
+            {steps.map((step) => (
+              <span
+                key={step.stage}
+                className={cn("h-2 flex-1 rounded-full transition-colors duration-[240ms]", step.done ? "bg-success" : "bg-border")}
+              />
+            ))}
+          </div>
+          <p className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-sm text-muted-foreground tabular-nums">
+            <span>
+              {steps.map((step) => `${step.stage === "before" ? "до" : "после"}: ${step.done ? "есть" : "нет"}`).join(" · ")}
+            </span>
+            <span className="font-medium text-foreground">
+              {stepsDone} из {steps.length} обязательных
+            </span>
+          </p>
+        </div>
+      )}
 
       {phase === "before-accept" && (
         <p className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5 text-base">

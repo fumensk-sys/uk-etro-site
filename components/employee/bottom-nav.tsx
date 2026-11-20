@@ -22,7 +22,7 @@ export function EmployeeBottomNav({ showTeam = false }: { showTeam?: boolean }) 
   return (
     <nav
       aria-label="Разделы кабинета"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
     >
       <ul className="mx-auto flex max-w-2xl">
         {items.map((item) => {

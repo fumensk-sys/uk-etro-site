@@ -4,6 +4,7 @@ import { useId, useState } from "react"
 import Link from "next/link"
 import { ArrowUpRight, ChevronDown, MapPin } from "lucide-react"
 import { OrderLink } from "@/components/services/order-link"
+import { Collapsible } from "@/components/ui/motion"
 import { paragraphs, type PublicServiceOffer } from "@/lib/services/public"
 import { cn } from "@/lib/utils"
 
@@ -52,41 +53,43 @@ export function ServiceRow({ offer }: { offer: PublicServiceOffer }) {
         />
       </button>
 
-      <div id={panelId} hidden={!open} className="pb-5 pt-2">
-        {description.length > 0 ? (
-          <div className="max-w-prose space-y-2 text-sm leading-relaxed">
-            {description.map((paragraph, index) => (
-              <p key={index}>{paragraph}</p>
-            ))}
+      <Collapsible id={panelId} open={open}>
+        <div className="pb-5 pt-2">
+          {description.length > 0 ? (
+            <div className="max-w-prose space-y-2 text-sm leading-relaxed">
+              {description.map((paragraph, index) => (
+                <p key={index}>{paragraph}</p>
+              ))}
+            </div>
+          ) : null}
+          <dl className={cn("grid gap-5 text-sm sm:grid-cols-2", description.length > 0 && "mt-5")}>
+            <div>
+              <dt className="eyebrow text-muted-foreground">Условия</dt>
+              <dd className="mt-1.5 space-y-1.5 leading-relaxed">
+                {conditions.length > 0 ? (
+                  conditions.map((paragraph, index) => <p key={index}>{paragraph}</p>)
+                ) : (
+                  <p>Согласуем при обращении.</p>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="eyebrow text-muted-foreground">Территория</dt>
+              <dd className="mt-1.5 leading-relaxed">{territory}</dd>
+            </div>
+          </dl>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <OrderLink value={`offer:${offer.id}`}>Заказать эту услугу</OrderLink>
+            <Link
+              href={`/services/${offer.slug}`}
+              className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-md px-1 text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:self-auto"
+            >
+              Страница услуги
+              <ArrowUpRight className="size-4" aria-hidden="true" />
+            </Link>
           </div>
-        ) : null}
-        <dl className={cn("grid gap-5 text-sm sm:grid-cols-2", description.length > 0 && "mt-5")}>
-          <div>
-            <dt className="eyebrow text-muted-foreground">Условия</dt>
-            <dd className="mt-1.5 space-y-1.5 leading-relaxed">
-              {conditions.length > 0 ? (
-                conditions.map((paragraph, index) => <p key={index}>{paragraph}</p>)
-              ) : (
-                <p>Согласуем при обращении.</p>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt className="eyebrow text-muted-foreground">Территория</dt>
-            <dd className="mt-1.5 leading-relaxed">{territory}</dd>
-          </div>
-        </dl>
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <OrderLink value={`offer:${offer.id}`}>Заказать эту услугу</OrderLink>
-          <Link
-            href={`/services/${offer.slug}`}
-            className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-md px-1 text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:self-auto"
-          >
-            Страница услуги
-            <ArrowUpRight className="size-4" aria-hidden="true" />
-          </Link>
         </div>
-      </div>
+      </Collapsible>
     </li>
   )
 }

@@ -21,7 +21,7 @@ export default async function EmployeeTeamPage({ searchParams }: { searchParams:
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-border bg-background/90 px-4 py-3 backdrop-blur-md">
         <h1 className="text-lg font-semibold">Задания подразделения</h1>
         {departments.length > 0 && (
           <nav aria-label="Какие задания показать" className="mt-2 flex gap-2">

@@ -14,6 +14,7 @@ import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb, type BreadcrumbItemValue } from "@/components/Breadcrumb"
 import { Button } from "@/components/ui/button"
+import { HeroSurface, InteractiveCard, Reveal, StaggerList } from "@/components/ui/motion"
 import { DirectionNav } from "@/components/services/direction-nav"
 import { FormHost } from "@/components/services/form-host"
 import { OrderLink } from "@/components/services/order-link"
@@ -92,9 +93,16 @@ export function ServicesShowcase({
             <h1 className="mt-2 max-w-3xl font-display text-3xl leading-tight tracking-tight text-balance sm:mt-3 sm:text-4xl lg:text-5xl">
               {title}
             </h1>
-            <p className="mt-2 max-w-2xl text-[15px] leading-normal text-muted-foreground sm:mt-4 sm:text-lg sm:leading-relaxed">{lead}</p>
+            <Reveal
+              trigger="mount"
+              delay={60}
+              as="p"
+              className="mt-2 max-w-2xl text-[15px] leading-normal text-muted-foreground sm:mt-4 sm:text-lg sm:leading-relaxed"
+            >
+              {lead}
+            </Reveal>
 
-            <div className="mt-5 grid grid-cols-2 gap-2 sm:mt-8 sm:gap-4">
+            <Reveal trigger="mount" delay={120} className="mt-5 grid grid-cols-2 gap-2 sm:mt-8 sm:gap-4">
               {entryKeys.map((key) => {
                 const entry = ENTRIES[key]
                 const current = key === scope
@@ -127,22 +135,26 @@ export function ServicesShowcase({
                   </>
                 )
                 const cardClass = cn(
-                  "flex min-h-11 items-start gap-2 rounded-xl p-3 outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:gap-4 sm:p-5",
+                  "flex min-h-11 items-start gap-2 rounded-xl p-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:gap-4 sm:p-5",
                   current
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "bg-card ring-1 ring-border hover:ring-primary",
                 )
                 return current ? (
-                  <a key={key} href="#services" aria-current="page" className={cardClass}>
-                    {body}
-                  </a>
+                  <InteractiveCard key={key} asChild>
+                    <a href="#services" aria-current="page" className={cardClass}>
+                      {body}
+                    </a>
+                  </InteractiveCard>
                 ) : (
-                  <Link key={key} href={crossLink.href} className={cardClass}>
-                    {body}
-                  </Link>
+                  <InteractiveCard key={key} asChild>
+                    <Link href={crossLink.href} className={cardClass}>
+                      {body}
+                    </Link>
+                  </InteractiveCard>
                 )
               })}
-            </div>
+            </Reveal>
 
             <p className="mt-3 flex items-start gap-2 text-sm font-medium sm:mt-5 sm:items-center">
               <CircleCheck className="mt-0.5 size-4 shrink-0 text-success sm:mt-0" aria-hidden="true" />
@@ -172,19 +184,22 @@ export function ServicesShowcase({
                   <p className="eyebrow-rule tabular-nums">{`Раздел ${String(index + 1).padStart(2, "0")}`}</p>
                   <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                     <h2 className="font-display text-2xl tracking-tight sm:text-3xl">{section.label}</h2>
-                    <span className="text-sm text-muted-foreground">{servicesCount(section.offers.length)}</span>
+                    <span className="text-sm tabular-nums text-muted-foreground">{servicesCount(section.offers.length)}</span>
                   </div>
                   <p className="mt-2 max-w-sm leading-relaxed text-muted-foreground">{section.description}</p>
                 </div>
 
                 {section.offers.length > 0 ? (
-                  <ul className="min-w-0 divide-y divide-border self-start overflow-hidden rounded-xl border bg-card shadow-sm">
+                  <StaggerList
+                    as="ul"
+                    className="min-w-0 divide-y divide-border self-start overflow-hidden rounded-xl border bg-card shadow-sm"
+                  >
                     {section.offers.map((offer) => (
                       <ServiceRow key={offer.id} offer={offer} />
                     ))}
-                  </ul>
+                  </StaggerList>
                 ) : (
-                  <div className="min-w-0 self-start rounded-xl border border-dashed border-input bg-card/60 px-5 py-5">
+                  <Reveal className="min-w-0 self-start rounded-xl border border-dashed border-input bg-card/60 px-5 py-5">
                     <p className="font-semibold">Условия и стоимость — по запросу</p>
                     <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                       Опишите задачу в форме ниже, и специалист подготовит предложение.
@@ -194,17 +209,14 @@ export function ServicesShowcase({
                         Описать задачу
                       </OrderLink>
                     </div>
-                  </div>
+                  </Reveal>
                 )}
               </div>
             </div>
           ))}
         </section>
 
-        <section
-          id="inquiry"
-          className="scroll-mt-16 border-b border-primary-foreground/15 bg-primary py-14 text-primary-foreground sm:py-20"
-        >
+        <HeroSurface id="inquiry" className="scroll-mt-16 border-b border-primary-foreground/15 py-14 sm:py-20">
           <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:gap-14 lg:px-8 [&>*]:min-w-0">
             <div>
               <p className="eyebrow text-primary-foreground/80">Обращение</p>
@@ -244,7 +256,7 @@ export function ServicesShowcase({
               )}
             </div>
           </div>
-        </section>
+        </HeroSurface>
       </main>
 
       <Footer />

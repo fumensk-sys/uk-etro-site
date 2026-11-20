@@ -262,7 +262,7 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
       {children}
 
       {/* Вплотную к нижнему меню (min-h-14 и граница): без щели, в которой просвечивает прокручиваемая карточка. */}
-      <div data-testid="task-actions" className="sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-border bg-background/95 px-4 py-3 backdrop-blur">
+      <div data-testid="task-actions" className="sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-border bg-background/90 px-4 py-3 backdrop-blur-md">
         {!online && <p className="mb-2 text-sm text-muted-foreground">Нет связи: действия станут доступны, когда сеть вернётся.</p>}
         {error && !open && (
           <p role="alert" className="mb-2 text-sm text-destructive">

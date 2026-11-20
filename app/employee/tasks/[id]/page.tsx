@@ -104,6 +104,9 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
     (Boolean(task.photoRule?.photosBeforeRequired) && task.photos.before.length === 0) ||
     (freshAfter !== null ? freshAfter === 0 : Boolean(task.photoRule?.photosAfterRequired) && task.photos.after.length === 0)
 
+  // Текущий шаг таймлайна — последнее событие, не считая просмотров карточки.
+  const currentStep = task.history.reduce((found, item, index) => (item.kind === "view" ? found : index), task.history.length - 1)
+
   const nextStep: { prefix?: string; text: string } | null = (() => {
     switch (task.status) {
       case "ASSIGNED":
@@ -129,7 +132,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex min-h-14 items-center gap-1 border-b border-border bg-background/95 px-2 py-1.5 backdrop-blur">
+      <header className="sticky top-0 z-30 flex min-h-14 items-center gap-1 border-b border-border bg-background/90 px-2 py-1.5 backdrop-blur-md">
         <Link
           href="/employee"
           className="inline-flex size-11 flex-none items-center justify-center rounded-full hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
@@ -137,7 +140,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
         >
           <ArrowLeft className="size-5" aria-hidden />
         </Link>
-        <p className="flex-1 truncate text-base font-semibold">Задание № {taskNumber(task.number)}</p>
+        <p className="flex-1 truncate text-base font-semibold tabular-nums">Задание № {taskNumber(task.number)}</p>
         <StatusPill status={task.status} className="mr-2 flex-none px-2.5 py-0.5 text-sm" />
       </header>
 
@@ -157,7 +160,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
           <h1 className="mt-1.5 break-words text-xl font-semibold leading-snug">{task.subject}</h1>
           <p
             className={cn(
-              "mt-3 flex items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-base font-semibold",
+              "mt-3 flex items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-base font-semibold tabular-nums",
               due === "overdue" && "bg-destructive/10 text-destructive",
               due === "today" && "bg-warning/10 text-warning",
             )}
@@ -350,17 +353,37 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
           completionHint={completionHint || undefined}
         >
           <Block id="history" title="История" icon={History}>
-            <ol data-testid="task-history" className="mt-3 flex flex-col gap-3 border-l-2 border-border pl-4">
-              {task.history.map((item) => (
-                <li key={item.id} data-kind={item.kind} data-action={item.action} className="min-w-0">
-                  <p className={cn("break-words text-base", item.kind === "view" ? "text-muted-foreground" : "font-medium")}>{item.title}</p>
-                  {item.detail && <p className="whitespace-pre-line break-words text-base">{item.detail}</p>}
-                  <p className="text-sm text-muted-foreground">
-                    {item.actor ? `${item.actor} · ` : ""}
-                    {formatDateTime(item.at)}
-                  </p>
-                </li>
-              ))}
+            <ol data-testid="task-history" className="mt-4 flex flex-col">
+              {task.history.map((item, index) => {
+                const last = index === task.history.length - 1
+                const current = index === currentStep
+                return (
+                  <li
+                    key={item.id}
+                    data-kind={item.kind}
+                    data-action={item.action}
+                    aria-current={current ? "step" : undefined}
+                    className="relative min-w-0 pb-4 pl-8 last:pb-0"
+                  >
+                    {!last && <span aria-hidden className="absolute -bottom-1.5 left-[7.5px] top-6 w-px bg-border" />}
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "absolute left-0 top-1.5 size-4 rounded-full border-2",
+                        current ? "border-primary bg-primary ring-4 ring-primary/15" : item.kind === "view" ? "border-border bg-card" : "border-primary/60 bg-card",
+                      )}
+                    />
+                    <p className={cn("break-words text-base", item.kind === "view" ? "text-muted-foreground" : current ? "font-semibold" : "font-medium")}>{item.title}</p>
+                    {item.detail && <p className="whitespace-pre-line break-words text-base">{item.detail}</p>}
+                    <p className="text-sm text-muted-foreground">
+                      {item.actor ? `${item.actor} · ` : ""}
+                      <time dateTime={item.at.toISOString()} className="tabular-nums">
+                        {formatDateTime(item.at)}
+                      </time>
+                    </p>
+                  </li>
+                )
+              })}
             </ol>
           </Block>
         </TaskActions>

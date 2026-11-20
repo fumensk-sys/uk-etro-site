@@ -70,7 +70,18 @@
 - Отступы между соседними tap-target ≥ 8px. Основное действие сценария — в зоне большого пальца (низ экрана).
 - Уважать `prefers-reduced-motion` (уже в `globals.css`). Семантика: `main`, `nav`, один `h1`, `label` у каждого поля, `alt` у фото.
 
-## 9. Процесс и контроль
+## 9. Движение и глубина
+Готовый слой: `components/ui/motion.tsx` + токены `--ease-soft`, `--motion-fast/base` (160/240 мс), `--shadow-card-hover` в `globals.css`.
+- `Reveal`, `StaggerList` (`as="ul"`): появление блоков ниже первого экрана (`trigger="view"`) или чистым CSS на первом экране (`trigger="mount"`). Контент виден без JS; reduced-motion отключает всё. Не оборачивать sticky-элементы и блоки с `autofocus`.
+- `InteractiveCard` (`asChild` на `Link`/`li`/`a`): подъём только на `hover:hover`, `active:scale-[0.99]`. Только для кликабельных карточек; на карточку с `interactive-card` не вешать свой `transition-*`.
+- `Collapsible` — плавный аккордеон с `inert` в закрытом виде; padding задавать у вложенного блока. Кнопка сама держит `aria-expanded` / `aria-controls`.
+- `SlidingTabs` — скользящая пилюля активного пункта (якоря `href` или кнопки `onSelect`); для плиток и таблов с `aria-current` в кабинете.
+- `HeroSurface` / `.surface-forest` — тёмно-зелёная секция: сетка-хайрлайн 7% и мягкий свет `#f3f1e9`/светло-зелёный. Только на 1–2 тёмных секциях страницы, без золота и жёлтого.
+- `Skeleton variant="shimmer"` — для крупных блоков загрузки; мелкие остаются `pulse`.
+- Шапки и закреплённые панели: `bg-background/90 backdrop-blur-md` (AA сохранить). Числа (сроки, счётчики, цены, номера, время): `tabular-nums`.
+- Запрещено: анимация без смысла (бесконечные циклы, параллакс, подпрыгивания), сдвиг вёрстки при появлении, длительность > 280 мс, цветные свечения, движение, которое не отключается при `prefers-reduced-motion`.
+
+## 10. Процесс и контроль
 - Реализация: `ui-implementer`; оценка: `design-critic` (≥ 8.5, ни один критерий < 7, жёлтый = FAIL); гейт: `ui-quality-gate`.
 - Скриншоты: `npm run design:shots -- <маршрут…>` → `design/shots/` (в git не попадают).
 - Бэкенд-контракты: `docs/STAGE2_BACKEND_HANDOFF.md` (основной источник; дополнительно `docs/adr/0001-stage2-surface-flags-roles.md`, `docs/EMPLOYEE-GUIDE.md`, `docs/RBAC_AUDIT.md`, `docs/SETTINGS-PROTOCOL.md`, `docs/BILLING.md`, `docs/NOTIFICATIONS.md`). Правила фронтенда из handoff: права только на сервере (UI скрывает недоступное ради удобства), 404 = «не найдено для роли», 403 = «действие запрещено»; файлы только по `downloadUrl`/`thumbnailUrl`; дашборд мастера (EMPLOYEE) НЕ запрашивает `/api/admin/overview` (404). Не менять API, Prisma и feature-флаги ради вёрстки.

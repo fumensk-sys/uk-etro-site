@@ -4,6 +4,7 @@ import { AlertTriangle, Building2, Check, ChevronDown, ChevronRight, Clock, Flag
 import { InstallHint } from "@/components/employee/install-hint"
 import { StatusPill } from "@/components/employee/status-pill"
 import { dueStripeClass, splitPremise } from "@/components/employee/task-parts"
+import { InteractiveCard, StaggerList } from "@/components/ui/motion"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { listAssignedTasks } from "@/lib/employee/queries"
 import {
@@ -89,7 +90,7 @@ export default async function EmployeeTasksPage({
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-border bg-background/95 px-4 py-2 backdrop-blur">
+      <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-border bg-background/90 px-4 py-2 backdrop-blur-md">
         <span className="flex size-9 flex-none items-center justify-center rounded-full bg-primary font-display text-primary-foreground" aria-hidden>
           Э
         </span>
@@ -113,22 +114,24 @@ export default async function EmployeeTasksPage({
                   const Icon = item.icon
                   return (
                     <li key={item.key} className="min-w-0 flex-1 basis-[6.25rem]">
-                      <Link
-                        href={item.to}
-                        aria-current={item.selected ? "true" : undefined}
-                        data-testid={`summary-${item.key}`}
-                        className={cn(
-                          "flex min-h-[4.5rem] flex-col justify-between rounded-xl border px-3 py-2 shadow-sm",
-                          FOCUS,
-                          item.selected ? item.selectedClass : "border-border bg-card",
-                        )}
-                      >
-                        <span className={cn("flex items-center gap-1.5 text-2xl font-semibold leading-none tabular-nums", !item.selected && item.tone)}>
-                          {Icon && item.value > 0 && <Icon className="size-5" aria-hidden />}
-                          {item.value}
-                        </span>
-                        <span className={cn("text-sm font-medium leading-tight", !item.selected && "text-muted-foreground")}>{item.label}</span>
-                      </Link>
+                      <InteractiveCard asChild>
+                        <Link
+                          href={item.to}
+                          aria-current={item.selected ? "true" : undefined}
+                          data-testid={`summary-${item.key}`}
+                          className={cn(
+                            "flex min-h-[4.5rem] flex-col justify-between rounded-xl border px-3 py-2 shadow-sm",
+                            FOCUS,
+                            item.selected ? item.selectedClass : "border-border bg-card",
+                          )}
+                        >
+                          <span className={cn("flex items-center gap-1.5 text-2xl font-semibold leading-none tabular-nums", !item.selected && item.tone)}>
+                            {Icon && item.value > 0 && <Icon className="size-5" aria-hidden />}
+                            {item.value}
+                          </span>
+                          <span className={cn("text-sm font-medium leading-tight", !item.selected && "text-muted-foreground")}>{item.label}</span>
+                        </Link>
+                      </InteractiveCard>
                     </li>
                   )
                 })}
@@ -217,14 +220,15 @@ export default async function EmployeeTasksPage({
             )}
           </div>
         ) : (
-          <ul className="flex flex-col gap-2">
+          <StaggerList as="ul" trigger="mount" className="flex flex-col gap-2">
             {visible.map((task) => {
               const active = isActiveStage(taskStage(task.status))
               const due = dueState(task.deadline, now, active)
               const external = !task.premise
               const place = splitPremise(task.premise)
               return (
-                <li key={task.id} data-testid="task-item" className="relative break-words overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                <InteractiveCard asChild key={task.id}>
+                <li data-testid="task-item" className="relative break-words overflow-hidden rounded-xl border border-border bg-card shadow-sm">
                   <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", dueStripeClass(due))} />
                   <Link
                     href={`/employee/tasks/${task.id}`}
@@ -237,7 +241,7 @@ export default async function EmployeeTasksPage({
                       </span>
                     )}
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="font-mono text-sm text-muted-foreground">№ {taskNumber(task.number)}</span>
+                      <span className="font-mono text-sm tabular-nums text-muted-foreground">№ {taskNumber(task.number)}</span>
                       <StatusPill status={task.status} className="px-2.5 py-0.5 text-sm" />
                       {task.priority === "HIGH" && (
                         <span className="inline-flex items-center gap-1 text-sm font-semibold text-destructive">
@@ -287,7 +291,7 @@ export default async function EmployeeTasksPage({
                     <span className="mt-2.5 flex items-center gap-3 border-t border-dashed border-border pt-2.5 text-base">
                       <span
                         className={cn(
-                          "inline-flex items-center gap-1.5 font-semibold",
+                          "inline-flex items-center gap-1.5 font-semibold tabular-nums",
                           due === "overdue" && "text-destructive",
                           due === "today" && "text-warning",
                         )}
@@ -305,9 +309,10 @@ export default async function EmployeeTasksPage({
                     </span>
                   </Link>
                 </li>
+                </InteractiveCard>
               )
             })}
-          </ul>
+          </StaggerList>
         )}
       </main>
     </>

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { cn } from "@/lib/utils"
+import { SlidingTabs } from "@/components/ui/motion"
 
 /** Пилюли-якоря направлений: на узком экране прокручиваются внутри строки, текущий раздел подсвечен. */
 export function DirectionNav({ items }: { items: Array<{ id: string; label: string }> }) {
@@ -53,25 +53,12 @@ export function DirectionNav({ items }: { items: Array<{ id: string; label: stri
 
   return (
     <nav aria-label="Направления услуг" className="relative mx-auto max-w-7xl px-4 py-2 sm:px-6 sm:py-3 lg:px-8">
-      <ul ref={listRef} className="relative -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-        {items.map((item) => (
-          <li key={item.id} className="shrink-0">
-            <a
-              href={`#${item.id}`}
-              data-id={item.id}
-              aria-current={active === item.id ? "location" : undefined}
-              className={cn(
-                "inline-flex min-h-11 items-center whitespace-nowrap rounded-full border px-4 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                active === item.id
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-input bg-card hover:bg-accent",
-              )}
-            >
-              {item.label}
-            </a>
-          </li>
-        ))}
-      </ul>
+      <SlidingTabs
+        listRef={listRef}
+        items={items.map((item) => ({ id: item.id, label: item.label, href: `#${item.id}` }))}
+        activeId={active}
+        className="-mx-4 px-4 pb-1 sm:mx-0 sm:px-0"
+      />
       {more ? (
         <span
           aria-hidden="true"
