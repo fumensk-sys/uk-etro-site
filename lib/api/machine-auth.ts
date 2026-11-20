@@ -151,7 +151,9 @@ export function createMemoryNonceStore(): NonceStore & { size(): number } {
   const seen = new Map<string, number>()
   return {
     async remember(connectorId, nonce, expiresAt) {
-      const now = Date.now()
+      // «Сейчас» — по часам проверки (expiresAt = now + 2 × допуск), а не Date.now(): иначе при подменённых
+      // часах (тесты, сверка) запись сразу считалась бы просроченной и повтор nonce проходил.
+      const now = expiresAt.getTime() - 2 * MACHINE_CLOCK_SKEW_SECONDS * 1000
       for (const [key, until] of seen) if (until < now) seen.delete(key)
       const key = `${connectorId}:${nonce}`
       if (seen.has(key)) return false

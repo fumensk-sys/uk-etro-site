@@ -9,6 +9,7 @@ import { registerNotificationJobs } from "@/lib/notifications/jobs"
 import { registerPremiseJobs } from "@/lib/premises/jobs"
 import { registerRequestJobs } from "@/lib/requests/jobs"
 import { registerMachineJobs } from "@/lib/api/machine-jobs"
+import { registerMailJobs } from "@/lib/mail/read/jobs"
 import { createPrismaSchedulerMaintenance, type SchedulerMaintenanceStore } from "./prisma-store"
 import { getRegisteredJobs, registerJob, type RegisteredJob } from "./registry"
 
@@ -60,4 +61,5 @@ export function registerAllJobs() {
   registerPremiseJobs()
   registerRequestJobs()
   registerMachineJobs()
+  registerMailJobs()
 }

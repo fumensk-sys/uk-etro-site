@@ -1,7 +1,7 @@
 import { SAME_ORIGIN, expectJsonError } from "../fixtures/auth"
 import { ACCOUNTS, E2E_PASSWORD, IDS, TEXT } from "../fixtures/data"
 import { isFeatureOn } from "../fixtures/env"
-import { expect, pendingStage2, test } from "../fixtures/test"
+import { expect, test } from "../fixtures/test"
 
 /**
  * Тесты прав прямыми запросами (сценарий 12 ТЗ 5.1, пункты 2.3–2.4; контракт платформы, раздел 4).
@@ -271,10 +271,6 @@ test.describe("Этап 2: права по контракту платформы
   })
 
   test("невидимый объект отдаёт 404, а не 403: документ чужого арендатора", async ({ apiAs }) => {
-    pendingStage2(
-      "Документы арендатора на маршруте Этапа 1: lib/tenant-documents-route.ts:110 отвечает 403. " +
-        "Ждём перевода документов на /api/files и assertCanAccess (контракт платформы, раздел 6).",
-    )
     const tenant = await apiAs("tenantA")
     await expectJsonError(await tenant.get(`/api/tenant-documents/${IDS.tenantDocB}/download`), [404])
   })
@@ -310,6 +306,52 @@ test.describe("Этап 2: права по контракту платформы
   test("обращения с сайта не видит арендатор", async ({ apiAs }) => {
     const tenant = await apiAs("tenantA")
     await expectJsonError(await tenant.get("/api/inquiries"), [404])
+  })
+})
+
+test.describe("Сценарий 12: переписка, реестр 1С, настройки и сводка (аудит 3.7)", () => {
+  test("мастер и арендатор не получают письма, вложения, реестр 1С, настройки и сводку по УК", async ({ apiAs }) => {
+    const paths = [
+      "/api/mail/messages",
+      "/api/mail/messages/e2e-any-message",
+      "/api/mail/messages/e2e-any-message/attachments/e2e-any-attachment",
+      "/api/counterparties",
+      "/api/counterparties/e2e-any-counterparty",
+      "/api/admin/settings",
+      "/api/admin/settings/notifications.deadlines",
+      "/api/admin/overview",
+    ]
+    for (const account of ["employee", "tenantA"] as const) {
+      const client = await apiAs(account)
+      for (const path of paths) {
+        expect.soft((await client.get(path)).status(), `${account}: ${path}`).toBe(404)
+      }
+      const link = await client.post("/api/mail/messages/e2e-any-message/links", { headers: JSON_HEADERS, data: { counterpartyId: "x" } })
+      expect.soft(link.status(), `${account}: link`).toBe(404)
+      const settings = await client.patch("/api/admin/settings/notifications.deadlines", { headers: JSON_HEADERS, data: { unacceptedMinutes: 5 } })
+      expect.soft(settings.status(), `${account}: settings`).toBe(404)
+    }
+  })
+
+  test("мастер не видит обращения-лиды с контактами заявителей и их выгрузку", async ({ apiAs }) => {
+    const employee = await apiAs("employee")
+    const response = await employee.get("/api/leads")
+    if (response.status() === 404) return // модуль лидов выключен флагами
+    expect(response.status()).toBe(200)
+    const body = (await response.json()) as { leads: unknown[] }
+    expect(body.leads).toEqual([])
+    const csv = await employee.get("/api/leads?format=csv")
+    expect((await csv.text()).trim().split("\n")).toHaveLength(1)
+  })
+
+  test("администратор читает и меняет протокол настройки", async ({ apiAs }) => {
+    const admin = await apiAs("admin")
+    const list = await admin.get("/api/admin/settings")
+    expect(list.status()).toBe(200)
+    const keys = ((await list.json()) as { items: { key: string }[] }).items.map((item) => item.key)
+    expect(keys).toEqual(["notifications.deadlines", "requests.recurrence", "billing.rules"])
+    const bad = await admin.patch("/api/admin/settings/notifications.deadlines", { headers: JSON_HEADERS, data: { workHours: "17:00-08:00" } })
+    expect(bad.status()).toBe(400)
   })
 })
 

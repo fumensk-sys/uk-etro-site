@@ -134,6 +134,7 @@ model User {
   meterEvents         MeterEvent[]         @relation("MeterEventAuthor") // relation for 3.5
   cancelledEvents     MeterEvent[]         @relation("MeterEventCanceller") // relation for 3.5
   createdTariffs      Tariff[]             @relation("TariffAuthor") // relation for 3.5
+  mailLinks           MailLink[]           @relation("MailLinkAuthor") // relation for 3.6 (почта)
   paidWorkRequired    PaidWorkApproval[]   @relation("PaidWorkRequiredBy") // relation for 3.4
   paidWorkDecided     PaidWorkApproval[]   @relation("PaidWorkDecidedBy") // relation for 3.4
   paidWorkEvents      PaidWorkEvent[]      @relation("PaidWorkEventActor") // relation for 3.4
@@ -297,6 +298,7 @@ model Request {
   assignedTo           User?               @relation("RequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   comments             RequestComment[]
   attachments          RequestAttachment[]
+  mailLinks            MailLink[]
   // relation for 3.2.2: история переходов (контракт платформы, раздел 7, чат 1)
   events               RequestEvent[]
   // relation for 2.3: ответственное подразделение (контракт платформы, чат 1)
@@ -797,9 +799,46 @@ model MailMessage {
   participants          MailParticipant[]
   origins               MailMessageOrigin[]
   attachments           MailAttachment[]
+  // Сопоставление с контрагентом (ТЗ 3.6.3–3.6.4): PENDING — ещё не разбирали; AMBIGUOUS/UNMATCHED — очередь ручного разбора.
+  triageStatus          MailTriageStatus    @default(PENDING)
+  links                 MailLink[]
 
   @@index([messageId])
   @@index([sentAt])
+  @@index([triageStatus])
+}
+
+enum MailTriageStatus {
+  PENDING
+  MATCHED
+  AMBIGUOUS
+  UNMATCHED
+  DISMISSED
+}
+
+enum MailLinkMethod {
+  AUTO // по подтверждённому контакту или цепочке (In-Reply-To / References)
+  MANUAL // ручное связывание, пишется в AuditLog
+}
+
+// Связь письма с контрагентом или заявкой. Привязка к арендатору не публикует письмо в его кабинете (ТЗ 3.6.5).
+model MailLink {
+  id             String         @id @default(cuid())
+  messageId      String
+  counterpartyId String?
+  requestId      String?
+  method         MailLinkMethod
+  createdById    String?
+  createdAt      DateTime       @default(now())
+  message        MailMessage    @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  counterparty   Counterparty?  @relation(fields: [counterpartyId], references: [id], onDelete: Cascade)
+  request        Request?       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  createdBy      User?          @relation("MailLinkAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([messageId, counterpartyId])
+  @@unique([messageId, requestId])
+  @@index([counterpartyId])
+  @@index([requestId])
 }
 
 model MailParticipant {
@@ -1529,6 +1568,7 @@ model Counterparty {
   contacts       CounterpartyContact[]
   leaseContracts LeaseContract[]
   documents      ExternalDocument[]
+  mailLinks      MailLink[]
 
   @@unique([externalSystem, externalId])
   @@index([inn])

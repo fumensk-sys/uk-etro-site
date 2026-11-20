@@ -527,7 +527,8 @@ test("with inquiries on, /api/leads shows an employee only assigned leads, also 
   const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, true)
   const list = await (await api.GET(new Request(leadsUrl))).json()
   // Своё обращение и нераспределённый лид аренды Этапа 1; чужие обращения с витрины — нет.
-  assert.deepEqual(list.leads.map((lead: { id: string }) => lead.id), ["mine", "lease"])
+  // Аудит 3.7: нераспределённые заявки на аренду с контактами заявителей мастеру не показываются.
+  assert.deepEqual(list.leads.map((lead: { id: string }) => lead.id), ["mine"])
   const csv = await (await api.GET(new Request(`${leadsUrl}?format=csv`))).text()
   assert.doesNotMatch(csv, /Чужое|x@example\.org/)
 
@@ -548,9 +549,11 @@ test("with inquiries on, converting a foreign lead is 404 for an employee", asyn
   assert.equal((await convert("mine")).status, 201)
 })
 
-test("with inquiries off, /api/leads keeps Stage 1 behaviour for employees", async () => {
+test("with inquiries off, /api/leads shows nothing to employees (audit 3.7), staff keep Stage 1 behaviour", async () => {
   const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, false)
-  assert.equal((await (await api.GET(new Request(leadsUrl))).json()).leads.length, 4)
+  assert.equal((await (await api.GET(new Request(leadsUrl))).json()).leads.length, 0)
+  const head = legacyLeads({ id: "head-1", role: "DEPT_HEAD" }, false)
+  assert.equal((await (await head.api.GET(new Request(leadsUrl))).json()).leads.length, 4)
 })
 
 // ===== поверхность модулей services и inquiries (lib/surface/modules) =====

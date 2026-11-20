@@ -24,7 +24,7 @@ const scan: StoredFileRecord = {
 const ctx = { params: Promise.resolve({ id: "file-scan" }) }
 
 function handlers(role: ProductionRole, decision: "allow" | "not_found", audits: unknown[]) {
-  return createFileHandlers({
+  return createFileHandlers({ consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
     loadActor: async () => ({ id: `user-${role}`, role, departmentId: null }),
     findFile: async () => scan,
     decideAccess: async () => decision,

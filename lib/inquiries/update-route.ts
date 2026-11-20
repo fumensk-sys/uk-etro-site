@@ -148,6 +148,9 @@ export function createInquiryUpdateHandler(deps: InquiryUpdateDeps) {
       case "comment":
         return { change: {}, event: { type: "COMMENT", comment: input.comment } }
       case "link": {
+        // Связь с арендатором и заявкой — не мастеру: проверка существования id не должна раскрывать
+        // чужие заявки и учётные записи (аудит 3.7).
+        if (actor.role === "EMPLOYEE") return { error: forbidden() }
         if (input.counterpartyId === undefined && input.requestId === undefined) {
           return { error: validationError([{ field: "action", message: "Укажите контрагента или заявку" }]) }
         }

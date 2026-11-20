@@ -20,6 +20,7 @@ export type RateLimitScope =
   | "mutation"
   | "feedback-ip"
   | "machine-token"
+  | "file-download"
 
 export const RATE_LIMITS = {
   loginEmail: { scope: "login-email", limit: 5, windowSeconds: 15 * 60 },
@@ -30,6 +31,8 @@ export const RATE_LIMITS = {
   feedbackIp: { scope: "feedback-ip", limit: 5, windowSeconds: 15 * 60 },
   // machine-поверхность (/api/ingest/*): ключ — sha256 токена, не пользователь и IP.
   machineToken: { scope: "machine-token", limit: 600, windowSeconds: 60 },
+  // Скачивание закрытых файлов: ключ — пользователь и IP; против массовой выгрузки перебором id (3.7).
+  fileDownload: { scope: "file-download", limit: 300, windowSeconds: 60 },
 } as const
 
 function isSingleAddress(value: string) {

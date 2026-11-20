@@ -173,7 +173,8 @@ function classifyApi(
     return allow(["ADMIN"])
   }
   if (pathname === "/api/admin/overview" && method === "GET") {
-    return allow(STAFF)
+    // Сводные показатели по всей УК — руководству и договорному отделу, не мастеру (аудит 3.7, ТЗ 2.4).
+    return allow(["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"])
   }
   if (pathname === "/api/admin/contracts" && (method === "GET" || method === "POST")) {
     return allow(["ADMIN"])

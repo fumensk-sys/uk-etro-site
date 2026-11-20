@@ -112,7 +112,7 @@ test("tenant cannot download another tenant file and storage stays under documen
     request(`/api/tenant-documents/${doc.id}/download`, { role: "TENANT", user: "t2" }),
     { params: Promise.resolve({ id: doc.id }) },
   )
-  assert.equal(idor.status, 403)
+  assert.equal(idor.status, 404, "чужой документ неотличим от несуществующего")
   const own = await api.DOWNLOAD(
     request(`/api/tenant-documents/${doc.id}/download`, { role: "TENANT", user: "t1" }),
     { params: Promise.resolve({ id: doc.id }) },

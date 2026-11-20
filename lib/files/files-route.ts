@@ -4,6 +4,7 @@ import { audit } from "@/lib/audit/log"
 import { readSessionFromRequest } from "@/lib/auth/session-service"
 import { prisma } from "@/lib/prisma"
 import { isProductionRole } from "@/lib/role-policy"
+import { consumeRateLimit, getClientAddress, RATE_LIMITS } from "@/lib/security/request-security"
 import { serveStoredFile } from "./serve"
 import { readStoredFileBytes, type StoredFileRecord } from "./store"
 import { canHaveThumbnail, ensureThumbnail, THUMB_VARIANT } from "./thumbnails"
@@ -21,6 +22,7 @@ export type FileRouteDeps = {
   readBytes?: typeof readStoredFileBytes
   ensureThumbnail?: (file: StoredFileRecord) => Promise<StoredFileRecord | null>
   audit?: typeof audit
+  consumeRateLimit?: typeof consumeRateLimit
 }
 
 /** Владельцы файлов, скачивание которых пишется в AuditLog (ТЗ 2.4, протокол безопасности). */
@@ -51,6 +53,16 @@ export function createFileHandlers(deps: FileRouteDeps = {}) {
     if (file.visibility !== "PUBLIC") {
       actor = await (deps.loadActor ?? loadSessionActor)(request)
       if (!actor) return notFound()
+      const limited = await (deps.consumeRateLimit ?? consumeRateLimit)({
+        ...RATE_LIMITS.fileDownload,
+        key: `${actor.id}|${getClientAddress(request) ?? "unknown"}`,
+      })
+      if (!limited.allowed) {
+        return Response.json(
+          { error: "Слишком много скачиваний, повторите позже.", code: "RATE_LIMITED" },
+          { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(limited.retryAfterSeconds) } },
+        )
+      }
       if (!file.ownerId) {
         if (actor.role !== "ADMIN" && actor.id !== file.uploadedById) return notFound()
       } else {

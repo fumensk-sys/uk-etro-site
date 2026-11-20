@@ -125,7 +125,7 @@ test("GET /api/files/:id: public for all, private by owner access, invisible is 
   }
   const run = async (record: StoredFileRecord | null, who: string | null, decision: "allow" | "forbidden" | "not_found" = "allow") => {
     const seen: Array<{ kind: string; id: string; action: string }> = []
-    const handlers = createFileHandlers({
+    const handlers = createFileHandlers({ consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
       findFile: async () => record,
       loadActor: async () => (who ? actors[who] : null),
       decideAccess: async (_actor, target) => {

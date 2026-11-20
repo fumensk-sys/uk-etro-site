@@ -107,7 +107,8 @@ export function createTenantDocumentHandlers(deps: {
     try {
       assertCanReadTenantDocument(gate.user, row)
     } catch {
-      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
+      // Чужой документ неотличим от несуществующего: 404 не подтверждает, что id существует (аудит 3.7).
+      return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
     }
     const bytes = await deps.readDocument(row.storageKey)
     if (!bytes) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })

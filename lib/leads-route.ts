@@ -72,9 +72,12 @@ export function createLeadHandlers(deps: {
    * распределённые лиды аренды и формы контактов. Без модуля — как в Этапе 1.
    */
   function leadScope(user: { id: string; role: string }): Prisma.LeadWhereInput {
-    if (!getCapability("inquiries", deps.env).enabled) return {}
+    // Мастер (EMPLOYEE) видит только назначенные ему обращения: заявки с контактами заявителей
+    // не раскрываются по одной роли (ТЗ 2.4; аудит 3.7).
+    if (!getCapability("inquiries", deps.env).enabled) return user.role === "EMPLOYEE" ? { id: { in: [] } } : {}
     const access = inquiryAccessWhere({ id: user.id, role: user.role })
     if (!access) return { id: { in: [] } }
+    if (user.role === "EMPLOYEE") return access
     if (Object.keys(access).length === 0) return access
     return { OR: [access, UNASSIGNED_STAGE1_LEADS] }
   }
@@ -182,6 +185,9 @@ export function createLeadHandlers(deps: {
     } catch (error) {
       if (error instanceof Error && error.message === "PREMISE_REQUIRED") {
         return NextResponse.json({ error: "PREMISE_REQUIRED" }, { status: 422, headers: noStore })
+      }
+      if (error instanceof Error && error.message === "ASSIGNEE_INVALID") {
+        return NextResponse.json({ error: "ASSIGNEE_INVALID" }, { status: 422, headers: noStore })
       }
       throw error
     }

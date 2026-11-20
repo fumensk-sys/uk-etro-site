@@ -67,7 +67,7 @@ test("?variant=thumb: права проверяются по оригиналу 
   let built = 0
   const thumb = file({ id: "thumb-1", mime: "image/webp", originalName: "после-preview.webp", storageKey: "2026/11/t.webp" })
   const handlers = (decision: "allow" | "not_found" | "forbidden") =>
-    createFileHandlers({
+    createFileHandlers({ consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
       loadActor: async () => ({ id: "tenant-b", role: "TENANT", departmentId: null }),
       findFile: async () => file(),
       decideAccess: async () => decision,
@@ -93,14 +93,14 @@ test("?variant=thumb: права проверяются по оригиналу 
 })
 
 test("?variant=thumb для не-изображения — 404; копия не построилась — отдаётся оригинал", async () => {
-  const pdf = createFileHandlers({
+  const pdf = createFileHandlers({ consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
     loadActor: async () => ({ id: "a", role: "ADMIN", departmentId: null }),
     findFile: async () => file({ mime: "application/pdf", originalName: "договор.pdf" }),
     decideAccess: async () => "allow",
     readBytes: async () => Buffer.from("%PDF"),
   })
   assert.equal((await pdf.GET(new Request("http://x/api/files/file-1?variant=thumb"), ctx)).status, 404)
-  const fallback = createFileHandlers({
+  const fallback = createFileHandlers({ consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
     loadActor: async () => ({ id: "a", role: "ADMIN", departmentId: null }),
     findFile: async () => file(),
     decideAccess: async () => "allow",

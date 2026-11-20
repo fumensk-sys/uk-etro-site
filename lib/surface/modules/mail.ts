@@ -11,4 +11,10 @@ export const routes: RouteRule[] = [
   // /api/connector/* — служебный контур LAN-шлюза (relay писем EmailOutbox), та же защита withMachine.
   { path: "/api/connector/v1/email-outbox/claim", methods: ["POST"], access: "machine", capability: "ingest" },
   { path: "/api/connector/v1/email-outbox/result", methods: ["POST"], access: "machine", capability: "ingest" },
+  // Переписка (ТЗ 3.6.4–3.6.5): только уполномоченные сотрудники — ADMIN и договорной отдел; мастер и арендатор — 404.
+  { path: "/api/mail/messages", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/mail/messages/:id", methods: ["GET", "PATCH"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/mail/messages/:id/attachments/:attachmentId", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/mail/messages/:id/links", methods: ["POST"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/mail/messages/:id/links/:linkId", methods: ["DELETE"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
 ]

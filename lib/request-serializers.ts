@@ -76,7 +76,7 @@ export function serializeRequest(request: RequestWithRelations) {
           floor: request.premise.floor,
           area: request.premise.area,
           status: request.premise.status.toLowerCase(),
-          monthlyRent: request.premise.monthlyRent,
+          // Арендная ставка в карточку заявки не попадает: её видят мастер и арендатор (аудит 3.7, ТЗ 2.4).
           buildingId: request.premise.buildingId,
           title: request.premise.building
             ? `${request.premise.building.name}, помещение ${request.premise.number}`
@@ -112,7 +112,7 @@ export function serializeRequest(request: RequestWithRelations) {
               id: comment.user.id,
               firstName: comment.user.firstName,
               lastName: comment.user.lastName,
-              email: comment.user.email,
+              // E-mail автора комментария не раскрывается другим участникам заявки (аудит 3.7).
               role: comment.user.role,
             }
           : null,

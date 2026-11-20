@@ -56,6 +56,14 @@ test("overview is closed without session and forbidden for tenant", async () => 
   })
   const tenant = await tenantHandler(new Request("https://uketro.ru/api/admin/overview"))
   assert.equal(tenant.status, 403)
+  // Аудит 3.7: сводка по всей УК мастеру не отдаётся.
+  const employeeHandler = createAdminOverviewHandler({
+    requireUser: async () => ({ id: "e", role: "EMPLOYEE" }),
+    loadOverview: async () => {
+      throw new Error("should not load")
+    },
+  })
+  assert.equal((await employeeHandler(new Request("https://uketro.ru/api/admin/overview"))).status, 403)
 })
 
 test("admin dashboard page renders live tiles not a placeholder", () => {
