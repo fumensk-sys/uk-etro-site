@@ -585,7 +585,15 @@ model StoredFile {
   uploadedBy       User?             @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   paidWorkDocument PaidWorkDocument? // relation for 3.4: документ платных работ (чат 2)
 
+  // Производные варианты (lib/files/thumbnails.ts): уменьшенная копия «thumb» с тем же владельцем и правами.
+  // Удаление оригинала удаляет варианты; пара (оригинал, вариант) уникальна — повтор генерации не плодит копий.
+  variantOfId      String?
+  variant          String?
+  variantOf        StoredFile?       @relation("StoredFileVariants", fields: [variantOfId], references: [id], onDelete: Cascade)
+  variants         StoredFile[]      @relation("StoredFileVariants")
+
   @@unique([uploadedById, idempotencyKey])
+  @@unique([variantOfId, variant])
   @@index([ownerKind, ownerId])
   @@index([sha256])
 }

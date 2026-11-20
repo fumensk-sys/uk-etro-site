@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client"
 import { fileUrl } from "@/lib/files"
+import { thumbnailUrl } from "@/lib/files/thumbnails"
 import { prisma } from "@/lib/prisma"
 import { stageFromDb, type PhotoStage } from "./photos"
 
@@ -14,6 +15,8 @@ export type SavedPhoto = {
   id: string
   stage: PhotoStage
   url: string
+  /** Уменьшенная копия (lib/files/thumbnails.ts): строится при загрузке или первом показе. */
+  thumbnailUrl: string
   createdAt: Date
   uploadedById: string | null
   completionKey: string | null
@@ -45,6 +48,7 @@ export async function listSavedPhotosFor(requestIds: readonly string[], db: Db =
       id: row.id,
       stage: stageFromDb(row.stage),
       url: fileUrl(row.fileId),
+      thumbnailUrl: thumbnailUrl(row.fileId),
       createdAt: row.createdAt,
       uploadedById: row.uploadedById,
       completionKey: row.completionKey,

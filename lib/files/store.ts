@@ -193,10 +193,13 @@ export async function setFileStatus(id: string, status: FileStatus, tx?: Prisma.
 }
 
 export async function deleteFile(id: string): Promise<void> {
-  const row = await prisma.storedFile.findUnique({ where: { id }, select: { storageKey: true } })
+  const row = await prisma.storedFile.findUnique({ where: { id }, select: { storageKey: true, variants: { select: { storageKey: true } } } })
   if (!row) return
+  // Записи вариантов (уменьшенных копий) удаляет каскад; их файлы на диске — здесь.
   await prisma.storedFile.delete({ where: { id } })
-  await rm(resolveStoragePath(row.storageKey), { force: true })
+  for (const key of [row.storageKey, ...row.variants.map((variant) => variant.storageKey)]) {
+    await rm(resolveStoragePath(key), { force: true })
+  }
 }
 
 export async function readStoredFileBytes(file: Pick<StoredFileRecord, "storageKey">): Promise<Buffer | null> {

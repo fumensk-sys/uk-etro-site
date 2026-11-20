@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import { isProductionRole } from "@/lib/role-policy"
 import { serveStoredFile } from "./serve"
 import { readStoredFileBytes, type StoredFileRecord } from "./store"
+import { canHaveThumbnail, ensureThumbnail, THUMB_VARIANT } from "./thumbnails"
 
 // GET /api/files/<id> (контракт платформы, раздел 6). PUBLIC — всем; PRIVATE — после проверки
 // права download на объект-владелец (assertCanAccess). Файл без владельца видят загрузивший и ADMIN.
@@ -17,6 +18,7 @@ export type FileRouteDeps = {
   findFile?: (id: string) => Promise<StoredFileRecord | null>
   decideAccess?: (actor: FileActor, target: { kind: string; id: string; action: string }) => Promise<AccessDecision>
   readBytes?: typeof readStoredFileBytes
+  ensureThumbnail?: (file: StoredFileRecord) => Promise<StoredFileRecord | null>
 }
 
 async function loadSessionActor(request: Request): Promise<FileActor | null> {
@@ -59,6 +61,14 @@ export function createFileHandlers(deps: FileRouteDeps = {}) {
           )
         }
       }
+    }
+    // ?variant=thumb — уменьшенная копия того же файла: права уже проверены по оригиналу (ТЗ 3.2.4).
+    const variant = new URL(request.url).searchParams.get("variant")
+    if (variant !== null) {
+      if (variant !== THUMB_VARIANT || !canHaveThumbnail(file.mime)) return notFound()
+      const thumb = await (deps.ensureThumbnail ?? ensureThumbnail)(file)
+      if (thumb) return serveStoredFile(thumb, { readBytes: deps.readBytes, disposition: "inline" })
+      return serveStoredFile(file, { readBytes: deps.readBytes })
     }
     return serveStoredFile(file, { readBytes: deps.readBytes })
   }

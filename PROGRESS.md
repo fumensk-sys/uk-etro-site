@@ -40,7 +40,27 @@
 - DNS: MX 10 mail.uketro.ru (81.1.247.226), SPF `a mx ip4:81.1.247.226 ~all`, DMARC нет, autodiscover.uketro.ru не резолвится.
 - Из LAN есть исходящий HTTPS к https://uketro.ru (`/api/health/live` 200).
 
-## Блок 3. Бэкенд-пробелы — следующий
+## Блок 3. Ход работ
+
+### 3.1 Draft PR #21 — открыт (ветка `integration/stage2-merge-train`, не main)
+- Первый прогон CI упал на typecheck (`tests/requests-recurrence.test.ts`, TS7022) — исправлено.
+- `export-1c-uk-etro.ps1`: исправлено разворачивание COM-коллекций 1С в `Object[]` в PS 5.1 (Колонки, Массив, Справочники).
+
+### 3.2 LAN-шлюз и машинный контур — готово (2026-11-20)
+- Платформа: `/api/ingest/*` и новый `/api/connector/*` — IP allowlist (`CONNECTOR_ALLOWED_IPS`), HMAC-SHA256 (`X-Connector-Id/X-Timestamp/X-Nonce/X-Signature`, окно ±5 мин), одноразовый nonce (`MachineNonce`, миграция `20261120100000`), Bearer вторым фактором; в production без ключей — 503; проверка env при старте.
+- Relay писем: `EMAIL_TRANSPORT=connector_relay`, `POST /api/connector/v1/email-outbox/claim|result`, аренда = номер попытки, устаревшие отчёты — stale, журнал `connector.emailRelay.results`.
+- Шлюз: EWS NTLMv2 (MS-NLMP, MD4 свой, EPA/channel binding, MIC), TLS — цепочка + SHA-256 pin + SAN, запрет `NODE_TLS_REJECT_UNAUTHORIZED=0`; HMAC-подпись; очистка HTML до выхода из LAN; relay Exchange 587 (STARTTLS + AUTH NTLM) → PMG 26, локальная политика отправителя/адресатов/размера/частоты, журнал отправленных (без дублей при обрыве).
+- Шаблоны с фактическими параметрами: `services/exchange-connector/deploy/config.example.json`, `.env.example`; документы `docs/CONNECTOR-CONNECTION.md`, `docs/ARCHITECTURE_SECURITY_AND_STAGE3.md`.
+- Тесты: шлюз 45/45 (векторы MS-NLMP, реальный TLS с подменённым сертификатом, relay, «золотой» вектор HMAC); платформа — machine-auth 11, email-relay 5, контракт маршрутов (заодно исправлена Windows-ошибка путей).
+- Открыто у Заказчика: версия Exchange и правила транспорта (EMS на сервере), адрес служебного ящика и FullAccess, Send As `noreply@uketro.ru`, `mynetworks` PMG для VM.
+
+### 3.3 Уменьшенные копии фото — готово (2026-11-20)
+- `lib/files/thumbnails.ts`: sharp, автоповорот EXIF, WebP ≤ 480 px, удаление EXIF/GPS, лимит 40 Мп; копия — `StoredFile` с тем же владельцем (`variantOfId` + `variant`, уникальная пара, каскад; миграция `20261120110000`).
+- Выдача: `GET /api/files/<id>?variant=thumb` — права по оригиналу, затем генерация (лениво для старых файлов и любых изображений); при сбое — оригинал. Заголовки `private, no-store`, `nosniff`, CSP sandbox.
+- Кабинет сотрудника: копия готовится сразу после загрузки фото «до/после»; в ответах `thumbnailUrl`. Удаление фото удаляет и файлы копий.
+- Тесты: 4 (реальный sharp с EXIF-ориентацией 6 и GPS; права до генерации). Полный unit: 795/802 (7 — только Windows).
+
+## Блок 3. Оставшиеся пункты
 
 1. Коннектор: **NTLMv2 для EWS** (сейчас только Basic — с этим Exchange не заработает), закрепление сертификата (pin по отпечатку / caFile + servername), санитайзинг HTML и блокировка внешних картинок на стороне коннектора, карантин, heartbeat.
 2. SMTP-очередь `EmailOutbox`: конфигурация через `.env` (хост/порт/TLS/auth/отправитель/лимиты). Учесть: сайт вне LAN, Exchange требует NTLM, SPF не включает IP сайта → вероятный маршрут — отправка через коннектор в LAN или публичный submission с NTLM; решение после полного обследования.

@@ -4,6 +4,7 @@ import { requireCurrentUser } from "@/lib/auth-server"
 import { ApiError, apiErrorResponse, errorResponse } from "@/lib/api/errors"
 import { getCapability } from "@/lib/capabilities"
 import { deleteFile, FILE_POLICIES, fileUrl, saveFile, type SaveFileInput, type StoredFileRecord } from "@/lib/files"
+import { prepareThumbnail, thumbnailUrl } from "@/lib/files/thumbnails"
 import { logger } from "@/lib/logger"
 import { prisma } from "@/lib/prisma"
 import { canChangePhotos, DB_STAGE, isUploadKey, MAX_PHOTOS_PER_STAGE, parsePhotoStage, parseSignerName, stageFromDb, type DbPhotoStage } from "./photos"
@@ -65,10 +66,12 @@ export type PhotoDeps = {
   store: PhotoStore
   saveFile: (input: SaveFileInput) => Promise<StoredFileRecord>
   deleteFile: (id: string) => Promise<void>
+  /** Уменьшенная копия сразу после загрузки (lib/files/thumbnails.ts); без неё копия строится при первом показе. */
+  prepareThumbnail?: (file: StoredFileRecord) => Promise<void>
 }
 
 function serialize(row: PhotoRow) {
-  return { id: row.id, stage: stageFromDb(row.stage), url: fileUrl(row.fileId), createdAt: row.createdAt.toISOString() }
+  return { id: row.id, stage: stageFromDb(row.stage), url: fileUrl(row.fileId), thumbnailUrl: thumbnailUrl(row.fileId), createdAt: row.createdAt.toISOString() }
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -176,6 +179,7 @@ export function createPhotoHandlers(deps: PhotoDeps) {
       }
       // Прежняя подпись заменена новой: её файл больше ни к чему не относится.
       for (const fileId of created.replacedFileIds) await removeFile(fileId)
+      if (stage !== "signature") await deps.prepareThumbnail?.(stored)
       return NextResponse.json({ photo: serialize(created.photo), replayed: false }, { status: 201, headers: { "Cache-Control": "no-store" } })
     } catch (error) {
       if (error instanceof ApiError) return apiErrorResponse(error)
@@ -262,4 +266,5 @@ export const { POST, DELETE } = createPhotoHandlers({
   store: prismaPhotoStore,
   saveFile: (input) => saveFile(input),
   deleteFile,
+  prepareThumbnail: (file) => prepareThumbnail(file),
 })
