@@ -15,7 +15,11 @@ export function createAdminPropertyHandlers(deps: {
   requireUser: (request: Request) => Promise<Actor>
   listProperties: (isArchived: boolean) => Promise<PropertyRow[]>
   createProperty: (input: { title: string; address: string; number: string; floor: number; area: number }) => Promise<PropertyRow>
-  updateProperty: (id: string, patch: Partial<{ title: string; number: string; floor: number; area: number; isArchived: boolean; address: string; monthlyRent: number; description: string; tenantId: string | null }>) => Promise<PropertyRow | null>
+  updateProperty: (
+    id: string,
+    patch: Partial<{ title: string; number: string; floor: number; area: number; isArchived: boolean; address: string; monthlyRent: number; description: string; tenantId: string | null }>,
+    context?: { actorId: string },
+  ) => Promise<PropertyRow | null>
   findProperty: (id: string) => Promise<PropertyRow | null>
   savePhoto: (premiseId: string, fileName: string, bytes: Buffer) => Promise<PhotoRow>
   listPhotos: (premiseId: string) => Promise<PhotoRow[]>
@@ -114,7 +118,7 @@ export function createAdminPropertyHandlers(deps: {
       }
       patch.tenantId = tenantId
     }
-    const updated = await deps.updateProperty(id, patch)
+    const updated = await deps.updateProperty(id, patch, { actorId: gate.user!.id })
     if (!updated) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
     if ("tenantId" in patch && deps.writeAudit) {
       await deps.writeAudit({ type: "PREMISE_TENANT_CHANGED", success: true })

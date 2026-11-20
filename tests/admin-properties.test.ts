@@ -195,6 +195,29 @@ test("ADMIN property price update is preserved in the returned row", async () =>
   )
 })
 
+test("a new tenant from «Объекты» closes the readiness cycle of the previous lease (ТЗ 3.7)", () => {
+  const reset = {
+    plannedVacateAt: null,
+    readyAt: null,
+    readyConfirmedAt: null,
+    readyConfirmedById: null,
+    autoPublish: false,
+    availabilityNoticeKey: null,
+  }
+  assert.deepEqual(buildAdminPropertyUpdateData({ tenantId: "b" }, { tenantId: "a" }, false), { tenantId: "b", status: "OCCUPIED", ...reset })
+  assert.deepEqual(buildAdminPropertyUpdateData({ tenantId: null }, { tenantId: "a" }, true), { tenantId: null, status: "FREE", ...reset })
+  assert.deepEqual(
+    buildAdminPropertyUpdateData({ tenantId: "a", title: "Офис" }, { tenantId: "a" }, false),
+    { title: "Офис", tenantId: "a", status: "OCCUPIED" },
+    "сохранение карточки с тем же арендатором не трогает цикл",
+  )
+  assert.deepEqual(
+    buildAdminPropertyUpdateData({ tenantId: null, description: "Новое описание" }, { tenantId: null }, true),
+    { description: "Новое описание", tenantId: null },
+    "с модулем 3.7 сохранение не затирает «На ремонте» и «Занято» из «Доступности»",
+  )
+})
+
 test("photo roundtrip stays under properties/<id> and IDOR misses return 404", async () => {
   const api = memoryApi()
   const form = new FormData()

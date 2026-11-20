@@ -6,7 +6,10 @@ export interface Property {
   area: number
   floor: number
   price: number
-  status: 'free' | 'occupied' | 'maintenance'
+  /** 'soon' — «Скоро освободится» (ТЗ 3.7), дата в availableFrom. */
+  status: 'free' | 'soon' | 'occupied' | 'maintenance'
+  /** YYYY-MM-DD: с какой даты помещение освободится; только для 'soon'. */
+  availableFrom?: string | null
   description: string
   images: string[]
   features: string[]

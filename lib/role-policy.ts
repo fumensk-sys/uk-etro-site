@@ -75,6 +75,9 @@ export type NavOptions = {
   inquiries?: boolean
   services?: boolean
   paidWorks?: boolean
+  /** Флаг 3.7 и доступ к разделу «Доступность» (lib/premises/access.ts) — решает layout. */
+  premiseAvailability?: boolean
+  meters?: boolean
 }
 
 type NavItem = { name: string; href: string }
@@ -125,6 +128,15 @@ export function getStage1NavItems(
     ]
     // Пункты Этапа 2 видны только при включённом флаге модуля.
     if (options.departments) items.splice(2, 0, { name: "Подразделения", href: "/admin/departments" })
+    // Доступность помещений (чат 5, ТЗ 3.7) — сразу после «Объектов».
+    if (options.premiseAvailability) {
+      items.splice(items.findIndex((item) => item.href === "/admin/properties") + 1, 0, { name: "Доступность", href: "/admin/availability" })
+    }
+    // Учёт ресурсов (чат 5, ТЗ 3.5) — сразу после «Заявок»; тарифы открываются из этих разделов.
+    if (options.meters) {
+      const at = items.findIndex((item) => item.href === "/admin/requests") + 1
+      items.splice(at, 0, { name: "Приборы учёта", href: "/admin/meters" }, { name: "Начисления", href: "/admin/charges" })
+    }
     addRequestModuleItems(items, role, options)
     if (options.employeeCabinet) items.push({ name: "Виды работ", href: "/admin/work-types" })
     if (options.audit) items.push({ name: "Журнал", href: "/admin/audit" })
@@ -135,9 +147,18 @@ export function getStage1NavItems(
     addRequestModuleItems(items, role, options)
     // Кабинет сотрудника (чат 3) — мастеру и руководителю подразделения.
     if (options.employeeCabinet && role !== "CONTRACT_OFFICER") items.push({ name: "Мои задания", href: "/employee" })
+    // Доступность помещений (чат 5, ТЗ 3.7.2) — договорному отделу и руководителю или замещающему договорного подразделения.
+    if (options.premiseAvailability) items.push({ name: "Доступность", href: "/admin/availability" })
+    // Показания вносят сотрудники и руководители; денежные данные — без исполнителя (lib/billing/access.ts).
+    if (options.meters) {
+      items.push({ name: "Приборы учёта", href: "/admin/meters" })
+      if (role !== "EMPLOYEE") items.push({ name: "Начисления", href: "/admin/charges" })
+    }
     return items
   }
-  return [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
+  const items = [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
+  if (options.meters) items.push({ name: "Счётчики", href: "/dashboard/meters" })
+  return items
 }
 
 export function normalizeUiRole(role: string): ProductionRole | null {

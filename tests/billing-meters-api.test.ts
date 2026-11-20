@@ -242,6 +242,20 @@ test("replacement makes a lower reading valid; only the latest replacement can b
   assert.equal(memory.state().audits.at(-1)?.action, "meterEvent.cancel")
 })
 
+test("registry filter by premise: its own meters and shared ones with its share (ТЗ 3.5.5)", async () => {
+  const { routes } = setup()
+  const own = await createMeter(routes)
+  await createMeter(routes, { serialNumber: "W-201", premiseId: "p201" })
+  const shared = await createMeter(routes, { serialNumber: "H-1", resource: "HEATING", premiseId: null, isShared: true })
+  const shares = await call(routes.setShares, "admin", { method: "PUT", params: { id: shared }, body: { shares: [{ premiseId: "p102", percent: "100" }] } })
+  assert.equal(shares.status, 200)
+
+  const ids = async (premiseId: string) =>
+    (await call(routes.listMeters, "admin", { query: `?premiseId=${premiseId}` })).body.items.map((item: { id: string }) => item.id).sort()
+  assert.deepEqual(await ids("p101"), [own])
+  assert.deepEqual(await ids("p102"), [shared])
+})
+
 test("tenant sees meters of own premises, submits only to individual ones, never sees staff details", async () => {
   const { routes } = setup()
   const own = await createMeter(routes, { note: "Шкаф 3", responsibleId: "emp" })

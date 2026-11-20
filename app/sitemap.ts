@@ -1,7 +1,6 @@
 import type { MetadataRoute } from "next"
-import { prisma } from "@/lib/prisma"
 import { siteConfig } from "@/lib/site-config"
-import { filterPublicCatalog } from "@/lib/catalog"
+import { listCatalogPremiseIds } from "@/lib/catalog"
 
 export const dynamic = "force-dynamic"
 
@@ -16,13 +15,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${siteConfig.url}/privacy`, lastModified, changeFrequency: "yearly", priority: 0.2 },
   ]
 
-  const premises = await prisma.premise.findMany({
-    where: { isArchived: false },
-    select: { id: true },
-  })
+  // Только публичная выдача: архивные, запрещённые и скрытые помещения (ТЗ 3.7) не попадают.
+  const premiseIds = await listCatalogPremiseIds()
 
-  const propertyPages: MetadataRoute.Sitemap = filterPublicCatalog(premises).map((premise) => ({
-    url: `${siteConfig.url}/properties/${premise.id}`,
+  const propertyPages: MetadataRoute.Sitemap = premiseIds.map((id) => ({
+    url: `${siteConfig.url}/properties/${id}`,
     lastModified,
     changeFrequency: "weekly",
     priority: 0.8,

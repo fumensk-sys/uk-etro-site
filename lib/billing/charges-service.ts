@@ -15,7 +15,7 @@ import { DEFAULT_BILLING_RULES, type BillingRules } from "./calc"
 import { buildChargeLines, summarizeLines, type ChargeLineDetails, type RunMeter } from "./charge-run"
 import { Rational } from "./decimal"
 import { numberCell, type ExportTable } from "./export"
-import { formatDateRu, formatPeriodRu, isoDateToDate, periodEnd, toIsoDate, type Period } from "./period"
+import { addDays, formatDateRu, formatPeriodRu, isIsoDate, isoDateToDate, periodEnd, toIsoDate, type Period } from "./period"
 import { READING_STATUS_LABELS } from "./readings"
 import { checkTariff, type CurrentTariff } from "./tariffs"
 
@@ -94,6 +94,8 @@ export type TariffInput = {
   validTo?: string | null
   buildingId?: string | null
   note?: string
+  /** Смена тарифа: этот действующий тариф той же области закрывается днём раньше validFrom. */
+  replaceTariffId?: string
 }
 
 export async function listTariffs(
@@ -132,6 +134,37 @@ export async function createTariff(actor: Actor, input: TariffInput, meta: Meta 
   if (!unit) fail(400, "UNIT_REQUIRED", "Укажите единицу измерения тарифа.")
   return client.$transaction(async (tx) => {
     await lockKey(tx, tariffKey(input.resource, buildingId))
+    if (input.replaceTariffId) {
+      // Закрытие прежнего и новый тариф — одна транзакция: при ошибке не меняется ничего.
+      const previous = await tx.tariff.findUnique({
+        where: { id: input.replaceTariffId },
+        select: { resource: true, buildingId: true, validFrom: true, validTo: true, isCurrent: true },
+      })
+      if (!previous) fail(404, "TARIFF_NOT_FOUND", "Тариф не найден.")
+      if (previous.resource !== input.resource || previous.buildingId !== buildingId) {
+        fail(409, "TARIFF_SCOPE_MISMATCH", "Закрыть можно только тариф того же ресурса и здания.")
+      }
+      if (!previous.isCurrent) fail(409, "TARIFF_SUPERSEDED", "Тариф уже исправлен: откройте действующую версию.")
+      if (!isIsoDate(input.validFrom)) fail(400, "INVALID_DATE", "Дата начала действия в формате ГГГГ-ММ-ДД.")
+      if (toIsoDate(previous.validFrom) >= input.validFrom) {
+        fail(409, "TARIFF_REPLACE_DATE", "Новый тариф должен начинаться позже прежнего: прежний закрывается днём раньше.")
+      }
+      // Заменить можно только тариф, который действует на дату нового: закрытый раньше замена продлила бы.
+      if (previous.validTo && toIsoDate(previous.validTo) < input.validFrom) {
+        fail(
+          409,
+          "TARIFF_REPLACE_CLOSED",
+          `Прежний тариф действует только по ${formatDateRu(toIsoDate(previous.validTo))}: закрывать нечего, добавьте новый тариф без замены.`,
+        )
+      }
+      await correctTariffIn(
+        tx,
+        actor,
+        input.replaceTariffId,
+        { reason: `Смена тарифа с ${formatDateRu(input.validFrom)}`, validTo: addDays(input.validFrom, -1) },
+        meta,
+      )
+    }
     const check = checkTariff(
       { price: input.price, validFrom: input.validFrom, validTo: input.validTo ?? null },
       { resource: input.resource, buildingId },
@@ -181,54 +214,59 @@ export async function correctTariff(
   if (!existing) fail(404, "TARIFF_NOT_FOUND", "Тариф не найден.")
   return client.$transaction(async (tx) => {
     await lockKey(tx, tariffKey(existing.resource, existing.buildingId))
-    const current = await tx.tariff.findUnique({ where: { id: tariffId }, include: tariffInclude })
-    if (!current) fail(404, "TARIFF_NOT_FOUND", "Тариф не найден.")
-    if (!current.isCurrent) fail(409, "TARIFF_SUPERSEDED", "Тариф уже исправлен: откройте действующую версию.")
-    const before = currentTariff(current)
-    const draft = {
-      price: input.price ?? before.price,
-      validFrom: input.validFrom ?? before.validFrom,
-      validTo: input.validTo !== undefined ? input.validTo : before.validTo,
-    }
-    const check = checkTariff(
-      draft,
-      { resource: current.resource, buildingId: current.buildingId },
-      await scopeTariffs(tx, current.resource, current.buildingId),
-      current.id,
-    )
-    if (!check.ok) fail(check.code === "TARIFF_OVERLAP" ? 409 : 400, check.code, check.message, check.details)
-    await tx.tariff.update({ where: { id: current.id }, data: { isCurrent: false } })
-    const row = await tx.tariff.create({
-      data: {
-        name: input.name ?? current.name,
-        resource: current.resource,
-        unit: current.unit,
-        price: check.price.toString(),
-        validFrom: isoDateToDate(check.validFrom),
-        validTo: check.validTo ? isoDateToDate(check.validTo) : null,
-        buildingId: current.buildingId,
-        version: current.version + 1,
-        previousId: current.id,
-        note: input.note ?? current.note,
-        createdById: actor.id,
-      },
-      include: tariffInclude,
-    })
-    await audit(
-      {
-        actorId: actor.id,
-        action: "tariff.correct",
-        entity: "Tariff",
-        entityId: row.id,
-        before,
-        after: currentTariff(row),
-        reason: input.reason,
-        meta,
-      },
-      tx,
-    )
-    return tariffDto(row)
+    return tariffDto(await correctTariffIn(tx, actor, tariffId, input, meta))
   })
+}
+
+/** Новая версия тарифа внутри транзакции; блокировку области берёт вызывающий. */
+async function correctTariffIn(tx: Prisma.TransactionClient, actor: Actor, tariffId: string, input: TariffCorrection, meta: Meta) {
+  const current = await tx.tariff.findUnique({ where: { id: tariffId }, include: tariffInclude })
+  if (!current) fail(404, "TARIFF_NOT_FOUND", "Тариф не найден.")
+  if (!current.isCurrent) fail(409, "TARIFF_SUPERSEDED", "Тариф уже исправлен: откройте действующую версию.")
+  const before = currentTariff(current)
+  const draft = {
+    price: input.price ?? before.price,
+    validFrom: input.validFrom ?? before.validFrom,
+    validTo: input.validTo !== undefined ? input.validTo : before.validTo,
+  }
+  const check = checkTariff(
+    draft,
+    { resource: current.resource, buildingId: current.buildingId },
+    await scopeTariffs(tx, current.resource, current.buildingId),
+    current.id,
+  )
+  if (!check.ok) fail(check.code === "TARIFF_OVERLAP" ? 409 : 400, check.code, check.message, check.details)
+  await tx.tariff.update({ where: { id: current.id }, data: { isCurrent: false } })
+  const row = await tx.tariff.create({
+    data: {
+      name: input.name ?? current.name,
+      resource: current.resource,
+      unit: current.unit,
+      price: check.price.toString(),
+      validFrom: isoDateToDate(check.validFrom),
+      validTo: check.validTo ? isoDateToDate(check.validTo) : null,
+      buildingId: current.buildingId,
+      version: current.version + 1,
+      previousId: current.id,
+      note: input.note ?? current.note,
+      createdById: actor.id,
+    },
+    include: tariffInclude,
+  })
+  await audit(
+    {
+      actorId: actor.id,
+      action: "tariff.correct",
+      entity: "Tariff",
+      entityId: row.id,
+      before,
+      after: currentTariff(row),
+      reason: input.reason,
+      meta,
+    },
+    tx,
+  )
+  return row
 }
 
 // ---------- Расчёты ----------

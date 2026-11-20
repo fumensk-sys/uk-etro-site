@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
 import { PropertiesClient } from "./properties-client"
+import { getCapability } from "@/lib/capabilities"
 import { getCatalog } from "@/lib/catalog"
 
 export const revalidate = 120
@@ -16,7 +17,7 @@ export default async function PropertiesPage() {
 
   return (
     <Suspense>
-      <PropertiesClient properties={properties} />
+      <PropertiesClient properties={properties} showSoon={getCapability("premiseAvailability").enabled} />
     </Suspense>
   )
 }

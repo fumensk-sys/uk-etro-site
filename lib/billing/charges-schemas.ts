@@ -32,6 +32,8 @@ export const tariffCreateSchema = z
     validTo: z.string().max(32).nullable().optional(),
     buildingId: id.nullable().optional(),
     note: z.string().trim().max(2000).optional(),
+    /** Смена тарифа: прежний тариф закрывается днём раньше validFrom в той же транзакции. */
+    replaceTariffId: id.optional(),
   })
   .strict()
 

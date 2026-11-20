@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { DashboardSidebar } from "@/components/dashboard/sidebar"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
+import { canHandleAvailability } from "@/lib/premises/access"
 import { isStaffRole } from "@/lib/role-policy"
 import type { UserRole } from "@/lib/types"
 
@@ -27,6 +28,8 @@ export default async function AdminLayout({
           inquiries: getCapability("inquiries").enabled,
           services: getCapability("services").enabled,
           paidWorks: getCapability("paidWorks").enabled,
+          premiseAvailability: getCapability("premiseAvailability").enabled && (await canHandleAvailability(currentUser)),
+          meters: getCapability("meters").enabled,
         }}
         userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}
         userEmail={currentUser.email}

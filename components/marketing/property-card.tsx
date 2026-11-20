@@ -3,6 +3,7 @@ import Image from "next/image"
 import { MapPin, Maximize, Building, ArrowUpRight } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { formatPrice } from "@/lib/plural"
+import { PROPERTY_STATUS_CONFIG, propertyStatusLabel } from "@/lib/property-status"
 import type { Property } from "@/lib/types"
 
 interface PropertyCardProps {
@@ -11,18 +12,15 @@ interface PropertyCardProps {
   priority?: boolean
 }
 
-const statusConfig = {
-  free: { label: "Свободно", dot: "bg-success" },
-  occupied: { label: "Занято", dot: "bg-muted-foreground" },
-  maintenance: { label: "На ремонте", dot: "bg-warning" },
-}
-
-function StatusBadge({ status }: { status: Property["status"] }) {
-  const config = statusConfig[status]
+function StatusBadge({ property }: { property: Pick<Property, "status" | "availableFrom"> }) {
+  const config = PROPERTY_STATUS_CONFIG[property.status]
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-card/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-sm">
+    <span
+      data-testid="property-status"
+      className="inline-flex items-center gap-1.5 rounded-full bg-card/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-sm"
+    >
       <span className={cn("h-1.5 w-1.5 rounded-full", config.dot)} />
-      {config.label}
+      {propertyStatusLabel(property)}
     </span>
   )
 }
@@ -44,7 +42,7 @@ export function PropertyCard({ property, variant = "grid", priority = false }: P
             />
             <div className="absolute inset-0 bg-gradient-to-t from-foreground/15 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
             <div className="absolute left-3 top-3">
-              <StatusBadge status={property.status} />
+              <StatusBadge property={property} />
             </div>
           </div>
 
@@ -98,7 +96,7 @@ export function PropertyCard({ property, variant = "grid", priority = false }: P
           />
           <div className="absolute inset-0 bg-gradient-to-t from-foreground/20 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
           <div className="absolute left-3 top-3">
-            <StatusBadge status={property.status} />
+            <StatusBadge property={property} />
           </div>
         </div>
 

@@ -1,11 +1,16 @@
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
+import type { PrismaClient } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
+import { getCapability } from "@/lib/capabilities"
 import { getUploadsDirectory } from "@/lib/file-storage"
 import { propertyPhotoKey } from "@/lib/admin-properties"
 import { createAdminPropertyHandlers } from "@/lib/admin-properties-route"
+import { tenantChangeData } from "@/lib/premises/availability"
+import { revalidateCatalog } from "@/lib/premises/revalidate"
+import { auditTenantCycleClosed, lockTenancy } from "@/lib/premises/tenancy"
 
 type PropertyUpdatePatch = Partial<{
   title: string
@@ -18,7 +23,16 @@ type PropertyUpdatePatch = Partial<{
   tenantId: string | null
 }>
 
-export function buildAdminPropertyUpdateData(patch: PropertyUpdatePatch) {
+/**
+ * Данные обновления помещения. Смена арендатора закрывает цикл готовности (ТЗ 3.7): без
+ * текущего арендатора (current) цикл закрывается при любом tenantId в запросе. С модулем 3.7
+ * тот же арендатор не меняет занятость, выставленную в «Доступности» (tenantChangeData).
+ */
+export function buildAdminPropertyUpdateData(
+  patch: PropertyUpdatePatch,
+  current?: { tenantId: string | null },
+  availabilityEnabled = getCapability("premiseAvailability").enabled,
+) {
   return {
     ...(patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.number !== undefined ? { number: patch.number } : {}),
@@ -27,10 +41,34 @@ export function buildAdminPropertyUpdateData(patch: PropertyUpdatePatch) {
     ...(patch.isArchived !== undefined ? { isArchived: patch.isArchived } : {}),
     ...(patch.monthlyRent !== undefined ? { monthlyRent: patch.monthlyRent } : {}),
     ...(patch.description !== undefined ? { description: patch.description } : {}),
-    ...(patch.tenantId !== undefined
-      ? { tenantId: patch.tenantId, status: patch.tenantId ? "OCCUPIED" as const : "FREE" as const }
-      : {}),
+    ...(patch.tenantId !== undefined ? tenantChangeData(current, patch.tenantId, availabilityEnabled) : {}),
   }
+}
+
+/**
+ * Изменение помещения из «Объектов»: строка блокируется на время транзакции, смена
+ * арендатора с незакрытым циклом готовности пишется в журнал (premise.availabilityChange).
+ */
+export async function updateAdminProperty(
+  id: string,
+  patch: PropertyUpdatePatch & { address?: string },
+  context: { actorId: string | null } = { actorId: null },
+  db: PrismaClient = prisma,
+) {
+  return db.$transaction(async (tx) => {
+    const current = await lockTenancy(tx, id)
+    if (!current) return null
+    if (patch.address) {
+      await tx.building.update({ where: { id: current.buildingId }, data: { address: patch.address } })
+    }
+    const updated = await tx.premise.update({
+      where: { id },
+      data: buildAdminPropertyUpdateData(patch, current),
+      include: { building: { select: { name: true, address: true } } },
+    })
+    await auditTenantCycleClosed(tx, current, updated, context.actorId)
+    return updated
+  })
 }
 
 function resolveStoredPhoto(storageKey: string) {
@@ -80,17 +118,11 @@ export const adminPropertyHandlers = createAdminPropertyHandlers({
       })
     })
   },
-  async updateProperty(id, patch) {
-    const existing = await prisma.premise.findUnique({ where: { id }, select: { id: true, buildingId: true } })
-    if (!existing) return null
-    if (patch.address) {
-      await prisma.building.update({ where: { id: existing.buildingId }, data: { address: patch.address } })
-    }
-    return prisma.premise.update({
-      where: { id },
-      data: buildAdminPropertyUpdateData(patch),
-      include: { building: { select: { name: true, address: true } } },
-    })
+  async updateProperty(id, patch, context) {
+    const updated = await updateAdminProperty(id, patch, { actorId: context?.actorId ?? null })
+    // Арендатор, архив и описание видны на сайте: кеш каталога сбрасывается сразу.
+    if (updated) revalidateCatalog()
+    return updated
   },
   findProperty: (id) =>
     prisma.premise.findUnique({

@@ -11,17 +11,12 @@ import { PropertyCard } from "@/components/marketing/property-card"
 import { PropertyGallery } from "@/components/marketing/property-gallery"
 import { PropertyRequestDialog } from "@/components/marketing/property-request-dialog-lazy"
 import { getCatalogPremise, getSimilarPremises } from "@/lib/catalog"
+import { PROPERTY_STATUS_CONFIG, propertyStatusLabel } from "@/lib/property-status"
 import { siteConfig } from "@/lib/site-config"
 import { formatPrice } from "@/lib/plural"
 import { cn } from "@/lib/utils"
 
 export const revalidate = 120
-
-const statusConfig = {
-  free: { label: "Свободно", dot: "bg-success" },
-  occupied: { label: "Занято", dot: "bg-muted-foreground" },
-  maintenance: { label: "На ремонте", dot: "bg-warning" },
-}
 
 interface PropertyDetailPageProps {
   params: Promise<{ id: string }>
@@ -57,7 +52,9 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
     notFound()
   }
 
-  const status = statusConfig[property.status]
+  const status = PROPERTY_STATUS_CONFIG[property.status]
+  // «Скоро освободится» принимает обращения так же, как свободное помещение (ТЗ 3.7.4).
+  const acceptsRequests = property.status === "free" || property.status === "soon"
   const similarProperties = await getSimilarPremises(property)
 
   return (
@@ -81,9 +78,12 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
               <PropertyGallery images={property.images} title={property.title} />
 
               <div className="mt-10">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1.5 text-xs font-medium ring-1 ring-border">
+                <span
+                  data-testid="property-status"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1.5 text-xs font-medium ring-1 ring-border"
+                >
                   <span className={cn("h-1.5 w-1.5 rounded-full", status.dot)} />
-                  {status.label}
+                  {propertyStatusLabel(property)}
                 </span>
                 <h1 className="mt-4 font-display text-3xl tracking-tight sm:text-4xl">
                   {property.title}
@@ -125,7 +125,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                 </p>
 
                 <div className="mt-7 space-y-3">
-                  {property.status === "free" ? (
+                  {acceptsRequests ? (
                     <>
                       <div className="fixed inset-x-0 bottom-0 z-40 space-y-2 border-t border-border bg-background p-3 md:static md:z-auto md:border-0 md:bg-transparent md:p-0">
                       <PropertyRequestDialog

@@ -1,4 +1,8 @@
+import { CUSTOMER_TIME_ZONE, toIsoDate, todayIn, type IsoDate } from "@/lib/billing/period"
+import { getCapability } from "@/lib/capabilities"
 import { prisma } from "@/lib/prisma"
+import { DEFAULT_DISPLAY_RULE, isListed, publicAvailability, type DisplayRule, type Visibility } from "@/lib/premises/availability"
+import { readDisplayRule } from "@/lib/premises/settings"
 import type { Property } from "@/lib/types"
 import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
 
@@ -6,6 +10,10 @@ import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
  * Публичный каталог читает помещения из БД (ТЗ 3.2: данные вносит администратор
  * через ЛК). Архивные помещения наружу не отдаются. Premise маппится в Property —
  * общий вид модели для карточек витрины.
+ *
+ * С флагом premiseAvailability (ТЗ 3.7) выдача следует правилу показа сайта и видимости
+ * помещения, а занятое помещение с будущей датой готовности или освобождения показывается
+ * как «Скоро освободится» с датой. Без флага каталог работает как в Этапе 1.
  */
 
 const REJECTED_PROPERTY_IDS = new Set([
@@ -30,21 +38,54 @@ const statusMap = {
   MAINTENANCE: "maintenance",
 } as const
 
-type PremiseWithRelations = {
+type CatalogContext = { enabled: boolean; rule: DisplayRule; today: IsoDate }
+
+/** Флаг, правило показа и сегодняшняя дата Заказчика для одного запроса каталога. */
+export async function catalogContext(now: Date = new Date()): Promise<CatalogContext> {
+  const enabled = getCapability("premiseAvailability").enabled
+  return {
+    enabled,
+    rule: enabled ? await readDisplayRule() : DEFAULT_DISPLAY_RULE,
+    today: todayIn(CUSTOMER_TIME_ZONE, now),
+  }
+}
+
+type AvailabilityRow = {
+  status: keyof typeof statusMap
+  visibility: Visibility
+  plannedVacateAt: Date | null
+  readyAt: Date | null
+}
+
+/** Попадает ли помещение (не архивное) в публичную выдачу; без флага — всегда. */
+export function isCatalogListed(premise: AvailabilityRow, context: CatalogContext): boolean {
+  return !context.enabled || isListed(premise, context.rule)
+}
+
+type PremiseWithRelations = AvailabilityRow & {
   id: string
   number: string
   title: string
   floor: number
   area: number
   monthlyRent: number
-  status: keyof typeof statusMap
   description: string
   buildingId: string
   building: { id: string; name: string; address: string }
   photos: { url: string }[]
 }
 
-function toProperty(premise: PremiseWithRelations): Property {
+function toProperty(premise: PremiseWithRelations, context: CatalogContext): Property {
+  const availability = context.enabled
+    ? publicAvailability(
+        {
+          status: premise.status,
+          plannedVacateAt: premise.plannedVacateAt ? toIsoDate(premise.plannedVacateAt) : null,
+          readyAt: premise.readyAt ? toIsoDate(premise.readyAt) : null,
+        },
+        context.today,
+      )
+    : { status: statusMap[premise.status] ?? "free", availableFrom: null }
   return {
     id: premise.id,
     title: premise.title || `${premise.building.name}, помещение ${premise.number}`,
@@ -52,7 +93,8 @@ function toProperty(premise: PremiseWithRelations): Property {
     area: premise.area,
     floor: premise.floor,
     price: premise.monthlyRent,
-    status: statusMap[premise.status] ?? "free",
+    status: availability.status,
+    availableFrom: availability.availableFrom,
     description: premise.description,
     images: premise.photos.map((photo) => publicCatalogPhotoPath(photo.url)),
     features: [],
@@ -66,24 +108,42 @@ const premiseInclude = {
 }
 
 export async function getCatalog(): Promise<Property[]> {
+  const context = await catalogContext()
   const premises = await prisma.premise.findMany({
     where: { isArchived: false },
     include: premiseInclude,
     orderBy: [{ building: { name: "asc" } }, { number: "asc" }],
   })
 
-  return filterPublicCatalog(premises.map((premise) => toProperty(premise as PremiseWithRelations)))
+  return filterPublicCatalog(
+    premises
+      .filter((premise) => isCatalogListed(premise, context))
+      .map((premise) => toProperty(premise as PremiseWithRelations, context)),
+  )
 }
 
 export async function getCatalogPremise(id: string): Promise<Property | null> {
+  const context = await catalogContext()
   const premise = await prisma.premise.findFirst({
     where: { id, isArchived: false },
     include: premiseInclude,
   })
 
-  if (!premise) return null
-  const property = toProperty(premise as PremiseWithRelations)
+  if (!premise || !isCatalogListed(premise, context)) return null
+  const property = toProperty(premise as PremiseWithRelations, context)
   return filterPublicCatalog([property])[0] ?? null
+}
+
+/** id помещений публичной выдачи — для карты сайта и публичных фото. */
+export async function listCatalogPremiseIds(): Promise<string[]> {
+  const context = await catalogContext()
+  const premises = await prisma.premise.findMany({
+    where: { isArchived: false },
+    select: { id: true, status: true, visibility: true, plannedVacateAt: true, readyAt: true, building: { select: { address: true } } },
+  })
+  return filterPublicCatalog(
+    premises.filter((premise) => isCatalogListed(premise, context)).map((premise) => ({ id: premise.id, address: premise.building.address })),
+  ).map((premise) => premise.id)
 }
 
 export async function getSimilarPremises(property: Property, take = 3): Promise<Property[]> {
@@ -104,10 +164,16 @@ export async function getFeaturedPremises(take = 3): Promise<Property[]> {
   return all.filter((item) => item.status === "free").slice(0, take)
 }
 
+/**
+ * Цифры портфеля для главной и «О компании». Скрытые помещения входят в объекты, площадь
+ * и количество (они остаются в учёте, ТЗ 3.7.1); «свободно» считает только то, что видно
+ * в выдаче.
+ */
 export async function getCatalogStats() {
+  const context = await catalogContext()
   const premises = await prisma.premise.findMany({
     where: { isArchived: false },
-    select: { id: true, buildingId: true, area: true, status: true },
+    select: { id: true, buildingId: true, area: true, status: true, visibility: true, plannedVacateAt: true, readyAt: true },
   })
   const allowed = premises.filter((premise) => !REJECTED_PROPERTY_IDS.has(premise.id))
   const buildings = new Set(allowed.map((premise) => premise.buildingId))
@@ -117,7 +183,7 @@ export async function getCatalogStats() {
     buildings: buildings.size,
     premises: allowed.length,
     totalArea: Math.round(allowed.reduce((sum, premise) => sum + premise.area, 0)),
-    freeCount: allowed.filter((premise) => premise.status === "FREE").length,
+    freeCount: allowed.filter((premise) => premise.status === "FREE" && isCatalogListed(premise, context)).length,
     tenants,
   }
 }

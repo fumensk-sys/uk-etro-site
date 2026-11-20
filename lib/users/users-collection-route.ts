@@ -13,6 +13,8 @@ import {
 import { serializeUser, splitFullName, userRequisiteSelect, type SerializedUser } from "@/lib/user-serializers"
 import { parseUserCreate } from "@/lib/users/user-create"
 import { parseUserListRequest, userListOrderBy, userListWhere } from "@/lib/users/user-list-query"
+import { setPremiseTenant } from "@/lib/premises/tenancy"
+import { revalidateCatalog } from "@/lib/premises/revalidate"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -44,6 +46,7 @@ export function createUsersCollectionHandlers(deps: {
     userId: string
     premiseId: string
     contract?: { number: string; dateStart: string; dateEnd?: string | null }
+    actorId?: string
   }) => Promise<{ premiseId: string; contractCreated: boolean }>
   createUser: (input: {
     email: string
@@ -157,6 +160,7 @@ export function createUsersCollectionHandlers(deps: {
           userId: created.id,
           premiseId: parsed.value.premiseId,
           contract: parsed.value.contract,
+          actorId: currentUser.id,
         })
         premiseId = bound.premiseId
         if (bound.contractCreated) {
@@ -220,10 +224,8 @@ const production = createUsersCollectionHandlers({
     const exists = await prisma.premise.findFirst({ where: { id: input.premiseId, isArchived: false }, select: { id: true } })
     if (!exists) throw new Error("PREMISE_NOT_FOUND")
     await prisma.$transaction(async (tx) => {
-      await tx.premise.update({
-        where: { id: input.premiseId },
-        data: { tenantId: input.userId, status: "OCCUPIED" },
-      })
+      // Новый арендатор закрывает цикл готовности помещения (чат 5, ТЗ 3.7).
+      await setPremiseTenant(tx, input.premiseId, input.userId, input.actorId ?? null)
       if (input.contract) {
         const premise = await tx.premise.findUnique({ where: { id: input.premiseId }, select: { monthlyRent: true } })
         await tx.contract.create({
@@ -239,6 +241,8 @@ const production = createUsersCollectionHandlers({
         })
       }
     })
+    // Помещение стало занятым: сброс кеша каталога после фиксации (ТЗ 3.7).
+    revalidateCatalog()
     return { premiseId: input.premiseId, contractCreated: Boolean(input.contract) }
   },
   writeSecurityAudit,
