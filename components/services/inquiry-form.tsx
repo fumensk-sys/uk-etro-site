@@ -1,13 +1,19 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { CheckCircle2, Send } from "lucide-react"
+import { CheckCircle2, Paperclip, Send } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  INQUIRY_ATTACHMENT_EXTENSIONS,
+  INQUIRY_ATTACHMENT_HINT,
+  INQUIRY_ATTACHMENT_LIMITS,
+  formatAttachmentSize,
+} from "@/lib/inquiries/attachment-limits"
 import { INQUIRY_CONSENT } from "@/lib/inquiries/consent"
 import { INQUIRY_HONEYPOT_FIELD, INQUIRY_TOKEN_FIELD } from "@/lib/inquiries/form-fields"
 import type { ServiceChoice } from "@/lib/services/public"
@@ -24,7 +30,38 @@ export interface InquiryFormProps {
   idPrefix?: string
 }
 
-type Result = { numberLabel: string; confirmationEmail: boolean }
+type Result = { numberLabel: string; confirmationEmail: boolean; attachments: number }
+
+const fileKey = (file: File) => `${file.name}|${file.size}|${file.lastModified}`
+
+/** Быстрая проверка в браузере; сервер проверяет тип по содержимому файла. */
+function checkFiles(current: File[], incoming: File[]): { accepted: File[]; problems: string[] } {
+  const { maxFiles, maxFileBytes, maxTotalBytes } = INQUIRY_ATTACHMENT_LIMITS
+  const accepted: File[] = []
+  const problems: string[] = []
+  const known = new Set(current.map(fileKey))
+  let total = current.reduce((sum, file) => sum + file.size, 0)
+  for (const file of incoming) {
+    if (known.has(fileKey(file))) continue
+    const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
+    if (!(INQUIRY_ATTACHMENT_EXTENSIONS as readonly string[]).includes(extension)) {
+      problems.push(`«${file.name}»: допустимы JPG, PNG, WebP, PDF, Word (DOCX) и Excel (XLSX).`)
+    } else if (file.size === 0) {
+      problems.push(`«${file.name}»: файл пустой.`)
+    } else if (file.size > maxFileBytes) {
+      problems.push(`«${file.name}»: файл больше ${formatAttachmentSize(maxFileBytes)}.`)
+    } else if (current.length + accepted.length >= maxFiles) {
+      problems.push(`«${file.name}»: можно приложить не более ${maxFiles} файлов.`)
+    } else if (total + file.size > maxTotalBytes) {
+      problems.push(`«${file.name}»: общий размер файлов не должен превышать ${formatAttachmentSize(maxTotalBytes)}.`)
+    } else {
+      accepted.push(file)
+      known.add(fileKey(file))
+      total += file.size
+    }
+  }
+  return { accepted, problems }
+}
 
 const selectClass =
   "border-input h-10 w-full min-w-0 rounded-lg border bg-card px-3.5 text-base shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm"
@@ -53,6 +90,9 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
   const [error, setError] = useState("")
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [result, setResult] = useState<Result | null>(null)
+  const [files, setFiles] = useState<File[]>([])
+  const [fileProblems, setFileProblems] = useState<string[]>([])
+  const fileInput = useRef<HTMLInputElement>(null)
 
   const fallbackError = `Не удалось отправить обращение. Позвоните нам: ${siteConfig.phone}.`
   const addressRequired = scope === "EXTERNAL"
@@ -86,9 +126,26 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
     setObjectAddress("")
     setComment("")
     setConsent(false)
+    setFiles([])
+    setFileProblems([])
     setError("")
     setFieldErrors({})
     void loadToken()
+  }
+
+  function handleFiles(event: React.ChangeEvent<HTMLInputElement>) {
+    const incoming = Array.from(event.target.files ?? [])
+    event.target.value = ""
+    if (incoming.length === 0) return
+    const { accepted, problems } = checkFiles(files, incoming)
+    setFileProblems(problems)
+    setFieldErrors((current) => ({ ...current, attachments: "" }))
+    if (accepted.length > 0) setFiles((current) => [...current, ...accepted])
+  }
+
+  function removeFile(file: File) {
+    setFiles((current) => current.filter((item) => item !== file))
+    setFileProblems([])
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -116,24 +173,31 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
     body.set("objectAddress", objectAddress)
     body.set("comment", comment)
     body.set("consent", consent ? "true" : "")
+    for (const file of files) body.append("attachments", file)
 
     try {
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 15000)
+      const timer = setTimeout(() => controller.abort(), files.length > 0 ? 90000 : 15000)
       const response = await fetch("/api/inquiries", { method: "POST", body, signal: controller.signal })
       clearTimeout(timer)
       const data = (await response.json().catch(() => ({}))) as {
         numberLabel?: string
         confirmationEmail?: boolean
+        attachments?: number
         error?: string
         code?: string
         details?: Array<{ field: string; message: string }>
       }
       if (response.ok && data.numberLabel) {
-        setResult({ numberLabel: data.numberLabel, confirmationEmail: data.confirmationEmail === true })
+        setResult({
+          numberLabel: data.numberLabel,
+          confirmationEmail: data.confirmationEmail === true,
+          attachments: typeof data.attachments === "number" ? data.attachments : 0,
+        })
         return
       }
-      if (data.code === "VALIDATION_ERROR" && Array.isArray(data.details)) {
+      const attachmentCode = data.code === "ATTACHMENT_TOO_LARGE" || data.code === "ATTACHMENT_TYPE_NOT_ALLOWED"
+      if ((data.code === "VALIDATION_ERROR" || attachmentCode) && Array.isArray(data.details)) {
         const errors: Record<string, string> = {}
         for (const issue of data.details) {
           const field = FIELD_ALIASES[issue.field] ?? issue.field
@@ -165,6 +229,9 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
             : "Сохраните номер обращения. "}
           Ответственный сотрудник свяжется с вами в рабочее время.
         </p>
+        {result.attachments > 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">Файлов приложено: {result.attachments}</p>
+        ) : null}
         <Button variant="outline" className="mt-7" onClick={reset}>
           Отправить ещё одно
         </Button>
@@ -316,6 +383,68 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
         {fieldError("comment")}
       </div>
 
+      <div className="space-y-2" data-testid="inquiry-attachments">
+        <Label htmlFor={id("attachments")}>Вложения (необязательно)</Label>
+        <input
+          ref={fileInput}
+          id={id("attachments")}
+          type="file"
+          multiple
+          accept={INQUIRY_ATTACHMENT_EXTENSIONS.join(",")}
+          className="sr-only"
+          tabIndex={-1}
+          onChange={handleFiles}
+          aria-describedby={id("attachments-hint")}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          className="min-h-11 w-full sm:w-auto"
+          disabled={submitting || files.length >= INQUIRY_ATTACHMENT_LIMITS.maxFiles}
+          onClick={() => fileInput.current?.click()}
+        >
+          <Paperclip className="h-4 w-4" />
+          Выбрать файлы
+        </Button>
+        <p id={id("attachments-hint")} className="text-sm text-muted-foreground">
+          {INQUIRY_ATTACHMENT_HINT}
+        </p>
+        {files.length > 0 ? (
+          <ul className="space-y-2">
+            {files.map((file) => (
+              <li
+                key={fileKey(file)}
+                className="flex min-w-0 items-center justify-between gap-3 rounded-xl bg-card px-4 py-1 ring-1 ring-border"
+              >
+                <span className="min-w-0 flex-1 truncate text-sm" title={file.name}>
+                  {file.name}
+                </span>
+                <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{formatAttachmentSize(file.size)}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="min-h-11 shrink-0"
+                  disabled={submitting}
+                  onClick={() => removeFile(file)}
+                  aria-label={`Убрать файл ${file.name}`}
+                >
+                  Убрать
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {fileProblems.length > 0 ? (
+          <div className="space-y-1 text-sm text-destructive" role="alert">
+            {fileProblems.map((problem) => (
+              <p key={problem}>{problem}</p>
+            ))}
+          </div>
+        ) : null}
+        {fieldError("attachments")}
+      </div>
+
       {/* Ловушка для программ: поле скрыто от людей и вспомогательных технологий. */}
       <div aria-hidden="true" className="absolute -left-[10000px] top-0 h-px w-px overflow-hidden">
         <label htmlFor={id("trap")}>Не заполняйте это поле</label>
@@ -380,7 +509,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
         aria-describedby={submitHint ? id("submit-hint") : undefined}
       >
         {submitting ? (
-          "Отправка…"
+          files.length > 0 ? "Отправка файлов…" : "Отправка…"
         ) : (
           <>
             <Send className="h-4 w-4" />

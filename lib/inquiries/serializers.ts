@@ -59,7 +59,11 @@ export type InquiryDetailRow = InquiryRow & {
   consentAt: Date | null
   closeReason: string | null
   events: InquiryEventRow[]
+  /** Вложения заявителя (StoredFile, ownerKind "inquiry"); скачиваются через /api/files/<id>. */
+  attachments?: InquiryAttachmentRow[]
 }
+
+export type InquiryAttachmentRow = { id: string; originalName: string; mime: string; size: number; createdAt: Date }
 
 function person(value: InquiryPerson | null | undefined) {
   if (!value) return null
@@ -112,6 +116,14 @@ export function serializeInquiryDetail(row: InquiryDetailRow) {
     consentVersion: row.consentVersion,
     consentAt: row.consentAt ? row.consentAt.toISOString() : null,
     closeReason: row.closeReason,
+    attachments: (row.attachments ?? []).map((file) => ({
+      id: file.id,
+      name: file.originalName,
+      mime: file.mime,
+      size: file.size,
+      url: `/api/files/${file.id}`,
+      createdAt: file.createdAt.toISOString(),
+    })),
     events: row.events.map((event) => ({
       id: event.id,
       type: event.type,

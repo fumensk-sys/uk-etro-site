@@ -264,6 +264,46 @@ test("opening the card records a separate view and never accepts the task (ТЗ 
   assert.doesNotMatch(card, /"accept"/)
 })
 
+test("repeated view is written with skipDuplicates, so Prisma never logs a unique violation", async () => {
+  const { recordRequestEvent } = await import("../lib/requests/state-machine")
+  const stored = new Set<string>()
+  const calls: Array<{ skipDuplicates?: boolean; rows: number }> = []
+  const db = {
+    request: {
+      findUnique: async () => ({
+        id: "r1",
+        status: "IN_PROGRESS",
+        assignedToId: "emp",
+        authorId: "a",
+        departmentId: null,
+        isPlanned: false,
+        recurrence: "NONE",
+        paidWorkStatus: "NOT_REQUIRED",
+        premise: null,
+      }),
+    },
+    requestEvent: {
+      findFirst: async () => ({ id: "assign-1" }),
+      createMany: async ({ data, skipDuplicates }: { data: Array<{ idempotencyKey: string }>; skipDuplicates?: boolean }) => {
+        calls.push({ skipDuplicates, rows: data.length })
+        const fresh = data.filter((row) => !stored.has(row.idempotencyKey))
+        for (const row of fresh) stored.add(row.idempotencyKey)
+        return { count: fresh.length }
+      },
+      create: async () => {
+        throw new Error("view must not use create(): a duplicate key would be logged by Prisma")
+      },
+    },
+  }
+  const actor = { id: "emp", role: "EMPLOYEE", departmentId: null }
+  const scope = async () => ({ managedDepartmentIds: [], narrowEmployees: true })
+  for (let index = 0; index < 3; index += 1) {
+    await recordRequestEvent("r1", actor, "view", {}, { db: db as never, loadScope: scope })
+  }
+  assert.deepEqual([...stored], ["view:assign-1:emp"], "one view per assignment and executor")
+  assert.deepEqual(calls, Array(3).fill({ skipDuplicates: true, rows: 1 }))
+})
+
 test("action buttons carry stable data-testid for mobile e2e", async () => {
   const { readFileSync } = await import("node:fs")
   const source = readFileSync("components/employee/task-actions.tsx", "utf8")

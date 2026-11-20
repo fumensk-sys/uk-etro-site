@@ -6,6 +6,7 @@ import { useParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { formatAttachmentSize } from "@/lib/inquiries/attachment-limits"
 import { INQUIRY_STATUS_LABELS, type InquiryStatus } from "@/lib/inquiries/labels"
 import { INQUIRY_TRANSITIONS, canAssignInquiries } from "@/lib/inquiries/workflow"
 
@@ -42,6 +43,7 @@ type Inquiry = {
   consentVersion: string
   consentAt: string | null
   createdAt: string
+  attachments?: { id: string; name: string; mime: string; size: number; url: string }[]
   events: InquiryEvent[]
 }
 
@@ -209,6 +211,27 @@ export default function AdminInquiryPage() {
             <div>
               <h2 className="font-medium">Описание</h2>
               <p className="mt-2 whitespace-pre-wrap text-sm">{inquiry.comment}</p>
+            </div>
+          ) : null}
+
+          {inquiry.attachments && inquiry.attachments.length > 0 ? (
+            <div>
+              <h2 className="font-medium">Вложения заявителя</h2>
+              <ul className="mt-2 space-y-2" data-testid="inquiry-attachments">
+                {inquiry.attachments.map((file) => (
+                  <li key={file.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                    <a
+                      href={file.url}
+                      target="_blank"
+                      rel="noopener"
+                      className="min-w-0 break-all text-primary underline underline-offset-4"
+                    >
+                      {file.name}
+                    </a>
+                    <span className="text-xs tabular-nums text-muted-foreground">{formatAttachmentSize(file.size)}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
 

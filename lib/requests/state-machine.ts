@@ -509,22 +509,22 @@ export async function recordRequestEvent(
     })
     idempotencyKey = `view:${assigned?.id ?? "initial"}:${actor.id}`
   }
-  try {
-    await db.requestEvent.create({
-      data: {
-        requestId,
-        actorId: actor.id,
-        action,
-        fromStatus: request.status,
-        toStatus: request.status,
-        payload: payload as Prisma.InputJsonValue,
-        idempotencyKey,
-      },
-    })
-  } catch (error) {
-    if (idempotencyKey && isUniqueViolation(error)) return
-    throw error
+  const data = {
+    requestId,
+    actorId: actor.id,
+    action,
+    fromStatus: request.status,
+    toStatus: request.status,
+    payload: payload as Prisma.InputJsonValue,
+    idempotencyKey,
   }
+  if (idempotencyKey) {
+    // INSERT … ON CONFLICT DO NOTHING: повторный просмотр не даёт нарушения уникального ключа,
+    // которое Prisma пишет в лог как ошибку, даже если приложение его перехватывает.
+    await db.requestEvent.createMany({ data: [data], skipDuplicates: true })
+    return
+  }
+  await db.requestEvent.create({ data })
 }
 
 // ===== Старый маршрут статуса =====
