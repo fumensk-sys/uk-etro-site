@@ -186,8 +186,12 @@ function Invoke-1CQuery($conn, [string]$text, [hashtable]$params = @{}, [string[
   $rows = New-Object System.Collections.Generic.List[object]
   while ([bool](ComCall $sel "Следующий")) {
     $row = [ordered]@{}
-    foreach ($n in $names) {
-      $v = ComGet $sel $n
+    for ($i = 0; $i -lt $names.Count; $i++) {
+      $n = $names[$i]
+      # Значение по индексу колонки (Выборка.Получить): обращение по имени через IDispatch ломается, когда
+      # псевдоним совпадает с методом выборки («Владелец», «Уровень», «Группировка»…) — DISP_E_MEMBERNOTFOUND.
+      try { $v = ComCall $sel "Получить" @($i) }
+      catch { $v = ComGet $sel $n }
       if ($refFields -contains $n) { $row[$n] = GuidOf $conn $v }
       elseif ($null -ne $v -and [Runtime.InteropServices.Marshal]::IsComObject($v)) { $row[$n] = $v }
       else { $row[$n] = $v }
@@ -287,7 +291,7 @@ function Normalize-Number([string]$n) {
 }
 
 function Classify-Contacts($rows, [string]$ownerField) {
-  # rows: Владелец, ТипСтр, ВидСтр, Представление, АдресЭП, НомерТелефона
+  # rows: ВладелецКИ, ТипСтр, ВидСтр, Представление, АдресЭП, НомерТелефона
   $map = @{}
   foreach ($r in $rows) {
     $owner = $r.$ownerField
@@ -297,12 +301,14 @@ function Classify-Contacts($rows, [string]$ownerField) {
     $type = (Str $r.ТипСтр).ToLowerInvariant()
     $kind = (Str $r.ВидСтр).ToLowerInvariant()
     $text = Str $r.Представление
-    if (-not $text) { continue }
+    if (-not $text -and -not (Str $r.АдресЭП) -and -not (Str $r.НомерТелефона)) { continue }
     if ($type -like "*почт*" -or $type -like "*e-mail*" -or $type -like "*электрон*") {
       $mail = Str $r.АдресЭП; if (-not $mail) { $mail = $text }
       if (-not $e.emails.Contains($mail)) { $e.emails.Add($mail) }
     } elseif ($type -like "*телефон*" -or $type -like "*факс*") {
-      if (-not $e.phones.Contains($text)) { $e.phones.Add($text) }
+      # Представление — как ввёл пользователь («+7 (383) 123-45-67 доб. 12»); НомерТелефона — если пусто.
+      $phone = $text; if (-not $phone) { $phone = Str $r.НомерТелефона }
+      if ($phone -and -not $e.phones.Contains($phone)) { $e.phones.Add($phone) }
     } elseif ($type -like "*адрес*") {
       if ($kind -like "*юрид*") { if (-not $e.legal) { $e.legal = $text } }
       elseif ($kind -like "*почтов*" -or $kind -like "*фактич*") { if (-not $e.postal) { $e.postal = $text } }
@@ -312,23 +318,28 @@ function Classify-Contacts($rows, [string]$ownerField) {
   return $map
 }
 
-function Contact-Query([string]$table) {
+# ТЧ КонтактнаяИнформация (schema_buh_uk_etro_83): Тип, Вид, Представление, АдресЭП, НомерТелефона.
+# Псевдоним владельца — «ВладелецКИ», а не «Владелец»: Владелец() — метод выборки 1С, и обращение к колонке
+# с таким именем через COM давало DISP_E_MEMBERNOTFOUND (0x80020003) у Контрагентов и КонтактныхЛиц.
+function Contact-Query([string]$table, [bool]$withEmail = $true, [bool]$withPhone = $true) {
+  $email = if ($withEmail) { "КИ.АдресЭП" } else { """""" }
+  $phone = if ($withPhone) { "КИ.НомерТелефона" } else { """""" }
   return @"
 ВЫБРАТЬ
-  КИ.Ссылка КАК Владелец,
+  КИ.Ссылка КАК ВладелецКИ,
   ПРЕДСТАВЛЕНИЕ(КИ.Тип) КАК ТипСтр,
   ПРЕДСТАВЛЕНИЕ(КИ.Вид) КАК ВидСтр,
   КИ.Представление КАК Представление,
-  КИ.АдресЭП КАК АдресЭП
+  $email КАК АдресЭП,
+  $phone КАК НомерТелефона
 ИЗ
   $table.КонтактнаяИнформация КАК КИ
 "@
 }
 
 function Read-Contacts($conn, [string]$table) {
-  $full = Contact-Query $table
-  $short = $full -replace '\r?\n  КИ\.АдресЭП КАК АдресЭП', "`r`n  """" КАК АдресЭП"
-  return Invoke-1CQueryAny $conn @($full, $short) @{} @("Владелец") "Контакты $table"
+  $variants = @((Contact-Query $table $true $true), (Contact-Query $table $true $false), (Contact-Query $table $false $false))
+  return Invoke-1CQueryAny $conn $variants @{} @("ВладелецКИ") "Контакты $table"
 }
 
 # ---------------------------------------------------------------- XLSX без Excel (inlineStr)
@@ -603,12 +614,14 @@ $objectsText = @"
   ОА.НомерОбъекта КАК НомерОбъекта, ОА.Этаж КАК Этаж, ОА.ЧислоЭтажей КАК ЧислоЭтажей,
   ОА.ЗначениеХарактеристики КАК Характеристика, ПРЕДСТАВЛЕНИЕ(ОА.ЕдиницаИзмерения) КАК ЕдИзм,
   ПРЕДСТАВЛЕНИЕ(ОА.ЗданиеИЭтаж) КАК ЗданиеИЭтажСтр,
-  ВЫБОР КОГДА ОА.ЗданиеИЭтаж ССЫЛКА Справочник.АР_ОбъектыАренды ТОГДА ОА.ЗданиеИЭтаж ИНАЧЕ НЕОПРЕДЕЛЕНО КОНЕЦ КАК ЗданиеСсылка,
+  ОА.ЗданиеИЭтаж КАК ЗданиеСсылка,
   ПРЕДСТАВЛЕНИЕ(ОА.НазначениеОбъекта) КАК Назначение,
   ОА.КадастровыйНомер КАК КадастровыйНомер, ОА.ДатаВыбытия КАК ДатаВыбытия, ОА.ПометкаУдаления КАК ПометкаУдаления
 ИЗ Справочник.АР_ОбъектыАренды КАК ОА
 "@
-$objectsFallback = $objectsText -replace "  ПРЕДСТАВЛЕНИЕ\(ОА\.ЗданиеИЭтаж\) КАК ЗданиеИЭтажСтр,\r?\n  ВЫБОР КОГДА ОА\.ЗданиеИЭтаж ССЫЛКА Справочник\.АР_ОбъектыАренды ТОГДА ОА\.ЗданиеИЭтаж ИНАЧЕ НЕОПРЕДЕЛЕНО КОНЕЦ КАК ЗданиеСсылка,\r?\n", "  """" КАК ЗданиеИЭтажСтр, НЕОПРЕДЕЛЕНО КАК ЗданиеСсылка,`r`n"
+# ЗданиеИЭтаж без проверки ССЫЛКА: если это ссылка — GuidOf даёт GUID (связь со зданием, только если GUID есть
+# среди зданий), если строка — пустой GUID и разбор по тексту ЗданиеИЭтажСтр. Резерв — для редакций без реквизита.
+$objectsFallback = $objectsText -replace "  ПРЕДСТАВЛЕНИЕ\(ОА\.ЗданиеИЭтаж\) КАК ЗданиеИЭтажСтр,\r?\n  ОА\.ЗданиеИЭтаж КАК ЗданиеСсылка,\r?\n", "  """" КАК ЗданиеИЭтажСтр, НЕОПРЕДЕЛЕНО КАК ЗданиеСсылка,`r`n"
 $objects = Invoke-1CQueryAny $buh @($objectsText, $objectsFallback) @{} @("Ссылка", "Родитель", "ТипОбъекта", "ЗданиеСсылка") "Объекты аренды"
 
 # Площадь из периодического регистра
@@ -627,7 +640,7 @@ try {
 }
 
 $objContacts = @{}
-try { $objContacts = Classify-Contacts (Read-Contacts $buh "Справочник.АР_ОбъектыАренды") "Владелец" }
+try { $objContacts = Classify-Contacts (Read-Contacts $buh "Справочник.АР_ОбъектыАренды") "ВладелецКИ" }
 catch { Log "Адреса объектов не прочитаны: $(Get-InnerMessage $_)" "WARN" }
 
 function Is-Building($o) {
@@ -749,7 +762,7 @@ $neededCp = @{}
 foreach ($c in $contracts) { if ($c.Контрагент) { $neededCp[$c.Контрагент] = $true } }
 if (-not $AllCounterparties) { $counterparties = @($counterparties | Where-Object { $neededCp.ContainsKey($_.Ссылка) }) }
 $cpContacts = @{}
-try { $cpContacts = Classify-Contacts (Read-Contacts $buh "Справочник.Контрагенты") "Владелец" }
+try { $cpContacts = Classify-Contacts (Read-Contacts $buh "Справочник.Контрагенты") "ВладелецКИ" }
 catch { Log "Контактная информация контрагентов не прочитана: $(Get-InnerMessage $_)" "WARN" }
 $cpById = @{}; $cpByInn = @{}
 $counterpartyRows = foreach ($c in $counterparties) {
@@ -776,7 +789,7 @@ $contactsText = @"
 "@
 $contacts = Invoke-1CQuery $buh $contactsText @{} @("Ссылка", "Контрагент")
 $clContacts = @{}
-try { $clContacts = Classify-Contacts (Read-Contacts $buh "Справочник.КонтактныеЛица") "Владелец" }
+try { $clContacts = Classify-Contacts (Read-Contacts $buh "Справочник.КонтактныеЛица") "ВладелецКИ" }
 catch { Log "Контактная информация контактных лиц не прочитана: $(Get-InnerMessage $_)" "WARN" }
 $contactRows = foreach ($k in $contacts) {
   if (-not $cpById.ContainsKey($k.Контрагент)) { continue }
