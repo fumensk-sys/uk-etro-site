@@ -5,6 +5,9 @@ import { loadRequestCard } from "@/lib/requests/card-loader"
 import { requireCapability } from "@/lib/route-guards"
 import { canManageRequest, loadRequestScope, requestWhereForScope } from "@/lib/access/requests"
 import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
+import { getCapability } from "@/lib/capabilities"
+import { ApiError, apiErrorResponse } from "@/lib/api/errors"
+import { transition } from "@/lib/requests/state-machine"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -113,7 +116,35 @@ export async function PATCH(
     return NextResponse.json({ error: "Назначать исполнителя может руководитель подразделения заявки." }, { status: 403 })
   }
 
-  await prisma.request.update({ where: { id }, data })
+  // С кабинетом сотрудника назначение идёт через машину состояний (решение PM 06.11): заявка «Назначена»,
+  // событие assign в истории, уведомление исполнителю. Снять исполнителя можно только у «Новой» заявки.
+  if (getCapability("employeeCabinet").enabled && data.assignedToId !== undefined) {
+    const current = await prisma.request.findUnique({ where: { id }, select: { status: true, assignedToId: true } })
+    if (data.assignedToId === null) {
+      if (current?.assignedToId && current.status !== "NEW") {
+        return NextResponse.json(
+          { error: "Исполнителя назначенной заявки меняют переназначением, а не снятием.", code: "INVALID_TRANSITION" },
+          { status: 409 },
+        )
+      }
+    } else if (current?.assignedToId !== data.assignedToId || current?.status === "NEW") {
+      try {
+        await transition(
+          id,
+          "assign",
+          { id: user.id, role: user.role, departmentId: user.departmentId ?? null },
+          { assigneeId: data.assignedToId },
+          { meta: { ip: request.headers.get("x-forwarded-for"), userAgent: request.headers.get("user-agent") } },
+        )
+      } catch (error) {
+        if (error instanceof ApiError) return apiErrorResponse(error)
+        throw error
+      }
+    }
+    delete data.assignedToId
+  }
+
+  if (Object.keys(data).length > 0) await prisma.request.update({ where: { id }, data })
 
   return NextResponse.json({
     request: await loadRequestCard(id, user),

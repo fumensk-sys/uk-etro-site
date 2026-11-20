@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test"
 import type { PrismaClient } from "@prisma/client"
 import { ACCOUNTS, IDS } from "../fixtures/data"
 import { isFeatureOn } from "../fixtures/env"
-import { expect, knownDefect, test } from "../fixtures/test"
+import { expect, test } from "../fixtures/test"
 
 /**
  * Сценарий 3 ТЗ 5.1, начало: администратор назначает мастера на экране /admin/requests (Этап 1, ТЗ 4.3),
@@ -16,11 +16,6 @@ import { expect, knownDefect, test } from "../fixtures/test"
 
 const DAY = 24 * 60 * 60 * 1000
 const MASTER = `${ACCOUNTS.employee.firstName} ${ACCOUNTS.employee.lastName}`
-
-const ASSIGN_DEFECT =
-  "PATCH /api/requests/[id] с assignedToId пишет исполнителя мимо transition(): заявка остаётся NEW, события нет, " +
-  "«Принять» в кабинете — 409 (app/api/requests/[id]/route.ts). Маршрут переводит на transition(\"assign\") чат 1 " +
-  "отдельным PR после #15 (решение PM 06.11). Отметку снимают в том PR, после которого тест проходит."
 
 function newRequest(db: PrismaClient, subject: string) {
   return db.request.create({
@@ -60,7 +55,6 @@ test.describe("сценарий 3: назначение мастера из /adm
 
   test("с кабинетом сотрудника задание приходит мастеру «Назначенным», и он его принимает", async ({ pageAs, db, tag }) => {
     test.skip(!isFeatureOn("EMPLOYEE_CABINET"), "без кабинета сотрудника действует линия Этапа 1, её проверяет тест ниже")
-    knownDefect(ASSIGN_DEFECT)
     const created = await newRequest(db, `E2E: назначение из /admin/requests ${tag}`)
     await assignFromAdminRequests(await pageAs("admin"), created.subject)
 

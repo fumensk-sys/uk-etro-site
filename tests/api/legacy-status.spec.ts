@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client"
 import { SAME_ORIGIN, expectJsonError } from "../fixtures/auth"
 import { ACCOUNTS, IDS } from "../fixtures/data"
 import { isFeatureOn } from "../fixtures/env"
-import { expect, knownDefect, test } from "../fixtures/test"
+import { expect, test } from "../fixtures/test"
 
 /**
  * Старый маршрут статуса `PATCH /api/requests/[id]/status` (экран /admin/requests Этапа 1) и машина состояний
@@ -18,11 +18,6 @@ const JSON_HEADERS = { ...SAME_ORIGIN, "Content-Type": "application/json" }
 const DAY = 24 * 60 * 60 * 1000
 /** Отказ: данные не прошли проверку, нет права или переход недопустим. 404 неверен: заявка назначена мастеру и видна ему. */
 const REFUSED = [400, 403, 409, 422]
-
-const LEGACY_ROUTE_DEFECT =
-  "Старый PATCH /api/requests/[id]/status меняет статус мимо transition() и проверяет только ON_APPROVAL " +
-  "(lib/requests/state-machine.ts, assertLegacyStatusAllowed). Маршрут исправляет чат 1 (decisions.md, 06.11). " +
-  "Отметку снимают в том PR, после которого тест проходит."
 
 function createTask(db: PrismaClient, data: Partial<Prisma.RequestUncheckedCreateInput> & { subject: string }) {
   return db.request.create({
@@ -44,7 +39,6 @@ function createTask(db: PrismaClient, data: Partial<Prisma.RequestUncheckedCreat
 test.describe("старый маршрут статуса и машина состояний Этапа 2", () => {
   test("мастер не завершает задание старым маршрутом без фото и приёмки (ТЗ 3.2.4, 3.2.5)", async ({ apiAs, db, tag }) => {
     test.skip(!isFeatureOn("EMPLOYEE_CABINET"), "без кабинета сотрудника действует линия Этапа 1, её проверяет тест ниже")
-    knownDefect(LEGACY_ROUTE_DEFECT)
     // Вид работ требует фото до и после; фото нет, приёмки нет.
     const task = await createTask(db, {
       type: "PLUMBING",
@@ -62,7 +56,6 @@ test.describe("старый маршрут статуса и машина сос
 
   test("платную работу старым маршрутом не начать и не завершить до согласования (ТЗ 3.4)", async ({ apiAs, db, tag }) => {
     test.skip(!isFeatureOn("EMPLOYEE_CABINET") || !isFeatureOn("PAID_WORKS"), "нужны кабинет сотрудника и платные работы")
-    knownDefect(`${LEGACY_ROUTE_DEFECT} Проверку платных работ при переходах добавляет #18 (lib/paid-works/guards.ts).`)
     const task = await createTask(db, {
       status: "ACCEPTED",
       paidWorkStatus: "PENDING",

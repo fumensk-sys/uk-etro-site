@@ -4,7 +4,7 @@ import type { PrismaClient } from "@prisma/client"
 import { SAME_ORIGIN } from "../fixtures/auth"
 import { ACCOUNTS, IDS } from "../fixtures/data"
 import { isFeatureOn } from "../fixtures/env"
-import { expect, knownDefect, test } from "../fixtures/test"
+import { expect, test } from "../fixtures/test"
 
 /**
  * Повторяющаяся плановая задача УК (`isPlanned`, `recurrence`): когда очередная итерация выполнена,
@@ -23,13 +23,6 @@ import { expect, knownDefect, test } from "../fixtures/test"
 
 const JSON_HEADERS = { ...SAME_ORIGIN, "Content-Type": "application/json" }
 const DAY = 24 * 60 * 60 * 1000
-
-const NEXT_ITERATION_DEFECT =
-  "Следующую итерацию создаёт только старый PATCH /api/requests/[id]/status (app/api/requests/[id]/status/route.ts): " +
-  "без подразделения и «Новой» с прежним исполнителем, а при завершении в кабинете её нет совсем. По решению PM 06.11 " +
-  "итерацию создаёт платформа в малом PR чата 1 (legacy-assign): назначает тому же исполнителю, если он из подразделения " +
-  "задачи или у задачи нет подразделения, иначе оставляет «Новой» без исполнителя. " +
-  "Отметку снимают в том PR, после которого тест проходит."
 
 type PlannedTaskOptions = { assigneeId?: string; departmentId?: string | null }
 
@@ -132,7 +125,6 @@ async function closeOnLegacyScreen(admin: APIRequestContext, id: string) {
 test.describe("плановая задача: следующая итерация", () => {
   test("мастер завершил плановую задачу в кабинете: следующая итерация «Назначена» ему же в том же подразделении", async ({ apiAs, db, tag }) => {
     test.skip(!isFeatureOn("EMPLOYEE_CABINET"), "без кабинета сотрудника действует линия Этапа 1, её проверяет тест ниже")
-    knownDefect(NEXT_ITERATION_DEFECT)
     const task = await plannedTask(db, `E2E: плановая задача, кабинет ${tag}`)
     const employee = await apiAs("employee")
     const completed = await cabinetAction(employee, task.id, "complete", { acceptance: "ABSENT", acceptanceReason: "Арендатора нет на месте" })
@@ -146,7 +138,6 @@ test.describe("плановая задача: следующая итераци�
 
   test("администратор поставил «Выполнена» на старом экране: следующая итерация одна, с подразделением и мастером", async ({ apiAs, db, tag }) => {
     test.skip(!isFeatureOn("EMPLOYEE_CABINET"), "без кабинета сотрудника действует линия Этапа 1, её проверяет тест ниже")
-    knownDefect(NEXT_ITERATION_DEFECT)
     const task = await plannedTask(db, `E2E: плановая задача, старый экран ${tag}`)
     await closeOnLegacyScreen(await apiAs("admin"), task.id)
     await expectAssignedNextIteration(db, task)
@@ -154,7 +145,6 @@ test.describe("плановая задача: следующая итераци�
 
   test("плановая задача без подразделения: следующая итерация «Назначена» тому же мастеру, тоже без подразделения", async ({ apiAs, db, tag }) => {
     test.skip(!isFeatureOn("EMPLOYEE_CABINET"), "без кабинета сотрудника действует линия Этапа 1, её проверяет тест ниже")
-    knownDefect(NEXT_ITERATION_DEFECT)
     const task = await plannedTask(db, `E2E: плановая задача без подразделения ${tag}`, { departmentId: null })
     await closeOnLegacyScreen(await apiAs("admin"), task.id)
     await expectAssignedNextIteration(db, task)
@@ -163,7 +153,6 @@ test.describe("плановая задача: следующая итераци�
   for (const outsider of OUTSIDERS) {
     test(`исполнитель ${outsider.case}: следующая итерация задачи «Альфы» «Новая», без исполнителя`, async ({ apiAs, db, tag }) => {
       test.skip(!isFeatureOn("EMPLOYEE_CABINET"), "без кабинета сотрудника действует линия Этапа 1, её проверяет тест ниже")
-      knownDefect(NEXT_ITERATION_DEFECT)
       const master = await outsideMaster(db, tag, outsider)
       const task = await plannedTask(db, `E2E: плановая задача, мастер ${outsider.case} ${tag}`, { assigneeId: master.id })
       await closeOnLegacyScreen(await apiAs("admin"), task.id)

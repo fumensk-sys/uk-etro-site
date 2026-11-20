@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/api/errors"
 import { audit } from "@/lib/audit/log"
 import { getCapability } from "@/lib/capabilities"
 import { publishDomainEvent, type DomainEvent, type RequestEventType } from "@/lib/events/publish"
+import { logger } from "@/lib/logger"
 import { prisma } from "@/lib/prisma"
 import { isStaffRole } from "@/lib/role-policy"
 
@@ -301,6 +302,7 @@ const requestSelect = {
   authorId: true,
   departmentId: true,
   isPlanned: true,
+  recurrence: true,
   paidWorkStatus: true,
   premise: { select: { building: { select: { landlordId: true } } } },
 } as const
@@ -352,7 +354,7 @@ export async function transition(
   await loadModuleGuards()
   const now = (deps.now ?? (() => new Date()))()
 
-  let committed: { result: TransitionResult; domainEvent: DomainEvent }
+  let committed: { result: TransitionResult; domainEvent: DomainEvent; isRecurring: boolean }
   try {
     committed = await db.$transaction(async (tx) => {
       const request = await tx.request.findUnique({ where: { id: requestId }, select: requestSelect })
@@ -454,6 +456,7 @@ export async function transition(
           replayed: false,
         },
         domainEvent,
+        isRecurring: request.isPlanned && request.recurrence !== "NONE",
       }
     })
   } catch (error) {
@@ -466,6 +469,16 @@ export async function transition(
   }
 
   await (deps.publish ?? publishDomainEvent)(committed.domainEvent)
+  if (committed.result.request.status === "DONE" && committed.isRecurring) {
+    // Следующая итерация плановой задачи (lib/requests/recurrence.ts). Сбой не отменяет завершение:
+    // пропуск подберёт задание планировщика requests.recurrence.reconcile.
+    try {
+      const { spawnNextIteration } = await import("./recurrence")
+      await spawnNextIteration(requestId, { actorId: actor.id, mode: "platform" }, { db, publish: deps.publish, now: deps.now })
+    } catch (error) {
+      logger.error("Следующая итерация плановой задачи не создана", { module: "requests", requestId, error: error instanceof Error ? error : String(error) })
+    }
+  }
   return committed.result
 }
 

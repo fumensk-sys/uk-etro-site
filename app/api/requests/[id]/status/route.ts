@@ -11,6 +11,8 @@ import { isStaffRole } from "@/lib/role-policy"
 import { requestAccessWhere } from "@/lib/access/requests"
 import { ApiError, apiErrorResponse } from "@/lib/api/errors"
 import { assertLegacyStatusAllowed, recordLegacyStatus } from "@/lib/requests/state-machine"
+import { spawnNextIteration } from "@/lib/requests/recurrence"
+import { getCapability } from "@/lib/capabilities"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -188,30 +190,12 @@ export async function PATCH(
     })
   }
 
-  // Повторяющиеся плановые задачи: при завершении создаём следующую итерацию
-  if (
-    completedForFirstTime &&
-    updatedRequest.isPlanned &&
-    updatedRequest.recurrence !== "NONE"
-  ) {
-    const next = new Date(updatedRequest.slaDeadline)
-    if (updatedRequest.recurrence === "WEEKLY") next.setDate(next.getDate() + 7)
-    else if (updatedRequest.recurrence === "MONTHLY") next.setMonth(next.getMonth() + 1)
-
-    await prisma.request.create({
-      data: {
-        premiseId: updatedRequest.premiseId,
-        authorId: updatedRequest.authorId,
-        assignedToId: updatedRequest.assignedToId,
-        type: updatedRequest.type,
-        priority: updatedRequest.priority,
-        subject: updatedRequest.subject,
-        description: updatedRequest.description,
-        status: RequestStatus.NEW,
-        slaDeadline: next,
-        isPlanned: true,
-        recurrence: updatedRequest.recurrence,
-      },
+  // Повторяющиеся плановые задачи: следующая итерация (lib/requests/recurrence.ts, одна на завершённую задачу).
+  // С кабинетом сотрудника — в подразделении задачи и «Назначена» тому же исполнителю; без него — как в Этапе 1.
+  if (nextStatus === RequestStatus.DONE && updatedRequest.isPlanned && updatedRequest.recurrence !== "NONE") {
+    await spawnNextIteration(id, {
+      actorId: user.id,
+      mode: getCapability("employeeCabinet").enabled ? "platform" : "stage1",
     })
   }
 

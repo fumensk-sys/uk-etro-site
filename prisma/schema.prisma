@@ -279,6 +279,13 @@ model Request {
   // Плановая (служебная) задача — создаётся администратором, а не арендатором
   isPlanned            Boolean             @default(false)
   recurrence           RequestRecurrence   @default(NONE)
+  // Цепочка итераций плановой задачи (lib/requests/recurrence.ts): уникальный источник — ровно одна
+  // следующая итерация; якорь дня месяца и номинальный срок до переноса на рабочий день (правило 29–31).
+  recurrenceSourceId   String?             @unique
+  recurrenceAnchorDay  Int?
+  recurrenceNominalAt  DateTime?
+  recurrenceSource     Request?            @relation("RequestRecurrenceChain", fields: [recurrenceSourceId], references: [id], onDelete: SetNull)
+  recurrenceNext       Request?            @relation("RequestRecurrenceChain")
   createdAt            DateTime            @default(now())
   premise              Premise?            @relation(fields: [premiseId], references: [id], onDelete: Restrict)
   author               User                @relation("RequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)
