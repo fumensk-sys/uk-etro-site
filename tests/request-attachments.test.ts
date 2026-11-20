@@ -91,8 +91,49 @@ test("tenant owner receives 200 and image bytes when HELPDESK=true and DOCUMENTS
   assert.equal(response.headers.get("Content-Type"), "image/jpeg")
   assert.equal(response.headers.get("Content-Length"), String(imageBytes.length))
   assert.equal(response.headers.get("Cache-Control"), "private, no-store")
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff")
+  assert.match(response.headers.get("Content-Security-Policy") ?? "", /sandbox/)
+  assert.equal(response.headers.get("Content-Disposition"), `inline; filename="pic.jpg"; filename*=UTF-8''pic.jpg`)
   const body = Buffer.from(await response.arrayBuffer())
   assert.deepEqual(body, imageBytes)
+})
+
+// Документы арендатора (PDF, DOCX, #18) идут тем же старым маршрутом: заголовки как у файлов платформы,
+// DOCX и неизвестный тип скачиваются с исходным именем, а не открываются на сайте (замечание чата 7).
+test("documents are served with nosniff and a download name, unknown types are never rendered", async () => {
+  const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  const stored: Record<string, { name: string; contentType: string }> = {
+    "act.docx": { name: "Акт осмотра.docx", contentType: docxMime },
+    "act.pdf": { name: "Акт осмотра.pdf", contentType: "application/pdf" },
+    "odd.bin": { name: "odd.html", contentType: "application/octet-stream" },
+  }
+  const handlers = createRequestAttachmentHandlers({
+    env: { UKETRO_FEATURE_HELPDESK: "true" },
+    requireUser: async () => ({ id: "tenant-owner", role: "TENANT" }),
+    findRequest: async () => ({ id: "req-100", authorId: "tenant-owner", isPlanned: false, premise: null }),
+    findAttachment: async (requestId, attachmentId) => ({
+      id: attachmentId,
+      requestId,
+      fileUrl: `/api/uploads/${attachmentId}`,
+      fileName: stored[attachmentId].name,
+    }),
+    readStoredFile: async (filename) => ({ buffer: Buffer.from("x"), size: 1, contentType: stored[filename].contentType }),
+  })
+  const headers = async (attachmentId: string) => {
+    const response = await handlers.GET(new Request(`https://uketro.ru/api/requests/req-100/attachments/${attachmentId}`), {
+      params: Promise.resolve({ id: "req-100", attachmentId }),
+    })
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff")
+    return { type: response.headers.get("Content-Type"), disposition: response.headers.get("Content-Disposition") ?? "" }
+  }
+  const docx = await headers("act.docx")
+  assert.equal(docx.type, docxMime)
+  assert.match(docx.disposition, /^attachment; filename="[ -~]+"; filename\*=UTF-8''%D0%90%D0%BA%D1%82/)
+  assert.match((await headers("act.pdf")).disposition, /^inline; /)
+  const odd = await headers("odd.bin")
+  assert.equal(odd.type, "application/octet-stream")
+  assert.match(odd.disposition, /^attachment; /)
 })
 
 test("other tenant receives 404: the request is not disclosed", async () => {

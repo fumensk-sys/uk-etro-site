@@ -70,6 +70,20 @@ export function isCreatableRole(role: string): role is ProductionRole {
 
 export type NavOptions = { departments?: boolean; audit?: boolean; employeeCabinet?: boolean }
 
+/**
+ * Какой пункт меню подсвечен: тот, чей адрес совпадает с путём или самый длинный из
+ * тех, с которых путь начинается. Иначе «Кабинет» (/admin, /dashboard) горел бы на
+ * всех вложенных страницах вместе с их собственным пунктом.
+ */
+export function activeNavHref(hrefs: readonly string[], pathname: string): string | null {
+  let best: string | null = null
+  for (const href of hrefs) {
+    const matches = pathname === href || pathname.startsWith(`${href}/`)
+    if (matches && (best === null || href.length > best.length)) best = href
+  }
+  return best
+}
+
 export function getStage1NavItems(
   role: ProductionRole,
   options: NavOptions = {},

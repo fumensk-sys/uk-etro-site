@@ -82,13 +82,7 @@ jobs:
         run: npm run lint
 
       - name: Без жёлтого цвета
-        # Скрипт добавляет чат 7 (QA); пока его нет в ветке, шаг пропускается.
-        run: |
-          if [ -f scripts/check-no-yellow.mjs ]; then
-            node scripts/check-no-yellow.mjs
-          else
-            echo "scripts/check-no-yellow.mjs ещё нет — шаг пропущен."
-          fi
+        run: npm run check:no-yellow
 
       - name: Unit-тесты
         run: npm test
@@ -107,4 +101,89 @@ jobs:
       - name: Сборка
         run: npm run build
 
-  # Место для e2e на Playwright: задачу добавляет чат 7 (QA) малым PR в .github/.
+  # E2e на Playwright по docs/TEST-PLAN.md (тесты ведёт чат 7). Идёт после checks:
+  # основная проверка не удлиняется, а на красной ветке e2e не тратит минуты.
+  # Сервер — production-сборка standalone, как на сервере заказчика (E2E_SERVER=build,
+  # scripts/e2e-standalone.mjs): в отличие от dev, страницы не компилируются во время тестов.
+  # Два набора флагов идут параллельно, у каждого своя сборка: stage2 — модули Этапа 2
+  # включены, production — флаги .env.example, выключенные модули отдают 404.
+  # Базу e2e мигрирует, очищает и заполняет сетап-проект tests/fixtures/global.setup.ts.
+  e2e:
+    name: E2e и права (Playwright, флаги ${{ matrix.flags }})
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        flags: [stage2, production]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: uketro
+          POSTGRES_PASSWORD: uketro_ci
+          POSTGRES_DB: uk_etro_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U uketro -d uk_etro_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Сид e2e очищает базу целиком и откажется работать, если в имени базы нет e2e или test.
+      E2E_DATABASE_URL: postgresql://uketro:uketro_ci@127.0.0.1:5432/uk_etro_e2e?schema=public
+      E2E_FLAGS: ${{ matrix.flags }}
+      E2E_SERVER: build
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Установка зависимостей
+        run: npm ci --no-audit --no-fund
+
+      - name: Клиент Prisma
+        run: npx prisma generate
+
+      # Кэш сборки сохраняет задача checks, здесь он только читается.
+      - name: Кэш сборки Next.js
+        uses: actions/cache/restore@v4
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'proxy.ts', 'next.config.mjs') }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+
+      - name: Кэш браузера Playwright
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Браузер Playwright
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Системные библиотеки браузера
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      # mobile-safari и браузеры кроме Chromium в CI не гоняем: минуты ограничены,
+      # полный набор устройств — перед демо (docs/TEST-PLAN.md).
+      - name: Сборка, smoke, права и сценарии
+        run: npx playwright test --project=setup --project=api --project=desktop-chromium --project=mobile-chrome
+
+      - name: Отчёт Playwright
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.flags }}
+          path: playwright-report
+          retention-days: 7

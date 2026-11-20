@@ -100,7 +100,7 @@ export async function PATCH(
   const { id } = await params
   const existingRequest = await prisma.request.findFirst({
     where: { AND: [{ id }, await requestAccessWhere(user)] },
-    select: { id: true, status: true },
+    select: { id: true, status: true, paidWorkStatus: true },
   })
 
   if (!existingRequest) {
@@ -111,10 +111,11 @@ export async function PATCH(
   // и отмечает оплату (ТЗ 3.4) действиями машины состояний, а не сменой статуса (контракт, раздел 7).
   if (user.role === "CONTRACT_OFFICER") return forbidden()
 
-  // Машина состояний (контракт платформы, раздел 7): заявку на согласовании этот маршрут не меняет,
+  // Машина состояний (контракт платформы, раздел 7): маршрут не делает того, что она запрещает
+  // (согласование, возврат закрытой заявки, завершение в обход кабинета сотрудника, платные работы),
   // каждое изменение пишет RequestEvent «legacy_status» и AuditLog в той же транзакции.
   try {
-    assertLegacyStatusAllowed(existingRequest.status)
+    assertLegacyStatusAllowed({ request: existingRequest, toStatus: nextStatus, actor: user })
   } catch (error) {
     if (error instanceof ApiError) return apiErrorResponse(error)
     throw error
@@ -128,7 +129,7 @@ export async function PATCH(
   const transitionResult = await prisma.$transaction(async (tx) => {
     const firstCompletionResult = firstCompletion
       ? await tx.request.updateMany({
-          where: { id, status: existingRequest.status, ...firstCompletion.where },
+          where: { id, status: existingRequest.status, paidWorkStatus: existingRequest.paidWorkStatus, ...firstCompletion.where },
           data: { status: nextStatus, ...firstCompletion.data },
         })
       : null
@@ -136,7 +137,7 @@ export async function PATCH(
 
     if (!completedForFirstTime) {
       const changed = await tx.request.updateMany({
-        where: { id, status: existingRequest.status },
+        where: { id, status: existingRequest.status, paidWorkStatus: existingRequest.paidWorkStatus },
         data: { status: nextStatus },
       })
       if (changed.count !== 1) return null

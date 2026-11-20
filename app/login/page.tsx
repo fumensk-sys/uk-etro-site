@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
-import { getAuthenticatedLoginRedirect } from "@/lib/auth/login-redirect"
+import { getAuthenticatedLoginRedirect, safeNextPath } from "@/lib/auth/login-redirect"
 import { LoginClient } from "./login-client"
 
 export const metadata: Metadata = {
@@ -10,10 +10,11 @@ export const metadata: Metadata = {
   robots: { index: false },
 }
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
   const currentUser = await getCurrentUserFromCookies()
   if (currentUser) {
-    redirect(getAuthenticatedLoginRedirect(currentUser.role))
+    const { next } = await searchParams
+    redirect(safeNextPath(next, currentUser.role) ?? getAuthenticatedLoginRedirect(currentUser.role))
   }
   return <LoginClient />
 }

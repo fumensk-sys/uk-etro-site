@@ -65,7 +65,7 @@ export function TenantDashboardView({
         <h1 className="font-display text-3xl tracking-tight">
           {firstName ? `Добро пожаловать, ${firstName}!` : "Добро пожаловать!"}
         </h1>
-        <p className="mt-1 text-muted-foreground">Кабинет арендатора первого этапа.</p>
+        <p className="mt-1 text-muted-foreground">Договор, документы и заявки по вашему помещению.</p>
         {model.unboundMessage ? (
           <p className="mt-2 text-sm text-muted-foreground">{model.unboundMessage}</p>
         ) : null}

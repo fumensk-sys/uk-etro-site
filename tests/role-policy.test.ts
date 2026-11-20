@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
+  activeNavHref,
   getRoleAccess,
   getStage1NavItems,
   isCreatableRole,
@@ -66,4 +67,16 @@ test("staff roles are exactly ADMIN, DEPT_HEAD, CONTRACT_OFFICER and EMPLOYEE", 
   }
   assert.equal(isCreatableRole("LANDLORD"), false)
   assert.equal(isSupportedAuthRole("LEAD"), false)
+})
+
+test("one menu item is highlighted: the exact or the longest matching address", () => {
+  const admin = ["/admin", "/admin/users", "/admin/requests"]
+  assert.equal(activeNavHref(admin, "/admin"), "/admin")
+  assert.equal(activeNavHref(admin, "/admin/users/u1"), "/admin/users")
+  assert.equal(activeNavHref(admin, "/admin/requests"), "/admin/requests")
+  assert.equal(activeNavHref(admin, "/admin/no-own-item"), "/admin")
+  assert.equal(activeNavHref(admin, "/administrator"), null)
+  const tenant = ["/dashboard", "/dashboard/requests", "/dashboard/contracts"]
+  assert.equal(activeNavHref(tenant, "/dashboard/requests/r1"), "/dashboard/requests")
+  assert.equal(activeNavHref(tenant, "/employee"), null)
 })

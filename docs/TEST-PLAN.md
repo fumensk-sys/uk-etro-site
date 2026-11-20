@@ -22,10 +22,13 @@ npm run test:e2e:smoke        # smoke Этапа 1 (тег @smoke), три ус�
 npm run test:api              # права прямыми запросами к API
 npm run test:e2e              # всё, флаги Этапа 2 включены
 npm run test:e2e:production   # флаги как в production: выключенные модули не видны
+npm run test:e2e:build        # на production-сборке, как в CI; флаги production — E2E_FLAGS=production npm run test:e2e:build
 npm run check:no-yellow       # нет жёлтых и янтарных цветов в app/, components/, styles/
 ```
 
-Проекты Playwright (`playwright.config.ts`): `setup` (миграции, сид всех ролей, сессии, прогрев), `api`, `desktop-chromium`, `mobile-chrome` (эмуляция Pixel 7), `mobile-safari` (эмуляция iPhone 15 на Chromium; при `E2E_BROWSERS=all` — WebKit, плюс `desktop-firefox` и `desktop-webkit`, если браузеры установлены). Настоящий Safari — вручную по матрице браузеров. E2e лежат в `tests/e2e/**/*.spec.ts`, чтобы их не подхватывал `npm test`.
+На dev-сервере Next компилирует страницу при первом запросе и выгружает неактивные через 60 с, под нагрузкой e2e повторная компиляция занимает 20–30 с и роняет тесты по таймауту. Поэтому CI идёт на production-сборке, и прогон приёмки стоит вести на ней же: с `E2E_SERVER=build` (`npm run test:e2e:build`) Playwright выполняет `next build`, упаковывает сборку `scripts/package-standalone.mjs` в `.e2e/standalone-<флаги>` и запускает `scripts/start-standalone.mjs` с `NODE_ENV=production` на `localhost:3110` (3111 для флагов production), как на сервере (`scripts/e2e-standalone.mjs`). Сборка занимает несколько минут, прогрев в сетапе не нужен. Сборка пишет в `.next`, поэтому два прогона на сборке одновременно не запускать. Адрес — `localhost`, а не `127.0.0.1`: cookie сессии в production-сборке с `Secure`, и по http запросы Playwright отправляют их только на `localhost`. На dev-сервере (без `E2E_SERVER`) удобно отлаживать тесты.
+
+Проекты Playwright (`playwright.config.ts`): `setup` (миграции, сид всех ролей, сессии, прогрев dev-сервера), `api`, `desktop-chromium`, `mobile-chrome` (эмуляция Pixel 7), `mobile-safari` (эмуляция iPhone 15 на Chromium; при `E2E_BROWSERS=all` — WebKit, плюс `desktop-firefox` и `desktop-webkit`, если браузеры установлены). Настоящий Safari — вручную по матрице браузеров. E2e лежат в `tests/e2e/**/*.spec.ts`, чтобы их не подхватывал `npm test`.
 
 ## Тестовые данные
 
@@ -38,11 +41,11 @@ npm run check:no-yellow       # нет жёлтых и янтарных цвет
 | Набор | Файл | Что проверяет |
 |---|---|---|
 | Публичный сайт | `tests/e2e/smoke/public.spec.ts` | главная, каталог без архивных, заявка на аренду из карточки, 404 для архивных и неизвестных адресов, страницы компании, контактов и политики, форма обратной связи; ширина публичных страниц на устройстве и на 320 px (известный дефект на телефонах) |
-| Вход | `tests/e2e/smoke/auth.spec.ts` | вход арендатора, администратора и сотрудника, неверный пароль, перенаправление на `/login`, возврат на исходную страницу после входа (известный дефект), адрес возврата не уводит на чужой сайт, выход только из текущей сессии |
+| Вход | `tests/e2e/smoke/auth.spec.ts` | вход арендатора, администратора и сотрудника, неверный пароль, перенаправление на `/login`, возврат на исходную страницу после входа, адрес возврата не уводит на чужой сайт, выход только из текущей сессии |
 | Арендатор | `tests/e2e/smoke/tenant.spec.ts` | сводка и договор, свои документы (чужих нет), история только своих заявок, карточка с фото и комментариями, новая заявка с фото, чужая заявка и плановая задача УК не открываются |
 | Администратор | `tests/e2e/smoke/admin.spec.ts` | сводка, пользователи и карточка арендатора, объекты и архив, документы, входящие с выгрузкой CSV, канбан и таблица заявок, отчёты с XLSX, шаблоны заявок |
 | Сотрудник | `tests/e2e/smoke/employee.spec.ts` | меню без разделов администратора, канбан заявок, разделы администратора и кабинет арендатора — 404 |
-| Оценка | `tests/e2e/smoke/rating.spec.ts` | оценка по ссылке в браузере арендатора, повторно ссылка не работает; ссылка без входа в кабинет (известный дефект) |
+| Оценка | `tests/e2e/smoke/rating.spec.ts` | оценка по ссылке в браузере арендатора, повторно ссылка не работает; ссылка без входа в кабинет |
 
 ## Сценарии приёмки (ТЗ 5.1)
 
@@ -152,12 +155,12 @@ npm run check:no-yellow       # нет жёлтых и янтарных цвет
 
 - **Отвечает:** координатор, чат 1.
 - **Шаги:** передача исходников и инструкций, обучение, пилот, развёртывание платформы и службы, версия, резервная копия, порядок отката.
-- **Автоматизация:** Вручную. Опора — существующие контрактные тесты `production-release-contract`, `standalone-package`, `transfer-package`, `nginx-render` (следить, чтобы PR их расширяли, а не ослабляли).
+- **Автоматизация:** Вручную, порядок отката — `docs/ROLLBACK.md`. Опора — существующие контрактные тесты `production-release-contract`, `standalone-package`, `transfer-package`, `nginx-render` (следить, чтобы PR их расширяли, а не ослабляли).
 
 ## Сквозные проверки
 
 - **Флаги.** Прогон `test:e2e:production`: модули Этапа 2 с флагом `false` отдают 404 и не показывают пунктов меню. Авто: `tests/api/flags.spec.ts` — каждый маршрут выключенного модуля из `lib/surface/registry.ts` отвечает 404 любой роли (новые маршруты попадают в проверку сами); `tests/e2e/flags.spec.ts` — в меню администратора, сотрудника, руководителя, арендатора и сайта нет ссылок на разделы Этапа 2.
-- **Без жёлтого.** `scripts/check-no-yellow.mjs` (unit-тест `tests/check-no-yellow.test.ts`). На 06.10 находит 4 цвета в продуктовом коде: `app/admin/reports/reports-client.tsx:65`, `styles/globals.css:29`, `:30`, `:64` — передано владельцу.
+- **Без жёлтого.** `scripts/check-no-yellow.mjs` (unit-тест `tests/check-no-yellow.test.ts`). Шаг «Без жёлтого цвета» задачи CI `checks`; на 03.11 цветов не находит.
 - **320 px.** E2e «ширина публичных страниц» (`public.spec.ts`): на каждом устройстве и отдельно на 320 px в проекте `mobile-chrome`. Плюс контрактный тест `mobile-320-contract`: он проверяет классы только части файлов, главная, контакты и похожие помещения в карточке им не покрыты.
 - **Браузеры (п. 2.2).** Две последние стабильные версии Chrome, Edge, Firefox, Safari, мобильные Chrome Android и Safari iOS — вручную по `docs/BROWSER-MATRIX.md`; автоматически — Chromium (desktop и эмуляция мобильных).
 
@@ -168,61 +171,17 @@ npm run check:no-yellow       # нет жёлтых и янтарных цвет
 | Дефект | Где | Владелец | Тест | Исправление |
 |---|---|---|---|---|
 | Публичные страницы шире экрана телефона. На 320 px: главная +78 px, карточка помещения +95, контакты +42; iPhone 15 (393 px): главная +5, карточка +23; Pixel 7 (412 px): карточка +3 | сетки без `grid-cols-1`: `app/page.tsx:114`, `:275`, `:373`, `app/contacts/contacts-client.tsx:113`; подпись согласия (`Label` с `flex`): `components/marketing/lead-form.tsx:141`, `app/contacts/contacts-client.tsx:209`; похожие помещения `app/properties/[id]/page.tsx:193` | чат 2; карточка помещения — чат 5 | `public.spec.ts`, «ширина публичных страниц» | `grid-cols-1` у сеток (как у каталога, `properties-client.tsx`) и `block` у подписи согласия; проверено подстановкой стилей: 0 px на всех трёх страницах. Строки главной и контактов — в `tests/mobile-320-contract.test.ts` |
-| Вход игнорирует `?next=`: после входа по ссылке на заявку арендатор попадает на сводку | `app/login/login-client.tsx:59` | чат 1 | `auth.spec.ts`, «после входа открывается страница, с которой перенаправили» | брать `next` из адреса, принимать только путь своего сайта (`/…`, не `//…` и не `https://…`); тест «адрес возврата не уводит на чужой сайт» это проверяет |
-| Ссылка на оценку из письма не работает без входа: на экране код «UNAUTHORIZED» | `lib/stage1-surface.ts:150` пускает `POST /api/requests/:id/rating` только с сессией, обработчик `app/api/requests/[id]/rating/route.ts` проверяет один токен | чат 2 с чатом 1 | `rating.spec.ts`, «ссылка из письма работает без входа в кабинет»; `access.spec.ts` принимает 400 и 401 | открыть `POST` оценки без сессии (доступ даёт одноразовый токен) или вести на `/login?next=`; во втором случае поправить тест |
-| `/api/health/ready` = 503 при включённом модуле приборов, `scripts/start-standalone.mjs` не запустит сервер | `lib/runtime-config.mjs`: `UKETRO_FEATURE_METERS` в `FORBIDDEN_FEATURE_KEYS`; PR #12 включает модуль, но запрет не снимает | чат 5 с чатом 1 | `access.spec.ts`, «health ready» (отметка только при `METERS=true`) | убрать `UKETRO_FEATURE_METERS` из запрещённых в PR, который включает модуль, и добавить в `tests/runtime-config.test.ts` проверку, что `METERS=true` допустим |
 
-Исправлено в сборке #13: двойной лимит формы обратной связи (#10), отметка в `access.spec.ts` снята. Исправлено чатом 3 (`ed425b2`, вливается вместе с этим изменением тестов): действия кабинета сотрудника идут через машину состояний вместо заглушки, отметка в `scenario-03-mobile.spec.ts` снята.
+Исправлено в сборке #13: двойной лимит формы обратной связи (#10), отметка в `access.spec.ts` снята. Исправлено чатом 3 (`ed425b2`, вливается вместе с этим изменением тестов): действия кабинета сотрудника идут через машину состояний вместо заглушки, отметка в `scenario-03-mobile.spec.ts` снята. Исправлено чатом 1 (PR после #13): вход возвращает на страницу из `?next=`, ссылка на оценку из письма работает без входа, `UKETRO_FEATURE_METERS` больше не запрещён при запуске; отметки в `auth.spec.ts`, `rating.spec.ts` и `access.spec.ts` сняты.
 
 Без автотеста, для сведения владельцам:
 
 - Форма новой заявки: автоподстановка единственного объекта и типа обращения не удерживается, поля остаются пустыми; подписи «Объект», «Тип обращения», «Приоритет» не связаны с полями (`htmlFor` без `id`). `app/dashboard/requests/new/page.tsx:315`, `:347`, `:369`. Чат 2.
-- Карточка пользователя в админке: подписи полей профиля не связаны с полями. `app/admin/users/[id]/page.tsx:164–173`. Чат 1.
-- Админка на 320 px шире экрана: `/admin/users` +322 px, `/admin/contracts` +102, `/admin/requests` +79 (и у сотрудника), `/admin/templates` +50. Кабинет арендатора на 320 px в порядке.
-- Текст на `/login` «Документы и заявки появятся на следующем этапе» устарел: в production оба модуля включены. `app/login/login-client.tsx:27`. Чат 1.
+- Админка на 320 px шире экрана: `/admin/contracts` +102, `/admin/requests` +79 (и у сотрудника), `/admin/templates` +50. Кабинет арендатора на 320 px в порядке.
 - Сборка #13: у страниц `/admin/services`, `/admin/inquiries`, `/admin/paid-works`, `/admin/notification-rules` и `/dashboard/notifications` нет пунктов меню, со включёнными флагами они открываются только по прямой ссылке. Первые три пункта чат 2 добавил в ветке `claude/stage2-requests-services-98n4fx` (`a9117b4`), «Уведомления» для лент сотрудников и арендатора — чат 4 в `claude/stage2-notifications-scheduler-inrxpp`. Ссылку на редактор правил `/admin/notification-rules` чат 4 добавил кнопкой «Правила уведомлений» в ленте у администратора (`71e35c4`), отдельного пункта меню нет намеренно.
 - Сборка #13: модули не подключены к платформе, хотя она уже в сборке. `lib/events/publish.ts`: никто не вызывает `setDomainEventHandler(notify)`, события переходов заявки уходят только в лог (чат 4; сценарии 4–6). `lib/paid-works/production.ts:113`: `onDecision` и `audit` только пишут в лог, решение договорного отдела не возвращает заявку исполнителю (чат 2; сценарий 6). `lib/requests/transition-guards.ts` пустой: пока по платным работам нет решения, заявку можно согласовать или отклонить, а мастер может начать и возобновить работы (чат 2; сценарий 6). Обе части чат 2 сделал в ветке `claude/stage2-requests-services-98n4fx` (`55a9ef2`), PR после слияния #13.
 - Кабинет сотрудника: пункты нижнего меню «Показания» и «Уведомления» — «Раздел скоро появится», хотя модули приборов и уведомлений в сборке есть. Чат 3 с чатами 5 и 4.
-- Нестабильность e2e на dev-сервере (тайм-ауты после входа, потерянный переход по ссылке, перезагрузка страницы посреди теста): Next в dev держит скомпилированными 5 страниц и выгружает неактивные через 60 с (`onDemandEntries` по умолчанию). Под нагрузкой e2e страница компилируется заново 20–30 с, это больше таймаута ожиданий 15 с. Прогрев в сетапе помогает только первым тестам. Для прогона приёмки 13.11 и job e2e в CI нужна production-сборка или `onDemandEntries` с большим буфером на время e2e (`next.config.mjs`, чат 1); стартовать production-сборку с модулем приборов мешает запрет `METERS` (см. таблицу).
 
-## Предложение: job e2e в CI (правит чат 1)
+## Job e2e в CI
 
-Отдельная задача после `checks`, чтобы не удлинять основную проверку:
-
-```yaml
-  e2e:
-    name: E2e и права (Playwright)
-    needs: checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:16
-        env: { POSTGRES_USER: uketro, POSTGRES_PASSWORD: uketro_ci, POSTGRES_DB: uk_etro_e2e }
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U uketro -d uk_etro_e2e"
-          --health-interval 5s --health-timeout 5s --health-retries 20
-    env:
-      E2E_DATABASE_URL: postgresql://uketro:uketro_ci@127.0.0.1:5432/uk_etro_e2e?schema=public
-      NEXT_TELEMETRY_DISABLED: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - run: npm ci --no-audit --no-fund
-      - run: npx prisma generate
-      - name: Браузер Playwright
-        run: npx playwright install --with-deps chromium
-      - name: Без жёлтого
-        run: npm run check:no-yellow
-      - name: Smoke и права (флаги Этапа 2)
-        run: npx playwright test --project=setup --project=api --project=desktop-chromium --project=mobile-chrome
-      - name: Флаги production
-        run: E2E_FLAGS=production npx playwright test --grep @smoke --project=setup --project=desktop-chromium
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: playwright-report, path: playwright-report, retention-days: 7 }
-```
-
-`check:no-yellow` включать после исправления четырёх найденных цветов, иначе job сразу красный. Минуты Actions ограничены: `mobile-safari` в CI не гоняем, полный набор трёх устройств — перед демо.
+Задача `e2e` в `.github/workflows/ci.yml` идёт после `checks`: основная проверка не удлиняется, а на красной ветке e2e не тратит минуты. Два набора флагов, `stage2` и `production`, идут параллельно, у каждого своя production-сборка (`E2E_SERVER=build`, см. «Как запускать»). Проекты `setup`, `api`, `desktop-chromium`, `mobile-chrome`; `mobile-safari` и браузеры кроме Chromium в CI не гоняем, минуты Actions ограничены: полный набор трёх устройств — перед демо. При падении отчёт Playwright сохраняется артефактом `playwright-report-<флаги>` на 7 дней.

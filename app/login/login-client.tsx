@@ -23,8 +23,8 @@ const benefits = [
   },
   {
     icon: FileText,
-    title: "Кабинет первого этапа",
-    text: "Доступны вход и профиль. Документы и заявки появятся на следующем этапе.",
+    title: "Договоры и заявки",
+    text: "Арендатор видит свои договоры, документы и заявки, сотрудники УК — заявки и объекты.",
   },
 ]
 
@@ -46,7 +46,8 @@ export function LoginClient() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ email, password }),
+        // Адрес возврата из /login?next=… сервер проверяет сам (lib/auth/login-redirect.ts).
+        body: JSON.stringify({ email, password, next: new URLSearchParams(window.location.search).get("next") ?? undefined }),
       })
 
       const data = await response.json()

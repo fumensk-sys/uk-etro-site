@@ -1,0 +1,54 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import type { AdminOverview } from "@/lib/admin-overview"
+import { ADMIN_TILES } from "./admin-tiles"
+
+export function AdminDashboard({ linkHrefs }: { linkHrefs: readonly string[] }) {
+  const [overview, setOverview] = useState<AdminOverview | null>(null)
+  const [errorMessage, setErrorMessage] = useState("")
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
+    void (async () => {
+      const response = await fetch("/api/admin/overview", { credentials: "include", cache: "no-store" })
+      const data = (await response.json().catch(() => ({}))) as { overview?: AdminOverview; error?: string }
+      if (!response.ok) {
+        setErrorMessage(data.error || "Не удалось загрузить сводку.")
+        return
+      }
+      setOverview(data.overview ?? null)
+    })()
+  }, [])
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="font-display text-3xl text-foreground">Сводка</h1>
+        <p className="mt-1 text-muted-foreground">Живые агрегаты базы. Ноль — это ноль.</p>
+      </div>
+      {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {ADMIN_TILES.map((tile) => {
+          const body = (
+            <>
+              <p className="text-sm text-muted-foreground">{tile.label}</p>
+              <p className="mt-2 font-display text-3xl text-foreground">{overview ? overview[tile.key] : "—"}</p>
+            </>
+          )
+          // Раздел, который роль открыть не может, — плитка без ссылки (иначе 404).
+          return linkHrefs.includes(tile.href) ? (
+            <Link key={tile.key} href={tile.href} className="rounded-2xl border border-border p-5 hover:bg-muted/40">
+              {body}
+            </Link>
+          ) : (
+            <div key={tile.key} className="rounded-2xl border border-border p-5">
+              {body}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

@@ -9,6 +9,10 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     ".pgdata/**",
+    // Стенд e2e: база, загрузки, сессии и пакет production-сборки (scripts/e2e-standalone.mjs), отчёты.
+    ".e2e/**",
+    "test-results/**",
+    "playwright-report/**",
     // Отдельные пакеты со своими tsconfig и проверками (коннектор Exchange, чат 6).
     "services/**",
   ]),

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test"
 import { loginViaUi } from "../../fixtures/auth"
 import { ACCOUNTS, E2E_PASSWORD, type AccountKey } from "../../fixtures/data"
 import { E2E_BASE_URL } from "../../fixtures/env"
-import { expect, knownDefect, test } from "../../fixtures/test"
+import { expect, test } from "../../fixtures/test"
 
 /** Заполнить уже открытую форму входа (страница /login с адресом возврата). */
 async function submitLogin(page: Page, account: AccountKey) {
@@ -56,11 +56,6 @@ test.describe("вход в кабинет @smoke", () => {
   })
 
   test("после входа открывается страница, с которой перенаправили", async ({ page }) => {
-    knownDefect(
-      "Вход игнорирует ?next=: app/login/login-client.tsx:59 всегда переходит на data.redirectTo роли, " +
-        "и арендатор из ссылки на заявку попадает на сводку. Владелец: чат 1. При исправлении принимать " +
-        "только путь своего сайта (тест «адрес возврата не уводит на чужой сайт»).",
-    )
     await page.goto("/dashboard/requests")
     await expect(page).toHaveURL(/\/login\?next=%2Fdashboard%2Frequests$/)
     await submitLogin(page, "tenantB")

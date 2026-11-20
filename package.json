@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test --grep @smoke",
     "test:e2e:production": "E2E_FLAGS=production playwright test",
+    "test:e2e:build": "E2E_SERVER=build playwright test",
     "test:api": "playwright test --project=api",
     "check:no-yellow": "node scripts/check-no-yellow.mjs",
     "typecheck": "next typegen && tsc --noEmit --incremental false --pretty false",

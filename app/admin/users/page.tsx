@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -30,6 +30,16 @@ const ROLE_HINTS: Record<ProductionRole, string> = {
 
 type PremiseOption = { id: string; title: string }
 
+// Список по страницам: GET /api/users?page=…&q=…&role=…&status=… (lib/users/user-list-query.ts).
+const PAGE_SIZE = 20
+type ListFilters = { q: string; role: "" | ProductionRole; status: "active" | "inactive" | "all" }
+const DEFAULT_FILTERS: ListFilters = { q: "", role: "", status: "active" }
+const STATUS_OPTIONS: Array<{ value: ListFilters["status"]; label: string }> = [
+  { value: "active", label: "Активные" },
+  { value: "inactive", label: "Отключённые" },
+  { value: "all", label: "Все" },
+]
+
 const emptyForm = {
   firstName: "",
   lastName: "",
@@ -45,6 +55,12 @@ const emptyForm = {
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<UserRecord[]>([])
+  const [filters, setFilters] = useState<ListFilters>(DEFAULT_FILTERS)
+  const [searchDraft, setSearchDraft] = useState("")
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  // Ответ на устаревший запрос (фильтр сменили, пока шла загрузка) не показываем.
+  const listRequest = useRef(0)
   const [premises, setPremises] = useState<PremiseOption[]>([])
   // null — справочник подразделений выключен флагом (API отвечает 404) или ещё не загружен.
   const [departments, setDepartments] = useState<DepartmentOption[] | null>(null)
@@ -66,15 +82,34 @@ export default function AdminUsersPage() {
   const [contractForm, setContractForm] = useState({ number: "", dateStart: "", dateEnd: "" })
   const [contracts, setContracts] = useState<Array<{ id: string; tenantId: string; number: string; dateStart: string; dateEnd: string | null; status: string; premiseId: string }>>([])
 
-  async function loadUsers() {
-    const response = await fetch("/api/users", { credentials: "include", cache: "no-store" })
-    const data = (await response.json().catch(() => ({}))) as { users?: UserRecord[]; error?: string }
+  async function loadUsers(nextPage = page, nextFilters = filters): Promise<void> {
+    const ticket = ++listRequest.current
+    const params = new URLSearchParams({ page: String(nextPage), pageSize: String(PAGE_SIZE), status: nextFilters.status })
+    if (nextFilters.q) params.set("q", nextFilters.q)
+    if (nextFilters.role) params.set("role", nextFilters.role)
+    const response = await fetch(`/api/users?${params}`, { credentials: "include", cache: "no-store" })
+    const data = (await response.json().catch(() => ({}))) as { items?: UserRecord[]; total?: number; error?: string }
+    if (ticket !== listRequest.current) return
     if (!response.ok) {
       setErrorMessage(data.error || "Не удалось загрузить пользователей.")
       setUsers([])
+      setTotal(0)
       return
     }
-    setUsers(data.users ?? [])
+    const items = data.items ?? []
+    const count = data.total ?? items.length
+    const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE))
+    // Последнего на странице отключили: показать последнюю непустую страницу.
+    if (items.length === 0 && nextPage > lastPage) return loadUsers(lastPage, nextFilters)
+    setUsers(items)
+    setTotal(count)
+    setPage(nextPage)
+  }
+
+  function applyFilters(next: Partial<ListFilters>) {
+    const merged = { ...filters, ...next }
+    setFilters(merged)
+    void loadUsers(1, merged)
   }
 
   async function loadDepartments() {
@@ -90,14 +125,17 @@ export default function AdminUsersPage() {
   }
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
     void loadUsers()
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
     void loadPremises()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- загрузить один раз при открытии страницы
   }, [])
 
   function handleReload() {
     void loadUsers()
   }
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   async function handleCreate(event: React.FormEvent) {
     event.preventDefault()
@@ -316,125 +354,192 @@ export default function AdminUsersPage() {
 
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
 
-      <ul className="space-y-3">
-        {users.map((user) => (
-          <li key={user.id} className="rounded-xl border border-border px-4 py-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="font-medium">{user.firstName} {user.lastName}</p>
-                <p className="text-sm text-muted-foreground">{user.email} · {ROLE_LABELS[user.role] ?? user.role}</p>
+      <section aria-labelledby="users-list-heading" className="space-y-4">
+        <h2 id="users-list-heading" className="font-medium">Список пользователей</h2>
+        <form
+          role="search"
+          className="grid w-full min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-end"
+          onSubmit={(event) => {
+            event.preventDefault()
+            applyFilters({ q: searchDraft.trim() })
+          }}
+        >
+          <div className="grid min-w-0 gap-2">
+            <Label htmlFor="users-search">Поиск</Label>
+            <Input
+              id="users-search"
+              type="search"
+              maxLength={100}
+              placeholder="Имя, email, телефон, ИНН"
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
+            />
+          </div>
+          <div className="grid min-w-0 gap-2">
+            <Label htmlFor="users-role">Роль</Label>
+            <select
+              id="users-role"
+              className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+              value={filters.role}
+              onChange={(e) => applyFilters({ role: e.target.value as ListFilters["role"] })}
+            >
+              <option value="">Все роли</option>
+              {PRODUCTION_ROLES.map((role) => (
+                <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+              ))}
+            </select>
+          </div>
+          <div className="grid min-w-0 gap-2">
+            <Label htmlFor="users-status">Статус</Label>
+            <select
+              id="users-status"
+              className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+              value={filters.status}
+              onChange={(e) => applyFilters({ status: e.target.value as ListFilters["status"] })}
+            >
+              {STATUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+          <Button type="submit" variant="outline">Найти</Button>
+        </form>
+        <p className="text-sm text-muted-foreground" aria-live="polite">Найдено пользователей: {total}</p>
+
+        <ul className="space-y-3">
+          {users.map((user) => (
+            <li key={user.id} className="rounded-xl border border-border px-4 py-3">
+              {/* На узком экране кнопки уходят под имя и переносятся: строка не шире 320 px. */}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="font-medium">{user.firstName} {user.lastName}</p>
+                  <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                    {user.email} · {ROLE_LABELS[user.role] ?? user.role}{user.isActive ? "" : " · отключён"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" asChild>
+                    <a href={`/admin/users/${user.id}`}>Карточка</a>
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => startEdit(user)}>Редактировать</Button>
+                  <Button type="button" variant="outline" onClick={() => void setActive(user.id, !user.isActive)}>
+                    {user.isActive ? "Деактивировать" : "Активировать"}
+                  </Button>
+                </div>
               </div>
-              <div className="flex gap-2">
-                <Button type="button" variant="outline" asChild>
-                  <a href={`/admin/users/${user.id}`}>Карточка</a>
-                </Button>
-                <Button type="button" variant="outline" onClick={() => startEdit(user)}>Редактировать</Button>
-                <Button type="button" variant="outline" onClick={() => void setActive(user.id, !user.isActive)}>
-                  {user.isActive ? "Деактивировать" : "Активировать"}
-                </Button>
-              </div>
-            </div>
-            {editingId === user.id ? (
-              <form
-                className="mt-4 grid w-full min-w-0 max-w-xl gap-3"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  void saveEdit(user)
-                }}
-              >
-                <div className="grid gap-2">
-                  <Label htmlFor={`edit-first-${user.id}`}>Имя</Label>
-                  <Input id={`edit-first-${user.id}`} value={editForm.firstName} onChange={(e) => setEditForm({ ...editForm, firstName: e.target.value })} required />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor={`edit-last-${user.id}`}>Фамилия</Label>
-                  <Input id={`edit-last-${user.id}`} value={editForm.lastName} onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })} required />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor={`edit-email-${user.id}`}>E-mail</Label>
-                  <Input id={`edit-email-${user.id}`} type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} required />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor={`edit-pass-${user.id}`}>Задать новый пароль</Label>
-                  <Input id={`edit-pass-${user.id}`} type="password" value={editForm.newPassword} onChange={(e) => setEditForm({ ...editForm, newPassword: e.target.value })} minLength={12} placeholder="оставьте пустым, чтобы не менять" />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor={`edit-phone-${user.id}`}>Телефон</Label>
-                  <Input id={`edit-phone-${user.id}`} value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} required />
-                </div>
-                {user.role !== "TENANT" ? (
+              {editingId === user.id ? (
+                <form
+                  className="mt-4 grid w-full min-w-0 max-w-xl gap-3"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void saveEdit(user)
+                  }}
+                >
                   <div className="grid gap-2">
-                    <Label htmlFor={`edit-role-${user.id}`}>Роль</Label>
-                    <select
-                      id={`edit-role-${user.id}`}
-                      className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
-                      value={editForm.role}
-                      onChange={(e) => setEditForm({ ...editForm, role: e.target.value as ProductionRole })}
-                    >
-                      {STAFF_ROLES.map((role) => (
-                        <option key={role} value={role}>{ROLE_LABELS[role]}</option>
-                      ))}
-                    </select>
-                    {departments ? (
-                      <>
-                        <Label htmlFor={`edit-department-${user.id}`}>Подразделение</Label>
-                        <select
-                          id={`edit-department-${user.id}`}
-                          className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
-                          value={editForm.departmentId}
-                          onChange={(e) => setEditForm({ ...editForm, departmentId: e.target.value })}
-                        >
-                          <option value="">Без подразделения</option>
-                          {departments
-                            .filter((department) => department.isActive || department.id === editForm.departmentId)
-                            .map((department) => (
-                              <option key={department.id} value={department.id}>{department.name}</option>
-                            ))}
-                        </select>
-                      </>
-                    ) : null}
+                    <Label htmlFor={`edit-first-${user.id}`}>Имя</Label>
+                    <Input id={`edit-first-${user.id}`} value={editForm.firstName} onChange={(e) => setEditForm({ ...editForm, firstName: e.target.value })} required />
                   </div>
-                ) : null}
-                {user.role === "TENANT" ? (
                   <div className="grid gap-2">
-                    <Label htmlFor={`edit-premise-${user.id}`}>Помещение</Label>
-                    <select
-                      id={`edit-premise-${user.id}`}
-                      className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
-                      value={editForm.premiseId}
-                      onChange={(e) => setEditForm({ ...editForm, premiseId: e.target.value })}
-                    >
-                      <option value="">Не привязано</option>
-                      {premises.map((premise) => (
-                        <option key={premise.id} value={premise.id}>{premise.title}</option>
-                      ))}
-                    </select>
-                    <Label>Договор</Label>
-                    <Input placeholder="Номер" value={contractForm.number} onChange={(e) => setContractForm({ ...contractForm, number: e.target.value })} />
-                    <Input type="date" value={contractForm.dateStart} onChange={(e) => setContractForm({ ...contractForm, dateStart: e.target.value })} />
-                    <Input type="date" value={contractForm.dateEnd} onChange={(e) => setContractForm({ ...contractForm, dateEnd: e.target.value })} />
-                    <Button type="button" variant="outline" onClick={() => void createContract(user.id, editForm.premiseId)}>Сохранить договор</Button>
-                    <ul className="text-sm text-muted-foreground">
-                      {contracts.filter((row) => row.tenantId === user.id).map((row) => (
-                        <li key={row.id} className="flex justify-between gap-2">
-                          <span>{row.number} · {row.status}</span>
-                          {row.status !== "ARCHIVED" ? (
-                            <Button type="button" variant="outline" onClick={() => void archiveContract(row.id)}>В архив</Button>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
+                    <Label htmlFor={`edit-last-${user.id}`}>Фамилия</Label>
+                    <Input id={`edit-last-${user.id}`} value={editForm.lastName} onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })} required />
                   </div>
-                ) : null}
-                <div className="flex gap-2">
-                  <Button type="submit">Сохранить</Button>
-                  <Button type="button" variant="outline" onClick={() => setEditingId(null)}>Отмена</Button>
-                </div>
-              </form>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+                  <div className="grid gap-2">
+                    <Label htmlFor={`edit-email-${user.id}`}>E-mail</Label>
+                    <Input id={`edit-email-${user.id}`} type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} required />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor={`edit-pass-${user.id}`}>Задать новый пароль</Label>
+                    <Input id={`edit-pass-${user.id}`} type="password" value={editForm.newPassword} onChange={(e) => setEditForm({ ...editForm, newPassword: e.target.value })} minLength={12} placeholder="оставьте пустым, чтобы не менять" />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor={`edit-phone-${user.id}`}>Телефон</Label>
+                    <Input id={`edit-phone-${user.id}`} value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} required />
+                  </div>
+                  {user.role !== "TENANT" ? (
+                    <div className="grid gap-2">
+                      <Label htmlFor={`edit-role-${user.id}`}>Роль</Label>
+                      <select
+                        id={`edit-role-${user.id}`}
+                        className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                        value={editForm.role}
+                        onChange={(e) => setEditForm({ ...editForm, role: e.target.value as ProductionRole })}
+                      >
+                        {STAFF_ROLES.map((role) => (
+                          <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+                        ))}
+                      </select>
+                      {departments ? (
+                        <>
+                          <Label htmlFor={`edit-department-${user.id}`}>Подразделение</Label>
+                          <select
+                            id={`edit-department-${user.id}`}
+                            className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                            value={editForm.departmentId}
+                            onChange={(e) => setEditForm({ ...editForm, departmentId: e.target.value })}
+                          >
+                            <option value="">Без подразделения</option>
+                            {departments
+                              .filter((department) => department.isActive || department.id === editForm.departmentId)
+                              .map((department) => (
+                                <option key={department.id} value={department.id}>{department.name}</option>
+                              ))}
+                          </select>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {user.role === "TENANT" ? (
+                    <div className="grid gap-2">
+                      <Label htmlFor={`edit-premise-${user.id}`}>Помещение</Label>
+                      <select
+                        id={`edit-premise-${user.id}`}
+                        className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                        value={editForm.premiseId}
+                        onChange={(e) => setEditForm({ ...editForm, premiseId: e.target.value })}
+                      >
+                        <option value="">Не привязано</option>
+                        {premises.map((premise) => (
+                          <option key={premise.id} value={premise.id}>{premise.title}</option>
+                        ))}
+                      </select>
+                      <Label>Договор</Label>
+                      <Input placeholder="Номер" value={contractForm.number} onChange={(e) => setContractForm({ ...contractForm, number: e.target.value })} />
+                      <Input type="date" value={contractForm.dateStart} onChange={(e) => setContractForm({ ...contractForm, dateStart: e.target.value })} />
+                      <Input type="date" value={contractForm.dateEnd} onChange={(e) => setContractForm({ ...contractForm, dateEnd: e.target.value })} />
+                      <Button type="button" variant="outline" onClick={() => void createContract(user.id, editForm.premiseId)}>Сохранить договор</Button>
+                      <ul className="text-sm text-muted-foreground">
+                        {contracts.filter((row) => row.tenantId === user.id).map((row) => (
+                          <li key={row.id} className="flex justify-between gap-2">
+                            <span>{row.number} · {row.status}</span>
+                            {row.status !== "ARCHIVED" ? (
+                              <Button type="button" variant="outline" onClick={() => void archiveContract(row.id)}>В архив</Button>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  <div className="flex gap-2">
+                    <Button type="submit">Сохранить</Button>
+                    <Button type="button" variant="outline" onClick={() => setEditingId(null)}>Отмена</Button>
+                  </div>
+                </form>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {pageCount > 1 ? (
+          <nav aria-label="Страницы списка пользователей" className="flex flex-wrap items-center gap-3">
+            <Button type="button" variant="outline" disabled={page <= 1} onClick={() => void loadUsers(page - 1)}>
+              Назад
+            </Button>
+            <span className="text-sm text-muted-foreground">Страница {page} из {pageCount}</span>
+            <Button type="button" variant="outline" disabled={page >= pageCount} onClick={() => void loadUsers(page + 1)}>
+              Вперёд
+            </Button>
+          </nav>
+        ) : null}
+      </section>
     </div>
   )
 }

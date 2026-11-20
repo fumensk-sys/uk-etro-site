@@ -217,3 +217,43 @@ test("login response never exposes a token", async () => {
   assert.match(setCookie, /HttpOnly/i)
   assert.doesNotMatch(setCookie, /auth_token=/)
 })
+
+test("login returns to the page from ?next= only when it is this site's page for the role", async () => {
+  const repository = new MemorySessionRepository()
+  const user = {
+    id: "tenant-1",
+    email: "tenant@uketro.ru",
+    password: "$2b$10$LENBF8.DZX9LPpVYQ/ZMj.s9zj4a8Ii5m681EHGyTBxbJulDgwqKG",
+    firstName: "Арендатор",
+    lastName: "Этро",
+    role: "TENANT" as const,
+    isActive: true,
+    sessionVersion: 1,
+  }
+  repository.users.set(user.id, user)
+  const service = makeSessionService({ repository, randomToken: () => "next-session-token" })
+  const limiter = makeRateLimiter({ repository: createMemoryRateLimitRepository() })
+  const POST = createLoginHandler({
+    findUserByEmail: async (email) => (email === user.email ? user : null),
+    createUserSession: (input) => service.createUserSession(input),
+    consumeRateLimit: (input) => limiter.consumeRateLimit(input),
+    async writeSecurityAudit() {},
+    env: { ...process.env, APP_BASE_URL: "https://uketro.ru", UKETRO_FEATURE_HELPDESK: "true" },
+  })
+  const login = async (next?: string) => {
+    const response = await POST(
+      new NextRequest("https://uketro.ru/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "https://uketro.ru" },
+        body: JSON.stringify({ email: user.email, password: "uketro-dummy-password", next }),
+      }),
+    )
+    assert.equal(response.status, 200)
+    return ((await response.json()) as { redirectTo: string }).redirectTo
+  }
+
+  assert.equal(await login("/dashboard/requests/r1"), "/dashboard/requests/r1")
+  assert.equal(await login("https://evil.example/dashboard"), "/dashboard")
+  assert.equal(await login("/admin/users"), "/dashboard")
+  assert.equal(await login(), "/dashboard")
+})

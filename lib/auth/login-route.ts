@@ -7,6 +7,7 @@ import {
   type AuthLookupUser,
 } from "@/lib/auth"
 import { createUserSession, type SupportedAuthRole } from "@/lib/auth/session-service"
+import { safeNextPath } from "@/lib/auth/login-redirect"
 import { writeSecurityAudit } from "@/lib/security/audit-log"
 import {
   RATE_LIMITS,
@@ -19,6 +20,8 @@ import {
 type LoginBody = {
   email?: string
   password?: string
+  /** Адрес возврата из `/login?next=…`; проверяет safeNextPath. */
+  next?: string
 }
 
 type LoginUser = AuthLookupUser & {
@@ -148,7 +151,7 @@ export function createLoginHandler(deps: {
         lastName: user.lastName,
         role: user.role,
       },
-      redirectTo: getDefaultRouteForRole(user.role),
+      redirectTo: safeNextPath(body.next, user.role, env) ?? getDefaultRouteForRole(user.role),
     })
 
     response.cookies.set({

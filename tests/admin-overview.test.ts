@@ -59,7 +59,10 @@ test("overview is closed without session and forbidden for tenant", async () => 
 })
 
 test("admin dashboard page renders live tiles not a placeholder", () => {
-  const source = readFileSync(join(process.cwd(), "app/admin/page.tsx"), "utf8")
+  // Страница — серверная обёртка (какие плитки ссылки), плитки и запрос — в admin-dashboard.tsx.
+  const source = ["app/admin/page.tsx", "app/admin/admin-dashboard.tsx"]
+    .map((file) => readFileSync(join(process.cwd(), file), "utf8"))
+    .join("\n")
   assert.match(source, /\/api\/admin\/overview/)
   assert.doesNotMatch(source, /FeaturePlaceholder/)
   assert.doesNotMatch(source, /99%|1 000 000|fake/i)

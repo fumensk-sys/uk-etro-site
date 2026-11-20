@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { z } from "zod"
 import { conflict } from "../lib/api/errors"
-import { pageResult, parsePagination } from "../lib/api/pagination"
+import { MAX_PAGE, pageResult, parsePagination } from "../lib/api/pagination"
 import { enforceRateLimit } from "../lib/api/rate-limit"
 import { parseJson, parseQuery } from "../lib/api/validation"
 import { createWithAuth, createWithPublic, type Actor } from "../lib/api/with-auth"
@@ -98,6 +98,14 @@ test("pagination defaults to 20, caps at 100 and ignores garbage", () => {
   assert.deepEqual(parsePagination(req(undefined, "http://x/api")), { page: 1, pageSize: 20, skip: 0, take: 20 })
   assert.deepEqual(parsePagination(req(undefined, "http://x/api?page=3&pageSize=500")), { page: 3, pageSize: 100, skip: 200, take: 100 })
   assert.deepEqual(parsePagination(req(undefined, "http://x/api?page=-1&pageSize=abc")).page, 1)
+  // page=1e19 давал skip вне int64 и 500 от Prisma: страница ограничена, skip остаётся в int32.
+  for (const page of ["1e19", "9007199254740993", "1000001"]) {
+    const huge = parsePagination(req(undefined, `http://x/api?page=${page}&pageSize=100`))
+    assert.deepEqual(huge, { page: MAX_PAGE, pageSize: 100, skip: (MAX_PAGE - 1) * 100, take: 100 })
+    assert.ok(Number.isSafeInteger(huge.skip) && huge.skip <= 2_147_483_647)
+  }
+  assert.equal(parsePagination(req(undefined, "http://x/api?page=1.5&pageSize=Infinity")).page, 1)
+  assert.equal(parsePagination(req(undefined, "http://x/api?page=1.5&pageSize=Infinity")).pageSize, 20)
   assert.deepEqual(pageResult([1], 41, { page: 2, pageSize: 20, skip: 20, take: 20 }), { items: [1], total: 41, page: 2, pageSize: 20 })
 })
 
