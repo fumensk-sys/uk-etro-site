@@ -78,6 +78,7 @@ export type NavOptions = {
   /** Флаг 3.7 и доступ к разделу «Доступность» (lib/premises/access.ts) — решает layout. */
   premiseAvailability?: boolean
   meters?: boolean
+  notifications?: boolean
 }
 
 type NavItem = { name: string; href: string }
@@ -140,6 +141,7 @@ export function getStage1NavItems(
     addRequestModuleItems(items, role, options)
     if (options.employeeCabinet) items.push({ name: "Виды работ", href: "/admin/work-types" })
     if (options.audit) items.push({ name: "Журнал", href: "/admin/audit" })
+    if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
     return items
   }
   if (role === "EMPLOYEE" || role === "DEPT_HEAD" || role === "CONTRACT_OFFICER") {
@@ -154,10 +156,12 @@ export function getStage1NavItems(
       items.push({ name: "Приборы учёта", href: "/admin/meters" })
       if (role !== "EMPLOYEE") items.push({ name: "Начисления", href: "/admin/charges" })
     }
+    if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
     return items
   }
   const items = [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
   if (options.meters) items.push({ name: "Счётчики", href: "/dashboard/meters" })
+  if (options.notifications) items.push({ name: "Уведомления", href: "/dashboard/notifications" })
   return items
 }
 

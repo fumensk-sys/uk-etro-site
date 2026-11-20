@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Bell } from "lucide-react"
+import { Bell, Settings } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/EmptyState"
@@ -50,7 +50,8 @@ async function readError(response: Response, fallback: string) {
   return typeof data.error === "string" && data.error !== "FEATURE_DISABLED" ? data.error : fallback
 }
 
-export function NotificationFeed() {
+/** `rulesHref` — вход в редактор правил; страница передаёт его только администратору. */
+export function NotificationFeed({ rulesHref }: { rulesHref?: string }) {
   const [filter, setFilter] = useState<Filter>("all")
   const [page, setPage] = useState(1)
   const [data, setData] = useState<FeedResponse | null>(null)
@@ -146,6 +147,14 @@ export function NotificationFeed() {
           <Button variant="outline" size="sm" disabled={saving || unreadCount === 0} onClick={() => void markRead({ all: true })}>
             Отметить все прочитанными
           </Button>
+          {rulesHref && (
+            <Button asChild variant="ghost" size="sm">
+              <Link href={rulesHref}>
+                <Settings aria-hidden="true" />
+                Правила уведомлений
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -169,7 +178,8 @@ export function NotificationFeed() {
         <ul className="divide-y rounded-xl border">
           {items.map((item) => (
             <li key={item.id} className={item.read ? "p-4" : "bg-primary/5 p-4"}>
-              <div className="flex flex-wrap items-start justify-between gap-2">
+              {/* На телефоне кнопки под текстом, иначе текст сжимается в узкую колонку. */}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {!item.read && <Badge>Новое</Badge>}
@@ -180,7 +190,7 @@ export function NotificationFeed() {
                     <time dateTime={item.createdAt}>{dateFormat.format(new Date(item.createdAt))}</time>
                   </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex shrink-0 gap-2">
                   {item.link && (
                     <Button asChild size="sm" variant="outline">
                       <Link href={item.link} onClick={() => !item.read && void markRead({ ids: [item.id] })}>

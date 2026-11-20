@@ -44,20 +44,25 @@ export type DomainEvent = RequestDomainEvent
 type Handler = (event: DomainEvent) => Promise<void> | void
 
 const log = logger.child({ module: "events" })
-let handler: Handler = (event) => {
+const logOnly: Handler = (event) => {
   log.info("Доменное событие", { type: event.type, requestId: event.requestId, toStatus: event.toStatus })
 }
 
+// Обработчик хранится в globalThis: Next собирает instrumentation.ts и маршруты в разные
+// бандлы, у каждого своя копия этого модуля, общая у них только глобальная область процесса.
+const HANDLER = Symbol.for("uketro.domainEventHandler")
+const shared = globalThis as typeof globalThis & { [HANDLER]?: Handler }
+
 export function setDomainEventHandler(next: Handler): Handler {
-  const previous = handler
-  handler = next
+  const previous = shared[HANDLER] ?? logOnly
+  shared[HANDLER] = next
   return previous
 }
 
 // Ошибка получателя не откатывает переход: изменение уже зафиксировано.
 export async function publishDomainEvent(event: DomainEvent): Promise<void> {
   try {
-    await handler(event)
+    await (shared[HANDLER] ?? logOnly)(event)
   } catch (error) {
     log.error("Ошибка обработчика доменного события", { type: event.type, requestId: event.requestId, error: error instanceof Error ? error : String(error) })
   }

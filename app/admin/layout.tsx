@@ -30,6 +30,7 @@ export default async function AdminLayout({
           paidWorks: getCapability("paidWorks").enabled,
           premiseAvailability: getCapability("premiseAvailability").enabled && (await canHandleAvailability(currentUser)),
           meters: getCapability("meters").enabled,
+          notifications: getCapability("notifications").enabled,
         }}
         userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}
         userEmail={currentUser.email}
