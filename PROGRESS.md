@@ -60,6 +60,16 @@
 - Кабинет сотрудника: копия готовится сразу после загрузки фото «до/после»; в ответах `thumbnailUrl`. Удаление фото удаляет и файлы копий.
 - Тесты: 4 (реальный sharp с EXIF-ориентацией 6 и GPS; права до генерации). Полный unit: 795/802 (7 — только Windows).
 
+### 3.4 Импорт 1С в PostgreSQL и фотобанк — готово (2026-11-20)
+- Реестр учётных систем (миграция `20261120120000`, только CREATE): `Counterparty`, `CounterpartyContact`, `LeaseContract` (+ `LeaseContractPremise`), `LeaseAmendment`, `ExternalDocument`, `ImportRun`, `ImportEntityMap`; enum `ExternalSystem` (PORTAL, ONE_C_BUH, ONE_C_DOC, EXCHANGE, SBIS), `SigningStatus` (NONE…REJECTED); поля `edoProvider/edoDocumentId/signingStatus` — задел СБИС.
+- `scripts/migrate cli import` (поверх проверки #14): `--confirm <база>`, идемпотентно по ключу источника и отпечатку; без учётных записей; помещения HIDDEN; похожее на объект сайта — «на решение» + `--links`; сканы — приватные `StoredFile`, неподдерживаемые форматы — ошибки.
+- `cli photos <папка>`: дозагрузка фотобанка по описи, без дублей, с отчётом несопоставленных.
+- Доступ к сканам 1С: ADMIN и договорной отдел; скачивание договоров/сканов/документов платных работ пишется в `AuditLog`.
+- Выдача файлов: inline только JPEG/PNG/WebP/GIF/PDF; SVG/HTML/XML/скрипты — всегда attachment + `application/octet-stream`; Nginx: nosniff и attachment+CSP sandbox для SVG в статике.
+- Проверено: контрольные выгрузки #14 → 7 контрагентов, 4 договора, повтор — 0 созданий/0 обновлений; itest 3/3 (импорт, повтор, фотобанк).
+- CI #21 на `9f88b1a`: всё зелёное, включая браузерные e2e (production и stage2).
+- PMG: `mynetworks` уже включает 192.168.10.0/24 — для VM коннектора в этой подсети донастройка не нужна.
+
 ## Блок 3. Оставшиеся пункты
 
 1. Коннектор: **NTLMv2 для EWS** (сейчас только Basic — с этим Exchange не заработает), закрепление сертификата (pin по отпечатку / caFile + servername), санитайзинг HTML и блокировка внешних картинок на стороне коннектора, карантин, heartbeat.

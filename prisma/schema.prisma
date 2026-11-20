@@ -101,6 +101,7 @@ model User {
   createdAt           DateTime             @default(now())
   buildings           Building[]           @relation("LandlordBuildings")
   tenantContracts     Contract[]           @relation("TenantContracts")
+  counterparties      Counterparty[]       @relation("CounterpartyPortalUser") // relation for 3.8: кабинет арендатора ↔ контрагент 1С
   authoredRequests    Request[]            @relation("RequestAuthor")
   assignedRequests    Request[]            @relation("RequestAssignee")
   requestComments     RequestComment[]
@@ -171,6 +172,7 @@ model Premise {
   chargeLines   ChargeLine[] // relation for 3.5
   tenant        User?                @relation("PremiseTenant", fields: [tenantId], references: [id], onDelete: SetNull)
   photos        PremisePhoto[]
+  leaseLinks    LeaseContractPremise[] // relation for 3.8: помещения договоров 1С
   contracts     Contract[]
   requests      Request[]
   meterReadings LegacyMeterReading[]
@@ -237,6 +239,7 @@ model Contract {
   premise        Premise        @relation(fields: [premiseId], references: [id], onDelete: Restrict)
   tenant         User           @relation("TenantContracts", fields: [tenantId], references: [id], onDelete: Restrict)
   documents      Document[]
+  leaseContract  LeaseContract? @relation("LeaseContractPortal") // relation for 3.8: договор 1С
 
   @@unique([source, contractNumber])
   @@unique([source, externalId])
@@ -1459,4 +1462,213 @@ model SiteSetting {
   updatedById String?
   updatedAt   DateTime @updatedAt
   updatedBy   User?    @relation("SiteSettingAuthor", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+// ===== 3.8 Перенос данных 1С и задел под ЭДО (Этап 3, СБИС) =====
+// Реестр контрагентов и договоров из учётных систем. Отдельно от кабинетов Этапа 1 (User/Contract):
+// импорт не создаёт учётных записей и не открывает доступ (ТЗ 3.1.2); связь с кабинетом арендатора —
+// Counterparty.portalUserId и LeaseContract.portalContractId, их ставит уполномоченный сотрудник.
+// externalSystem/externalId — ключ записи в источнике (повторный импорт обновляет, а не дублирует);
+// edoProvider/edoDocumentId/signingStatus — для подключения СБИС в Этапе 3 без ломающих миграций.
+
+enum ExternalSystem {
+  PORTAL
+  ONE_C_BUH // 1С: бухгалтерия УК (buh_uk_etro_83)
+  ONE_C_DOC // 1С: Документооборот (ukdoc83)
+  EXCHANGE
+  SBIS
+}
+
+enum SigningStatus {
+  NONE
+  DRAFT
+  SENT
+  SIGNED
+  REJECTED
+}
+
+enum CounterpartyKind {
+  LEGAL
+  IP
+  PERSON
+}
+
+model Counterparty {
+  id             String                @id @default(cuid())
+  name           String
+  fullName       String                @default("")
+  kind           CounterpartyKind?
+  inn            String?
+  kpp            String?
+  ogrn           String?
+  legalAddress   String                @default("")
+  postalAddress  String                @default("")
+  phones         String[]
+  emails         String[]
+  comment        String                @default("")
+  isArchived     Boolean               @default(false)
+  externalSystem ExternalSystem        @default(PORTAL)
+  externalId     String?
+  sourceHash     String?
+  portalUserId   String?
+  edoProvider    String?
+  edoId          String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  portalUser     User?                 @relation("CounterpartyPortalUser", fields: [portalUserId], references: [id], onDelete: SetNull)
+  contacts       CounterpartyContact[]
+  leaseContracts LeaseContract[]
+  documents      ExternalDocument[]
+
+  @@unique([externalSystem, externalId])
+  @@index([inn])
+  @@index([portalUserId])
+}
+
+model CounterpartyContact {
+  id             String         @id @default(cuid())
+  counterpartyId String
+  fullName       String
+  position       String         @default("")
+  phones         String[]
+  emails         String[]
+  isArchived     Boolean        @default(false)
+  externalSystem ExternalSystem @default(PORTAL)
+  externalId     String?
+  sourceHash     String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  counterparty   Counterparty   @relation(fields: [counterpartyId], references: [id], onDelete: Cascade)
+
+  @@unique([externalSystem, externalId])
+  @@index([counterpartyId])
+}
+
+model LeaseContract {
+  id               String                 @id @default(cuid())
+  number           String
+  date             DateTime               @db.Date
+  counterpartyId   String
+  kind             String                 @default("")
+  title            String                 @default("")
+  startDate        DateTime?              @db.Date
+  endDate          DateTime?              @db.Date
+  terminationDate  DateTime?              @db.Date
+  status           ContractStatus
+  monthlyAmount    Decimal?               @db.Decimal(14, 2)
+  currency         String                 @default("RUB")
+  isArchived       Boolean                @default(false)
+  externalSystem   ExternalSystem         @default(PORTAL)
+  externalId       String?
+  sourceHash       String?
+  portalContractId String?                @unique
+  edoProvider      String?
+  edoDocumentId    String?
+  signingStatus    SigningStatus          @default(NONE)
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  counterparty     Counterparty           @relation(fields: [counterpartyId], references: [id], onDelete: Restrict)
+  portalContract   Contract?              @relation("LeaseContractPortal", fields: [portalContractId], references: [id], onDelete: SetNull)
+  premises         LeaseContractPremise[]
+  amendments       LeaseAmendment[]
+  documents        ExternalDocument[]
+
+  @@unique([externalSystem, externalId])
+  @@index([counterpartyId])
+  @@index([status, endDate])
+}
+
+model LeaseContractPremise {
+  id              String        @id @default(cuid())
+  leaseContractId String
+  premiseId       String
+  area            Float?
+  monthlyRate     Decimal?      @db.Decimal(14, 2)
+  startDate       DateTime?     @db.Date
+  endDate         DateTime?     @db.Date
+  leaseContract   LeaseContract @relation(fields: [leaseContractId], references: [id], onDelete: Cascade)
+  premise         Premise       @relation(fields: [premiseId], references: [id], onDelete: Restrict)
+
+  @@unique([leaseContractId, premiseId])
+  @@index([premiseId])
+}
+
+model LeaseAmendment {
+  id               String             @id @default(cuid())
+  leaseContractId  String
+  number           String
+  date             DateTime           @db.Date
+  summary          String             @default("")
+  startDate        DateTime?          @db.Date
+  newEndDate       DateTime?          @db.Date
+  newMonthlyAmount Decimal?           @db.Decimal(14, 2)
+  isArchived       Boolean            @default(false)
+  externalSystem   ExternalSystem     @default(PORTAL)
+  externalId       String?
+  sourceHash       String?
+  edoProvider      String?
+  edoDocumentId    String?
+  signingStatus    SigningStatus      @default(NONE)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  leaseContract    LeaseContract      @relation(fields: [leaseContractId], references: [id], onDelete: Cascade)
+  documents        ExternalDocument[]
+
+  @@unique([externalSystem, externalId])
+  @@index([leaseContractId])
+}
+
+// Скан или файл документа из учётной системы (договор, допсоглашение, акт). Файл — приватный StoredFile
+// (ownerKind "leaseContract" или "counterparty"): выдача только по правам на договор.
+model ExternalDocument {
+  id              String          @id @default(cuid())
+  kind            String // contract | amendment | act | invoice | other
+  number          String          @default("")
+  date            DateTime?       @db.Date
+  title           String          @default("")
+  fileId          String          @unique
+  sha256          String
+  leaseContractId String?
+  amendmentId     String?
+  counterpartyId  String?
+  externalSystem  ExternalSystem  @default(PORTAL)
+  externalId      String?
+  edoProvider     String?
+  edoDocumentId   String?
+  signingStatus   SigningStatus   @default(NONE)
+  createdAt       DateTime        @default(now())
+  leaseContract   LeaseContract?  @relation(fields: [leaseContractId], references: [id], onDelete: SetNull)
+  amendment       LeaseAmendment? @relation(fields: [amendmentId], references: [id], onDelete: SetNull)
+  counterparty    Counterparty?   @relation(fields: [counterpartyId], references: [id], onDelete: SetNull)
+
+  @@unique([externalSystem, externalId])
+  @@index([leaseContractId])
+  @@index([sha256])
+}
+
+// Журнал импорта (ТЗ 3.8.3–3.8.4): прочитано/создано/обновлено/пропущено/с ошибкой, отпечаток входа.
+model ImportRun {
+  id          String    @id @default(cuid())
+  kind        String // 1c | photobank
+  mode        String // trial | final
+  fingerprint String
+  status      String // RUNNING | SUCCEEDED | FAILED
+  summary     Json
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  actorLabel  String    @default("")
+}
+
+// Соответствие записей источника моделям платформы (Building, Premise, PremisePhoto).
+model ImportEntityMap {
+  id          String   @id @default(cuid())
+  entity      String // building | premise | premisePhoto
+  sourceCode  String
+  externalKey String
+  targetId    String
+  sourceHash  String
+  updatedAt   DateTime @updatedAt
+
+  @@unique([entity, sourceCode, externalKey])
+  @@index([entity, targetId])
 }

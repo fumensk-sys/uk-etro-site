@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
-import { escapesRoot, isSystemFile, loadDataset } from "./dataset"
+import { escapesRoot, isSystemFile, loadDataset, type Dataset } from "./dataset"
 import { conflictProblems, type Decisions, matchDataset, type MatchResult } from "./matching"
 import { DEFAULT_SOURCE_CODES, packagesFromFileNames, readRegistry, type Registry } from "./registry"
 import { parseDate } from "./normalize"
@@ -27,6 +27,7 @@ export type CheckResult = {
   manifest: Manifest
   summary: Summary
   match: MatchResult
+  dataset: Dataset
   warnings: string[]
 }
 
@@ -204,5 +205,5 @@ export function runCheck(options: CheckOptions): CheckResult {
   })
   mkdirSync(out, { recursive: true })
   const files = writeReports(out, dataset, match, manifest)
-  return { files, manifest, summary: buildSummary(dataset, match), match, warnings }
+  return { files, manifest, summary: buildSummary(dataset, match), match, dataset, warnings }
 }

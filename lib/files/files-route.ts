@@ -1,5 +1,6 @@
 import type { Actor } from "@/lib/api/with-auth"
 import { decideAccess as decideProductionAccess, type AccessDecision } from "@/lib/access/policy"
+import { audit } from "@/lib/audit/log"
 import { readSessionFromRequest } from "@/lib/auth/session-service"
 import { prisma } from "@/lib/prisma"
 import { isProductionRole } from "@/lib/role-policy"
@@ -19,7 +20,11 @@ export type FileRouteDeps = {
   decideAccess?: (actor: FileActor, target: { kind: string; id: string; action: string }) => Promise<AccessDecision>
   readBytes?: typeof readStoredFileBytes
   ensureThumbnail?: (file: StoredFileRecord) => Promise<StoredFileRecord | null>
+  audit?: typeof audit
 }
+
+/** Владельцы файлов, скачивание которых пишется в AuditLog (ТЗ 2.4, протокол безопасности). */
+export const SENSITIVE_OWNER_KINDS: ReadonlySet<string> = new Set(["leaseContract", "counterparty", "paidWork"])
 
 async function loadSessionActor(request: Request): Promise<FileActor | null> {
   const principal = await readSessionFromRequest(request)
@@ -42,8 +47,9 @@ export function createFileHandlers(deps: FileRouteDeps = {}) {
     const { id } = await context.params
     const file = id ? await findFile(id) : null
     if (!file || file.status !== "READY") return notFound()
+    let actor: FileActor | null = null
     if (file.visibility !== "PUBLIC") {
-      const actor = await (deps.loadActor ?? loadSessionActor)(request)
+      actor = await (deps.loadActor ?? loadSessionActor)(request)
       if (!actor) return notFound()
       if (!file.ownerId) {
         if (actor.role !== "ADMIN" && actor.id !== file.uploadedById) return notFound()
@@ -64,6 +70,16 @@ export function createFileHandlers(deps: FileRouteDeps = {}) {
     }
     // ?variant=thumb — уменьшенная копия того же файла: права уже проверены по оригиналу (ТЗ 3.2.4).
     const variant = new URL(request.url).searchParams.get("variant")
+    // Договоры, сканы 1С и финансовые документы платных работ: каждое скачивание — в журнал аудита.
+    if (variant === null && actor && SENSITIVE_OWNER_KINDS.has(file.ownerKind)) {
+      await (deps.audit ?? audit)({
+        actorId: actor.id,
+        action: "file.download",
+        entity: "StoredFile",
+        entityId: file.id,
+        after: { ownerKind: file.ownerKind, ownerId: file.ownerId, purpose: file.purpose },
+      }).catch(() => undefined)
+    }
     if (variant !== null) {
       if (variant !== THUMB_VARIANT || !canHaveThumbnail(file.mime)) return notFound()
       const thumb = await (deps.ensureThumbnail ?? ensureThumbnail)(file)

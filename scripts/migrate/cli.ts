@@ -10,6 +10,8 @@
 // сохраняет отчёт в папку вне репозитория.
 import { CheckError, runCheck } from "./lib/check"
 import { writeControlData } from "./lib/control-data"
+import { ImportError, runImport } from "./lib/import-db"
+import { importPhotobank } from "./lib/photobank"
 
 const RUN = "node node_modules/tsx/dist/cli.mjs scripts/migrate/cli.ts"
 
@@ -23,12 +25,20 @@ const USAGE = `Использование: ${RUN} <команда> [ключи]
     --source-code S7=1c:x  код источника для нового ID (можно несколько раз)
     --decisions <файл>     прошлый Отчёт-сверки.xlsx с заполненной колонкой «Решение»
   control-data <папка>     записать вымышленные контрольные выгрузки двух баз и реестр
-    --force                в непустую папку (файлы контрольных данных перезаписываются)`
+    --force                в непустую папку (файлы контрольных данных перезаписываются)
+  import        проверка и загрузка в PostgreSQL из DATABASE_URL (повторный запуск дублей не создаёт)
+    --confirm <база>       имя базы из DATABASE_URL (обязательно)
+    --mode trial|final     пробная (по умолчанию) или итоговая загрузка
+    --with-files           переносить сканы документов (пакеты «Документы»)
+    --links <файл.json>    связи с объектами сайта: {"buildings": {"<источник>|<ключ>": "<id>"}, "premises": {…}}
+    --registry, --dir, --out, --snapshot, --rental-kinds, --decisions — как у check
+  photos <папка>  дозагрузка фотобанка: опись «ИмяФайла;Помещение;Порядок» (GUID 1С или id помещения)
+    --confirm <база>       имя базы из DATABASE_URL (обязательно)`
 
 type Parsed = { command: string; positional: string[]; options: Map<string, string[]> }
 
 // Ключи без значения
-const FLAGS = new Set(["force", "help"])
+const FLAGS = new Set(["force", "help", "with-files"])
 
 function parse(argv: string[]): Parsed {
   const [first = "", ...others] = argv
@@ -61,7 +71,7 @@ function parse(argv: string[]): Parsed {
   return { command, positional, options }
 }
 
-function main(argv: string[]): number {
+async function main(argv: string[]): Promise<number> {
   let parsed: Parsed
   try {
     parsed = parse(argv)
@@ -114,9 +124,49 @@ function main(argv: string[]): number {
       console.log(`Манифест: ${result.files.manifest}`)
       return 0
     }
+    if (parsed.command === "import") {
+      const confirm = one("confirm")
+      if (!confirm) throw new CheckError("Укажите --confirm <имя базы из DATABASE_URL>: защита от записи не в ту базу")
+      const mode = one("mode") ?? "trial"
+      if (mode !== "trial" && mode !== "final") throw new CheckError("--mode: trial или final")
+      const rental = one("rental-kinds")
+      const { summary, reportPath } = await runImport({
+        registry: one("registry"),
+        dir: one("dir"),
+        out: one("out"),
+        snapshotDate: one("snapshot"),
+        rentalKinds: rental ? rental.split(/[;,]/).map((item) => item.trim()).filter(Boolean) : undefined,
+        decisions: one("decisions"),
+        links: one("links"),
+        confirm,
+        mode,
+        withFiles: parsed.options.has("with-files"),
+        actorLabel: one("actor") ?? "",
+      })
+      // В консоль — только числа (как у check).
+      for (const [kind, k] of Object.entries(summary.counters)) {
+        console.log(`${kind}: прочитано ${k.read}, создано ${k.created}, обновлено ${k.updated}, без изменений ${k.unchanged}, пропущено ${k.skipped}, ошибок ${k.errors}`)
+      }
+      console.log(`На решение Заказчика: ${summary.pendingDecisions.length}; замечаний: ${summary.problems.length}; запуск ${summary.runId}`)
+      console.log(`Отчёт загрузки: ${reportPath}`)
+      return 0
+    }
+    if (parsed.command === "photos") {
+      const dir = parsed.positional[0] ?? one("dir")
+      const confirm = one("confirm")
+      if (!dir || !confirm) throw new CheckError("Укажите папку фотобанка и --confirm <имя базы>")
+      const result = await importPhotobank({ dir, confirm })
+      console.log(`Фото: прочитано ${result.read}, добавлено ${result.created}, уже были ${result.unchanged}, не сопоставлено ${result.unmatched.length}, ошибок ${result.errors.length}`)
+      console.log(`Отчёт: ${result.reportPath}`)
+      return 0
+    }
     console.error(`Неизвестная команда «${parsed.command}»\n\n${USAGE}`)
     return 2
   } catch (error) {
+    if (error instanceof ImportError) {
+      console.error(error.message)
+      return 2
+    }
     if (error instanceof CheckError) {
       console.error(error.message)
       return 2
@@ -130,4 +180,6 @@ function main(argv: string[]): number {
   }
 }
 
-process.exitCode = main(process.argv.slice(2))
+void main(process.argv.slice(2)).then((code) => {
+  process.exitCode = code
+})
