@@ -135,7 +135,7 @@ test("scenario 7: tariffs, control example, confirmation, new version after a ta
   assert.equal(first.body.run.status, "DRAFT")
   assert.equal(first.body.run.totalAmount, "24799.05")
   assert.equal(first.body.run.issuesCount, 0)
-  assert.deepEqual(first.body.run.rules, { tariffSplit: "PROPORTIONAL_DAYS", missingPeriod: "CARRY_OVER" })
+  assert.deepEqual(first.body.run.rules, { tariffSplit: "BOUNDARY_ONLY", missingPeriod: "CARRY_OVER", priceBasis: "GROSS" })
   const v1 = first.body.run.id as string
 
   const card = await call(routes.getRun, "officer", { params: { id: v1 } })
