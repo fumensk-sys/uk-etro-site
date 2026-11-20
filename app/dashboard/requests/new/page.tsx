@@ -1,13 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { ArrowLeft, Upload, X, CheckCircle2, FileText, ImageIcon } from 'lucide-react'
+import { ArrowLeft, CircleCheck, RotateCw } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import {
   Select,
@@ -19,6 +19,18 @@ import {
 import { getRequestCategoryLabel } from '@/lib/labels'
 import { siteConfig } from '@/lib/site-config'
 import type { SerializedTemplate, TemplateField } from '@/lib/request-templates'
+import { Reveal } from '@/components/ui/motion'
+import { StickyHeader } from '@/components/tenant/sticky-header'
+import { requestNumber } from '@/components/tenant/request-number'
+import {
+  createUploadItem,
+  FilePicker,
+  MAX_FILES,
+  uploadFile,
+  UploadList,
+  validateIncoming,
+  type UploadItem,
+} from '@/components/tenant/upload'
 
 type PremiseOption = {
   id: string
@@ -36,81 +48,71 @@ type ContractOption = {
   premise: PremiseOption | null
 }
 
-// ТЗ 4.2 и 3.1.4: фото и документы. Тип окончательно проверяет сервер по содержимому файла.
-const MAX_FILES = 10
-const MAX_FILE_SIZE = 10 * 1024 * 1024
-const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-const ACCEPT = `image/jpeg,image/png,application/pdf,${DOCX_MIME},.jpg,.jpeg,.png,.pdf,.docx`
-const ALLOWED_EXTENSION = /\.(jpe?g|png|pdf|docx)$/i
-const isDocument = (file: File) => /\.(pdf|docx)$/i.test(file.name) || file.type === 'application/pdf' || file.type === DOCX_MIME
+// Поля формы крупные: высота 48 px, текст 16 px (iOS не приближает экран при фокусе).
+const FIELD = 'h-12 text-base md:text-base'
+const TRIGGER = 'h-12 w-full text-base data-[size=default]:h-12'
 
 export default function NewRequestPage() {
-  const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
-  const [files, setFiles] = useState<File[]>([])
+  const [items, setItems] = useState<UploadItem[]>([])
   const [selectedPremiseId, setSelectedPremiseId] = useState('')
   const [hasPremise, setHasPremise] = useState(true)
   const [priority, setPriority] = useState('medium')
   const [subject, setSubject] = useState('')
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
-  const [uploadNote, setUploadNote] = useState('')
-  const [failedUploads, setFailedUploads] = useState<string[]>([])
+  const [loadFailed, setLoadFailed] = useState(false)
   const [createdId, setCreatedId] = useState('')
   const [contracts, setContracts] = useState<ContractOption[]>([])
   const [isLoadingContracts, setIsLoadingContracts] = useState(true)
   const [templates, setTemplates] = useState<SerializedTemplate[]>([])
   const [templateId, setTemplateId] = useState('')
 
-  useEffect(() => {
-    let cancelled = false
+  const load = useCallback(async () => {
+    try {
+      setIsLoadingContracts(true)
+      setError('')
+      setLoadFailed(false)
 
-    const load = async () => {
-      try {
-        setIsLoadingContracts(true)
-        setError('')
+      const [contractsResponse, templatesResponse] = await Promise.all([
+        fetch('/api/helpdesk/premises', { cache: 'no-store' }),
+        fetch('/api/request-templates', { cache: 'no-store' }),
+      ])
 
-        const [contractsResponse, templatesResponse] = await Promise.all([
-          fetch('/api/helpdesk/premises', { cache: 'no-store' }),
-          fetch('/api/request-templates', { cache: 'no-store' }),
-        ])
+      const contractsData = await contractsResponse.json().catch(() => ({}))
+      const templatesData = await templatesResponse.json().catch(() => ({}))
 
-        const contractsData = await contractsResponse.json().catch(() => ({}))
-        const templatesData = await templatesResponse.json().catch(() => ({}))
-
-        if (!contractsResponse.ok) {
-          setError(contractsData.error || 'Не удалось загрузить помещения')
-          return
-        }
-
-        if (cancelled) return
-
-        const nextPremises = (contractsData.premises || []) as { id: string; title: string; address: string }[]
-        const nextContracts = nextPremises.map((premise) => ({
-          id: premise.id,
-          premise: { id: premise.id, title: premise.title, address: premise.address },
-        })) as ContractOption[]
-        setContracts(nextContracts)
-        setSelectedPremiseId((current) => current || nextPremises[0]?.id || '')
-        setHasPremise(nextPremises.length > 0)
-
-        const nextTemplates = (templatesData.templates || []) as SerializedTemplate[]
-        setTemplates(nextTemplates)
-        setTemplateId((current) => current || nextTemplates[0]?.id || '')
-      } catch {
-        if (!cancelled) setError('Не удалось загрузить данные формы')
-      } finally {
-        if (!cancelled) setIsLoadingContracts(false)
+      if (!contractsResponse.ok) {
+        setError(contractsData.error || 'Не удалось загрузить помещения')
+        setLoadFailed(true)
+        return
       }
-    }
 
-    void load()
+      const nextPremises = (contractsData.premises || []) as { id: string; title: string; address: string }[]
+      const nextContracts = nextPremises.map((premise) => ({
+        id: premise.id,
+        premise: { id: premise.id, title: premise.title, address: premise.address },
+      })) as ContractOption[]
+      setContracts(nextContracts)
+      setSelectedPremiseId((current) => current || nextPremises[0]?.id || '')
+      setHasPremise(nextPremises.length > 0)
 
-    return () => {
-      cancelled = true
+      const nextTemplates = (templatesData.templates || []) as SerializedTemplate[]
+      setTemplates(nextTemplates)
+      setTemplateId((current) => current || nextTemplates[0]?.id || '')
+    } catch {
+      setError('Не удалось загрузить данные формы. Проверьте соединение.')
+      setLoadFailed(true)
+    } finally {
+      setIsLoadingContracts(false)
     }
   }, [])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- справочники формы грузятся при открытии
+    void load()
+  }, [load])
 
   const activeTemplate = useMemo(
     () => templates.find((template) => template.id === templateId),
@@ -124,51 +126,16 @@ export default function NewRequestPage() {
     setFieldValues({})
   }
 
-  useEffect(() => {
-    // Если часть файлов не загрузилась, остаёмся на экране с перечнем, чтобы арендатор это увидел.
-    if (!isSubmitted || failedUploads.length > 0) return
+  const patchItem = (key: string, change: Partial<UploadItem>) =>
+    setItems((current) => current.map((item) => (item.key === key ? { ...item, ...change } : item)))
 
-    const timer = window.setTimeout(() => {
-      router.push('/dashboard/requests')
-      router.refresh()
-    }, 1200)
-
-    return () => window.clearTimeout(timer)
-  }, [isSubmitted, failedUploads.length, router])
-
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const incoming = Array.from(e.target.files ?? [])
-    e.target.value = ''
-
-    const problems: string[] = []
-    const valid = incoming.filter((file) => {
-      if (!ALLOWED_EXTENSION.test(file.name)) {
-        problems.push(`«${file.name}»: допустимы фото JPG и PNG и документы PDF и DOCX.`)
-        return false
-      }
-      if (file.size > MAX_FILE_SIZE) {
-        problems.push(`«${file.name}»: файл больше 10 МБ.`)
-        return false
-      }
-      return true
-    })
-
-    // Сверх десяти файлов не добавляем, но и не отбрасываем молча: называем, какие не вошли.
-    const accepted = valid.slice(0, Math.max(MAX_FILES - files.length, 0))
-    const skipped = valid.slice(accepted.length)
-    if (skipped.length > 0) {
-      problems.push(
-        `К заявке можно приложить не больше ${MAX_FILES} файлов. Не добавлены: ${skipped.map((file) => `«${file.name}»`).join(', ')}.`,
-      )
-    }
-    if (problems.length > 0) setError(problems.join(' '))
-
-    setFiles([...files, ...accepted])
+  const handlePick = (incoming: File[]) => {
+    const { accepted, problems } = validateIncoming(incoming, items.length)
+    setError(problems.join(' '))
+    if (accepted.length > 0) setItems((current) => [...current, ...accepted.map(createUploadItem)])
   }
 
-  const removeFile = (index: number) => {
-    setFiles((prev) => prev.filter((_, i) => i !== index))
-  }
+  const removeItem = (key: string) => setItems((current) => current.filter((item) => item.key !== key))
 
   const buildDescription = () => {
     const lines = templateFields
@@ -179,6 +146,22 @@ export default function NewRequestPage() {
       .filter(Boolean)
 
     return lines.join('\n')
+  }
+
+  // Заявка уже создана: обрыв связи на файле — это незагруженный файл, а не ошибка создания,
+  // иначе арендатор отправит заявку ещё раз и получит дубль.
+  const sendFile = async (requestId: string, item: UploadItem) => {
+    patchItem(item.key, { status: 'uploading', progress: 0, error: undefined })
+    const result = await uploadFile(`/api/requests/${requestId}/attachments`, item.file, (progress) =>
+      patchItem(item.key, { progress }),
+    )
+    patchItem(item.key, result.ok ? { status: 'done', progress: 100 } : { status: 'failed', error: result.error })
+    return result.ok
+  }
+
+  const retryFile = async (key: string) => {
+    const item = items.find((entry) => entry.key === key)
+    if (item && createdId) await sendFile(createdId, item)
   }
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -229,113 +212,89 @@ export default function NewRequestPage() {
 
       // ТЗ 4.2 и 3.1.4: фото и документы грузим после создания заявки
       const requestId = data.request?.id as string | undefined
-      const failed: string[] = []
-
-      if (requestId && files.length > 0) {
-        setUploadNote(`Загрузка файлов: 0 из ${files.length}…`)
-
-        let uploaded = 0
-        for (const file of files) {
-          const formData = new FormData()
-          formData.append('file', file)
-
-          // Заявка уже создана: обрыв связи на файле — это незагруженный файл, а не ошибка создания,
-          // иначе арендатор отправит заявку ещё раз и получит дубль.
-          try {
-            const uploadResponse = await fetch(`/api/requests/${requestId}/attachments`, {
-              method: 'POST',
-              body: formData,
-            })
-
-            if (uploadResponse.ok) {
-              uploaded += 1
-              setUploadNote(`Загрузка файлов: ${uploaded} из ${files.length}…`)
-            } else {
-              const uploadError = await uploadResponse.json().catch(() => ({})) as { error?: string }
-              failed.push(`«${file.name}»: ${uploadError.error || 'не удалось загрузить'}`)
-            }
-          } catch {
-            failed.push(`«${file.name}»: связь прервалась, файл не загружен`)
-          }
-        }
-      }
-
       setCreatedId(requestId ?? '')
-      setFailedUploads(failed)
+
+      if (requestId) {
+        for (const item of items) await sendFile(requestId, item)
+      }
       setIsSubmitted(true)
     } catch {
-      setError('Не удалось создать заявку')
+      setError('Не удалось создать заявку. Проверьте соединение и повторите.')
     } finally {
       setIsLoading(false)
-      setUploadNote('')
     }
   }
 
   if (isSubmitted) {
+    const failedUploads = items.filter((item) => item.status === 'failed')
     return (
-      <div className="space-y-6">
+      <div className="mx-auto max-w-2xl space-y-6">
         <Link
           href="/dashboard/requests"
-          className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
           Вернуться к заявкам
         </Link>
 
-        <Card className="max-w-2xl mx-auto">
-          <CardContent className="flex flex-col items-center justify-center pt-12 pb-12 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-success/10">
-              <CheckCircle2 className="h-8 w-8 text-success" />
-            </div>
-            <h2 className="mt-4 text-xl font-semibold">Заявка создана</h2>
-            {failedUploads.length > 0 ? (
-              <div className="mt-2 max-w-md space-y-2 text-sm" data-testid="new-request-failed-uploads">
-                <p className="text-destructive">Не все файлы загрузились:</p>
-                <ul className="space-y-1 text-left text-muted-foreground">
-                  {failedUploads.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-                <p className="text-muted-foreground">Заявка отправлена без этих файлов. Откройте заявку и приложите их ещё раз.</p>
+        <Reveal trigger="mount">
+          <Card>
+            <CardContent className="flex flex-col items-center justify-center py-10 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-success/10">
+                <CircleCheck className="h-8 w-8 text-success" aria-hidden="true" />
               </div>
-            ) : (
-              <p className="mt-2 max-w-sm text-muted-foreground">
-                Ваша заявка успешно отправлена. Сейчас откроется список заявок с обновлёнными
-                данными.
-              </p>
-            )}
-            <div className="mt-6 flex gap-3">
+              <h2 className="mt-4 text-xl font-semibold">Заявка создана</h2>
               {createdId ? (
-                <Button variant="outline" asChild>
-                  <Link href={`/dashboard/requests/${createdId}`}>Открыть заявку</Link>
-                </Button>
+                <p className="mt-3 rounded-full border bg-background-secondary px-4 py-1.5 text-sm" data-testid="new-request-number">
+                  Номер заявки: <span className="font-mono text-base font-semibold tracking-wider">{requestNumber(createdId)}</span>
+                </p>
               ) : null}
-              <Button variant="outline" asChild>
-                <Link href="/dashboard/requests">Все заявки</Link>
-              </Button>
-              <Button asChild>
-                <Link href="/dashboard">На главную</Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+              {failedUploads.length > 0 ? (
+                <div className="mt-4 w-full max-w-md space-y-3 text-left text-sm" data-testid="new-request-failed-uploads">
+                  <p className="text-center text-destructive" role="alert">Не все файлы загрузились:</p>
+                  <UploadList items={items} onRetry={(key) => void retryFile(key)} />
+                  <p className="text-center text-muted-foreground">
+                    Заявка отправлена. Нажмите «Повторить» или приложите файлы позже в карточке заявки.
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-2 max-w-sm text-muted-foreground">
+                  Мы приняли заявку и передали её в работу. Статус и сроки видны в карточке заявки.
+                </p>
+              )}
+              <div className="mt-6 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+                {createdId ? (
+                  <Button size="lg" asChild>
+                    <Link href={`/dashboard/requests/${createdId}`}>Открыть заявку</Link>
+                  </Button>
+                ) : null}
+                <Button variant="outline" size="lg" asChild>
+                  <Link href="/dashboard/requests">Все заявки</Link>
+                </Button>
+                <Button variant="outline" size="lg" asChild>
+                  <Link href="/dashboard">На главную</Link>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </Reveal>
       </div>
     )
   }
 
   return (
-    <div className="space-y-6">
-      <div>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <StickyHeader>
         <Link
           href="/dashboard/requests"
-          className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
           Вернуться к заявкам
         </Link>
-        <h1 className="mt-4 font-display text-3xl tracking-tight">Новая заявка</h1>
-        <p className="mt-1 text-muted-foreground">Опишите вашу проблему или запрос</p>
-      </div>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Новая заявка</h1>
+        <p className="text-sm text-muted-foreground">Опишите проблему или запрос: мы передадим его исполнителю.</p>
+      </StickyHeader>
 
       {!hasPremise ? (
         <p className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">
@@ -343,34 +302,27 @@ export default function NewRequestPage() {
         </p>
       ) : null}
 
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>Создание заявки</CardTitle>
-          <CardDescription>
-            Выберите тип обращения — форма подстроится под выбранный шаблон
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {error && (
-              <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-                {error}
-              </div>
-            )}
-
+      <form onSubmit={handleSubmit} className="space-y-6" aria-busy={isLoading}>
+        <Card>
+          <CardHeader>
+            <CardTitle>Помещение и вид работ</CardTitle>
+            <CardDescription>Выберите тип обращения — форма подстроится под выбранный шаблон</CardDescription>
+          </CardHeader>
+          <CardContent>
             {/* Radix Select внутри <form> сбрасывает значение в «», если значение и пункты появляются
                 в одном рендере: скрытый native select ещё без <option>. Поэтому после загрузки списки
                 монтируются заново (key), и объект с типом обращения подставляются сразу. */}
-            <div className="grid gap-6 sm:grid-cols-2">
+            <div className="grid gap-5 sm:grid-cols-2 [&>*]:min-w-0">
               <div className="space-y-2">
                 <Label htmlFor="property">Объект *</Label>
+                {isLoadingContracts ? <Skeleton variant="shimmer" className="h-12 w-full rounded-lg" /> : null}
                 <Select
                   key={isLoadingContracts ? 'premise-loading' : 'premise-ready'}
                   value={selectedPremiseId}
                   onValueChange={setSelectedPremiseId}
-                  disabled={isLoadingContracts}
+                  disabled={isLoadingContracts || isLoading}
                 >
-                  <SelectTrigger id="property" className="w-full">
+                  <SelectTrigger id="property" className={isLoadingContracts ? 'sr-only' : TRIGGER}>
                     <SelectValue placeholder="Выберите объект" />
                   </SelectTrigger>
                   <SelectContent>
@@ -388,7 +340,7 @@ export default function NewRequestPage() {
                     {contracts.find((contract) => contract.premise?.id === selectedPremiseId)?.premise?.address}
                   </p>
                 )}
-                {!isLoadingContracts && contracts.length === 0 && (
+                {!isLoadingContracts && !loadFailed && contracts.length === 0 && (
                   <p className="text-xs text-destructive">
                     У вас пока нет доступных помещений
                   </p>
@@ -397,13 +349,14 @@ export default function NewRequestPage() {
 
               <div className="space-y-2">
                 <Label htmlFor="template">Тип обращения *</Label>
+                {isLoadingContracts ? <Skeleton variant="shimmer" className="h-12 w-full rounded-lg" /> : null}
                 <Select
                   key={isLoadingContracts ? 'template-loading' : 'template-ready'}
                   value={templateId}
                   onValueChange={selectTemplate}
-                  disabled={isLoadingContracts}
+                  disabled={isLoadingContracts || isLoading}
                 >
-                  <SelectTrigger id="template" className="w-full">
+                  <SelectTrigger id="template" className={isLoadingContracts ? 'sr-only' : TRIGGER}>
                     <SelectValue placeholder="Выберите тип" />
                   </SelectTrigger>
                   <SelectContent>
@@ -420,29 +373,38 @@ export default function NewRequestPage() {
                   </p>
                 )}
               </div>
-            </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="priority">Приоритет</Label>
-              <Select value={priority} onValueChange={setPriority}>
-                <SelectTrigger id="priority" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="high">Высокий (срочно)</SelectItem>
-                  <SelectItem value="medium">Средний</SelectItem>
-                  <SelectItem value="low">Низкий</SelectItem>
-                </SelectContent>
-              </Select>
+              <div className="space-y-2">
+                <Label htmlFor="priority">Приоритет</Label>
+                <Select value={priority} onValueChange={setPriority} disabled={isLoading}>
+                  <SelectTrigger id="priority" className={TRIGGER}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="high">Высокий (срочно)</SelectItem>
+                    <SelectItem value="medium">Средний</SelectItem>
+                    <SelectItem value="low">Низкий</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
+          </CardContent>
+        </Card>
 
+        <Card>
+          <CardHeader>
+            <CardTitle>Что случилось</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-5">
             <div className="space-y-2">
               <Label htmlFor="subject">Тема *</Label>
               <Input
                 id="subject"
+                className={FIELD}
                 placeholder="Кратко опишите проблему"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
+                disabled={isLoading}
                 required
               />
             </div>
@@ -456,8 +418,10 @@ export default function NewRequestPage() {
                 {field.type === 'textarea' ? (
                   <Textarea
                     id={`field-${field.key}`}
-                    rows={4}
+                    className="min-h-32 text-base md:text-base"
+                    rows={5}
                     required={field.required}
+                    disabled={isLoading}
                     value={fieldValues[field.key] ?? ''}
                     onChange={(e) =>
                       setFieldValues((prev) => ({ ...prev, [field.key]: e.target.value }))
@@ -466,11 +430,12 @@ export default function NewRequestPage() {
                 ) : field.type === 'select' ? (
                   <Select
                     value={fieldValues[field.key] ?? ''}
+                    disabled={isLoading}
                     onValueChange={(value) =>
                       setFieldValues((prev) => ({ ...prev, [field.key]: value }))
                     }
                   >
-                    <SelectTrigger id={`field-${field.key}`} className="w-full">
+                    <SelectTrigger id={`field-${field.key}`} className={TRIGGER}>
                       <SelectValue placeholder="Выберите вариант" />
                     </SelectTrigger>
                     <SelectContent>
@@ -484,8 +449,10 @@ export default function NewRequestPage() {
                 ) : (
                   <Input
                     id={`field-${field.key}`}
+                    className={`${FIELD} tabular-nums`}
                     type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
                     required={field.required}
+                    disabled={isLoading}
                     value={fieldValues[field.key] ?? ''}
                     onChange={(e) =>
                       setFieldValues((prev) => ({ ...prev, [field.key]: e.target.value }))
@@ -494,77 +461,52 @@ export default function NewRequestPage() {
                 )}
               </div>
             ))}
+          </CardContent>
+        </Card>
 
-            <div className="space-y-2">
-              <Label>Фото и документы ({files.length} из {MAX_FILES})</Label>
-              <div className="rounded-lg border border-dashed p-6">
-                <div className="flex flex-col items-center text-center">
-                  <Upload className="h-8 w-8 text-muted-foreground" />
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    До {MAX_FILES} файлов: фото проблемы, акт, письмо или схема
-                  </p>
-                  <label className="mt-2">
-                    <input
-                      type="file"
-                      multiple
-                      className="sr-only"
-                      onChange={handleFileChange}
-                      accept={ACCEPT}
-                      disabled={files.length >= MAX_FILES}
-                      data-testid="new-request-files"
-                    />
-                    <span className="cursor-pointer text-sm font-medium text-primary hover:underline">
-                      выберите файлы
-                    </span>
-                  </label>
-                  <p className="mt-1 text-xs text-muted-foreground">JPG, PNG, PDF или DOCX, до 10 МБ каждый</p>
-                </div>
-              </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Фото и документы</CardTitle>
+            <CardDescription>
+              <span className="tabular-nums">{items.length} из {MAX_FILES}</span> · фото проблемы, акт, письмо или схема
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <FilePicker
+              onPick={handlePick}
+              disabled={isLoading || items.length >= MAX_FILES}
+              filesTestId="new-request-files"
+              cameraTestId="new-request-camera"
+            />
+            <UploadList items={items} onRemove={removeItem} busy={isLoading} />
+          </CardContent>
+        </Card>
 
-              {files.length > 0 && (
-                <div className="mt-3 space-y-2">
-                  {files.map((file, index) => (
-                    <div
-                      key={`${file.name}-${index}`}
-                      className="flex items-center justify-between rounded-lg border px-3 py-2"
-                    >
-                      <span className="flex min-w-0 items-center gap-2 text-sm">
-                        {isDocument(file) ? (
-                          <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-                        ) : (
-                          <ImageIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
-                        )}
-                        <span className="truncate">{file.name}</span>
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        onClick={() => removeFile(index)}
-                        aria-label={`Убрать файл ${file.name}`}
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {uploadNote && <p className="text-xs text-muted-foreground">{uploadNote}</p>}
+        <div className="sticky bottom-0 z-20 -mx-4 space-y-2 border-t bg-background/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+          {error ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">
+              <span className="min-w-0 flex-1">{error}</span>
+              {loadFailed ? (
+                <Button type="button" variant="outline" className="min-h-11" onClick={() => void load()}>
+                  <RotateCw /> Повторить
+                </Button>
+              ) : null}
             </div>
-
-            <div className="flex gap-3 pt-4">
-              <Button type="submit" disabled={isLoading || !selectedPremiseId}>
-                {isLoading ? 'Отправка…' : 'Создать заявку'}
-              </Button>
-              <Button type="button" variant="outline" asChild>
-                <Link href="/dashboard/requests">Отмена</Link>
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+          ) : null}
+          <div className="flex gap-3 sm:justify-end">
+            <Button type="button" variant="outline" size="lg" asChild>
+              <Link href="/dashboard/requests">Отмена</Link>
+            </Button>
+            <Button type="submit" size="lg" disabled={isLoading || !selectedPremiseId} className="flex-1 sm:min-w-48 sm:flex-none">
+              {isLoading
+                ? items.some((item) => item.status === 'uploading')
+                  ? `Загрузка файлов: ${items.filter((item) => item.status === 'done').length} из ${items.length}…`
+                  : 'Отправка…'
+                : 'Создать заявку'}
+            </Button>
+          </div>
+        </div>
+      </form>
     </div>
   )
 }

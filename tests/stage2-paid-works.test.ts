@@ -201,6 +201,19 @@ test("amounts and paid work actions are closed to assignees, tenants and guests"
   assert.equal((await guest.api.GET(new Request("http://127.0.0.1:3000/api/paid-works"))).status, 401)
 })
 
+test("карточка согласования: описание от мастера и заявки приходит договорному отделу", async () => {
+  const h = harness("CONTRACT_OFFICER", "PENDING", "ON_APPROVAL")
+  h.row.requestDescription = "Нужна отдельная линия 380 В"
+  h.row.submission = { comment: "Линия 18 м, автомат 25 А", at: NOW, actor: { id: "m-1", firstName: "Иван", lastName: "Мастер" } }
+  const body = (await (await h.api.GET_ONE(new Request("http://127.0.0.1:3000/api/paid-works/req-1"), params)).json()).paidWork
+  assert.equal(body.requestDescription, "Нужна отдельная линия 380 В")
+  assert.deepEqual(body.submission, { comment: "Линия 18 м, автомат 25 А", at: NOW.toISOString(), actor: { id: "m-1", name: "Иван Мастер" } })
+  // Без передачи на согласование поля есть, но пустые: старый клиент их просто не читает.
+  h.row.submission = null
+  const plain = (await (await h.api.GET_ONE(new Request("http://127.0.0.1:3000/api/paid-works/req-1"), params)).json()).paidWork
+  assert.equal(plain.submission, null)
+})
+
 test("paid work API is hidden while the module is off, unknown request is 404, race is 409", async () => {
   const off = harness("ADMIN")
   const disabled = createPaidWorkHandlers({ ...off.deps, env: {} })

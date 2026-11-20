@@ -83,7 +83,7 @@ export function RequestCommentFeed(props: {
             rows={3}
           />
           <div className="flex justify-end">
-            <Button size="sm" onClick={props.onSubmit} disabled={!props.value.trim() || props.sending} className="w-full sm:w-auto">
+            <Button size="lg" onClick={props.onSubmit} disabled={!props.value.trim() || props.sending} className="w-full sm:w-auto">
               <Send className="mr-2 h-4 w-4" />
               {props.sending ? "Отправка..." : "Отправить"}
             </Button>

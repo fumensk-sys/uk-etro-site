@@ -215,8 +215,11 @@ test("кабинет арендатора: карточка показывает
   // Пустая кнопка отмены Этапа 1 не возвращается: кнопку даёт только разрешение сервера.
   assert.doesNotMatch(card, /statusConfig/)
   const create = read("app/dashboard/requests/new/page.tsx")
-  assert.match(create, /application\/pdf/)
-  assert.match(create, /\.docx/)
+  // Выбор файлов, проверка типа и размера вынесены в components/tenant/upload.tsx (экран 3 дизайна).
+  const upload = read("components/tenant/upload.tsx")
+  assert.match(upload, /application\/pdf/)
+  assert.match(upload, /\.docx|docx/)
+  assert.match(create, /components\/tenant\/upload/)
   assert.match(create, /failedUploads/)
   for (const rel of ["app/admin/requests/[id]/page.tsx", "app/landlord/requests/page.tsx", "app/dashboard/requests/page.tsx"]) {
     assert.doesNotMatch(read(rel), /statusConfig\[request\.status\]/, `${rel}: падает на новых статусах`)

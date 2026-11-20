@@ -1,14 +1,15 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { ArrowLeft, Clock, AlertTriangle, User } from 'lucide-react'
+import { ArrowLeft, Clock, RotateCw, TriangleAlert, User } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 import { getRequestCategoryLabel } from '@/lib/labels'
 import { requestStatusView } from '@/lib/requests/status-view'
 import { RequestCommentFeed } from '@/components/dashboard/request-comment-feed'
@@ -17,6 +18,9 @@ import { CancelRequest } from '@/components/requests/cancel-request'
 import { RequestAttachments, type RequestAttachmentItem } from '@/components/requests/request-attachments'
 import { RequestHistory, type RequestHistoryEntry } from '@/components/requests/request-history'
 import { RequestResult, type RequestResultView } from '@/components/requests/request-result'
+import { Reveal } from '@/components/ui/motion'
+import { StickyHeader } from '@/components/tenant/sticky-header'
+import { requestNumber } from '@/components/tenant/request-number'
 
 type RequestCommentItem = {
   id: string
@@ -63,6 +67,23 @@ const priorityConfig = {
   low: { label: 'Низкий', color: 'bg-muted text-muted-foreground' },
 }
 
+const formatDate = (value: string) => new Date(value).toLocaleDateString('ru-RU')
+
+function CardSkeleton() {
+  return (
+    <div className="space-y-6" aria-busy="true" aria-label="Загрузка заявки">
+      <Skeleton variant="shimmer" className="h-24 w-full rounded-xl" />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          <Skeleton variant="shimmer" className="h-64 rounded-xl" />
+          <Skeleton variant="shimmer" className="h-56 rounded-xl" />
+        </div>
+        <Skeleton variant="shimmer" className="h-72 rounded-xl" />
+      </div>
+    </div>
+  )
+}
+
 export default function RequestDetailPage() {
   const params = useParams<{ id: string }>()
   const requestId = params.id
@@ -71,32 +92,34 @@ export default function RequestDetailPage() {
   const [isSending, setIsSending] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
+  const [notFound, setNotFound] = useState(false)
 
-  useEffect(() => {
-    const loadRequest = async () => {
-      try {
-        setIsLoading(true)
-        setError('')
-        const response = await fetch(`/api/requests/${requestId}`, { cache: 'no-store' })
-        const data = await response.json()
+  const loadRequest = useCallback(async () => {
+    try {
+      setIsLoading(true)
+      setError('')
+      setNotFound(false)
+      const response = await fetch(`/api/requests/${requestId}`, { cache: 'no-store' })
+      const data = await response.json().catch(() => ({}))
 
-        if (!response.ok) {
-          setError(data.error || 'Не удалось загрузить заявку')
-          return
-        }
-
-        setRequest(data.request)
-      } catch {
-        setError('Не удалось загрузить заявку')
-      } finally {
-        setIsLoading(false)
+      if (!response.ok) {
+        setNotFound(response.status === 404 || response.status === 403)
+        setError(data.error || 'Не удалось загрузить заявку')
+        return
       }
-    }
 
-    if (requestId) {
-      loadRequest()
+      setRequest(data.request)
+    } catch {
+      setError('Не удалось загрузить заявку. Проверьте соединение.')
+    } finally {
+      setIsLoading(false)
     }
   }, [requestId])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- заявка загружается при открытии страницы
+    if (requestId) void loadRequest()
+  }, [requestId, loadRequest])
 
   const handleSendComment = async () => {
     if (!comment.trim()) return
@@ -135,16 +158,23 @@ export default function RequestDetailPage() {
   }
 
   if (isLoading) {
-    return <div className="py-16 text-center text-muted-foreground">Загрузка...</div>
+    return <CardSkeleton />
   }
 
   if (!request) {
     return (
-      <div className="flex flex-col items-center justify-center py-16">
+      <div className="flex flex-col items-center justify-center gap-4 py-16 text-center" role="alert">
         <p className="text-muted-foreground">{error || 'Заявка не найдена'}</p>
-        <Button variant="outline" className="mt-4" asChild>
-          <Link href="/dashboard/requests">Вернуться к заявкам</Link>
-        </Button>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          {!notFound ? (
+            <Button variant="outline" size="lg" onClick={() => void loadRequest()}>
+              <RotateCw /> Повторить
+            </Button>
+          ) : null}
+          <Button variant="outline" size="lg" asChild>
+            <Link href="/dashboard/requests">Вернуться к заявкам</Link>
+          </Button>
+        </div>
       </div>
     )
   }
@@ -155,56 +185,66 @@ export default function RequestDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <Link
-          href="/dashboard/requests"
-          className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Вернуться к заявкам
-        </Link>
-      </div>
+      <StickyHeader>
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            href="/dashboard/requests"
+            className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Вернуться к заявкам
+          </Link>
+          <Badge
+            className={`${status.className} shrink-0 gap-2 border px-3 py-1 text-sm before:h-2 before:w-2 before:rounded-full before:bg-current`}
+            data-testid="request-status"
+          >
+            {status.label}
+          </Badge>
+        </div>
+        <h1 className="line-clamp-2 break-words text-xl font-semibold leading-tight tracking-tight sm:text-2xl" title={request.subject}>
+          {request.subject}
+        </h1>
+      </StickyHeader>
+
+      <p className="-mt-3 text-sm text-muted-foreground">
+        <span data-testid="request-number">Заявка № <span className="font-mono tabular-nums">{requestNumber(request.id)}</span></span>
+        {' · '}
+        {[request.premise?.title || request.externalAddress, getRequestCategoryLabel(request.category)]
+          .filter(Boolean)
+          .join(' • ')}
+      </p>
 
       {error && (
-        <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">
           {error}
         </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
-          <Card>
-            <CardHeader>
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <CardTitle className="text-xl break-words">{request.subject}</CardTitle>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {[request.premise?.title || request.externalAddress, getRequestCategoryLabel(request.category)]
-                      .filter(Boolean)
-                      .join(' • ')}
-                  </p>
-                </div>
-                <Badge className={`${status.className} border`} data-testid="request-status">
-                  {status.label}
-                </Badge>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <p className="whitespace-pre-line text-muted-foreground leading-relaxed">
-                {request.description}
-              </p>
+          <Reveal trigger="mount">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Описание</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="whitespace-pre-line break-words leading-relaxed text-muted-foreground">
+                  {request.description}
+                </p>
 
-              <RequestAttachments attachments={request.attachments} />
-              {!status.closed ? (
-                <AttachmentUpload
-                  requestId={request.id}
-                  onUploaded={(attachment) =>
-                    setRequest((prev) => (prev ? { ...prev, attachments: [...prev.attachments, attachment] } : prev))
-                  }
-                />
-              ) : null}
-            </CardContent>
-          </Card>
+                <RequestAttachments attachments={request.attachments} />
+                {!status.closed ? (
+                  <AttachmentUpload
+                    requestId={request.id}
+                    existingCount={request.attachments.length}
+                    onUploaded={(attachment) =>
+                      setRequest((prev) => (prev ? { ...prev, attachments: [...prev.attachments, attachment] } : prev))
+                    }
+                  />
+                ) : null}
+              </CardContent>
+            </Card>
+          </Reveal>
 
           {request.result ? (
             <RequestResult<RequestDetail>
@@ -235,27 +275,30 @@ export default function RequestDetailPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm text-muted-foreground">Статус</span>
-                <Badge className={status.className}>{status.label}</Badge>
-              </div>
-              <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Приоритет</span>
                 <Badge className={priorityConfig[request.priority].color}>
                   {priorityConfig[request.priority].label}
                 </Badge>
               </div>
               <Separator />
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-sm text-muted-foreground">Создана</span>
-                <span className="text-sm">{new Date(request.createdAt).toLocaleDateString('ru-RU')}</span>
+                <span className="text-sm tabular-nums">{formatDate(request.createdAt)}</span>
               </div>
               {!status.closed ? (
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-sm text-muted-foreground">Срок выполнения</span>
-                  <div className={`flex items-center gap-1 text-sm ${isOverdue ? 'text-red-600' : ''}`}>
-                    {isOverdue ? <AlertTriangle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
-                    {new Date(request.slaDeadline).toLocaleDateString('ru-RU')}
+                  <div className={`flex items-center gap-1 text-sm tabular-nums ${isOverdue ? 'font-medium text-destructive' : ''}`}>
+                    {isOverdue ? <TriangleAlert className="h-4 w-4" aria-hidden="true" /> : <Clock className="h-4 w-4" aria-hidden="true" />}
+                    {formatDate(request.slaDeadline)}
+                    {isOverdue ? <span className="font-sans"> · просрочено</span> : null}
                   </div>
+                </div>
+              ) : null}
+              {request.completedAt ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm text-muted-foreground">Выполнена</span>
+                  <span className="text-sm tabular-nums">{formatDate(request.completedAt)}</span>
                 </div>
               ) : null}
               {request.assignedToId && (

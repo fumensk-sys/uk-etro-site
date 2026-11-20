@@ -1,66 +1,96 @@
 'use client'
 
-import { useState, type ChangeEvent } from 'react'
-import { Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
 import type { RequestAttachmentItem } from './request-attachments'
+import {
+  createUploadItem,
+  FilePicker,
+  MAX_FILES,
+  uploadFile,
+  UploadList,
+  validateIncoming,
+  type UploadItem,
+} from '@/components/tenant/upload'
 
 // Дозагрузка фото и документов в карточке заявки: автор добавляет то, что не приложил при создании.
 // Тип и размер окончательно проверяет сервер (POST /api/requests/[id]/attachments).
-const ACCEPT =
-  'image/jpeg,image/png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.jpg,.jpeg,.png,.pdf,.docx'
-
 export function AttachmentUpload({
   requestId,
   onUploaded,
+  existingCount = 0,
 }: {
   requestId: string
   onUploaded: (attachment: RequestAttachmentItem) => void
+  /** Сколько вложений уже в заявке: от этого зависит, сколько ещё можно добавить. */
+  existingCount?: number
 }) {
-  const [busy, setBusy] = useState(false)
-  const [errors, setErrors] = useState<string[]>([])
+  const [items, setItems] = useState<UploadItem[]>([])
+  const [problems, setProblems] = useState<string[]>([])
+  const running = useRef(false)
 
-  const handleChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? [])
-    event.target.value = ''
-    if (files.length === 0) return
-    setBusy(true)
-    setErrors([])
-    const failed: string[] = []
-    for (const file of files) {
-      const form = new FormData()
-      form.append('file', file)
-      try {
-        const response = await fetch(`/api/requests/${requestId}/attachments`, { method: 'POST', body: form })
-        const data = (await response.json().catch(() => ({}))) as { attachment?: RequestAttachmentItem; error?: string }
-        if (response.ok && data.attachment) onUploaded(data.attachment)
-        else failed.push(`«${file.name}»: ${data.error || 'не удалось загрузить'}`)
-      } catch {
-        failed.push(`«${file.name}»: не удалось загрузить`)
-      }
+  const patch = (key: string, change: Partial<UploadItem>) =>
+    setItems((current) => current.map((item) => (item.key === key ? { ...item, ...change } : item)))
+
+  const send = async (item: UploadItem) => {
+    patch(item.key, { status: 'uploading', progress: 0, error: undefined })
+    const result = await uploadFile<{ attachment?: RequestAttachmentItem }>(
+      `/api/requests/${requestId}/attachments`,
+      item.file,
+      (progress) => patch(item.key, { progress }),
+    )
+    if (result.ok && result.data.attachment) {
+      onUploaded(result.data.attachment)
+      setItems((current) => current.filter((entry) => entry.key !== item.key))
+      return
     }
-    setErrors(failed)
-    setBusy(false)
+    patch(item.key, { status: 'failed', error: result.ok ? 'не удалось загрузить' : result.error })
   }
 
+  const sendAll = async (queue: UploadItem[]) => {
+    if (running.current) return
+    running.current = true
+    for (const item of queue) await send(item)
+    running.current = false
+  }
+
+  const pick = (files: File[]) => {
+    const { accepted, problems: found } = validateIncoming(files, existingCount + items.length)
+    setProblems(found)
+    if (accepted.length === 0) return
+    const created = accepted.map(createUploadItem)
+    setItems((current) => [...current, ...created])
+    void sendAll(created)
+  }
+
+  const busy = items.some((item) => item.status === 'uploading')
+  const left = Math.max(MAX_FILES - existingCount - items.length, 0)
+
   return (
-    <div className="mt-4 space-y-2">
-      <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-primary hover:underline">
-        <Upload className="h-4 w-4" />
-        {busy ? 'Загрузка…' : 'Добавить фото или документ'}
-        <input
-          type="file"
-          multiple
-          className="sr-only"
-          accept={ACCEPT}
-          disabled={busy}
-          onChange={(event) => void handleChange(event)}
-          data-testid="request-attachment-upload"
-        />
-      </label>
-      <p className="text-xs text-muted-foreground">JPG, PNG, PDF или DOCX, до 10 МБ, не больше 10 файлов в заявке</p>
-      {errors.length > 0 ? (
+    <div className="mt-5 space-y-3" data-testid="request-attachment-upload-block">
+      <p className="text-sm font-medium">Добавить фото или документ</p>
+      <FilePicker
+        compact
+        onPick={pick}
+        disabled={left === 0}
+        filesTestId="request-attachment-upload"
+        hint={
+          left === 0
+            ? `В заявке уже ${MAX_FILES} файлов: больше приложить нельзя.`
+            : `JPG, PNG, PDF или DOCX, до 10 МБ. Можно добавить ещё ${left} из ${MAX_FILES}.`
+        }
+      />
+      <UploadList
+        items={items}
+        busy={busy}
+        onRetry={(key) => {
+          const item = items.find((entry) => entry.key === key)
+          if (item) void sendAll([item])
+        }}
+        onRemove={(key) => setItems((current) => current.filter((entry) => entry.key !== key))}
+      />
+      {problems.length > 0 ? (
         <ul className="space-y-1 text-sm text-destructive" role="alert">
-          {errors.map((item) => (
+          {problems.map((item) => (
             <li key={item}>{item}</li>
           ))}
         </ul>

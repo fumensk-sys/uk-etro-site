@@ -102,6 +102,10 @@ export type PaidWorkRow = {
   assigneeName: string | null
   /** Карточку заявки этот пользователь открыть может (requestAccessWhere): иначе ссылки на неё нет. */
   canOpenRequest?: boolean
+  /** Описание заявки арендатора: договорному отделу нужно видеть, о каких работах речь. */
+  requestDescription?: string
+  /** Последняя передача на согласование: описание дополнительных работ от мастера (submit_for_approval). */
+  submission?: { comment: string; at: Date; actor?: Person } | null
   approval: PaidWorkApprovalRow | null
 }
 
@@ -217,6 +221,10 @@ export function serializePaidWork(row: PaidWorkRow) {
     actions: availablePaidWorkActions(row.paidWorkStatus, row.requestStatus),
     object: row.premiseLabel ?? row.externalAddress,
     assigneeName: row.assigneeName,
+    requestDescription: row.requestDescription ?? "",
+    submission: row.submission
+      ? { comment: row.submission.comment, at: row.submission.at.toISOString(), actor: person(row.submission.actor) }
+      : null,
     basis: approval?.basis ?? "",
     conditions: approval?.conditions ?? "",
     amount: approval?.amount ?? null,

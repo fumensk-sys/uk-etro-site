@@ -77,11 +77,14 @@ test.describe("кабинет арендатора @smoke", () => {
     await chooseOption(page, "Тип обращения *", "E2E Сантехника")
     await page.getByLabel("Тема").fill(subject)
     await page.getByLabel("Описание проблемы").fill("Шумит вентиляция в переговорной.")
-    await page.locator('input[type="file"]').setInputFiles({ name: "e2e-photo.png", mimeType: "image/png", buffer: PNG_1X1 })
+    await page.getByTestId("new-request-files").setInputFiles({ name: "e2e-photo.png", mimeType: "image/png", buffer: PNG_1X1 })
     await expect(page.getByText("e2e-photo.png")).toBeVisible()
     await page.getByRole("button", { name: "Создать заявку" }).click()
 
     await expect(page.getByRole("heading", { name: "Заявка создана" })).toBeVisible()
+    await expect(page.getByTestId("new-request-number")).toBeVisible()
+    // Экран итога остаётся, пока арендатор не перейдёт сам: номер заявки нужно успеть прочитать.
+    await page.getByRole("link", { name: "Все заявки" }).click()
     await expect(page).toHaveURL(/\/dashboard\/requests$/)
     await expect(page.getByText(subject).first()).toBeVisible()
 

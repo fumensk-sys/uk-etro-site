@@ -1,12 +1,20 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Plus, Search, Clock, AlertTriangle } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Plus, Search, Clock, TriangleAlert, ClipboardList, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
 import {
   Select,
   SelectContent,
@@ -14,19 +22,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { EmptyState } from '@/components/EmptyState'
+import { HeroSurface, InteractiveCard, SlidingTabs, StaggerList } from '@/components/ui/motion'
 import { filterHelpdeskHistory, HELPDESK_STATUS_FILTERS } from '@/lib/helpdesk-history'
-import { requestStatusView } from '@/lib/requests/status-view'
+import { getRequestCategoryLabel } from '@/lib/labels'
+import { requestStatusView, type RequestStatusGroup } from '@/lib/requests/status-view'
 import { siteConfig } from '@/lib/site-config'
 import { StatusLegend } from '@/components/StatusLegend'
+import { StickyHeader } from '@/components/tenant/sticky-header'
+import { requestNumber } from '@/components/tenant/request-number'
 
 type RequestItem = {
   id: string
@@ -50,6 +53,15 @@ const priorityConfig = {
   low: { label: 'Низкий', color: 'bg-muted text-muted-foreground' },
 }
 
+// Статусная полоса слева на карточке: цвет группы статуса, те же токены, что в легенде и пилюле.
+const STRIPE: Record<RequestStatusGroup, string> = {
+  new: 'border-l-info',
+  in_progress: 'border-l-warning',
+  clarification: 'border-l-brass',
+  done: 'border-l-success',
+  rejected: 'border-l-muted-foreground/50',
+}
+
 export default function RequestsPage() {
   const [requests, setRequests] = useState<RequestItem[]>([])
   const [search, setSearch] = useState('')
@@ -59,35 +71,36 @@ export default function RequestsPage() {
   const [error, setError] = useState('')
   const [hasPremise, setHasPremise] = useState(true)
 
-  useEffect(() => {
-    const loadRequests = async () => {
-      try {
-        setIsLoading(true)
-        setError('')
+  const loadRequests = useCallback(async () => {
+    try {
+      setIsLoading(true)
+      setError('')
 
-        const [response, premisesRes] = await Promise.all([
-          fetch('/api/requests', { cache: 'no-store' }),
-          fetch('/api/helpdesk/premises', { cache: 'no-store' }),
-        ])
-        const data = await response.json()
+      const [response, premisesRes] = await Promise.all([
+        fetch('/api/requests', { cache: 'no-store' }),
+        fetch('/api/helpdesk/premises', { cache: 'no-store' }),
+      ])
+      const data = await response.json().catch(() => ({}))
 
-        if (!response.ok) {
-          setError(data.error || 'Не удалось загрузить заявки')
-          return
-        }
-
-        setRequests(data.requests || [])
-        const premisesData = await premisesRes.json().catch(() => ({})) as { premises?: unknown[] }
-        setHasPremise((premisesData.premises || []).length > 0)
-      } catch {
-        setError('Не удалось загрузить заявки')
-      } finally {
-        setIsLoading(false)
+      if (!response.ok) {
+        setError(data.error || 'Не удалось загрузить заявки')
+        return
       }
-    }
 
-    loadRequests()
+      setRequests(data.requests || [])
+      const premisesData = await premisesRes.json().catch(() => ({})) as { premises?: unknown[] }
+      setHasPremise((premisesData.premises || []).length > 0)
+    } catch {
+      setError('Не удалось загрузить заявки. Проверьте соединение.')
+    } finally {
+      setIsLoading(false)
+    }
   }, [])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- список загружается при открытии страницы
+    void loadRequests()
+  }, [loadRequests])
 
   const categories = useMemo(
     () => [...new Set(requests.map((request) => request.category))],
@@ -115,176 +128,192 @@ export default function RequestsPage() {
 
     if (diff < 0) {
       const hours = Math.abs(Math.floor(diff / (1000 * 60 * 60)))
-      return `Просрочено на ${hours}ч`
+      return `Просрочено на ${hours} ч`
     }
 
     const hours = Math.floor(diff / (1000 * 60 * 60))
-    if (hours < 24) return `${hours}ч до срока`
-    return `${Math.floor(hours / 24)}д до срока`
+    if (hours < 24) return `${hours} ч до срока`
+    return `${Math.floor(hours / 24)} д до срока`
+  }
+
+  const hasFilters = search !== '' || statusFilter !== 'all' || categoryFilter !== 'all'
+  const resetFilters = () => {
+    setSearch('')
+    setStatusFilter('all')
+    setCategoryFilter('all')
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">История заявок</h1>
-          <p className="mt-1 text-muted-foreground">Все обращения с фильтром по статусу</p>
+      <StickyHeader>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">История заявок</h1>
+            <p className="hidden text-sm text-muted-foreground sm:block">Все обращения с фильтром по статусу</p>
+          </div>
+          <Button asChild size="lg" className="shrink-0">
+            <Link href="/dashboard/requests/new">
+              <Plus />
+              Создать заявку
+            </Link>
+          </Button>
         </div>
-        <Button asChild>
-          <Link href="/dashboard/requests/new">
-            <Plus className="mr-2 h-4 w-4" />
-            Создать заявку
-          </Link>
-        </Button>
-      </div>
+      </StickyHeader>
 
       {!hasPremise ? (
         <p className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">
           Помещение не привязано — обратитесь к администратору: {siteConfig.phone}
         </p>
       ) : null}
+
+      <div className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              aria-label="Поиск по заявкам"
+              placeholder="Поиск по заявкам..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-12 pl-10 text-base md:text-base"
+            />
+          </div>
+          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <SelectTrigger aria-label="Категория" className="h-12 w-full text-base data-[size=default]:h-12 sm:w-[220px]">
+              <SelectValue placeholder="Категория" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все категории</SelectItem>
+              {categories.map((category) => (
+                <SelectItem key={category} value={category}>
+                  {getRequestCategoryLabel(category)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <SlidingTabs
+          items={HELPDESK_STATUS_FILTERS.map((item) => ({ id: item.value, label: item.label }))}
+          activeId={statusFilter}
+          onSelect={setStatusFilter}
+          className="-mx-4 px-4 pb-1 sm:mx-0 sm:px-0"
+        />
+      </div>
+
       <StatusLegend />
 
-      <Card>
-        <CardContent className="pt-6">
-          <div className="flex flex-col gap-4 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Поиск по заявкам..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9"
-              />
-            </div>
-            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-              {HELPDESK_STATUS_FILTERS.map((item) => (
-                <Button
-                  key={item.value}
-                  type="button"
-                  variant={statusFilter === item.value ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setStatusFilter(item.value)}
-                >
-                  {item.label}
-                </Button>
-              ))}
-            </div>
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="w-full sm:w-[180px]">
-                <SelectValue placeholder="Категория" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Все категории</SelectItem>
-                {categories.map((category) => (
-                  <SelectItem key={category} value={category}>
-                    {category}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+      <section aria-label="Заявки">
+        <p className="mb-3 text-sm text-muted-foreground">
+          Заявок: <Badge variant="secondary" className="tabular-nums">{filteredRequests.length}</Badge>
+        </p>
+
+        {error && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">
+            <span className="min-w-0 flex-1">{error}</span>
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => void loadRequests()}>
+              <RotateCw /> Повторить
+            </Button>
           </div>
-        </CardContent>
-      </Card>
+        )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">
-            История заявок
-            <Badge variant="secondary" className="ml-2">
-              {filteredRequests.length}
-            </Badge>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {error && (
-            <div className="mb-4 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-              {error}
-            </div>
-          )}
+        {isLoading ? (
+          <div className="space-y-3" aria-busy="true" aria-label="Загрузка заявок">
+            {[0, 1, 2].map((item) => (
+              <Skeleton key={item} variant="shimmer" className="h-28 rounded-xl" />
+            ))}
+          </div>
+        ) : error ? null : requests.length === 0 ? (
+          <HeroSurface className="overflow-hidden rounded-2xl px-6 py-12 text-center sm:py-16">
+            <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary-foreground/10">
+              <ClipboardList className="size-6" aria-hidden="true" />
+            </span>
+            <h2 className="mt-4 text-xl font-semibold">Заявок пока нет</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm text-primary-foreground/80">
+              Создайте первую заявку, чтобы начать обработку обращения. Фото проблемы можно снять прямо с телефона.
+            </p>
+            <Button asChild size="lg" variant="secondary" className="mt-6">
+              <Link href="/dashboard/requests/new">
+                <Plus />
+                Создать заявку
+              </Link>
+            </Button>
+          </HeroSurface>
+        ) : filteredRequests.length === 0 ? (
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Search />
+              </EmptyMedia>
+              <EmptyTitle>Ничего не найдено</EmptyTitle>
+              <EmptyDescription>По выбранным условиям заявок нет. Измените запрос или сбросьте фильтры.</EmptyDescription>
+            </EmptyHeader>
+            {hasFilters ? (
+              <EmptyContent>
+                <Button type="button" variant="outline" size="lg" onClick={resetFilters}>
+                  Сбросить фильтры
+                </Button>
+              </EmptyContent>
+            ) : null}
+          </Empty>
+        ) : (
+          <StaggerList as="ul" className="space-y-3" trigger="mount">
+            {filteredRequests.map((request) => {
+              const overdue = isOverdue(request.slaDeadline, request.status)
+              const status = requestStatusView(request.status)
 
-          {isLoading ? (
-            <div className="py-12 text-center text-sm text-muted-foreground">Загрузка...</div>
-          ) : filteredRequests.length === 0 ? (
-            <EmptyState
-              icon={Plus}
-              title="Заявок пока нет"
-              description="Создайте первую заявку, чтобы начать обработку обращения."
-              actionLabel="Создать заявку"
-              onAction={() => {
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-                window.location.href = "/dashboard/requests/new"
-              }}
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Заявка</TableHead>
-                    <TableHead>Категория</TableHead>
-                    <TableHead>Приоритет</TableHead>
-                    <TableHead>Статус</TableHead>
-                    <TableHead>Срок</TableHead>
-                    <TableHead>Дата</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredRequests.map((request) => {
-                    const overdue = isOverdue(request.slaDeadline, request.status)
-                    const status = requestStatusView(request.status)
-
-                    return (
-                      <TableRow key={request.id} className="group" data-testid="tenant-request-row">
-                        <TableCell>
-                          <Link href={`/dashboard/requests/${request.id}`} className="block">
-                            <p className="font-medium group-hover:text-primary transition-colors">
-                              {request.subject}
-                            </p>
-                            <p className="text-sm text-muted-foreground truncate max-w-[300px]">
-                              {request.premise?.title || request.externalAddress || 'Помещение'}
-                            </p>
-                          </Link>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">{request.category}</TableCell>
-                        <TableCell>
+              return (
+                <li key={request.id} data-testid="tenant-request-row">
+                  <InteractiveCard asChild>
+                    <Link
+                      href={`/dashboard/requests/${request.id}`}
+                      className={`group block rounded-xl border border-l-4 bg-card p-4 shadow-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${STRIPE[status.group]}`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                        <div className="min-w-0 flex-1 basis-60">
+                          <p className="break-words font-medium transition-colors group-hover:text-primary">
+                            {request.subject}
+                          </p>
+                          <p className="mt-0.5 truncate text-sm text-muted-foreground">
+                            {request.premise?.title || request.externalAddress || 'Помещение'}
+                            {' · '}
+                            {getRequestCategoryLabel(request.category)}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge
+                            className={`${status.className} gap-1.5 border px-2.5 text-xs before:h-1.5 before:w-1.5 before:rounded-full before:bg-current`}
+                            data-testid="tenant-request-status"
+                          >
+                            {status.label}
+                          </Badge>
                           <Badge className={priorityConfig[request.priority].color}>
                             {priorityConfig[request.priority].label}
                           </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge className={status.className} data-testid="tenant-request-status">
-                            {status.label}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          {!status.closed && (
-                            <div
-                              className={`flex items-center gap-1 text-sm ${
-                                overdue ? 'text-red-600' : 'text-muted-foreground'
-                              }`}
-                            >
-                              {overdue ? (
-                                <AlertTriangle className="h-4 w-4" />
-                              ) : (
-                                <Clock className="h-4 w-4" />
-                              )}
-                              <span>{getTimeRemaining(request.slaDeadline)}</span>
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {new Date(request.createdAt).toLocaleDateString('ru-RU')}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                        </div>
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                        <span>
+                          № <span className="font-mono">{requestNumber(request.id)}</span> · создана {new Date(request.createdAt).toLocaleDateString('ru-RU')}
+                        </span>
+                        {!status.closed && (
+                          <span className={`flex items-center gap-1 text-sm ${overdue ? 'font-medium text-destructive' : ''}`}>
+                            {overdue ? (
+                              <TriangleAlert className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              <Clock className="h-4 w-4" aria-hidden="true" />
+                            )}
+                            {getTimeRemaining(request.slaDeadline)}
+                          </span>
+                        )}
+                      </div>
+                    </Link>
+                  </InteractiveCard>
+                </li>
+              )
+            })}
+          </StaggerList>
+        )}
+      </section>
     </div>
   )
 }

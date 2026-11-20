@@ -19,6 +19,12 @@ const personSelect = { id: true, firstName: true, lastName: true } as const
 const rowInclude = {
   premise: { select: { number: true, building: { select: { name: true } } } },
   assignedTo: { select: personSelect },
+  events: {
+    where: { action: "submit_for_approval" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 1,
+    select: { payload: true, createdAt: true, actor: { select: personSelect } },
+  },
   paidWork: {
     include: {
       requiredBy: { select: personSelect },
@@ -39,9 +45,18 @@ type RequestWithPaidWork = Prisma.RequestGetPayload<{ include: typeof rowInclude
 const decimal = (value: Prisma.Decimal | string | null | undefined) =>
   value === null || value === undefined ? null : new Prisma.Decimal(value).toFixed(2)
 
+function submissionOf(request: RequestWithPaidWork): PaidWorkRow["submission"] {
+  const event = request.events[0]
+  const comment = (event?.payload as { comment?: unknown } | null)?.comment
+  if (!event || typeof comment !== "string" || !comment.trim()) return null
+  return { comment: comment.trim(), at: event.createdAt, actor: event.actor }
+}
+
 function toRow(request: RequestWithPaidWork, canOpenRequest: boolean): PaidWorkRow {
   const approval = request.paidWork
   return {
+    requestDescription: request.description,
+    submission: submissionOf(request),
     requestId: request.id,
     subject: request.subject,
     paidWorkStatus: request.paidWorkStatus,

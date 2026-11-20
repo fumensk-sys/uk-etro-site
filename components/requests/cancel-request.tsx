@@ -43,7 +43,7 @@ export function CancelRequest<T>({ requestId, onCancelled }: { requestId: string
 
   if (!open) {
     return (
-      <Button variant="outline" className="w-full" onClick={() => setOpen(true)} data-testid="request-cancel">
+      <Button variant="outline" size="lg" className="w-full" onClick={() => setOpen(true)} data-testid="request-cancel">
         Отменить заявку
       </Button>
     )
@@ -57,16 +57,17 @@ export function CancelRequest<T>({ requestId, onCancelled }: { requestId: string
           id="request-cancel-reason"
           value={reason}
           maxLength={2000}
+          className="min-h-24 text-base md:text-sm"
           onChange={(event) => setReason(event.target.value)}
           placeholder="Например: проблема решилась сама"
         />
       </div>
       {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button variant="destructive" onClick={() => void submit()} disabled={sending} data-testid="request-cancel-confirm">
+        <Button variant="destructive" size="lg" onClick={() => void submit()} disabled={sending} data-testid="request-cancel-confirm">
           {sending ? 'Отмена…' : 'Подтвердить отмену'}
         </Button>
-        <Button variant="ghost" onClick={() => setOpen(false)} disabled={sending}>
+        <Button variant="ghost" size="lg" onClick={() => setOpen(false)} disabled={sending}>
           Не отменять
         </Button>
       </div>
