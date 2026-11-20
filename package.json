@@ -17,6 +17,7 @@
     "check:no-yellow": "node scripts/check-no-yellow.mjs",
     "design:no-yellow": "node scripts/design/check-no-yellow.mjs",
     "design:shots": "node scripts/design/capture-shots.mjs",
+    "design:seed": "node scripts/design/seed-design.mjs",
     "typecheck": "next typegen && tsc --noEmit --incremental false --pretty false",
     "db:dev": "bash scripts/dev-db.sh start",
     "db:seed": "tsx prisma/seed.ts",

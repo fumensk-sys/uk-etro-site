@@ -34,7 +34,8 @@ if (routes.length === 0) {
 const slug = (route) => route.replace(/^\/+|\/+$/g, "").replace(/[^\w\u0400-\u04ff-]+/g, "-") || "home"
 
 mkdirSync(outDir, { recursive: true })
-const browser = await chromium.launch()
+// DESIGN_BROWSER_CHANNEL=chrome|msedge — взять установленный браузер, если chromium Playwright не скачан.
+const browser = await chromium.launch(process.env.DESIGN_BROWSER_CHANNEL ? { channel: process.env.DESIGN_BROWSER_CHANNEL } : {})
 let failed = false
 
 try {
