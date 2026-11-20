@@ -6,6 +6,7 @@
  * уведомления есть в ленте и на почте (ТЗ 3.3.5).
  */
 import { useEffect, useState } from "react"
+import { Bell, BellOff, BellRing } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { pushRegistration } from "./push-registration"
 
@@ -47,7 +48,87 @@ async function postJson(url: string, body: unknown) {
   })
 }
 
-export function PushSettings() {
+type CardViewProps = {
+  state: State
+  busy: boolean
+  message: string
+  onEnable: (publicKey: string) => Promise<void>
+  onDisable: (publicKey: string, endpoint: string) => Promise<void>
+}
+
+/** Крупная версия для кабинета сотрудника: статус, понятное пояснение и кнопки ≥48px. */
+function CardView({ state, busy, message, onEnable, onDisable }: CardViewProps) {
+  if (state.kind === "loading") {
+    return <div className="h-24 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Проверяем уведомления" />
+  }
+
+  const status = {
+    unsupported: { icon: BellOff, label: "Уведомления не поддерживаются", tone: "text-muted-foreground" },
+    "not-configured": { icon: BellOff, label: "Уведомления недоступны", tone: "text-muted-foreground" },
+    denied: { icon: BellOff, label: "Уведомления запрещены в браузере", tone: "text-warning" },
+    off: { icon: BellOff, label: "Уведомления выключены", tone: "text-muted-foreground" },
+    on: { icon: BellRing, label: "Уведомления включены", tone: "text-success" },
+  }[state.kind]
+  const StatusIcon = status.icon
+  const quiet = message.startsWith("Уведомления на этом устройстве")
+
+  return (
+    <div className="flex flex-col gap-3 text-base">
+      <h3 className={`flex items-center gap-2 text-base font-semibold ${status.tone}`}>
+        <StatusIcon className="h-5 w-5 flex-none" aria-hidden />
+        <span>{status.label}</span>
+      </h3>
+
+      {state.kind === "unsupported" && (
+        <p className="text-muted-foreground">
+          {state.reason === "ios-not-installed"
+            ? "Пока кабинет не установлен на экран «Домой». Задания всё равно видны в приложении."
+            : "Этот браузер не поддерживает веб-уведомления. Попробуйте Chrome на Android. Задания всё равно видны в приложении."}
+        </p>
+      )}
+      {state.kind === "not-configured" && (
+        <p className="text-muted-foreground">Сейчас они не подключены к этому устройству. Задания всё равно видны в приложении.</p>
+      )}
+      {state.kind === "denied" && (
+        <div className="text-muted-foreground">
+          <p>Вы запретили уведомления для этого сайта, поэтому включить их кнопкой нельзя. Чтобы разрешить:</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>Android, Chrome: значок рядом с адресом сайта → «Разрешения» → «Уведомления» → «Разрешить».</li>
+            <li>iPhone и iPad: «Настройки» → «Уведомления» → «ЭТРО Задания» → «Допуск уведомлений».</li>
+          </ul>
+          <p className="mt-2">После этого обновите страницу. Задания всё равно видны в приложении.</p>
+        </div>
+      )}
+      {state.kind === "off" && (
+        <>
+          <p className="text-muted-foreground">
+            Уведомление короткое, без подробностей: подробности вы увидите в кабинете. Браузер спросит разрешение только после нажатия кнопки.
+          </p>
+          <Button size="lg" className="w-full sm:w-auto" disabled={busy} onClick={() => void onEnable(state.publicKey)}>
+            <Bell aria-hidden />
+            Включить уведомления
+          </Button>
+        </>
+      )}
+      {state.kind === "on" && (
+        <>
+          <p className="text-muted-foreground">После выхода из кабинета уведомления на это устройство приходить перестанут.</p>
+          <Button size="lg" variant="outline" className="w-full sm:w-auto" disabled={busy} onClick={() => void onDisable(state.publicKey, state.endpoint)}>
+            <BellOff aria-hidden />
+            Отключить
+          </Button>
+        </>
+      )}
+      {message && (
+        <p role="status" className={quiet ? "sr-only" : "font-medium"}>
+          {message}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function PushSettings({ variant = "default" }: { variant?: "default" | "card" } = {}) {
   const [state, setState] = useState<State>({ kind: "loading" })
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
@@ -130,6 +211,8 @@ export function PushSettings() {
       setBusy(false)
     }
   }
+
+  if (variant === "card") return <CardView state={state} busy={busy} message={message} onEnable={enable} onDisable={disable} />
 
   if (state.kind === "loading" || state.kind === "not-configured") return null
 

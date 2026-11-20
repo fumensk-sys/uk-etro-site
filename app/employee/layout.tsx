@@ -14,7 +14,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   robots: { index: false, follow: false },
   appleWebApp: { capable: true, title: "ЭТРО Задания", statusBarStyle: "default" },
-  icons: { apple: "/icons/employee-180.png" },
+  icons: { icon: "/icon-light-32x32.png", apple: "/icons/employee-180.png" },
 }
 
 export const viewport: Viewport = {

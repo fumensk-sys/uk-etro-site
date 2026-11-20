@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Loader2 } from "lucide-react"
+import { Camera, Loader2, Lock } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -19,6 +19,7 @@ import {
 } from "@/lib/employee/actions"
 import { readErrorResponse } from "@/lib/employee/client-errors"
 import { cn } from "@/lib/utils"
+import { PHOTO_REPORT_ID } from "./task-parts"
 import { SignaturePad, type SignaturePadHandle } from "./signature-pad"
 import { usePendingUploads } from "./upload-store"
 import { useOnline } from "./use-online"
@@ -44,6 +45,9 @@ const emptyForm: FormState = {
   acceptedAt: "",
   acceptanceReason: "",
 }
+
+// Текст из missingForCompletion: загрузку фото не добавить заново, поэтому кнопка «Добавить фото» не нужна.
+const UPLOADING_BLOCKER = "дождаться загрузки фото"
 
 // Действия с формой открывают нижнюю панель, остальные отправляются сразу.
 const WITH_FORM: EmployeeAction[] = ["pause", "submit_for_approval", "complete"]
@@ -106,9 +110,11 @@ type Props = {
   photoRule?: PhotoRule | null
   /** freshAfter — новые фото «после» с начала доработки; null — задание не на доработке. */
   photoCounts?: { before: number; after: number; freshAfter?: number | null }
+  /** Выводится между блоком «Другие действия» и закреплённой панелью (история задания). */
+  children?: React.ReactNode
 }
 
-export function TaskActions({ taskId, actions, completionHint, photoRule = null, photoCounts = { before: 0, after: 0 } }: Props) {
+export function TaskActions({ taskId, actions, completionHint, photoRule = null, photoCounts = { before: 0, after: 0 }, children }: Props) {
   const router = useRouter()
   const online = useOnline()
   const uploading = usePendingUploads(taskId)
@@ -126,7 +132,7 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
   // Имя принимающего поменяли после подписи: подпись стёрта, нужна новая (ТЗ 3.2.5).
   const [resign, setResign] = useState(false)
 
-  if (actions.length === 0) return null
+  if (actions.length === 0) return <>{children}</>
 
   async function uploadSignature(): Promise<string | null> {
     if (signature.photoId) return signature.photoId
@@ -198,6 +204,10 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
 
   const [primary, ...secondary] = actions
   const missing = open ? missingFields(open, form) : []
+  // «Завершить» становится главной, когда есть всё нужное; пока не хватает фото — главная «Добавить фото»,
+  // причина — одной строкой над кнопкой (подпись проверяется уже в форме).
+  const barBlockers = primary === "complete" ? missingForCompletion(photoRule, { ...photoCounts, uploading }) : []
+  const photosMissing = barBlockers.some((item) => item !== UPLOADING_BLOCKER)
   // Фото и подпись не блокируют кнопку, а объясняют, чего не хватает (ТЗ 3.2.4, 3.2.5).
   const blockers =
     open === "complete"
@@ -225,27 +235,19 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
 
   return (
     <>
-      {/* Вплотную к нижнему меню (min-h-14 и граница): без щели, в которой просвечивает прокручиваемая карточка. */}
-      <div data-testid="task-actions" className="sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-border bg-background/95 px-4 py-3 backdrop-blur">
-        {!online && <p className="mb-2 text-sm text-muted-foreground">Нет связи: действия станут доступны, когда сеть вернётся.</p>}
-        {error && !open && (
-          <p role="alert" className="mb-2 text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <Button type="button" data-testid={`task-action-${primary}`} className="h-12 w-full text-base" disabled={busy !== null || !online} onClick={() => start(primary)}>
-          {busy === primary && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-          {error && !open && pending?.action === primary ? "Повторить" : ACTION_LABELS[primary]}
-        </Button>
-        {secondary.length > 0 && (
-          <div className="mt-2 grid grid-cols-2 gap-2">
+      {secondary.length > 0 && (
+        <section aria-labelledby="other-actions" data-testid="task-other-actions" className="rounded-xl border border-border bg-card p-4 shadow-sm">
+          <h2 id="other-actions" className="text-lg font-semibold">
+            Другие действия
+          </h2>
+          <div className="mt-3 flex flex-col gap-2">
             {secondary.map((action) => (
               <Button
                 key={action}
                 type="button"
                 data-testid={`task-action-${action}`}
                 variant="outline"
-                className="h-auto min-h-11 min-w-0 whitespace-normal px-2 py-2 leading-tight"
+                className="h-auto min-h-11 w-full justify-start whitespace-normal px-4 py-2 text-left text-base leading-tight"
                 disabled={busy !== null || !online}
                 onClick={() => start(action)}
               >
@@ -254,6 +256,44 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
               </Button>
             ))}
           </div>
+        </section>
+      )}
+
+      {children}
+
+      {/* Вплотную к нижнему меню (min-h-14 и граница): без щели, в которой просвечивает прокручиваемая карточка. */}
+      <div data-testid="task-actions" className="sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-border bg-background/95 px-4 py-3 backdrop-blur">
+        {!online && <p className="mb-2 text-sm text-muted-foreground">Нет связи: действия станут доступны, когда сеть вернётся.</p>}
+        {error && !open && (
+          <p role="alert" className="mb-2 text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {barBlockers.length > 0 && (
+          <p id="complete-blockers" data-testid="task-complete-blockers" className="mb-2 flex items-start gap-2 text-sm font-medium">
+            <Lock className="mt-0.5 size-4 flex-none text-muted-foreground" aria-hidden />
+            <span>{completionBlockedMessage(barBlockers)}</span>
+          </p>
+        )}
+        {photosMissing ? (
+          <Button asChild size="lg" className="h-12 w-full text-base">
+            <a href={`#${PHOTO_REPORT_ID}`} data-testid="task-action-add-photo" aria-describedby="complete-blockers">
+              <Camera className="size-5" aria-hidden />
+              Добавить фото
+            </a>
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            data-testid={`task-action-${primary}`}
+            className="h-12 w-full text-base"
+            disabled={busy !== null || !online || barBlockers.length > 0}
+            aria-describedby={barBlockers.length > 0 ? "complete-blockers" : undefined}
+            onClick={() => start(primary)}
+          >
+            {busy === primary && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+            {error && !open && pending?.action === primary ? "Повторить" : ACTION_LABELS[primary]}
+          </Button>
         )}
       </div>
 

@@ -2,16 +2,20 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Camera, ImagePlus, Loader2, RotateCcw, X } from "lucide-react"
+import { Camera, CheckCircle2, CircleAlert, ImagePlus, Loader2, Lock, RotateCcw, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { readErrorResponse } from "@/lib/employee/client-errors"
 import { compressImage } from "@/lib/employee/compress-image"
 import { PHOTO_STAGE_LABELS } from "@/lib/employee/photos"
 import { cn } from "@/lib/utils"
+import { PHOTO_REPORT_ID } from "./task-parts"
 import { setPendingUploads } from "./upload-store"
 
 type Stage = "before" | "after"
-export type ReportPhoto = { id: string; url: string; mine: boolean }
+export type ReportPhoto = { id: string; url: string; thumbnailUrl: string; mine: boolean }
+
+/** before-accept — задание ещё не принято; active — фото можно менять; closed — отчёт только для просмотра. */
+export type PhotoPhase = "before-accept" | "active" | "closed"
 
 type Item = {
   key: string
@@ -30,41 +34,40 @@ function newKey() {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
+const PILL = "inline-flex flex-none items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold"
+// Графит пилюли «Приостановлено» из status-pill.tsx: нейтральное «ещё нет», без красного.
+const PILL_NEUTRAL = "bg-[#e9e6dc] text-[#4d5348]"
+
 /**
- * Фотоотчёт исполнителя (ТЗ 3.2.4): фото «до» и «после» с камеры или из галереи. Пока фото не сохранено
- * на сервере, плитка показывает «Загружается» или «Не загрузилось» и в отчёт не идёт: кнопка «Завершить»
- * ждёт загрузки (upload-store). Повтор отправляет тот же ключ — фото не задвоится.
+ * Фотоотчёт исполнителя (ТЗ 3.2.4): блоки «До» и «После» с камеры или из галереи и статусом «Есть / Не хватает».
+ * Почему нельзя завершить, говорит панель действий. Пока фото не сохранено на сервере, плитка показывает
+ * «Загружается» или «Не загрузилось» и в отчёт не идёт (upload-store). Повтор шлёт тот же ключ — фото не задвоится.
  */
 export function PhotoReport({
   taskId,
-  editable,
+  phase,
   required,
   photos,
   freshAfter = null,
 }: {
   taskId: string
-  editable: boolean
+  phase: PhotoPhase
   required: { before: boolean; after: boolean }
   photos: { before: ReportPhoto[]; after: ReportPhoto[] }
-  /** Сохранённые фото «после», снятые после возврата на доработку; null — задание не на доработке. */
   freshAfter?: number | null
 }) {
   const router = useRouter()
+  const editable = phase === "active"
   const [items, setItems] = useState<Item[]>([])
   const [confirm, setConfirm] = useState<string | null>(null)
   const [busyDelete, setBusyDelete] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
-  // Доступность (ревью чата 7, п. 13): фокус переходит на «Убрать» в подтверждении, а после «Нет» —
-  // обратно на крестик того же фото.
   const sectionRef = useRef<HTMLElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
   const returnFocus = useRef<string | null>(null)
-  // Источник правды для плиток: обработчики меняют его и копируют в состояние для отрисовки.
-  // Очередь загрузок читает отсюда, а не из замкнутого в функции состояния.
   const itemsRef = useRef<Item[]>([])
 
-  // Сохранённое фото, которое уже пришло с сервера, показываем из props, а локальную плитку прячем.
   const savedIds = new Set([...photos.before, ...photos.after].map((photo) => photo.id))
   const unsaved = items.filter((item) => item.state !== "saved").length
 
@@ -168,73 +171,114 @@ export function PhotoReport({
     }
   }
 
-  const needs = [required.before ? "до начала работ" : null, required.after ? "после выполнения" : null].filter(Boolean)
   const rework = freshAfter !== null
+  const stats = Object.fromEntries(
+    (["before", "after"] as const).map((stage) => {
+      const local = items.filter((item) => item.stage === stage && !(item.photoId && savedIds.has(item.photoId)))
+      const localSaved = local.filter((item) => item.state === "saved").length
+      return [stage, { local, total: photos[stage].length + localSaved, localSaved }]
+    }),
+  ) as Record<Stage, { local: Item[]; total: number; localSaved: number }>
+  const fresh = rework ? (freshAfter ?? 0) + stats.after.localSaved : null
+  const needs = [required.before ? "до начала работ" : null, required.after ? "после выполнения" : null].filter(Boolean)
 
   return (
-    <section ref={sectionRef} aria-labelledby="photos" data-testid="photo-report" className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4">
+    <section
+      ref={sectionRef}
+      id={PHOTO_REPORT_ID}
+      aria-labelledby="photos"
+      data-testid="photo-report"
+      className="flex scroll-mt-16 flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm"
+    >
       <div>
-        <h2 id="photos" className="text-sm font-semibold">
-          Фотоотчёт
+        <h2 id="photos" className="text-lg font-semibold">
+          Фото до / после
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-base text-muted-foreground">
           {needs.length > 0 ? `Обязательные фото: ${needs.join(" и ")}.` : "Фото по этому виду работ не обязательны."}
-          {rework && " После возврата на доработку нужно новое фото «после»: прежние остаются в отчёте."}
-          {!editable && " Фото добавляются после принятия задания и до его завершения."}
+          {phase === "active" && rework && " После возврата на доработку нужно новое фото «после»: прежние остаются в отчёте."}
         </p>
       </div>
+
+      {phase === "before-accept" && (
+        <p className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5 text-base">
+          <Lock className="mt-0.5 size-4 flex-none text-muted-foreground" aria-hidden />
+          <span>Фото можно будет добавить, когда вы примете задание.</span>
+        </p>
+      )}
+
       {(["before", "after"] as const).map((stage) => {
         const saved = photos[stage]
-        const local = items.filter((item) => item.stage === stage && !(item.photoId && savedIds.has(item.photoId)))
-        const total = saved.length + local.filter((item) => item.state === "saved").length
-        // Загруженные сейчас фото — новые: снятые после возврата, пока страница не обновилась.
-        const fresh = stage === "after" && rework ? (freshAfter ?? 0) + local.filter((item) => item.state === "saved").length : null
+        const { local, total } = stats[stage]
+        const isRequired = required[stage]
+        let badge: React.ReactNode
+        if (stage === "after" && fresh !== null) {
+          badge =
+            fresh > 0 ? (
+              <span data-testid="photo-rework" className={cn(PILL, "bg-success/10 text-success")}>
+                <CheckCircle2 className="size-4" aria-hidden />
+                Новое есть
+              </span>
+            ) : (
+              <span data-testid="photo-rework" className={cn(PILL, "bg-destructive/10 text-destructive")}>
+                <CircleAlert className="size-4" aria-hidden />
+                Нужно новое
+              </span>
+            )
+        } else if (isRequired || total > 0) {
+          badge =
+            total > 0 ? (
+              <span className={cn(PILL, "bg-success/10 text-success")}>
+                <CheckCircle2 className="size-4" aria-hidden />
+                Есть
+              </span>
+            ) : phase === "active" ? (
+              <span className={cn(PILL, "bg-warning/10 text-warning")}>
+                <CircleAlert className="size-4" aria-hidden />
+                Не хватает
+              </span>
+            ) : (
+              <span className={cn(PILL, PILL_NEUTRAL)}>Не добавлено</span>
+            )
+        } else {
+          badge = <span className={cn(PILL, "bg-muted text-muted-foreground")}>Не обязательно</span>
+        }
         return (
-          <div key={stage} data-testid={`photo-stage-${stage}`} className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-medium">
-                {PHOTO_STAGE_LABELS[stage]}
-                {fresh !== null ? (
-                  <span data-testid="photo-rework" className={cn("ml-2 text-xs font-semibold", fresh > 0 ? "text-success" : "text-destructive")}>
-                    {fresh > 0 ? "есть новое" : "нужно новое"}
-                  </span>
-                ) : (
-                  required[stage] && (
-                    <span className={cn("ml-2 text-xs font-semibold", total > 0 ? "text-success" : "text-destructive")}>
-                      {total > 0 ? "есть" : "обязательно"}
-                    </span>
-                  )
-                )}
-              </h3>
-              <span className="text-xs text-muted-foreground tabular-nums">{total} фото</span>
+          <div key={stage} data-testid={`photo-stage-${stage}`} className="flex flex-col gap-3 border-t border-border pt-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-semibold">{PHOTO_STAGE_LABELS[stage]}</h3>
+                {total > 0 && <p className="text-sm text-muted-foreground tabular-nums">Фото: {total}</p>}
+              </div>
+              {badge}
             </div>
-            {(saved.length > 0 || local.length > 0) && (
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-2">
+            {saved.length > 0 || local.length > 0 ? (
+              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {saved.map((photo, index) => {
                   const name = `${PHOTO_STAGE_LABELS[stage]}: фото ${index + 1}`
                   return (
-                    <li key={photo.id} data-testid="photo-saved" className="relative aspect-square overflow-hidden rounded-xl bg-muted">
+                    <li key={photo.id} data-testid="photo-saved" className="relative aspect-[4/3] overflow-hidden rounded-lg bg-muted">
                       <a href={photo.url} target="_blank" rel="noreferrer" className="block h-full w-full">
-                        {/* Превью из закрытого хранилища: next/image не нужен, файл отдаёт /api/files. */}
+                        {/* Превью из закрытого хранилища отдаёт /api/files: next/image не нужен. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={photo.url} alt={name} loading="lazy" className="h-full w-full object-cover" />
+                        <img src={photo.thumbnailUrl} alt={name} loading="lazy" className="h-full w-full object-cover" />
                       </a>
                       {editable && photo.mine && confirm !== photo.id && (
                         <button
                           type="button"
                           aria-label={`Убрать: ${name.toLowerCase()}`}
                           data-photo-remove={photo.id}
-                          className="absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground shadow"
+                          className="absolute right-1 top-1 inline-flex size-11 items-center justify-center rounded-full bg-background/95 text-foreground shadow"
                           onClick={() => setConfirm(photo.id)}
                         >
-                          <X className="h-4 w-4" aria-hidden />
+                          <X className="size-5" aria-hidden />
                         </button>
                       )}
                       {confirm === photo.id && (
                         <div
                           role="group"
                           aria-label={`Убрать ${name.toLowerCase()}?`}
-                          className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-background/90 p-1.5 text-center text-xs"
+                          className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/95 p-2 text-center text-sm"
                           onKeyDown={(event) => {
                             if (event.key === "Escape" && busyDelete !== photo.id) cancelConfirm(photo.id)
                           }}
@@ -242,19 +286,11 @@ export function PhotoReport({
                           <span className="font-semibold" aria-hidden>
                             Убрать фото?
                           </span>
-                          <div className="flex gap-1.5">
-                            <Button
-                              ref={confirmRef}
-                              type="button"
-                              size="sm"
-                              variant="destructive"
-                              className="h-8 px-2"
-                              disabled={busyDelete === photo.id}
-                              onClick={() => void remove(photo.id)}
-                            >
-                              {busyDelete === photo.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : "Убрать"}
+                          <div className="flex gap-2">
+                            <Button ref={confirmRef} type="button" variant="destructive" className="h-11 px-4" disabled={busyDelete === photo.id} onClick={() => void remove(photo.id)}>
+                              {busyDelete === photo.id ? <Loader2 className="size-4 animate-spin" aria-hidden /> : "Убрать"}
                             </Button>
-                            <Button type="button" size="sm" variant="outline" className="h-8 px-2" onClick={() => cancelConfirm(photo.id)}>
+                            <Button type="button" variant="outline" className="h-11 px-4" onClick={() => cancelConfirm(photo.id)}>
                               Нет
                             </Button>
                           </div>
@@ -268,38 +304,38 @@ export function PhotoReport({
                     key={item.key}
                     data-testid="photo-pending"
                     data-state={item.state}
-                    className={cn("relative aspect-square overflow-hidden rounded-xl bg-muted", item.state === "error" && "ring-2 ring-destructive")}
+                    className={cn("relative aspect-[4/3] overflow-hidden rounded-lg bg-muted", item.state === "error" && "ring-2 ring-destructive")}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={item.preview} alt="" className={cn("h-full w-full object-cover", item.state !== "saved" && "opacity-50")} />
                     {item.state === "uploading" && (
-                      <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-background/85 py-1 text-xs font-medium">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                      <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-background/90 py-1.5 text-sm font-medium">
+                        <Loader2 className="size-4 animate-spin" aria-hidden />
                         Загружается
                       </span>
                     )}
                     {item.state === "error" && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-background/85 p-1 text-center">
-                        <span role="alert" className="text-[11px] font-semibold leading-tight text-destructive">
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-background/90 p-2 text-center">
+                        <span role="alert" className="text-sm font-semibold leading-tight text-destructive">
                           Не загрузилось
                         </span>
-                        <span className="line-clamp-2 text-[11px] leading-tight text-muted-foreground">{item.error}</span>
-                        <div className="flex gap-1">
+                        <span className="line-clamp-2 text-sm leading-tight text-muted-foreground">{item.error}</span>
+                        <div className="flex gap-2">
                           <button
                             type="button"
                             aria-label={`Повторить загрузку: ${PHOTO_STAGE_LABELS[stage].toLowerCase()}, новое фото ${index + 1}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background"
+                            className="inline-flex size-11 items-center justify-center rounded-full border border-border bg-background"
                             onClick={() => enqueue(item.key)}
                           >
-                            <RotateCcw className="h-4 w-4" aria-hidden />
+                            <RotateCcw className="size-5" aria-hidden />
                           </button>
                           <button
                             type="button"
                             aria-label={`Убрать незагруженное: ${PHOTO_STAGE_LABELS[stage].toLowerCase()}, новое фото ${index + 1}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background"
+                            className="inline-flex size-11 items-center justify-center rounded-full border border-border bg-background"
                             onClick={() => drop(item.key)}
                           >
-                            <X className="h-4 w-4" aria-hidden />
+                            <X className="size-5" aria-hidden />
                           </button>
                         </div>
                       </div>
@@ -307,11 +343,15 @@ export function PhotoReport({
                   </li>
                 ))}
               </ul>
-            )}
+            ) : phase === "closed" && !isRequired ? (
+              <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-base text-muted-foreground">
+                Фото не добавлялись
+              </p>
+            ) : null}
             {editable && (
               <div className="grid grid-cols-2 gap-2">
-                <label className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
-                  <Camera className="h-4 w-4" aria-hidden />
+                <label className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-border bg-background px-2 text-base font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+                  <Camera className="size-5" aria-hidden />
                   Снять
                   <input
                     type="file"
@@ -326,10 +366,9 @@ export function PhotoReport({
                     }}
                   />
                 </label>
-                <label className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
-                  <ImagePlus className="h-4 w-4" aria-hidden />
+                <label className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-border bg-background px-2 text-base font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+                  <ImagePlus className="size-5" aria-hidden />
                   Из галереи
-                  {/* Без image/heic в списке iPhone сам отдаёт фото из галереи в JPEG. */}
                   <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
@@ -348,17 +387,17 @@ export function PhotoReport({
           </div>
         )
       })}
+
       {unsaved > 0 && (
-        <p className="text-sm font-medium text-destructive" data-testid="photo-unsaved">
+        <p className="text-base font-medium text-destructive" data-testid="photo-unsaved">
           Не сохранено фото: {unsaved}. Пока загрузка не закончена, они не входят в фотоотчёт.
         </p>
       )}
-      {/* Живая область есть всегда: экранный диктор сообщает, сколько фото ещё не сохранено, и когда всё сохранено. */}
       <p role="status" aria-live="polite" className="sr-only">
         {unsaved > 0 ? `Не сохранено фото: ${unsaved}.` : items.length > 0 ? "Все фото сохранены." : ""}
       </p>
       {deleteError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-base text-destructive">
           {deleteError}
         </p>
       )}

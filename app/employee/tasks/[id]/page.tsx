@@ -1,9 +1,26 @@
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
-import { ArrowLeft, Building2, CalendarClock, CircleAlert, Flag, MapPin, Paperclip, Phone, Store, Undo2, UserRound, Wallet } from "lucide-react"
-import { PhotoReport } from "@/components/employee/photo-report"
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  CalendarClock,
+  CircleAlert,
+  Flag,
+  History,
+  MapPin,
+  MapPinned,
+  Paperclip,
+  Phone,
+  Undo2,
+  UserRound,
+  Wallet,
+} from "lucide-react"
+import { PhotoReport, type PhotoPhase } from "@/components/employee/photo-report"
 import { StatusPill } from "@/components/employee/status-pill"
 import { TaskActions } from "@/components/employee/task-actions"
+import { dueStripeClass, formatPhoneRu, splitPremise } from "@/components/employee/task-parts"
+import { Button } from "@/components/ui/button"
 import { availableActions } from "@/lib/employee/actions"
 import { canChangePhotos } from "@/lib/employee/photos"
 import { registerTaskView } from "@/lib/employee/view"
@@ -14,15 +31,33 @@ import { dueState, dueText, formatDateTime, isActiveStage, taskNumber, taskStage
 
 export const dynamic = "force-dynamic"
 
-function Row({ icon: Icon, label, testId, children }: { icon: React.ElementType; label: string; testId?: string; children: React.ReactNode }) {
+const CONTACT_SOURCE: Record<"inquiry" | "author" | "tenant", string> = {
+  inquiry: "Обращение",
+  author: "Автор заявки",
+  tenant: "Арендатор",
+}
+
+function Block({
+  id,
+  title,
+  icon: Icon,
+  testId,
+  children,
+}: {
+  id: string
+  title: string
+  icon?: React.ElementType
+  testId?: string
+  children: React.ReactNode
+}) {
   return (
-    <div data-testid={testId} className="flex items-start gap-3 py-2.5">
-      <Icon className="mt-0.5 h-5 w-5 flex-none text-muted-foreground" aria-hidden />
-      <div className="min-w-0">
-        <dt className="text-xs text-muted-foreground">{label}</dt>
-        <dd className="mt-0.5 break-words">{children}</dd>
-      </div>
-    </div>
+    <section aria-labelledby={id} data-testid={testId} className="rounded-xl border border-border bg-card p-4 shadow-sm">
+      <h2 id={id} className="flex items-center gap-2 text-lg font-semibold">
+        {Icon && <Icon className="size-5 flex-none text-muted-foreground" aria-hidden />}
+        {title}
+      </h2>
+      {children}
+    </section>
   )
 }
 
@@ -43,9 +78,10 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
   const active = isActiveStage(taskStage(task.status))
   const due = dueState(task.deadline, now, active)
   const actions = availableActions(task.status, { paidWorkPending: task.paidWork?.blocksWork })
-  const mine = (photo: { id: string; url: string; uploadedById: string | null }) => ({
+  const mine = (photo: { id: string; url: string; thumbnailUrl: string; uploadedById: string | null }) => ({
     id: photo.id,
     url: photo.url,
+    thumbnailUrl: photo.thumbnailUrl,
     mine: photo.uploadedById === currentUser.id,
   })
   const photoNeeds = [
@@ -61,141 +97,203 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
   ]
     .filter(Boolean)
     .join(" ")
+  const photoPhase: PhotoPhase = canChangePhotos(task.status) ? "active" : ["ASSIGNED", "NEW"].includes(task.status) ? "before-accept" : "closed"
+  const place = splitPremise(task.premise)
+  const phone = task.contact?.phone ? task.contact.phone.replace(/[^\d+]/g, "") : ""
+  const photosMissing =
+    (Boolean(task.photoRule?.photosBeforeRequired) && task.photos.before.length === 0) ||
+    (freshAfter !== null ? freshAfter === 0 : Boolean(task.photoRule?.photosAfterRequired) && task.photos.after.length === 0)
+
+  const nextStep: { prefix?: string; text: string } | null = (() => {
+    switch (task.status) {
+      case "ASSIGNED":
+      case "NEW":
+        return { prefix: "Следующий шаг:", text: "принять задание." }
+      case "ACCEPTED":
+        return { prefix: "Следующий шаг:", text: "начать работу." }
+      case "RETURNED":
+        return { prefix: "Следующий шаг:", text: "начать работу и исправить замечания." }
+      case "IN_PROGRESS":
+        return { prefix: "Следующий шаг:", text: photosMissing ? "добавить фото и завершить." : "завершить работу." }
+      case "PAUSED":
+      case "CLARIFICATION":
+        return { text: "Работа приостановлена. Возобновите её, когда сможете продолжить." }
+      case "ON_APPROVAL":
+        return { text: "Платные работы на согласовании в договорном отделе. До решения они не выполняются." }
+      case "DONE":
+        return { text: "Задание выполнено. Ничего делать не нужно." }
+      default:
+        return null
+    }
+  })()
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-background/95 px-2 py-2 backdrop-blur">
-        <Link href="/employee" className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-muted" aria-label="К списку заданий">
-          <ArrowLeft className="h-5 w-5" aria-hidden />
+      <header className="sticky top-0 z-30 flex min-h-14 items-center gap-1 border-b border-border bg-background/95 px-2 py-1.5 backdrop-blur">
+        <Link
+          href="/employee"
+          className="inline-flex size-11 flex-none items-center justify-center rounded-full hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          aria-label="К списку заданий"
+        >
+          <ArrowLeft className="size-5" aria-hidden />
         </Link>
-        <p className="text-base font-semibold">Задание № {taskNumber(task.number)}</p>
+        <p className="flex-1 truncate text-base font-semibold">Задание № {taskNumber(task.number)}</p>
+        <StatusPill status={task.status} className="mr-2 flex-none px-2.5 py-0.5 text-sm" />
       </header>
 
-      <main data-testid="task-card" data-status={task.status} className="flex flex-col gap-4 px-4 py-4">
-        <section className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusPill status={task.status} />
+      <main data-testid="task-card" data-status={task.status} className="flex flex-col gap-3 px-4 py-3">
+        <section aria-label="Задание" className="relative overflow-hidden rounded-xl border border-border bg-card py-4 pl-5 pr-4 shadow-sm">
+          <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", dueStripeClass(due))} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             {task.priority === "HIGH" && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-destructive">
-                <Flag className="h-3.5 w-3.5" aria-hidden />
+              <span className="inline-flex items-center gap-1 font-semibold text-destructive">
+                <Flag className="size-4" aria-hidden />
                 Срочно
               </span>
             )}
-            {task.isPlanned && <span className="text-xs text-muted-foreground">Плановая задача</span>}
+            {task.isPlanned && <span className="text-muted-foreground">Плановая задача</span>}
+            <span className="text-muted-foreground">{task.workType}</span>
           </div>
-          <h1 className="text-xl font-semibold leading-snug break-words">{task.subject}</h1>
-          <p className="text-sm text-muted-foreground">{task.workType}</p>
+          <h1 className="mt-1.5 break-words text-xl font-semibold leading-snug">{task.subject}</h1>
           <p
             className={cn(
-              "inline-flex items-center gap-2 self-start rounded-xl bg-muted px-3 py-2 text-sm font-semibold",
+              "mt-3 flex items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-base font-semibold",
               due === "overdue" && "bg-destructive/10 text-destructive",
-              due === "today" && "text-warning",
+              due === "today" && "bg-warning/10 text-warning",
             )}
           >
-            <CalendarClock className="h-4 w-4" aria-hidden />
-            {active ? dueText(task.deadline, now) : "Выполнено"}
+            <CalendarClock className="size-5 flex-none" aria-hidden />
+            <span>
+              <span className="block text-sm font-medium opacity-90">Срок исполнения</span>
+              {active ? dueText(task.deadline, now) : "Выполнено"}
+            </span>
           </p>
+          {nextStep && (
+            <p data-testid="task-next-step" className="mt-3 flex items-start gap-2 text-base">
+              <ArrowRight className="mt-1 size-4 flex-none text-muted-foreground" aria-hidden />
+              <span>
+                {nextStep.prefix && <span className="font-semibold">{nextStep.prefix} </span>}
+                {nextStep.text}
+              </span>
+            </p>
+          )}
         </section>
 
-        <section aria-labelledby="where" className="rounded-2xl border border-border bg-card px-4 py-1">
-          <h2 id="where" className="sr-only">Объект и контакты</h2>
-          <dl className="divide-y divide-border">
-            {task.external ? (
-              <>
-                <Row icon={MapPin} label="Адрес" testId="task-external-address">
-                  {task.external.address || "Адрес не указан"}
-                  <span className="mt-1 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Внешний объект</span>
-                </Row>
-                {task.external.note && (
-                  <Row icon={Building2} label="Уточнение">
-                    {task.external.note}
-                  </Row>
-                )}
-              </>
-            ) : (
-              <>
-                <Row icon={Building2} label="Здание" testId="task-building">
-                  {task.building.name}
-                  <span className="block text-sm text-muted-foreground">{task.building.address}</span>
-                </Row>
-                {task.premise && (
-                  <Row icon={MapPin} label="Этаж и помещение" testId="task-place">
-                    {task.floor} этаж · пом. {task.premise}
-                  </Row>
-                )}
-              </>
-            )}
-            {task.customer && (
-              <Row icon={Store} label={task.customer.label} testId="task-customer">
-                {task.customer.name}
-              </Row>
-            )}
-            <Row icon={UserRound} label="Контакт на объекте" testId="task-contact">
-              {task.contact ? (
-                <>
-                  {task.contact.name || "Контакт заявителя"}
-                  {task.contact.phone && (
-                    <a href={`tel:${task.contact.phone.replace(/[^\d+]/g, "")}`} className="mt-1 flex items-center gap-1.5 font-semibold text-primary">
-                      <Phone className="h-4 w-4" aria-hidden />
-                      {task.contact.phone}
-                    </a>
-                  )}
-                </>
-              ) : (
-                <span className="text-muted-foreground">Не указан</span>
-              )}
-            </Row>
-          </dl>
-        </section>
-
-        {task.returnReason && (
-          <section aria-labelledby="returned" data-testid="task-return-reason" className="rounded-2xl border border-destructive/40 bg-destructive/5 px-4 py-3">
-            <h2 id="returned" className="flex items-center gap-2 text-sm font-semibold text-destructive">
-              <Undo2 className="h-4 w-4" aria-hidden />
+        {(task.returnReason || task.status === "RETURNED") && (
+          <section aria-labelledby="returned" data-testid="task-return-reason" className="rounded-xl border-2 border-destructive bg-destructive/5 p-4">
+            <h2 id="returned" className="flex items-center gap-2 text-lg font-semibold text-destructive">
+              <Undo2 className="size-5 flex-none" aria-hidden />
               Возвращено на доработку
             </h2>
-            <p className="mt-1 whitespace-pre-line break-words text-sm">{task.returnReason}</p>
+            <p className="mt-2 whitespace-pre-line break-words text-base">{task.returnReason ?? "Причина возврата в истории не указана. Уточните у руководителя."}</p>
+            <p className="mt-2 border-t border-destructive/30 pt-2 text-base font-medium">
+              Что сделать: нажмите «Начать работу», исправьте замечания и снимите новое фото «после».
+            </p>
           </section>
         )}
 
         {task.paidWork && (
-          <section aria-labelledby="paid" data-testid="task-paid-work" className="rounded-2xl border border-border bg-card px-4 py-3">
-            <h2 id="paid" className="flex items-center gap-2 text-sm font-semibold">
-              <Wallet className="h-4 w-4 text-muted-foreground" aria-hidden />
-              Платные работы: {task.paidWork.label.toLowerCase()}
-            </h2>
-            {task.paidWork.decidedAt && (
-              <p className="mt-1 text-sm text-muted-foreground">Решение от {formatDateTime(new Date(task.paidWork.decidedAt))}</p>
-            )}
-            {task.paidWork.conditions && <p className="mt-1.5 whitespace-pre-line break-words text-sm">Условия: {task.paidWork.conditions}</p>}
+          <Block id="paid" title={`Платные работы: ${task.paidWork.label.toLowerCase()}`} icon={Wallet} testId="task-paid-work">
+            {task.paidWork.decidedAt && <p className="mt-1 text-base text-muted-foreground">Решение от {formatDateTime(new Date(task.paidWork.decidedAt))}</p>}
+            {task.paidWork.conditions && <p className="mt-1.5 whitespace-pre-line break-words text-base">Условия: {task.paidWork.conditions}</p>}
             {task.paidWork.declineReason && (
-              <p className="mt-1.5 whitespace-pre-line break-words text-sm">
+              <p className="mt-1.5 whitespace-pre-line break-words text-base">
                 Причина отказа: {task.paidWork.declineReason}. Платную часть не выполняйте, работы по договору — как обычно.
               </p>
             )}
             {task.paidWork.blocksWork && (
-              <p className="mt-1.5 flex items-start gap-1.5 text-sm font-medium text-destructive">
-                <CircleAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
+              <p className="mt-1.5 flex items-start gap-2 text-base font-medium text-destructive">
+                <CircleAlert className="mt-1 size-4 flex-none" aria-hidden />
                 Начинать, возобновлять и завершать работы можно после решения договорного отдела.
               </p>
             )}
-          </section>
+          </Block>
         )}
 
-        <section aria-labelledby="desc">
-          <h2 id="desc" className="text-sm font-semibold text-muted-foreground">Описание</h2>
-          <p className="mt-1.5 whitespace-pre-line break-words">{task.description || "Без описания"}</p>
-        </section>
+        <Block id="where" title="Объект" icon={task.external ? MapPinned : Building2}>
+          <dl className="mt-2 flex flex-col gap-3">
+            {task.external ? (
+              <>
+                <div data-testid="task-external-address">
+                  <dt className="inline-flex items-center gap-1.5 rounded-md bg-info/10 px-2 py-0.5 text-sm font-semibold text-info">
+                    <MapPinned className="size-4" aria-hidden />
+                    Внешний объект
+                  </dt>
+                  <dd className="mt-2 break-words text-lg font-semibold leading-snug">{task.external.address || "Адрес не указан"}</dd>
+                </div>
+                {task.external.note && (
+                  <div>
+                    <dt className="text-sm text-muted-foreground">Уточнение</dt>
+                    <dd className="break-words text-base">{task.external.note}</dd>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div data-testid="task-building">
+                  <dt className="text-sm text-muted-foreground">Здание</dt>
+                  <dd className="break-words text-lg font-semibold leading-snug">
+                    {task.building.name}
+                    <span className="mt-0.5 flex items-start gap-1.5 text-base font-normal text-muted-foreground">
+                      <MapPin className="mt-1 size-4 flex-none" aria-hidden />
+                      {task.building.address}
+                    </span>
+                  </dd>
+                </div>
+                {task.premise && (
+                  <div data-testid="task-place" className="rounded-lg bg-muted px-3 py-2">
+                    <dt className="text-sm text-muted-foreground">Этаж и помещение</dt>
+                    <dd className="break-words text-lg font-semibold">
+                      {task.floor} этаж · пом. {place.number}
+                      {place.title && <span className="block text-sm font-normal text-muted-foreground">{place.title}</span>}
+                    </dd>
+                  </div>
+                )}
+              </>
+            )}
+            {task.customer && (
+              <div data-testid="task-customer" className="border-t border-border pt-3">
+                <dt className="text-sm text-muted-foreground">{task.customer.label}</dt>
+                <dd className="break-words text-base font-medium">{task.customer.name}</dd>
+              </div>
+            )}
+          </dl>
+        </Block>
+
+        <Block id="contact" title="Контакт на объекте" icon={UserRound} testId="task-contact">
+          {task.contact ? (
+            <>
+              <p className="mt-1 text-sm text-muted-foreground">Принимает работу на объекте · {CONTACT_SOURCE[task.contact.source]}</p>
+              <p className="mt-2 break-words text-lg font-semibold leading-snug">{task.contact.name || "Контакт заявителя"}</p>
+              {phone ? (
+                <Button asChild variant="outline" size="lg" className="mt-3 w-full text-base">
+                  <a href={`tel:${phone}`}>
+                    <Phone className="size-5" aria-hidden />
+                    Позвонить
+                    <span className="font-normal tabular-nums">{formatPhoneRu(task.contact.phone)}</span>
+                  </a>
+                </Button>
+              ) : (
+                <p className="mt-1 text-base text-muted-foreground">Телефон не указан</p>
+              )}
+            </>
+          ) : (
+            <p className="mt-2 text-base text-muted-foreground">Контакт не указан</p>
+          )}
+        </Block>
+
+        <Block id="desc" title="Описание">
+          <p className="mt-1.5 whitespace-pre-line break-words text-base">{task.description || "Без описания"}</p>
+        </Block>
 
         {task.attachments.length > 0 && (
-          <section aria-labelledby="files">
-            <h2 id="files" className="text-sm font-semibold text-muted-foreground">Фото и вложения от заявителя</h2>
+          <Block id="files" title="Вложения заявителя" icon={Paperclip}>
             {task.attachments.some((file) => file.kind === "image") && (
-              <ul className="mt-1.5 grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-2">
+              <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-2">
                 {task.attachments
                   .filter((file) => file.kind === "image")
                   .map((file) => (
-                    <li key={file.id} className="aspect-square overflow-hidden rounded-xl bg-muted">
+                    <li key={file.id} className="aspect-square overflow-hidden rounded-lg bg-muted">
                       <a href={file.url} target="_blank" rel="noreferrer" className="block h-full w-full">
                         {/* Вложение отдаёт закрытый маршрут заявки: next/image здесь не нужен. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -205,70 +303,67 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
                   ))}
               </ul>
             )}
-            <ul className="mt-1.5 flex flex-col gap-1.5">
+            <ul className="mt-2 flex flex-col gap-2">
               {task.attachments
                 .filter((file) => file.kind === "document")
                 .map((file) => (
                   <li key={file.id}>
-                    <a href={file.url} className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-sm">
-                      <Paperclip className="h-4 w-4 flex-none text-muted-foreground" aria-hidden />
+                    <a href={file.url} className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-background px-3 text-base">
+                      <Paperclip className="size-4 flex-none text-muted-foreground" aria-hidden />
                       <span className="min-w-0 truncate">{file.fileName}</span>
                     </a>
                   </li>
                 ))}
             </ul>
-          </section>
+          </Block>
         )}
 
         <PhotoReport
           taskId={task.id}
-          editable={canChangePhotos(task.status)}
+          phase={photoPhase}
           required={{ before: Boolean(task.photoRule?.photosBeforeRequired), after: Boolean(task.photoRule?.photosAfterRequired) }}
           photos={{ before: task.photos.before.map(mine), after: task.photos.after.map(mine) }}
           freshAfter={freshAfter}
         />
 
         {task.status === "DONE" && task.result && (
-          <section aria-labelledby="result" data-testid="task-result" className="rounded-2xl border border-border bg-card px-4 py-3">
-            <h2 id="result" className="text-sm font-semibold">
-              Результат
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">Выполнено {formatDateTime(task.result.completedAt)}</p>
-            {task.result.text && <p className="mt-1.5 break-words text-sm">{task.result.text}</p>}
+          <Block id="result" title="Результат" testId="task-result">
+            <p className="mt-1 text-base text-muted-foreground">Выполнено {formatDateTime(task.result.completedAt)}</p>
+            {task.result.text && <p className="mt-1.5 break-words text-base">{task.result.text}</p>}
             {task.result.acceptance && task.result.acceptance !== "ACCEPTED" && (
-              <p className="mt-1.5 text-sm text-muted-foreground">Результат передан руководителю подразделения.</p>
+              <p className="mt-1.5 text-base text-muted-foreground">Результат передан руководителю подразделения.</p>
             )}
-            {task.result.comment && <p className="mt-1.5 whitespace-pre-line break-words text-sm">Комментарий: {task.result.comment}</p>}
+            {task.result.comment && <p className="mt-1.5 whitespace-pre-line break-words text-base">Комментарий: {task.result.comment}</p>}
             {task.result.signatureUrl && (
               // Подпись хранится картинкой на белом фоне: показываем как есть при любой теме.
               // eslint-disable-next-line @next/next/no-img-element
               <img src={task.result.signatureUrl} alt="Подпись принимающего" className="mt-2 h-24 w-auto rounded-lg border border-border bg-white" />
             )}
-          </section>
+          </Block>
         )}
 
-        <section aria-labelledby="history">
-          <h2 id="history" className="text-sm font-semibold text-muted-foreground">История</h2>
-          <ol data-testid="task-history" className="mt-1.5 flex flex-col gap-3 border-l-2 border-border pl-4">
-            {task.history.map((item) => (
-              <li key={item.id} data-kind={item.kind} data-action={item.action} className="min-w-0">
-                <p className={cn("break-words text-sm", item.kind === "view" ? "text-muted-foreground" : "font-medium")}>{item.title}</p>
-                {item.detail && <p className="whitespace-pre-line break-words text-sm">{item.detail}</p>}
-                <p className="text-xs text-muted-foreground">
-                  {item.actor ? `${item.actor} · ` : ""}
-                  {formatDateTime(item.at)}
-                </p>
-              </li>
-            ))}
-          </ol>
-        </section>
         <TaskActions
           taskId={task.id}
           actions={actions}
           photoRule={task.photoRule}
           photoCounts={{ before: task.photos.before.length, after: task.photos.after.length, freshAfter }}
           completionHint={completionHint || undefined}
-        />
+        >
+          <Block id="history" title="История" icon={History}>
+            <ol data-testid="task-history" className="mt-3 flex flex-col gap-3 border-l-2 border-border pl-4">
+              {task.history.map((item) => (
+                <li key={item.id} data-kind={item.kind} data-action={item.action} className="min-w-0">
+                  <p className={cn("break-words text-base", item.kind === "view" ? "text-muted-foreground" : "font-medium")}>{item.title}</p>
+                  {item.detail && <p className="whitespace-pre-line break-words text-base">{item.detail}</p>}
+                  <p className="text-sm text-muted-foreground">
+                    {item.actor ? `${item.actor} · ` : ""}
+                    {formatDateTime(item.at)}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </Block>
+        </TaskActions>
       </main>
     </>
   )

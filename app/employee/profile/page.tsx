@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 import { LogOut } from "lucide-react"
+import { PwaGuide } from "@/components/employee/pwa-guide"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 
 const ROLE_LABELS: Record<string, string> = {
@@ -13,21 +14,22 @@ export default async function EmployeeProfilePage() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
-        <h1 className="text-lg font-semibold">Профиль</h1>
+      <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-border bg-background/95 px-4 py-2 backdrop-blur">
+        <span className="flex size-9 flex-none items-center justify-center rounded-full bg-primary font-display text-primary-foreground" aria-hidden>
+          Э
+        </span>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-lg font-semibold leading-tight">Профиль</h1>
+          <p className="text-sm leading-tight text-muted-foreground">Кабинет сотрудника</p>
+        </div>
       </header>
       <main className="flex flex-col gap-4 px-4 py-4">
         <section className="rounded-2xl border border-border bg-card p-4">
           <p className="text-lg font-semibold">{`${currentUser.firstName} ${currentUser.lastName}`.trim()}</p>
           <p className="text-sm text-muted-foreground">{ROLE_LABELS[currentUser.role] ?? currentUser.role}</p>
-          <p className="mt-2 break-all text-sm">{currentUser.email}</p>
+          <p className="mt-2 break-all text-base text-muted-foreground">{currentUser.email}</p>
         </section>
-        <section className="rounded-2xl border border-border bg-card p-4 text-sm">
-          <h2 className="font-semibold">Установка на главный экран</h2>
-          <p className="mt-1.5 text-muted-foreground">
-            Android, Chrome: меню «⋮» → «Установить приложение». iPhone, Safari: «Поделиться» → «На экран „Домой“».
-          </p>
-        </section>
+        <PwaGuide />
         <form action="/logout" method="get">
           <button type="submit" className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-card font-semibold text-destructive">
             <LogOut className="h-5 w-5" aria-hidden />
