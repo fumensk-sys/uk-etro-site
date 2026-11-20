@@ -67,6 +67,7 @@ function toMeter(row: MeterRow): MeterRecord {
     installedAt: toIsoDate(row.installedAt),
     initialValue: decimal(row.initialValue) as string,
     coefficient: decimal(row.coefficient) as string,
+    periodStartDay: row.periodStartDay,
     note: row.note,
     isArchived: row.isArchived,
     shares: row.shares

@@ -9,7 +9,7 @@ import type { MeterEventKind, ReadingKind, ReadingStatus } from "./calc"
 import type { AuditEntry } from "@/lib/audit/log"
 import type { IsoDate, Period } from "./period"
 
-export const METER_RESOURCES = ["COLD_WATER", "HOT_WATER", "ELECTRICITY", "HEATING", "GAS"] as const
+export const METER_RESOURCES = ["COLD_WATER", "HOT_WATER", "ELECTRICITY", "HEATING", "GAS", "MAKEUP_WATER"] as const
 export type MeterResource = (typeof METER_RESOURCES)[number]
 
 export type ReadingSource = "STAFF" | "TENANT" | "IMPORT"
@@ -29,6 +29,8 @@ export type MeterRecord = {
   installedAt: IsoDate
   initialValue: string
   coefficient: string
+  /** День начала расчётного периода (1 — календарный месяц). */
+  periodStartDay?: number
   note: string
   isArchived: boolean
   shares: ShareRecord[]
@@ -118,6 +120,7 @@ export type MeterCreateData = {
   installedAt: IsoDate
   initialValue: string
   coefficient: string
+  periodStartDay?: number
   note: string
 }
 

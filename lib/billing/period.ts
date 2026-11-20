@@ -112,6 +112,63 @@ export function periodsBetween(from: Period, to: Period): Period[] {
   return result
 }
 
+// ===== Некалендарные расчётные периоды (ТЗ 3.5; «Счётчики осень 2026»: тепло 26–25, вода 22–21) =====
+// День начала периода d (1…28) у прибора: период «YYYY-MM» = [d-е предыдущего месяца, d-е месяца MM).
+// d = 1 — календарный месяц, функции совпадают с periodStart/periodEnd/periodOf.
+
+export const MIN_PERIOD_START_DAY = 1
+export const MAX_PERIOD_START_DAY = 28
+
+/**
+ * День начала по ресурсу для нового прибора, если администратор не указал свой («Счётчики осень 2026»):
+ * тепло 26–25, вода 22–21, электроэнергия и прочее — календарный месяц. Значение хранится в приборе.
+ */
+export const DEFAULT_PERIOD_START_DAYS: Readonly<Record<string, number>> = {
+  HEATING: 26,
+  COLD_WATER: 22,
+  HOT_WATER: 22,
+}
+
+export function defaultPeriodStartDay(resource: string): number {
+  return DEFAULT_PERIOD_START_DAYS[resource] ?? 1
+}
+
+export function isPeriodStartDay(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= MIN_PERIOD_START_DAY && value <= MAX_PERIOD_START_DAY
+}
+
+function assertStartDay(startDay: number): void {
+  if (!isPeriodStartDay(startDay)) throw new RangeError(`День начала периода — от 1 до 28, получено «${startDay}»`)
+}
+
+/** Первый день периода с учётом дня начала. */
+export function cycleStart(period: Period, startDay = 1): IsoDate {
+  assertStartDay(startDay)
+  if (startDay === 1) return periodStart(period)
+  return `${previousPeriod(period)}-${pad(startDay)}`
+}
+
+/** Исключающая граница периода (первый день следующего). */
+export function cycleEnd(period: Period, startDay = 1): IsoDate {
+  assertStartDay(startDay)
+  if (startDay === 1) return periodEnd(period)
+  assertPeriod(period)
+  return `${period}-${pad(startDay)}`
+}
+
+/** Период, которому принадлежит дата. */
+export function cyclePeriodOf(date: IsoDate, startDay = 1): Period {
+  assertStartDay(startDay)
+  const calendar = periodOf(date)
+  if (startDay === 1) return calendar
+  return Number(date.slice(8, 10)) >= startDay ? nextPeriod(calendar) : calendar
+}
+
+/** «26.09.2026 – 25.10.2026» для подписи периода в интерфейсе и выгрузке. */
+export function formatCycleRu(period: Period, startDay = 1): string {
+  return `${formatDateRu(cycleStart(period, startDay))} – ${formatDateRu(addDays(cycleEnd(period, startDay), -1))}`
+}
+
 /** Дата из `@db.Date` (полночь UTC) в YYYY-MM-DD. */
 export function toIsoDate(value: Date): IsoDate {
   return value.toISOString().slice(0, 10)

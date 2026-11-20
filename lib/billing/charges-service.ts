@@ -17,6 +17,7 @@ import { Rational } from "./decimal"
 import { numberCell, type ExportTable } from "./export"
 import { addDays, formatDateRu, formatPeriodRu, isIsoDate, isoDateToDate, periodEnd, toIsoDate, type Period } from "./period"
 import { READING_STATUS_LABELS } from "./readings"
+import { readBillingRules } from "./settings"
 import { checkTariff, type CurrentTariff } from "./tariffs"
 
 type Db = PrismaClient | Prisma.TransactionClient
@@ -59,6 +60,9 @@ function tariffDto(row: TariffRow) {
     resourceLabel: getMeterTypeLabel(row.resource),
     unit: row.unit,
     price: dec(row.price),
+    component: row.component,
+    vatRate: dec(row.vatRate),
+    priceWithVat: row.priceWithVat === null ? null : Rational.parse(row.priceWithVat).toFixed(2),
     validFrom: toIsoDate(row.validFrom),
     validTo: row.validTo ? toIsoDate(row.validTo) : null,
     building: row.building,
@@ -80,6 +84,9 @@ function currentTariff(row: TariffRow | Prisma.TariffGetPayload<object>): Curren
     buildingId: row.buildingId,
     unit: row.unit,
     price: dec(row.price) as string,
+    component: row.component,
+    vatRate: dec(row.vatRate) as string,
+    priceWithVat: row.priceWithVat === null ? null : Rational.parse(row.priceWithVat).toFixed(2),
     validFrom: toIsoDate(row.validFrom),
     validTo: row.validTo ? toIsoDate(row.validTo) : null,
   }
@@ -90,6 +97,10 @@ export type TariffInput = {
   resource: Prisma.TariffCreateInput["resource"]
   unit?: string
   price: string
+  /** Составляющая по одному прибору («water», «wastewater»); по умолчанию "". */
+  component?: string
+  /** НДС, %: цена с НДС за единицу считается и хранится до копеек. */
+  vatRate?: string
   validFrom: string
   validTo?: string | null
   buildingId?: string | null
@@ -138,10 +149,10 @@ export async function createTariff(actor: Actor, input: TariffInput, meta: Meta 
       // Закрытие прежнего и новый тариф — одна транзакция: при ошибке не меняется ничего.
       const previous = await tx.tariff.findUnique({
         where: { id: input.replaceTariffId },
-        select: { resource: true, buildingId: true, validFrom: true, validTo: true, isCurrent: true },
+        select: { resource: true, buildingId: true, component: true, validFrom: true, validTo: true, isCurrent: true },
       })
       if (!previous) fail(404, "TARIFF_NOT_FOUND", "Тариф не найден.")
-      if (previous.resource !== input.resource || previous.buildingId !== buildingId) {
+      if (previous.resource !== input.resource || previous.buildingId !== buildingId || previous.component !== (input.component ?? "").trim().toLowerCase()) {
         fail(409, "TARIFF_SCOPE_MISMATCH", "Закрыть можно только тариф того же ресурса и здания.")
       }
       if (!previous.isCurrent) fail(409, "TARIFF_SUPERSEDED", "Тариф уже исправлен: откройте действующую версию.")
@@ -166,7 +177,7 @@ export async function createTariff(actor: Actor, input: TariffInput, meta: Meta 
       )
     }
     const check = checkTariff(
-      { price: input.price, validFrom: input.validFrom, validTo: input.validTo ?? null },
+      { price: input.price, validFrom: input.validFrom, validTo: input.validTo ?? null, vatRate: input.vatRate, component: input.component },
       { resource: input.resource, buildingId },
       await scopeTariffs(tx, input.resource, buildingId),
     )
@@ -177,6 +188,9 @@ export async function createTariff(actor: Actor, input: TariffInput, meta: Meta 
         resource: input.resource,
         unit,
         price: check.price.toString(),
+        component: check.component,
+        vatRate: check.vatRate.toString(),
+        priceWithVat: check.vatRate.isZero() ? null : check.priceWithVat.toFixed(2),
         validFrom: isoDateToDate(check.validFrom),
         validTo: check.validTo ? isoDateToDate(check.validTo) : null,
         buildingId,
@@ -197,6 +211,7 @@ export type TariffCorrection = {
   reason: string
   name?: string
   price?: string
+  vatRate?: string
   validFrom?: string
   validTo?: string | null
   note?: string
@@ -226,6 +241,8 @@ async function correctTariffIn(tx: Prisma.TransactionClient, actor: Actor, tarif
   const before = currentTariff(current)
   const draft = {
     price: input.price ?? before.price,
+    vatRate: input.vatRate ?? before.vatRate,
+    component: before.component,
     validFrom: input.validFrom ?? before.validFrom,
     validTo: input.validTo !== undefined ? input.validTo : before.validTo,
   }
@@ -243,6 +260,9 @@ async function correctTariffIn(tx: Prisma.TransactionClient, actor: Actor, tarif
       resource: current.resource,
       unit: current.unit,
       price: check.price.toString(),
+      component: check.component,
+      vatRate: check.vatRate.toString(),
+      priceWithVat: check.vatRate.isZero() ? null : check.priceWithVat.toFixed(2),
       validFrom: isoDateToDate(check.validFrom),
       validTo: check.validTo ? isoDateToDate(check.validTo) : null,
       buildingId: current.buildingId,
@@ -314,6 +334,7 @@ function lineDto(row: LineRow) {
     premise: row.premise,
     status: row.status,
     statusLabel: LINE_STATUS_LABELS[row.status],
+    component: row.component,
     sharePercent: dec(row.sharePercent),
     consumption: dec(row.consumption),
     amount: row.amount === null ? null : Rational.parse(row.amount).toFixed(2),
@@ -353,6 +374,7 @@ async function loadRunInput(tx: Prisma.TransactionClient, buildingId: string, pe
       coefficient: dec(meter.coefficient) as string,
       installedAt: toIsoDate(meter.installedAt),
       initialValue: dec(meter.initialValue) as string,
+      periodStartDay: meter.periodStartDay,
       premiseId: meter.premiseId,
       isShared: meter.isShared,
       shares: meter.shares.map((share) => ({ premiseId: share.premiseId, percent: dec(share.percent) as string })),
@@ -386,7 +408,8 @@ export async function createChargeRun(
   if (!(await client.building.findUnique({ where: { id: input.buildingId }, select: { id: true } }))) {
     fail(400, "BUILDING_NOT_FOUND", "Здание не найдено.")
   }
-  const rules: BillingRules = { ...DEFAULT_BILLING_RULES, ...input.rules }
+  // Правила: значения по умолчанию → протокол настройки (SiteSetting «billing.rules») → явные в запросе.
+  const rules: BillingRules = { ...DEFAULT_BILLING_RULES, ...(await readBillingRules(client)), ...input.rules }
   return client.$transaction(
     async (tx) => {
       await lockKey(tx, runKey(input.buildingId, input.period))
@@ -417,6 +440,7 @@ export async function createChargeRun(
           lines: {
             create: lines.map((line) => ({
               meterId: line.meterId,
+              component: line.component ?? "",
               premiseId: line.premiseId,
               status: line.status,
               sharePercent: line.sharePercent,

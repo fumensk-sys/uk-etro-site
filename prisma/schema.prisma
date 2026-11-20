@@ -80,6 +80,8 @@ enum MeterType {
   ELECTRICITY
   HEATING
   GAS
+  // Хим. очищенная вода для подпитки тепловых сетей (уведомление о ценах 2026); прибор назначает администратор.
+  MAKEUP_WATER
 }
 
 model User {
@@ -156,21 +158,21 @@ model Building {
 }
 
 model Premise {
-  id            String               @id @default(cuid())
+  id            String                 @id @default(cuid())
   buildingId    String
   number        String
-  title         String               @default("")
+  title         String                 @default("")
   floor         Int
   area          Float
   status        PremiseStatus
   monthlyRent   Float
-  description   String               @default("")
+  description   String                 @default("")
   // ТЗ 4.3: «архивирование карточек помещений» — архив скрыт из публичного каталога
-  isArchived    Boolean              @default(false)
+  isArchived    Boolean                @default(false)
   tenantId      String?
-  building      Building             @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  building      Building               @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   chargeLines   ChargeLine[] // relation for 3.5
-  tenant        User?                @relation("PremiseTenant", fields: [tenantId], references: [id], onDelete: SetNull)
+  tenant        User?                  @relation("PremiseTenant", fields: [tenantId], references: [id], onDelete: SetNull)
   photos        PremisePhoto[]
   leaseLinks    LeaseContractPremise[] // relation for 3.8: помещения договоров 1С
   contracts     Contract[]
@@ -590,10 +592,10 @@ model StoredFile {
 
   // Производные варианты (lib/files/thumbnails.ts): уменьшенная копия «thumb» с тем же владельцем и правами.
   // Удаление оригинала удаляет варианты; пара (оригинал, вариант) уникальна — повтор генерации не плодит копий.
-  variantOfId      String?
-  variant          String?
-  variantOf        StoredFile?       @relation("StoredFileVariants", fields: [variantOfId], references: [id], onDelete: Cascade)
-  variants         StoredFile[]      @relation("StoredFileVariants")
+  variantOfId String?
+  variant     String?
+  variantOf   StoredFile?  @relation("StoredFileVariants", fields: [variantOfId], references: [id], onDelete: Cascade)
+  variants    StoredFile[] @relation("StoredFileVariants")
 
   @@unique([uploadedById, idempotencyKey])
   @@unique([variantOfId, variant])
@@ -1161,29 +1163,31 @@ enum MeterEventKind {
 // общий (isShared) обслуживает группу помещений и делится по долям MeterShare.
 // coefficient — текущий; прежние значения хранятся в событиях замены.
 model Meter {
-  id            String         @id @default(cuid())
-  serialNumber  String
-  resource      MeterType
-  unit          String
-  buildingId    String
-  premiseId     String?
-  isShared      Boolean        @default(false)
-  groupName     String         @default("")
-  responsibleId String?
-  installedAt   DateTime       @db.Date
-  initialValue  Decimal        @db.Decimal(18, 4)
-  coefficient   Decimal        @default(1) @db.Decimal(12, 4)
-  note          String         @default("")
-  isArchived    Boolean        @default(false)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  building      Building       @relation(fields: [buildingId], references: [id], onDelete: Restrict)
-  premise       Premise?       @relation(fields: [premiseId], references: [id], onDelete: Restrict)
-  responsible   User?          @relation("MeterResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
-  readings      MeterReading[]
-  events        MeterEvent[]
-  shares        MeterShare[]
-  chargeLines   ChargeLine[]
+  id             String         @id @default(cuid())
+  serialNumber   String
+  resource       MeterType
+  unit           String
+  buildingId     String
+  premiseId      String?
+  isShared       Boolean        @default(false)
+  groupName      String         @default("")
+  responsibleId  String?
+  installedAt    DateTime       @db.Date
+  initialValue   Decimal        @db.Decimal(18, 4)
+  coefficient    Decimal        @default(1) @db.Decimal(12, 4)
+  // День начала расчётного периода (1 — календарный месяц; тепло — 26, вода — 22: период «2026-10» = [26.09, 26.10)).
+  periodStartDay Int            @default(1)
+  note           String         @default("")
+  isArchived     Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  building       Building       @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  premise        Premise?       @relation(fields: [premiseId], references: [id], onDelete: Restrict)
+  responsible    User?          @relation("MeterResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  readings       MeterReading[]
+  events         MeterEvent[]
+  shares         MeterShare[]
+  chargeLines    ChargeLine[]
 
   @@unique([resource, serialNumber])
   @@index([buildingId])
@@ -1268,24 +1272,29 @@ model MeterShare {
 // null — без срока). Исправление создаёт новую версию, прежняя остаётся для
 // выполненных расчётов. buildingId = null — тариф для всех зданий.
 model Tariff {
-  id          String    @id @default(cuid())
-  name        String
-  resource    MeterType
-  unit        String
-  price       Decimal   @db.Decimal(14, 4)
-  validFrom   DateTime  @db.Date
-  validTo     DateTime? @db.Date
-  buildingId  String?
-  version     Int       @default(1)
-  previousId  String?   @unique
-  isCurrent   Boolean   @default(true)
-  note        String    @default("")
-  createdById String
-  createdAt   DateTime  @default(now())
-  building    Building? @relation(fields: [buildingId], references: [id], onDelete: Restrict)
-  previous    Tariff?   @relation("TariffVersions", fields: [previousId], references: [id], onDelete: Restrict)
-  next        Tariff?   @relation("TariffVersions")
-  createdBy   User      @relation("TariffAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  id           String    @id @default(cuid())
+  name         String
+  resource     MeterType
+  unit         String
+  price        Decimal   @db.Decimal(14, 4)
+  // Составляющая тарифа по одному прибору («water», «wastewater»): строки начислений по каждой; "" — единственная.
+  component    String    @default("")
+  // НДС, %; цена с НДС за единицу округляется до копеек (как в уведомлении о ценах).
+  vatRate      Decimal   @default(0) @db.Decimal(5, 2)
+  priceWithVat Decimal?  @db.Decimal(14, 2)
+  validFrom    DateTime  @db.Date
+  validTo      DateTime? @db.Date
+  buildingId   String?
+  version      Int       @default(1)
+  previousId   String?   @unique
+  isCurrent    Boolean   @default(true)
+  note         String    @default("")
+  createdById  String
+  createdAt    DateTime  @default(now())
+  building     Building? @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  previous     Tariff?   @relation("TariffVersions", fields: [previousId], references: [id], onDelete: Restrict)
+  next         Tariff?   @relation("TariffVersions")
+  createdBy    User      @relation("TariffAuthor", fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([resource, isCurrent])
 }
@@ -1335,6 +1344,7 @@ model ChargeLine {
   meterId      String
   premiseId    String?
   status       ChargeLineStatus
+  component    String           @default("")
   sharePercent Decimal?         @db.Decimal(7, 4)
   consumption  Decimal?         @db.Decimal(18, 6)
   amount       Decimal?         @db.Decimal(14, 2)

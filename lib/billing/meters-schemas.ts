@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod"
-import { isIsoDate, isPeriod } from "./period"
+import { isIsoDate, isPeriod, MAX_PERIOD_START_DAY, MIN_PERIOD_START_DAY } from "./period"
 import { METER_RESOURCES } from "./meters-store"
 
 const id = z.string().trim().min(1).max(64)
@@ -16,6 +16,9 @@ const decimal = z.union([z.string().trim().min(1), z.number().finite()]).transfo
 const isoDate = z.string().refine(isIsoDate, { message: "Дата в формате ГГГГ-ММ-ДД." })
 
 const period = z.string().refine(isPeriod, { message: "Период в формате ГГГГ-ММ." })
+
+/** День начала расчётного периода: 1 — календарный месяц, тепло 26, вода 22 (1…28). */
+const periodStartDay = z.number().int().min(MIN_PERIOD_START_DAY).max(MAX_PERIOD_START_DAY)
 
 const reason = z.string().trim().min(3, "Укажите причину (не короче 3 символов).").max(1000)
 
@@ -37,6 +40,7 @@ export const meterCreateSchema = z
     installedAt: isoDate,
     initialValue: decimal,
     coefficient: decimal.optional(),
+    periodStartDay: periodStartDay.optional(),
     note: z.string().trim().max(2000).optional(),
   })
   .strict()
@@ -56,6 +60,7 @@ export const meterUpdateSchema = z
     installedAt: isoDate.optional(),
     initialValue: decimal.optional(),
     coefficient: decimal.optional(),
+    periodStartDay: periodStartDay.optional(),
     note: z.string().trim().max(2000).optional(),
     isArchived: z.boolean().optional(),
   })

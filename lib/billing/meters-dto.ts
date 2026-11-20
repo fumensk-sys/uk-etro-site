@@ -32,6 +32,7 @@ export function meterDto(meter: MeterRecord, view: MeterView) {
     installedAt: meter.installedAt,
     initialValue: meter.initialValue,
     coefficient: meter.coefficient,
+    periodStartDay: meter.periodStartDay ?? 1,
     note: tenant ? "" : meter.note,
     isArchived: meter.isArchived,
     shares: tenant ? meter.shares.filter((share) => view.premiseIds.includes(share.premiseId)) : meter.shares,
