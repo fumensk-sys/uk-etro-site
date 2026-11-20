@@ -1,72 +1,13 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
-import { serializeRequest } from "@/lib/request-serializers"
+import { loadRequestCard } from "@/lib/requests/card-loader"
 import { requireCapability } from "@/lib/route-guards"
 import { canManageRequest, loadRequestScope, requestWhereForScope } from "@/lib/access/requests"
 import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
-}
-
-type RequestUser = { id: string; role: string; departmentId: string | null }
-
-async function findAccessibleRequest(id: string, user: RequestUser) {
-  const scope = await loadRequestScope(user)
-  return prisma.request.findFirst({
-    where: {
-      AND: [{ id }, requestWhereForScope(user, scope)],
-    },
-    include: {
-      author: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          role: true,
-        },
-      },
-      assignedTo: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          role: true,
-        },
-      },
-      premise: {
-        include: {
-          building: {
-            select: {
-              id: true,
-              name: true,
-              address: true,
-            },
-          },
-        },
-      },
-      comments: {
-        include: {
-          user: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              role: true,
-            },
-          },
-        },
-        orderBy: {
-          createdAt: "asc",
-        },
-      },
-      attachments: true,
-    },
-  })
 }
 
 export async function GET(
@@ -81,15 +22,14 @@ export async function GET(
   if (!user) return unauthorized()
 
   const { id } = await params
-  const foundRequest = await findAccessibleRequest(id, user)
+  // Карточка: заявка, история статусов, результат и доступные действия (ТЗ 3.1.4, сценарий 2).
+  const card = await loadRequestCard(id, user)
 
-  if (!foundRequest) {
+  if (!card) {
     return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
   }
 
-  return NextResponse.json({
-    request: serializeRequest(foundRequest),
-  })
+  return NextResponse.json({ request: card })
 }
 
 /**
@@ -175,9 +115,7 @@ export async function PATCH(
 
   await prisma.request.update({ where: { id }, data })
 
-  const updated = await findAccessibleRequest(id, user)
-
   return NextResponse.json({
-    request: updated ? serializeRequest(updated) : null,
+    request: await loadRequestCard(id, user),
   })
 }

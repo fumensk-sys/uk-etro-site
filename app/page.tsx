@@ -19,6 +19,7 @@ import { Reveal } from "@/components/marketing/reveal"
 import { HomeHeroImage, HomeHeroIntro } from "@/components/marketing/home-hero-brand"
 import { HomeServices } from "@/components/marketing/home-services"
 import { getCapability } from "@/lib/capabilities"
+import { documentsText, feedbackText, getCabinetFeatures, moveInStepText, type CabinetFeatures } from "@/lib/public-cabinet-copy"
 import { getCatalogStats, getFeaturedPremises } from "@/lib/catalog"
 import { siteConfig } from "@/lib/site-config"
 import { pluralRu } from "@/lib/plural"
@@ -26,7 +27,8 @@ import { pluralRu } from "@/lib/plural"
 // Каталог наполняется администратором через ЛК — страница перерендеривается раз в 2 минуты
 export const revalidate = 120
 
-const services = [
+// Тексты о кабинете зависят от включённых модулей (lib/public-cabinet-copy.ts).
+const servicesFor = (cabinet: CabinetFeatures) => [
   {
     icon: Wrench,
     title: "Эксплуатация под ключ",
@@ -36,14 +38,12 @@ const services = [
   {
     icon: MessageSquare,
     title: "Обратная связь",
-    description:
-      "Вопросы по аренде принимаем по телефону и через форму на сайте.",
+    description: feedbackText(cabinet, "home"),
   },
   {
     icon: FileSignature,
     title: "Договор при заезде",
-    description:
-      "Документы оформляются при заключении договора. Онлайн-архив запланирован на следующий этап.",
+    description: documentsText(cabinet),
   },
   {
     icon: BarChart3,
@@ -53,7 +53,7 @@ const services = [
   },
 ]
 
-const steps = [
+const stepsFor = (cabinet: CabinetFeatures) => [
   {
     number: "01",
     title: "Заявка или звонок",
@@ -67,7 +67,7 @@ const steps = [
   {
     number: "03",
     title: "Договор и заезд",
-    description: "Подписываем договор и передаём ключи. Дальнейший сервис — по телефону и на следующем этапе в кабинете.",
+    description: moveInStepText(cabinet),
   },
 ]
 
@@ -83,6 +83,9 @@ const marqueeItems = [
 ]
 
 export default async function HomePage() {
+  const cabinet = getCabinetFeatures()
+  const services = servicesFor(cabinet)
+  const steps = stepsFor(cabinet)
   const [stats, featuredProperties] = await Promise.all([
     getCatalogStats(),
     getFeaturedPremises(3),

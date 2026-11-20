@@ -544,22 +544,23 @@ enum FileVisibility {
 }
 
 model StoredFile {
-  id             String         @id @default(cuid())
-  ownerKind      String // вид объекта для assertCanAccess: "request", "inquiry", "mail", …
-  ownerId        String?
-  purpose        String?
-  originalName   String
-  mime           String // определён по сигнатуре файла, а не по заголовку клиента
-  size           Int
-  sha256         String
-  storageKey     String         @unique
-  visibility     FileVisibility @default(PRIVATE)
-  status         FileStatus     @default(READY)
-  uploadedById   String?
-  idempotencyKey String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  uploadedBy     User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  id               String            @id @default(cuid())
+  ownerKind        String // вид объекта для assertCanAccess: "request", "inquiry", "mail", …
+  ownerId          String?
+  purpose          String?
+  originalName     String
+  mime             String // определён по сигнатуре файла, а не по заголовку клиента
+  size             Int
+  sha256           String
+  storageKey       String            @unique
+  visibility       FileVisibility    @default(PRIVATE)
+  status           FileStatus        @default(READY)
+  uploadedById     String?
+  idempotencyKey   String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  uploadedBy       User?             @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  paidWorkDocument PaidWorkDocument? // relation for 3.4: документ платных работ (чат 2)
 
   @@unique([uploadedById, idempotencyKey])
   @@index([ownerKind, ownerId])
@@ -1302,6 +1303,7 @@ enum PaidWorkEventType {
   DECLINED
   DOCUMENT_ADDED
   COMMENT
+  INCLUDED // работы входят в обслуживание по договору (ТЗ 3.4.1)
 }
 
 enum PaidWorkDocumentKind {
@@ -1361,10 +1363,13 @@ model PaidWorkDocument {
   id           String               @id @default(cuid())
   approvalId   String
   kind         PaidWorkDocumentKind
-  fileId       String
+  // Файл в общем хранилище (контракт платформы, раздел 6): скачивание через /api/files/<id>,
+  // права — вид объекта "paidWork" в lib/access/resources/requests.ts. Удалить файл с документом нельзя.
+  fileId       String               @unique
   uploadedById String?
   createdAt    DateTime             @default(now())
   approval     PaidWorkApproval     @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+  file         StoredFile           @relation(fields: [fileId], references: [id], onDelete: Restrict)
 
   @@index([approvalId])
 }

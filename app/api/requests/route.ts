@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server"
-import { RequestPriority, RequestStatus, RequestRecurrence } from "@prisma/client"
+import { RequestPriority, RequestStatus, RequestRecurrence, type Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { canAuthorCreateRequestOnPremise, requireCurrentUser } from "@/lib/auth-server"
 import { serializeRequest } from "@/lib/request-serializers"
 import { sendMailSafe, getAdminEmails } from "@/lib/mailer"
 import { requireCapability } from "@/lib/route-guards"
 import { requestAccessWhere } from "@/lib/access/requests"
+import { pageResult } from "@/lib/api/pagination"
+import { parseRequestListRequest, requestListOrderBy, requestListWhere } from "@/lib/requests/request-list-query"
 import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
 
 const recurrenceValues = new Set<string>(Object.values(RequestRecurrence))
@@ -20,6 +22,56 @@ function mapPriority(priority?: string) {
   return RequestPriority.MEDIUM
 }
 
+// Связи заявки для списка: одинаковы для полного и постраничного ответа (serializeRequest).
+const requestListInclude = {
+  author: {
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      role: true,
+    },
+  },
+  assignedTo: {
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      role: true,
+    },
+  },
+  premise: {
+    include: {
+      building: {
+        select: {
+          id: true,
+          name: true,
+          address: true,
+        },
+      },
+    },
+  },
+  comments: {
+    include: {
+      user: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          role: true,
+        },
+      },
+    },
+    orderBy: {
+      createdAt: "asc",
+    },
+  },
+  attachments: true,
+} satisfies Prisma.RequestInclude
+
 export async function GET(request: Request) {
   const disabled = requireCapability("helpdesk")
   if (disabled) return disabled
@@ -28,59 +80,32 @@ export async function GET(request: Request) {
 
   if (!user) return unauthorized()
 
-  const where = await requestAccessWhere(user)
+  // Без параметров — весь видимый список, как раньше; с page, pageSize, q или фильтрами — страница
+  // (lib/requests/request-list-query.ts). Права пользователя действуют в обоих случаях.
+  const list = parseRequestListRequest(request)
+  if (list.kind === "invalid") return NextResponse.json({ error: list.error }, { status: 400 })
+
+  const accessWhere = await requestAccessWhere(user)
+
+  if (list.kind === "page") {
+    const where = { AND: [accessWhere, requestListWhere(list.filters)] }
+    const [items, total] = await Promise.all([
+      prisma.request.findMany({
+        where,
+        orderBy: requestListOrderBy,
+        skip: list.pagination.skip,
+        take: list.pagination.take,
+        include: requestListInclude,
+      }),
+      prisma.request.count({ where }),
+    ])
+    return NextResponse.json(pageResult(items.map(serializeRequest), total, list.pagination))
+  }
 
   const requests = await prisma.request.findMany({
-    where,
-    orderBy: { createdAt: "desc" },
-    include: {
-      author: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          role: true,
-        },
-      },
-      assignedTo: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          role: true,
-        },
-      },
-      premise: {
-        include: {
-          building: {
-            select: {
-              id: true,
-              name: true,
-              address: true,
-            },
-          },
-        },
-      },
-      comments: {
-        include: {
-          user: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              role: true,
-            },
-          },
-        },
-        orderBy: {
-          createdAt: "asc",
-        },
-      },
-      attachments: true,
-    },
+    where: accessWhere,
+    orderBy: requestListOrderBy,
+    include: requestListInclude,
   })
 
   console.log("[api/requests][GET]", {
