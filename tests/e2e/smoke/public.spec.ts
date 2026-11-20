@@ -102,7 +102,6 @@ test.describe("ширина публичных страниц (ТЗ 2.2) @smoke"
   }
 
   test("страницы помещаются в экран устройства", async ({ page }) => {
-    if (test.info().project.use.isMobile) knownDefect(LAYOUT_DEFECT)
     await expectPagesFitScreen(page)
   })
 
