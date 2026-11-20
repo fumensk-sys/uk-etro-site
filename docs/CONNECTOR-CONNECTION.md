@@ -26,7 +26,8 @@
 
 | Параметр | Значение |
 |---|---|
-| EWS | `https://srv-mail.uk.local/EWS/Exchange.asmx`, TLS 1.2, схемы **Negotiate / NTLM** (Basic отключён) |
+| Сервер Exchange | `SRV-MAIL` (`srv-mail.uk.local`, 192.168.10.4): **Microsoft Exchange Server 2019 Standard, 15.2 (Build 221.12)**, ExSetup `15.02.0221.012` — выпуск RTM без накопительных обновлений |
+| EWS | `https://srv-mail.uk.local/EWS/Exchange.asmx`, TLS 1.2, схемы **Negotiate / NTLM** (Basic отключён); в SOAP — `RequestServerVersion Exchange2013_SP1` |
 | Сертификат Exchange | самоподписанный `CN=mail.uketro.ru`, действует до **16.08.2029** |
 | SAN | mail.uketro.ru, srv-mail.uk.local, srv-mail, mail.uk.local, mail, uk.local, uketro.ru, AutoDiscover.uk.local, AutoDiscover.uketro.ru |
 | Отпечаток SHA-256 (закрепление) | `52E28E0D7A98EDC3219659C9E927BB4AD12E391D697F7AF2A0AF5BA6A0EE198A` |
@@ -36,9 +37,31 @@
 | DNS | MX 10 `mail.uketro.ru` (81.1.247.226); SPF `v=spf1 a mx ip4:81.1.247.226 ~all`; DMARC нет; `autodiscover.uketro.ru` не резолвится |
 | Исходящий HTTPS из LAN | `https://uketro.ru/api/health/live` → 200 |
 
-**Не собрано, нужно до включения (п. 2.6):**
-1. Версия Exchange (CU) и правила транспорта — запустить часть 5 скрипта **на сервере Exchange в EMS** (с ПК вне домена Kerberos-сессия EMS невозможна).
-2. Служебный ящик: в проверке был указан шаблон адреса, отсюда `ErrorNonExistentMailbox`. Нужен реальный адрес ящика-копии и FullAccess для `svc-connector`.
+**Выполняет ИТ-служба при развёртывании VM коннектора** (учётная запись Organization Management):
+1. Проверка существующих правил транспорта; создание служебного ящика-копии и правила копирования (BlindCopyTo, без перенаправления — п. 3.6.1).
+2. FullAccess для `svc-connector` на служебный ящик и Send As для `noreply@uketro.ru`. В первой проверке EWS был указан шаблон адреса — отсюда `ErrorNonExistentMailbox`; аутентификация NTLM при этом прошла (HTTP 200).
+
+## 2а. Exchange 2019 RTM: запрет входящего доступа из Интернета
+
+**Прямой вход из Интернета на Exchange (`SRV-MAIL`, 15.2.221.12) запрещён.** Публикация OWA, ECP, EWS,
+Autodiscover, MAPI, ActiveSync, RPC и удалённого PowerShell наружу (проброс порта, обратный прокси, VPN-доступ для
+внешних систем) не допускается. Платформа и любые внешние сервисы с Exchange напрямую не соединяются; единственный канал —
+**исходящий** HTTPS от VM коннектора к `uketro.ru`. Внешняя почта идёт только через PMG (MX `mail.uketro.ru`, порт 25).
+
+Основание:
+- сборка 15.2.221.12 — Exchange 2019 **RTM** без CU и обновлений безопасности: для неё опубликованы критические уязвимости
+  удалённого выполнения кода без аутентификации (ProxyLogon CVE-2021-26855/27065, ProxyShell CVE-2021-34473/34523/31207,
+  ProxyNotShell CVE-2022-41040/41082 и последующие);
+- Exchange 2016/2019 вне поддержки Microsoft с 14.10.2025.
+
+Проверка 20.11.2026 (изнутри LAN, через внешний адрес): на `mail.uketro.ru:443` отвечает nginx, пути `/owa`, `/ecp`, `/EWS`,
+`/autodiscover`, `/mapi`, `/Microsoft-Server-ActiveSync`, `/rpc`, `/PowerShell` — 404: веб-службы Exchange наружу **не опубликованы**.
+Порт 25 — PMG. Рекомендуется повторить проверку с внешнего адреса и зафиксировать в протоколе.
+
+Рекомендация ИТ-службе (вне объёма ТЗ, на риске Заказчика): план обновления до Exchange 2019 CU14/CU15 с последними SU
+или перехода на Exchange Server Subscription Edition; до обновления — держать Exchange только во внутренней сети,
+ограничить доступ к 443/EWS с VM коннектора и рабочих станций (межсетевой экран), включить Extended Protection после обновления.
+Коннектор работает с текущей сборкой (EWS, NTLMv2, закрепление сертификата) и не требует её публикации.
 
 ## 3. Решения
 

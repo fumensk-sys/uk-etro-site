@@ -38,6 +38,7 @@ function escapeXml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 }
 
+// RequestServerVersion Exchange2013_SP1 — проверено на Exchange 2019 (SRV-MAIL, 15.2.221.12).
 // Служебный ящик открывается делегированным доступом FullAccess через Mailbox в DistinguishedFolderId,
 // без олицетворения (ApplicationImpersonation не нужна).
 function envelope(body: string): string {

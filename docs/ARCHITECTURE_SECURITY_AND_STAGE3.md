@@ -9,6 +9,7 @@
 | Угроза | Мера | Где в коде |
 |---|---|---|
 | Проникновение в LAN через сайт | Zero Inbound: соединения инициирует только шлюз; платформа не знает адресов LAN | `services/exchange-connector` |
+| Атака на Exchange 2019 RTM (15.2.221.12, без CU/SU, вне поддержки) | **Прямой вход из Интернета на Exchange запрещён** (OWA/ECP/EWS/Autodiscover/MAPI/ActiveSync/RPC/PowerShell не публикуются); единственный канал — исходящий HTTPS коннектора; внешняя почта — только через PMG; проверено 20.11.2026: веб-пути Exchange на `mail.uketro.ru` — 404 | `docs/CONNECTOR-CONNECTION.md`, раздел 2а |
 | Подделка/повтор запросов шлюза | HMAC-SHA256 по методу, пути, времени, nonce и SHA-256 тела; окно ±5 мин; nonce одноразовый (БД); IP allowlist; Bearer-токен вторым фактором | `lib/api/machine-auth.ts`, `lib/api/with-machine.ts` |
 | Команды/URL из ответа сервера | Шлюз принимает ответы только по строгим Zod-схемам (`.strict()`), адреса серверов и пути берёт из локального конфига; ответ ограничен по размеру; перенаправления не выполняются | `services/exchange-connector/src/platform/*` |
 | Перехват/подмена Exchange (MitM) | Проверка цепочки всегда; самоподписанный сертификат — только через `caFile` + закрепление SHA-256; запрет `NODE_TLS_REJECT_UNAUTHORIZED=0` (служба не стартует) | `src/tls.ts` |
