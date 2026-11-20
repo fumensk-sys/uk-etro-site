@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { simpleParser, type AddressObject, type Attachment } from "mailparser"
 import type { AttachmentPayload, Address, MessagePayload } from "./platform/schema.js"
+import { sanitizeMailHtml } from "./sanitize.js"
 import type { Scanner } from "./scan.js"
 
 // Разбор исходного письма и решение коннектора по вложениям (docs/CONNECTOR.md, разделы 3 и 5.2).
@@ -19,6 +20,7 @@ export type BuildOptions = {
   scanner: Scanner
   quarantineDir: string
   onQuarantine?: (entry: { sha256: string; fileName: string; signature: string | null }) => void
+  allowCidImages?: boolean
 }
 
 const ARCHIVE = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|arj|cab|lzh|z)$/i
@@ -123,7 +125,8 @@ export async function buildMessage(mime: Buffer, options: BuildOptions): Promise
       cc,
       direction: directionOf(from?.address ?? null, [...to, ...cc].map((entry) => entry.address), options.internalDomains),
       text: (parsed.text ?? "").slice(0, 2_000_000),
-      html: typeof parsed.html === "string" ? parsed.html.slice(0, 5 * 1024 * 1024) : null,
+      // Очистка до выхода из LAN; исходник письма остаётся в Exchange (п. 3.6.9).
+      html: typeof parsed.html === "string" ? sanitizeMailHtml(parsed.html, { allowCidImages: options.allowCidImages }).html : null,
       attachments,
     },
   }

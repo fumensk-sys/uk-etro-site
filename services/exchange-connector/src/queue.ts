@@ -90,7 +90,33 @@ CREATE TABLE IF NOT EXISTS quarantine (
   signature TEXT,
   created_at INTEGER NOT NULL
 );
+-- Relay писем платформы: исход по id записи EmailOutbox. Повторная выдача того же письма после
+-- обрыва (новая аренда) не отправляет его снова, а повторяет отчёт.
+CREATE TABLE IF NOT EXISTS relay_log (
+  outbox_id TEXT PRIMARY KEY,
+  lease INTEGER NOT NULL,
+  outcome TEXT NOT NULL,
+  route TEXT,
+  smtp_code INTEGER,
+  detail TEXT,
+  reported INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
 `
+
+export type RelayOutcome = "SENT" | "TEMPFAIL" | "PERMFAIL" | "POLICY_REJECTED"
+export type RelayLogEntry = { outboxId: string; lease: number; outcome: RelayOutcome; route: string | null; smtpCode: number | null; detail: string | null }
+
+function relayEntry(row: Row): RelayLogEntry {
+  return {
+    outboxId: String(row.outbox_id),
+    lease: Number(row.lease),
+    outcome: row.outcome as RelayOutcome,
+    route: (row.route as string | null) ?? null,
+    smtpCode: row.smtp_code === null || row.smtp_code === undefined ? null : Number(row.smtp_code),
+    detail: (row.detail as string | null) ?? null,
+  }
+}
 
 function toItem(row: Row): QueueItem {
   return {
@@ -115,6 +141,48 @@ export class Queue {
     this.db = new DatabaseSync(file)
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;")
     this.db.exec(SCHEMA)
+  }
+
+  // ===== relay писем =====
+
+  relayFinal(outboxId: string): RelayLogEntry | null {
+    const row = this.db.prepare("SELECT * FROM relay_log WHERE outbox_id = ? AND outcome IN ('SENT','PERMFAIL','POLICY_REJECTED')").get(outboxId) as Row | undefined
+    return row ? relayEntry(row) : null
+  }
+
+  recordRelay(entry: RelayLogEntry): void {
+    this.db
+      .prepare(
+        `INSERT INTO relay_log (outbox_id, lease, outcome, route, smtp_code, detail, reported, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+         ON CONFLICT(outbox_id) DO UPDATE SET lease = excluded.lease, outcome = excluded.outcome, route = excluded.route,
+           smtp_code = excluded.smtp_code, detail = excluded.detail, reported = 0`,
+      )
+      .run(entry.outboxId, entry.lease, entry.outcome, entry.route, entry.smtpCode, entry.detail, this.now())
+  }
+
+  /** Переаренда того же письма: отчёт об окончательном исходе уйдёт с новым номером аренды. */
+  relayRelease(outboxId: string, lease: number): void {
+    this.db.prepare("UPDATE relay_log SET lease = ?, reported = 0 WHERE outbox_id = ?").run(lease, outboxId)
+  }
+
+  unreportedRelay(limit = 100): RelayLogEntry[] {
+    return (this.db.prepare("SELECT * FROM relay_log WHERE reported = 0 ORDER BY created_at LIMIT ?").all(limit) as Row[]).map(relayEntry)
+  }
+
+  markRelayReported(ids: string[]): void {
+    const statement = this.db.prepare("UPDATE relay_log SET reported = 1 WHERE outbox_id = ?")
+    for (const id of ids) statement.run(id)
+  }
+
+  /** Журнал хранится 30 дней — дольше любой аренды и повторов платформы. */
+  pruneRelay(olderThanMs = 30 * 86_400_000): void {
+    this.db.prepare("DELETE FROM relay_log WHERE reported = 1 AND created_at < ?").run(this.now() - olderThanMs)
+  }
+
+  relayCounts(): { unreported: number; sentLastHour: number } {
+    const unreported = Number((this.db.prepare("SELECT COUNT(*) AS n FROM relay_log WHERE reported = 0").get() as Row).n)
+    const sentLastHour = Number((this.db.prepare("SELECT COUNT(*) AS n FROM relay_log WHERE outcome = 'SENT' AND created_at >= ?").get(this.now() - 3_600_000) as Row).n)
+    return { unreported, sentLastHour }
   }
 
   close(): void {

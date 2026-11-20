@@ -174,6 +174,7 @@ export function isFeatureOn(name: string, env: NodeJS.ProcessEnv = process.env) 
 
 /** Открытый тестовый токен коннектора писем, не секрет: production-сборка с модулем ingest не стартует без его хеша. */
 export const E2E_INGEST_TOKEN = "e2e-ingest-token-not-secret"
+export const E2E_CONNECTOR_HMAC_SECRET = "65326568616d632d6b65792d6e6f742d7365637265742d3332627974657321212121"
 
 /** Переменные окружения сервера (dev или сборки), который Playwright поднимает для тестов. */
 export function serverEnv(databaseUrl: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
@@ -194,6 +195,8 @@ export function serverEnv(databaseUrl: string, env: NodeJS.ProcessEnv = process.
     SMTP_HOST: "",
     SMTP_FROM: "",
     INGEST_TOKEN_SHA256: createHash("sha256").update(E2E_INGEST_TOKEN).digest("hex"),
+    // Подпись запросов LAN-шлюза (lib/api/machine-auth.ts): одноразовый ключ стенда, не секрет.
+    CONNECTOR_HMAC_KEYS: `e2e-gw:${E2E_CONNECTOR_HMAC_SECRET}`,
     NEXT_TELEMETRY_DISABLED: "1",
     ...featureFlags(env),
   }

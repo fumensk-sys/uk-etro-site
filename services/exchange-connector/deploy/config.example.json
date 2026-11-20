@@ -1,26 +1,62 @@
 {
-  "connectorId": "etro-connector-01",
-  "source": { "key": "exchange-main", "kind": "EXCHANGE_MAILBOX" },
+  "connectorId": "uketro-lan-gw-01",
+  "source": { "key": "exchange-uk", "kind": "EXCHANGE_MAILBOX" },
   "platform": {
-    "baseUrl": "https://platform.example.ru",
+    "baseUrl": "https://uketro.ru",
     "tokenFile": "${CREDENTIALS_DIRECTORY}/platform-token",
+    "hmacKeyFile": "${CREDENTIALS_DIRECTORY}/platform-hmac-key",
+    "hmacKeyId": "uketro-lan-gw-01",
     "timeoutMs": 30000
   },
   "ews": {
-    "url": "https://mail.example.ru/EWS/Exchange.asmx",
-    "username": "EXAMPLE\\svc-connector",
+    "url": "https://srv-mail.uk.local/EWS/Exchange.asmx",
+    "authMode": "ntlm",
+    "username": "UK\\svc-connector",
     "passwordFile": "${CREDENTIALS_DIRECTORY}/ews-password",
-    "mailbox": "connector-copy@example.ru",
+    "mailbox": "connector-copy@uketro.ru",
     "folder": "inbox",
     "pageSize": 100,
-    "caFile": "/etc/exchange-connector/ca-chain.pem"
+    "caFile": "/etc/exchange-connector/exchange-mail-uketro-ru.pem",
+    "tlsPinSha256": ["52E28E0D7A98EDC3219659C9E927BB4AD12E391D697F7AF2A0AF5BA6A0EE198A"],
+    "servername": "srv-mail.uk.local",
+    "timeoutMs": 60000
   },
   "pollSeconds": 60,
   "heartbeatSeconds": 60,
-  "internalDomains": ["example.ru"],
-  "excludedAddresses": [],
+  "internalDomains": ["uketro.ru", "uk.local"],
+  "excludedAddresses": ["connector-copy@uketro.ru"],
   "queue": { "path": "/var/lib/exchange-connector/queue.sqlite" },
   "quarantineDir": "/var/lib/exchange-connector/quarantine",
   "scan": { "mode": "command", "engine": "ClamAV", "command": ["/usr/bin/clamdscan", "--no-summary", "--fdpass"] },
-  "maxAttachmentBytes": 47185920
+  "maxAttachmentBytes": 47185920,
+  "html": { "allowCidImages": true },
+  "relay": {
+    "enabled": true,
+    "pollSeconds": 20,
+    "batchSize": 10,
+    "allowedSenders": ["noreply@uketro.ru"],
+    "allowedRecipients": [],
+    "maxRecipients": 5,
+    "maxMessageBytes": 2097152,
+    "ratePerMinute": 30,
+    "routes": [
+      {
+        "name": "exchange-587",
+        "host": "srv-mail.uk.local",
+        "port": 587,
+        "starttls": "required",
+        "auth": { "mode": "ntlm", "username": "svc-connector", "domain": "UK", "passwordFile": "${CREDENTIALS_DIRECTORY}/smtp-password" },
+        "caFile": "/etc/exchange-connector/exchange-mail-uketro-ru.pem",
+        "tlsPinSha256": ["52E28E0D7A98EDC3219659C9E927BB4AD12E391D697F7AF2A0AF5BA6A0EE198A"],
+        "servername": "srv-mail.uk.local"
+      },
+      {
+        "name": "pmg-26",
+        "host": "192.168.10.5",
+        "port": 26,
+        "starttls": "none",
+        "auth": { "mode": "none" }
+      }
+    ]
+  }
 }

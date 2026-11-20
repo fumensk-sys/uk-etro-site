@@ -41,6 +41,32 @@ export const blobResponseSchema = z.object({
 }).strict()
 
 export const heartbeatResponseSchema = z.object({ receivedAt: z.string().datetime({ offset: true }) }).strict()
+
+// ===== relay писем платформы (/api/connector/v1/email-outbox/*) =====
+// Ответ проверяется строго: лишние поля — отказ всего пакета; коннектор не берёт из ответа ни адреса
+// серверов, ни команды, ни пути — только данные письма, которые дополнительно сверяет с конфигурацией.
+
+const emailAddress = z.string().max(254).regex(/^[^\s@<>()",;:\\]+@[^\s@<>()",;:\\]+\.[^\s@<>()",;:\\]+$/)
+
+export const relayJobSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9]{8,40}$/i),
+    lease: z.number().int().min(1).max(1000),
+    from: emailAddress,
+    fromName: z.string().max(200).regex(/^[^\r\n<>"]*$/).nullable(),
+    replyTo: emailAddress.nullable(),
+    to: z.array(emailAddress).min(1).max(50),
+    subject: z.string().max(998).regex(/^[^\r\n]*$/),
+    text: z.string().max(5 * 1024 * 1024),
+    html: z.string().max(5 * 1024 * 1024).nullable(),
+    messageId: z.string().regex(/^<[A-Za-z0-9._-]{1,128}@[A-Za-z0-9.-]{1,253}>$/),
+  })
+  .strict()
+
+export const relayClaimResponseSchema = z.object({ schemaVersion: z.literal(1), jobs: z.array(relayJobSchema).max(50) }).strict()
+export const relayResultResponseSchema = z.object({ schemaVersion: z.literal(1), accepted: z.number().int().min(0), stale: z.number().int().min(0) }).strict()
+
+export type RelayJob = z.infer<typeof relayJobSchema>
 export const errorsResponseSchema = z.object({ accepted: z.number().int().nonnegative() }).strict()
 export const errorResponseSchema = z.object({ error: z.string(), code: z.string(), details: z.unknown().optional() }).strict()
 

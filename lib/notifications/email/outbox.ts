@@ -44,6 +44,10 @@ export interface OutboxStore {
   claimDue(now: Date, limit: number, lockUntil: Date): Promise<ClaimedEmail[]>
   claimById(id: string, now: Date, lockUntil: Date): Promise<ClaimedEmail | null>
   finish(email: ClaimedEmail, update: OutboxUpdate): Promise<void>
+  /** Захваченная запись по аренде (номеру попытки) для relay; null — аренда устарела или запись не в SENDING. */
+  findLeased?(id: string, lease: number): Promise<ClaimedEmail | null>
+  /** Завершение только при совпадении аренды; false — запись уже переарендована или завершена. */
+  finishLeased?(email: ClaimedEmail, update: OutboxUpdate): Promise<boolean>
   /** SMTP не настроен: все ожидающие письма → SKIPPED. */
   skipAllPending(now: Date, reason: string): Promise<number>
 }
@@ -58,7 +62,7 @@ export function retryDelayMs(attempt: number, random: () => number = Math.random
   return Math.round(base * jitter)
 }
 
-export type DeliverOutcome = "SENT" | "RETRY" | "FAILED" | "SKIPPED" | "EXPIRED" | "BUSY" | "RATE_LIMITED"
+export type DeliverOutcome = "SENT" | "RETRY" | "FAILED" | "SKIPPED" | "EXPIRED" | "BUSY" | "RATE_LIMITED" | "QUEUED"
 
 export type BatchReport = {
   sent: number
@@ -68,6 +72,8 @@ export type BatchReport = {
   expired: number
   rateLimited: boolean
   smtpConfigured: boolean
+  /** connector_relay: письма отправляет LAN-шлюз, обработчик их не трогает. */
+  relay?: boolean
 }
 
 export type OutboxProcessorDeps = {
@@ -78,6 +84,8 @@ export type OutboxProcessorDeps = {
   clock?: () => Date
   random?: () => number
   logger?: NotificationLogger
+  /** connector_relay — очередь разбирает шлюз через /api/connector/v1/email-outbox. */
+  relayMode?: () => { enabled: boolean; senderConfigured: boolean }
 }
 
 export function createOutboxProcessor(deps: OutboxProcessorDeps) {
@@ -128,6 +136,15 @@ export function createOutboxProcessor(deps: OutboxProcessorDeps) {
   async function processBatch(options: { signal?: AbortSignal } = {}): Promise<BatchReport> {
     const report: BatchReport = { sent: 0, retried: 0, failed: 0, skipped: 0, expired: 0, rateLimited: false, smtpConfigured: true }
     const now = clock()
+    const relay = deps.relayMode?.()
+    if (relay?.enabled) {
+      report.relay = true
+      if (!relay.senderConfigured) {
+        report.smtpConfigured = false
+        report.skipped = await deps.store.skipAllPending(now, "SMTP_NOT_CONFIGURED")
+      }
+      return report
+    }
     const transport = await deps.transport()
     if (!transport) {
       report.smtpConfigured = false
@@ -164,6 +181,7 @@ export function createOutboxProcessor(deps: OutboxProcessorDeps) {
    */
   async function deliverNow(id: string): Promise<DeliverOutcome> {
     const now = clock()
+    if (deps.relayMode?.().enabled) return "QUEUED"
     const transport = await deps.transport()
     if (!transport) {
       await deps.store.skipAllPending(now, "SMTP_NOT_CONFIGURED")

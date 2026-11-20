@@ -187,7 +187,7 @@ export const config = {
     "/employee/:path*",
     "/landlord/:path*",
     // /api/ingest/* — machine-поверхность: проверки в withMachine (lib/api/with-machine.ts), без обрезки тела.
-    "/api/((?!ingest/).*)",
+    "/api/((?!ingest/|connector/).*)",
     "/register",
     "/register/:path*",
     "/rate-request",

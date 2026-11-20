@@ -1,3 +1,4 @@
+import { createHash, createHmac, randomBytes } from "node:crypto"
 import type { ZodTypeAny, z } from "zod"
 import { httpRequest, TransportError, type HttpResponse } from "../http.js"
 import {
@@ -7,6 +8,8 @@ import {
   heartbeatResponseSchema,
   lookupResponseSchema,
   messageResponseSchema,
+  relayClaimResponseSchema,
+  relayResultResponseSchema,
   type MessagePayload,
 } from "./schema.js"
 
@@ -26,10 +29,41 @@ export type PlatformResult<T> =
   | { kind: "rejected"; status: number; code: string }
   | { kind: "unauthorized" }
 
-export type PlatformOptions = { baseUrl: string; token: string; timeoutMs: number; caFile?: string }
+export type PlatformOptions = {
+  baseUrl: string
+  token: string
+  timeoutMs: number
+  caFile?: string
+  tlsPinSha256?: string[]
+  /** Подпись HMAC-SHA256 (lib/api/machine-auth.ts платформы). */
+  hmac?: { keyId: string; secret: Buffer }
+  now?: () => number
+}
+
+/** Секрет HMAC из файла: base64/base64url или hex, не короче 32 байт. */
+export function parseHmacSecret(value: string): Buffer {
+  const raw = value.trim()
+  const secret = /^[0-9a-f]+$/i.test(raw) && raw.length % 2 === 0 ? Buffer.from(raw, "hex") : Buffer.from(raw, "base64")
+  if (secret.length < 32) throw new Error("HMAC-ключ платформы короче 32 байт")
+  return secret
+}
+
+export function signHeaders(input: { method: string; pathWithQuery: string; body: Buffer | undefined; keyId: string; secret: Buffer; nowMs: number; nonce?: string }): Record<string, string> {
+  const timestamp = String(Math.floor(input.nowMs / 1000))
+  const nonce = input.nonce ?? randomBytes(18).toString("base64url")
+  const bodyHash = createHash("sha256").update(input.body ?? Buffer.alloc(0)).digest("hex")
+  const canonical = [input.method.toUpperCase(), input.pathWithQuery, timestamp, nonce, bodyHash].join("\n")
+  return {
+    "X-Connector-Id": input.keyId,
+    "X-Timestamp": timestamp,
+    "X-Nonce": nonce,
+    "X-Signature": createHmac("sha256", input.secret).update(canonical, "utf8").digest("hex"),
+  }
+}
 
 export function createPlatformClient(options: PlatformOptions) {
   const base = options.baseUrl.replace(/\/+$/, "")
+  const basePath = new URL(base).pathname.replace(/\/+$/, "")
 
   async function send<S extends ZodTypeAny>(
     method: "GET" | "POST" | "PUT",
@@ -47,10 +81,23 @@ export function createPlatformClient(options: PlatformOptions) {
       headers["Content-Type"] = "application/octet-stream"
     }
     if (payload) headers["Content-Length"] = String(payload.length)
+    if (options.hmac) {
+      Object.assign(
+        headers,
+        signHeaders({ method, pathWithQuery: `${basePath}${path}`, body: payload, keyId: options.hmac.keyId, secret: options.hmac.secret, nowMs: (options.now ?? Date.now)() }),
+      )
+    }
 
     let response: HttpResponse
     try {
-      response = await httpRequest({ url: `${base}${path}`, method, headers, body: payload, timeoutMs: options.timeoutMs, caFile: options.caFile })
+      response = await httpRequest({
+        url: `${base}${path}`,
+        method,
+        headers,
+        body: payload,
+        timeoutMs: options.timeoutMs,
+        tls: { caFile: options.caFile, pinSha256: options.tlsPinSha256 },
+      })
     } catch (error) {
       if (error instanceof TransportError) return { kind: "uncertain", reason: error.message }
       throw error
@@ -65,6 +112,10 @@ export function createPlatformClient(options: PlatformOptions) {
       send("GET", `/api/ingest/v1/messages/lookup?${new URLSearchParams({ source, item })}`, lookupResponseSchema),
     heartbeat: (payload: unknown) => send("POST", "/api/ingest/v1/heartbeat", heartbeatResponseSchema, { json: payload }),
     reportErrors: (payload: unknown) => send("POST", "/api/ingest/v1/errors", errorsResponseSchema, { json: payload }),
+    claimEmails: (limit: number) =>
+      send("POST", "/api/connector/v1/email-outbox/claim", relayClaimResponseSchema, { json: { schemaVersion: 1, limit } }),
+    reportEmails: (results: unknown[]) =>
+      send("POST", "/api/connector/v1/email-outbox/result", relayResultResponseSchema, { json: { schemaVersion: 1, results } }),
   }
 }
 

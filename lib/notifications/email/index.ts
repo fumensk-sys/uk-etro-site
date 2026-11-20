@@ -5,9 +5,10 @@
  */
 import { prisma } from "@/lib/prisma"
 import { notificationsLog } from "../log"
-import { isValidEmailAddress, readOutboxLimits, readSmtpConfig } from "./config"
+import { isSmtpConfigured, isValidEmailAddress, readEmailTransport, readOutboxLimits, readSmtpConfig } from "./config"
 import { createOutboxProcessor } from "./outbox"
 import { createPrismaOutboxStore } from "./prisma-outbox-store"
+import { createRelayService } from "./relay"
 import { sanitizeSubject } from "./render"
 import { createSmtpTransport, type MailTransport } from "./transport"
 
@@ -27,7 +28,15 @@ export function createOutboxRuntime() {
     transport: smtpTransportFromEnv,
     limits: () => readOutboxLimits(),
     logger: notificationsLog,
+    relayMode: () => ({ enabled: readEmailTransport() === "connector_relay", senderConfigured: isSmtpConfigured() }),
   })
+}
+
+let relayService: ReturnType<typeof createRelayService> | null = null
+
+/** Relay через LAN-шлюз (EMAIL_TRANSPORT=connector_relay). */
+export function getRelayService() {
+  return (relayService ??= createRelayService({ store: createPrismaOutboxStore(prisma), logger: notificationsLog }))
 }
 
 let runtime: ReturnType<typeof createOutboxRuntime> | null = null

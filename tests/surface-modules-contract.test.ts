@@ -9,6 +9,7 @@ import { MODULE_ROUTES, allModuleRoutes } from "../lib/surface/registry"
 import { findRouteRule, matchRoutePath, type RouteRule } from "../lib/surface/types"
 
 const ROOT = process.cwd()
+const MACHINE_PREFIXES = ["/api/ingest/", "/api/connector/"]
 
 test("route patterns: :param is one segment, /* covers the prefix and below", () => {
   assert.equal(matchRoutePath("/api/inquiries/:id", "/api/inquiries/abc"), true)
@@ -88,15 +89,15 @@ test("registry holds one file per module and every rule is well formed", () => {
         for (const role of rule.access) assert.ok(roles.has(role), `${module}: ${role}`)
       }
       if (module !== "platform") {
-        for (const prefix of PLATFORM_RESERVED_PREFIXES.filter((item) => item !== "/api/ingest")) {
+        for (const prefix of PLATFORM_RESERVED_PREFIXES.filter((item) => item !== "/api/ingest" && item !== "/api/connector")) {
           assert.ok(!matchRoutePath(`${prefix}/*`, rule.path.replace(/\/\*$/, "")), `${module}: ${rule.path} is a platform path`)
         }
       }
       if (rule.access === "machine") {
         assert.equal(module, "mail", `${rule.path}: machine routes live in the mail module`)
-        assert.ok(rule.path.startsWith("/api/ingest/"), `${rule.path}: machine routes live under /api/ingest/`)
+        assert.ok(MACHINE_PREFIXES.some((prefix) => rule.path.startsWith(prefix)), `${rule.path}: machine routes live under /api/ingest/ or /api/connector/`)
       } else {
-        assert.ok(!rule.path.startsWith("/api/ingest"), `${rule.path}: /api/ingest/ is machine-only`)
+        assert.ok(!rule.path.startsWith("/api/ingest") && !rule.path.startsWith("/api/connector/"), `${rule.path}: machine prefixes are machine-only`)
       }
     }
   }
@@ -111,11 +112,14 @@ function listRouteFiles(dir: string): string[] {
   })
 }
 
-test("every app/api/ingest route is registered as machine and wrapped in withMachine", () => {
+test("every app/api/ingest and app/api/connector route is registered as machine and wrapped in withMachine", () => {
   const machinePaths = allModuleRoutes().filter((rule) => rule.access === "machine")
-  for (const file of listRouteFiles(join(ROOT, "app", "api", "ingest"))) {
+  const files = [...listRouteFiles(join(ROOT, "app", "api", "ingest")), ...listRouteFiles(join(ROOT, "app", "api", "connector"))]
+  assert.ok(files.some((file) => file.includes("connector")), "connector routes are checked")
+  for (const file of files) {
     const urlPath = file
       .slice(join(ROOT, "app").length, -"/route.ts".length)
+      .replace(/\\/g, "/")
       .replace(/\[\.\.\.[^\]]+\]/g, "*")
       .replace(/\[([^\]]+)\]/g, ":$1")
     const source = readFileSync(file, "utf8")

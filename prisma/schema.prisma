@@ -868,6 +868,16 @@ model ConnectorHeartbeat {
   receivedAt       DateTime
 }
 
+// Одноразовые nonce подписанных запросов LAN-шлюза (lib/api/machine-auth.ts): повтор в окне ±5 мин отклоняется.
+model MachineNonce {
+  nonce       String   @id
+  connectorId String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
 model ConnectorError {
   id          String              @id @default(cuid())
   connectorId String

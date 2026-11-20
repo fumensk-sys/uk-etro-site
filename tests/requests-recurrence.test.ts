@@ -5,6 +5,7 @@ import {
   nextOccurrence,
   parseRecurrenceSettings,
   shiftToBusinessDay,
+  type NextOccurrence,
   type RecurrenceSettings,
 } from "@/lib/requests/recurrence"
 
@@ -17,7 +18,7 @@ function chain(start: Date, steps: number, settings: RecurrenceSettings = DEFAUL
   let nominal = start
   let anchorDay: number | null = null
   for (let i = 0; i < steps; i += 1) {
-    const next = nextOccurrence({ nominal, anchorDay, recurrence: "MONTHLY", settings })!
+    const next: NextOccurrence = nextOccurrence({ nominal, anchorDay, recurrence: "MONTHLY", settings })!
     out.push(local(next.deadline))
     nominal = next.nominal
     anchorDay = next.anchorDay

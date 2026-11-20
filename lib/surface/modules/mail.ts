@@ -8,4 +8,7 @@ export const routes: RouteRule[] = [
   { path: "/api/ingest/v1/blobs/:sha256", methods: ["PUT"], access: "machine", capability: "ingest" },
   { path: "/api/ingest/v1/heartbeat", methods: ["POST"], access: "machine", capability: "ingest" },
   { path: "/api/ingest/v1/errors", methods: ["POST"], access: "machine", capability: "ingest" },
+  // /api/connector/* — служебный контур LAN-шлюза (relay писем EmailOutbox), та же защита withMachine.
+  { path: "/api/connector/v1/email-outbox/claim", methods: ["POST"], access: "machine", capability: "ingest" },
+  { path: "/api/connector/v1/email-outbox/result", methods: ["POST"], access: "machine", capability: "ingest" },
 ]

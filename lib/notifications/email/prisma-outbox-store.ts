@@ -101,6 +101,41 @@ export function createPrismaOutboxStore(db: PrismaClient): OutboxStore {
       })
     },
 
+    async findLeased(id, lease) {
+      return db.emailOutbox.findFirst({ where: { id, status: "SENDING", attempts: lease }, select: claimedSelect })
+    },
+
+    async finishLeased(email, update) {
+      const final = update.status !== "PENDING"
+      const scrub = final && email.sensitive
+      return db.$transaction(async (tx) => {
+        const changed = await tx.emailOutbox.updateMany({
+          where: { id: email.id, status: "SENDING", attempts: email.attempts },
+          data: {
+            status: update.status,
+            lastError: update.error,
+            lockedUntil: null,
+            nextAttemptAt: update.nextAttemptAt ?? undefined,
+            sentAt: update.status === "SENT" ? update.now : undefined,
+            ...(scrub ? { text: SCRUBBED_TEXT, html: null } : {}),
+          },
+        })
+        if (changed.count !== 1) return false
+        if (email.deliveryId) {
+          await tx.notificationDelivery.update({
+            where: { id: email.deliveryId },
+            data: {
+              status: update.delivery,
+              error: update.status === "SENT" ? null : update.error,
+              attempts: email.attempts,
+              sentAt: update.status === "SENT" ? update.now : undefined,
+            },
+          })
+        }
+        return true
+      })
+    },
+
     async skipAllPending(now, reason) {
       const pending = await db.emailOutbox.findMany({
         where: dueWhere(now),

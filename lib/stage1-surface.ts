@@ -242,6 +242,7 @@ export const PLATFORM_RESERVED_PREFIXES = [
   "/api/audit",
   "/api/files",
   "/api/ingest",
+  "/api/connector",
   "/admin/users",
   "/admin/departments",
   "/admin/audit",
