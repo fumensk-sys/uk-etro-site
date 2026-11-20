@@ -37,6 +37,21 @@ _reports/
 Отчёт-сверки*
 Сводка-без-ПДн*
 Реестр-выгрузок*.xlsx
+# Скрипты LAN (scripts/lan-tools): выгрузки 1С, сканы, отчёты обследования почты — только вне репозитория.
+UketroExport/
+exchange-audit-*/
+**/P-[0-9][0-9][0-9]_S[0-9]_*
+Отчёт-сверки*
+Сводка-без-ПДн*
+Помещения-требуют-решения*.csv
+Сопоставление-ДО-БП*.csv
+План-файлов-ДО*.csv
+# Локальные конфиги коннектора с секретами (шаблон — services/exchange-connector/deploy/config.example.json)
+services/exchange-connector/config.json
+services/exchange-connector/*.local.json
+*.pfx
+*.p12
+*.key
 P-[0-9][0-9][0-9]_S[0-9]*
 !/docs/**/Реестр-выгрузок-v*.xlsx
 !/docs/**/P-[0-9][0-9][0-9]_S[0-9]*
