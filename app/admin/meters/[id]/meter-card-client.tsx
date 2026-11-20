@@ -1,16 +1,24 @@
 "use client"
 
+import { History, Plus } from "lucide-react"
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { BillingTabs } from "@/components/meters/billing-tabs"
+import { currentCycle, sharesProblem, type ShareRow } from "@/components/meters/format"
 import { formatQuantity, normalizeDecimal, requestJson } from "@/components/meters/http"
 import { MeterModal, selectClass } from "@/components/meters/modal"
+import { PhotoThumb } from "@/components/meters/photo"
 import { ReadingDialog, defaultReadingPeriod } from "@/components/meters/reading-dialog"
 import { ReturnDialog } from "@/components/meters/return-dialog"
-import { StatusPill, dateRu, dateTimeRu, meterPlace } from "@/components/meters/view"
+import { SharesEditor } from "@/components/meters/shares-editor"
+import { ListSkeleton, LoadError, MetersHero } from "@/components/meters/summary-hero"
+import { latestReading } from "@/components/meters/use-last-reading"
+import { StatusPill, dateRu, dateTimeRu, meterPlace, statusBar } from "@/components/meters/view"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Collapsible, Reveal, StaggerList } from "@/components/ui/motion"
 import { Textarea } from "@/components/ui/textarea"
 import type { MeterConsumptionResult, PointRef } from "@/lib/billing/calc"
 import type { EventDto, MeterDto, ReadingDto } from "@/lib/billing/meters-dto"
@@ -76,6 +84,7 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
   const [period, setPeriod] = useState(() => defaultReadingPeriod(todayIn(CUSTOMER_TIME_ZONE, new Date())))
   const [consumption, setConsumption] = useState<{ unit: string; result: MeterConsumptionResult } | null>(null)
   const [consumptionError, setConsumptionError] = useState("")
+  const [openHistory, setOpenHistory] = useState<Record<string, boolean>>({})
 
   const base = `/api/meters/${encodeURIComponent(meterId)}`
 
@@ -129,6 +138,7 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
   }, [access.canManage])
 
   const groups = useMemo(() => groupVersions(readings), [readings])
+  const latest = useMemo(() => latestReading(readings), [readings])
 
   async function refresh(message: string) {
     setDialog(null)
@@ -162,14 +172,21 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
   if (loadError) {
     return (
       <div className="space-y-3">
-        <Link href="/admin/meters" className="text-sm text-primary underline">
+        <Link href="/admin/meters" className="inline-flex min-h-11 items-center text-sm text-primary underline">
           ← К реестру приборов
         </Link>
-        <p className="text-sm text-destructive">{loadError}</p>
+        <LoadError message={loadError} onRetry={() => void load()} />
       </div>
     )
   }
-  if (!card) return <p className="text-sm text-muted-foreground">Загрузка…</p>
+  if (!card) {
+    return (
+      <div className="space-y-6" aria-busy="true">
+        <Skeleton variant="shimmer" className="h-48 rounded-xl" />
+        <ListSkeleton rows={3} />
+      </div>
+    )
+  }
 
   const { meter, events } = card
   const activeEvents = events.filter((event) => !event.isCancelled)
@@ -178,71 +195,81 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
   const canCorrect = (reading: ReadingDto) =>
     access.canManage || (reading.submittedBy?.id === access.userId && reading.status !== "CONFIRMED")
   const shareTotal = meter.shares.reduce((sum, share) => sum + Number(share.percent), 0)
+  const cycle = currentCycle(todayIn(CUSTOMER_TIME_ZONE, new Date()), meter.periodStartDay)
 
   return (
     <div className="space-y-6">
       <BillingTabs active="/admin/meters" showBilling={access.canViewBilling} />
-      <div className="space-y-2">
-        <Link href="/admin/meters" className="text-sm text-primary underline">
-          ← К реестру приборов
-        </Link>
-        <h1 className="text-2xl font-semibold">
-          {meter.resourceLabel}, № {meter.serialNumber}
-        </h1>
-        <p className="text-sm">{place}</p>
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-          <div>
-            <dt className="inline text-muted-foreground">Единица: </dt>
-            <dd className="inline">{meter.unit}</dd>
+      <Link href="/admin/meters" className="inline-flex min-h-11 items-center text-sm text-primary underline">
+        ← К реестру приборов
+      </Link>
+      <MetersHero
+        eyebrow="Прибор учёта"
+        title={
+          <h1 className="text-2xl font-semibold sm:text-3xl">
+            {meter.resourceLabel}, № {meter.serialNumber}
+          </h1>
+        }
+        description={place}
+        aside={meter.isArchived ? <StatusPill status="SUPERSEDED" label="выведен из учёта" className="bg-primary-foreground/15 text-primary-foreground" /> : null}
+        stats={[
+          { label: "Коэффициент", value: meter.coefficient, hint: `единица: ${meter.unit}` },
+          {
+            label: "Расчётный период",
+            value: cycle.label,
+            hint: meter.periodStartDay === 1 ? "календарный месяц" : `начало с ${meter.periodStartDay} числа`,
+          },
+          {
+            label: "Последнее показание",
+            value: latest ? formatQuantity(latest.value) : "-",
+            hint: latest ? `${meter.unit}, снято ${dateRu(latest.readAt)}` : "показаний нет",
+          },
+          { label: "Установлен", value: dateRu(meter.installedAt), hint: `начальное показание ${formatQuantity(meter.initialValue)}` },
+        ]}
+      />
+
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 rounded-xl border bg-card p-4 text-sm shadow-sm sm:grid-cols-2">
+        <div>
+          <dt className="inline text-muted-foreground">Ответственный: </dt>
+          <dd className="inline">{meter.responsible?.name ?? "не назначен"}</dd>
+        </div>
+        <div>
+          <dt className="inline text-muted-foreground">Начало расчётного периода: </dt>
+          <dd className="inline tabular-nums">{meter.periodStartDay} число</dd>
+        </div>
+        {meter.note ? (
+          <div className="sm:col-span-2">
+            <dt className="inline text-muted-foreground">Заметка: </dt>
+            <dd className="inline">{meter.note}</dd>
           </div>
-          <div>
-            <dt className="inline text-muted-foreground">Коэффициент: </dt>
-            <dd className="inline">{meter.coefficient}</dd>
-          </div>
-          <div>
-            <dt className="inline text-muted-foreground">Установлен: </dt>
-            <dd className="inline">
-              {dateRu(meter.installedAt)}, начальное показание {formatQuantity(meter.initialValue)}
-            </dd>
-          </div>
-          <div>
-            <dt className="inline text-muted-foreground">Ответственный: </dt>
-            <dd className="inline">{meter.responsible?.name ?? "не назначен"}</dd>
-          </div>
-          {meter.note ? (
-            <div className="sm:col-span-2">
-              <dt className="inline text-muted-foreground">Заметка: </dt>
-              <dd className="inline">{meter.note}</dd>
-            </div>
-          ) : null}
-        </dl>
-        {meter.isArchived ? <StatusPill status="SUPERSEDED" label="выведен из учёта" /> : null}
-      </div>
+        ) : null}
+      </dl>
 
       {notice ? (
-        <p className="text-sm text-muted-foreground" role="status">
+        <p className="rounded-lg border border-success/30 bg-success/5 px-4 py-3 text-sm" role="status">
           {notice}
         </p>
       ) : null}
 
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         {access.canSubmit && !meter.isArchived ? (
-          <Button type="button" onClick={() => setDialog({ kind: "reading" })}>
+          <Button type="button" size="lg" onClick={() => setDialog({ kind: "reading" })}>
+            <Plus aria-hidden="true" />
             Внести показание
           </Button>
         ) : null}
         {access.canManage && !meter.isArchived ? (
-          <Button type="button" variant="outline" onClick={() => setDialog({ kind: "event" })}>
+          <Button type="button" variant="outline" size="lg" onClick={() => setDialog({ kind: "event" })}>
             Оформить замену или обнуление
           </Button>
         ) : null}
         {access.canManage ? (
-          <Button type="button" variant="outline" disabled={!options} onClick={() => setDialog({ kind: "edit" })}>
+          <Button type="button" variant="outline" size="lg" disabled={!options} onClick={() => setDialog({ kind: "edit" })}>
             Изменить данные прибора
           </Button>
         ) : null}
         {access.canManage ? (
-          <Button type="button" variant="outline" disabled={busy === "archive"} onClick={() => void setArchived(!meter.isArchived)}>
+          <Button type="button" variant="outline" size="lg" disabled={busy === "archive"} onClick={() => void setArchived(!meter.isArchived)}>
             {meter.isArchived ? "Вернуть в учёт" : "Вывести из учёта"}
           </Button>
         ) : null}
@@ -253,28 +280,26 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
         </p>
       ) : null}
 
-      <section className="space-y-3 rounded-xl border border-border p-4" aria-labelledby="consumption-title">
+      <Reveal as="section" className="space-y-3 rounded-xl border bg-card p-4 shadow-sm" aria-labelledby="consumption-title">
         <h2 id="consumption-title" className="font-medium">
           Расход за период
         </h2>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-          <div className="space-y-1.5">
-            <Label htmlFor="consumption-period">Период</Label>
-            <Input
-              id="consumption-period"
-              type="month"
-              className="w-full min-w-0"
-              value={period}
-              onChange={(event) => setPeriod(event.target.value)}
-            />
-          </div>
+        <div className="space-y-1.5 sm:max-w-xs">
+          <Label htmlFor="consumption-period">Период</Label>
+          <Input
+            id="consumption-period"
+            type="month"
+            className="h-11 w-full min-w-0 tabular-nums"
+            value={period}
+            onChange={(event) => setPeriod(event.target.value)}
+          />
         </div>
-        {consumptionError ? <p className="text-sm text-destructive">{consumptionError}</p> : null}
+        {consumptionError ? <LoadError message={consumptionError} onRetry={() => void loadConsumption()} /> : null}
         {consumption?.result.ok ? (
-          <div className="space-y-2 text-sm">
+          <div className="space-y-3 text-sm">
             <p>
               Расход за {formatPeriodRu(consumption.result.period)}:{" "}
-              <span className="text-lg font-semibold">
+              <span className="text-2xl font-semibold tabular-nums">
                 {formatQuantity(consumption.result.consumption)} {consumption.unit}
               </span>
             </p>
@@ -283,135 +308,162 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
                 Включает периоды без показаний: {consumption.result.carriedOverPeriods.map(formatPeriodRu).join(", ")}.
               </p>
             ) : null}
-            <ul className="space-y-1 text-muted-foreground">
+            <ol className="space-y-3 border-l-2 border-border pl-4">
               {consumption.result.segments.map((segment, index) => (
-                <li key={index}>
-                  {segmentStart(segment.from)} → {segmentEnd(segment.to)}: разность {formatQuantity(segment.difference)} × коэффициент{" "}
-                  {segment.coefficient} = {formatQuantity(segment.consumption)}
+                <li key={index} className="relative text-muted-foreground">
+                  <span className="absolute -left-[1.4rem] top-1.5 size-2.5 rounded-full bg-primary" aria-hidden="true" />
+                  <span className="block tabular-nums">
+                    {segmentStart(segment.from)} → {segmentEnd(segment.to)}
+                  </span>
+                  <span className="block tabular-nums text-foreground">
+                    ({formatQuantity(segment.difference)}) × {segment.coefficient} = {formatQuantity(segment.consumption)} {consumption.unit}
+                  </span>
                 </li>
               ))}
-            </ul>
+            </ol>
           </div>
         ) : null}
         {consumption && !consumption.result.ok ? (
-          <p className="text-sm text-destructive">{consumption.result.issue.message}</p>
+          <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-sm" role="status">
+            {consumption.result.issue.message}
+          </p>
         ) : null}
         <p className="text-xs text-muted-foreground">
-          Считается по подтверждённым показаниям с учётом замен и коэффициента. Сумма к оплате — в разделе «Начисления».
+          Считается по подтверждённым показаниям с учётом замен и коэффициента. Сумма к оплате - в разделе «Начисления».
         </p>
-      </section>
+      </Reveal>
 
       <section className="space-y-3" aria-labelledby="readings-title">
         <h2 id="readings-title" className="text-lg font-medium">
           Показания
         </h2>
-        {groups.length === 0 ? <p className="text-sm text-muted-foreground">Показаний пока нет.</p> : null}
-        <ul className="space-y-3">
+        {groups.length === 0 ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Показаний пока нет.</p> : null}
+        <StaggerList as="ul" className="space-y-3">
           {groups.map(({ current, previous }) => (
-            <li key={current.id} className="rounded-xl border border-border px-4 py-3">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <p className="font-medium">
-                    {formatQuantity(current.value)} {meter.unit}{" "}
-                    <span className="font-normal text-muted-foreground">
-                      · {current.kind === "REGULAR" ? `за ${formatPeriodRu(current.period)}` : current.kindLabel} · снято{" "}
-                      {dateRu(current.readAt)}
-                    </span>
+            <li key={current.id} className={cn("rounded-xl border bg-card p-4 shadow-sm", statusBar(current.status))}>
+              <div className="flex gap-3">
+                <PhotoThumb
+                  url={current.photoUrl}
+                  alt={`Фото показаний: ${formatQuantity(current.value)} ${meter.unit}, снято ${dateRu(current.readAt)}`}
+                  className="size-20 sm:size-24"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-2xl font-semibold tabular-nums">
+                    {formatQuantity(current.value)} <span className="text-base font-normal text-muted-foreground">{meter.unit}</span>
+                  </p>
+                  <p className="text-sm tabular-nums text-muted-foreground">
+                    {current.kind === "REGULAR" ? `за ${formatPeriodRu(current.period)}` : current.kindLabel} · снято {dateRu(current.readAt)}
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusPill status={current.status} label={current.statusLabel} />
-                    {current.version > 1 ? <span className="text-xs text-muted-foreground">версия {current.version}</span> : null}
-                    {current.photoUrl ? (
-                      <a className="text-sm text-primary underline" href={current.photoUrl} target="_blank" rel="noreferrer">
-                        Фото
-                      </a>
-                    ) : (
-                      <span className="text-sm text-muted-foreground">без фото</span>
-                    )}
+                    {current.version > 1 ? <span className="text-xs tabular-nums text-muted-foreground">версия {current.version}</span> : null}
                   </div>
-                  <p className="text-sm text-muted-foreground">
-                    Внёс {current.submittedBy?.name ?? "—"} {dateTimeRu(current.submittedAt)}
-                    {current.source === "TENANT" ? " (арендатор)" : ""}
-                    {current.reviewedBy ? ` · проверил ${current.reviewedBy.name} ${dateTimeRu(current.reviewedAt)}` : ""}
-                  </p>
-                  {current.correctionReason ? (
-                    <p className="text-sm text-muted-foreground">Причина исправления: {current.correctionReason}</p>
-                  ) : null}
-                  {current.note ? <p className="text-sm text-muted-foreground">Комментарий: {current.note}</p> : null}
-                  {current.returnReason ? <p className="text-sm text-destructive">Причина возврата: {current.returnReason}</p> : null}
-                  {actionErrors[current.id] ? (
-                    <p className="text-sm text-destructive" role="alert">
-                      {actionErrors[current.id]}
-                    </p>
-                  ) : null}
                 </div>
-                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+              </div>
+              <div className="mt-3 space-y-2 text-sm">
+                <p className="text-muted-foreground">
+                  Внёс {current.submittedBy?.name ?? "—"} <span className="tabular-nums">{dateTimeRu(current.submittedAt)}</span>
+                  {current.source === "TENANT" ? " (арендатор)" : ""}
+                  {current.reviewedBy ? (
+                    <>
+                      {" "}· проверил {current.reviewedBy.name} <span className="tabular-nums">{dateTimeRu(current.reviewedAt)}</span>
+                    </>
+                  ) : null}
+                </p>
+                {current.correctionReason ? <p className="text-muted-foreground">Причина исправления: {current.correctionReason}</p> : null}
+                {current.note ? <p className="text-muted-foreground">Комментарий: {current.note}</p> : null}
+                {current.returnReason ? (
+                  <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive">
+                    Причина возврата: {current.returnReason}
+                  </p>
+                ) : null}
+                {actionErrors[current.id] ? (
+                  <p className="text-destructive" role="alert">
+                    {actionErrors[current.id]}
+                  </p>
+                ) : null}
+                <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap">
                   {access.canManage && current.status === "SUBMITTED" ? (
                     <>
-                      <Button type="button" disabled={busy === current.id} onClick={() => void confirmReading(current)}>
+                      <Button type="button" size="lg" disabled={busy === current.id} onClick={() => void confirmReading(current)}>
                         Подтвердить
                       </Button>
-                      <Button type="button" variant="outline" onClick={() => setDialog({ kind: "return", reading: current })}>
+                      <Button type="button" size="lg" variant="outline" onClick={() => setDialog({ kind: "return", reading: current })}>
                         Вернуть
                       </Button>
                     </>
                   ) : null}
                   {canCorrect(current) && !meter.isArchived ? (
-                    <Button type="button" variant="outline" onClick={() => setDialog({ kind: "reading", correcting: current })}>
+                    <Button type="button" size="lg" variant="outline" onClick={() => setDialog({ kind: "reading", correcting: current })}>
                       Исправить
                     </Button>
                   ) : null}
                 </div>
               </div>
               {previous.length > 0 ? (
-                <details className="mt-2 text-sm">
-                  <summary className="cursor-pointer text-muted-foreground">История исправлений ({previous.length})</summary>
-                  <ul className="mt-2 space-y-1 border-l border-border pl-3">
-                    {previous.map((version) => (
-                      <li key={version.id} className="text-muted-foreground">
-                        Версия {version.version}: {formatQuantity(version.value)} {meter.unit}, снято {dateRu(version.readAt)}
-                        {version.kind === "REGULAR" ? ` за ${formatPeriodRu(version.period)}` : ""} · {version.statusLabel} · внёс{" "}
-                        {version.submittedBy?.name ?? "—"} {dateTimeRu(version.submittedAt)}
-                        {version.photoUrl ? (
-                          <>
-                            {" · "}
-                            <a className="text-primary underline" href={version.photoUrl} target="_blank" rel="noreferrer">
-                              фото
-                            </a>
-                          </>
-                        ) : null}
-                        {version.returnReason ? ` · возвращено: ${version.returnReason}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
+                <div className="mt-3 border-t pt-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="lg"
+                    className="-ml-3"
+                    aria-expanded={Boolean(openHistory[current.id])}
+                    aria-controls={`history-${current.id}`}
+                    onClick={() => setOpenHistory((state) => ({ ...state, [current.id]: !state[current.id] }))}
+                  >
+                    <History aria-hidden="true" />
+                    История исправлений ({previous.length})
+                  </Button>
+                  <Collapsible open={Boolean(openHistory[current.id])} id={`history-${current.id}`}>
+                    <ol className="space-y-3 border-l-2 border-border py-2 pl-4 text-sm">
+                      {previous.map((version) => (
+                        <li key={version.id} className="relative">
+                          <span className="absolute -left-[1.4rem] top-1.5 size-2.5 rounded-full bg-muted-foreground" aria-hidden="true" />
+                          <p className="tabular-nums">
+                            <span className="font-medium">Версия {version.version}:</span> {formatQuantity(version.value)} {meter.unit}, снято{" "}
+                            {dateRu(version.readAt)}
+                            {version.kind === "REGULAR" ? ` за ${formatPeriodRu(version.period)}` : ""}
+                          </p>
+                          <p className="text-muted-foreground">
+                            {version.statusLabel} · внёс {version.submittedBy?.name ?? "—"}{" "}
+                            <span className="tabular-nums">{dateTimeRu(version.submittedAt)}</span>
+                            {version.returnReason ? ` · возвращено: ${version.returnReason}` : ""}
+                          </p>
+                          {version.photoUrl ? (
+                            <PhotoThumb url={version.photoUrl} alt={`Фото версии ${version.version}`} className="mt-1 size-14" />
+                          ) : null}
+                        </li>
+                      ))}
+                    </ol>
+                  </Collapsible>
+                </div>
               ) : null}
             </li>
           ))}
-        </ul>
+        </StaggerList>
       </section>
 
       <section className="space-y-3" aria-labelledby="events-title">
         <h2 id="events-title" className="text-lg font-medium">
           Замены и обнуления
         </h2>
-        {events.length === 0 ? <p className="text-sm text-muted-foreground">Замен не было.</p> : null}
+        {events.length === 0 ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Замен не было.</p> : null}
         <ul className="space-y-3">
           {events.map((event) => (
-            <li key={event.id} className={cn("rounded-xl border border-border px-4 py-3 text-sm", event.isCancelled && "opacity-70")}>
+            <li key={event.id} className={cn("rounded-xl border bg-card p-4 text-sm shadow-sm", event.isCancelled ? "border-l-4 border-l-border opacity-70" : "border-l-4 border-l-info")}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 space-y-1">
                   <p className={cn("font-medium", event.isCancelled && "line-through")}>
                     {event.kindLabel[0]?.toUpperCase()}
-                    {event.kindLabel.slice(1)} {dateRu(event.occurredAt)}
+                    {event.kindLabel.slice(1)} <span className="tabular-nums">{dateRu(event.occurredAt)}</span>
                   </p>
-                  <p>
+                  <p className="tabular-nums">
                     Конечное показание {formatQuantity(event.finalValue)}, начальное {formatQuantity(event.initialValue)} {meter.unit}
                     {event.newSerial ? ` · номер ${event.previousSerial} → ${event.newSerial}` : ""}
                     {event.coefficientAfter ? ` · коэффициент ${event.coefficientBefore} → ${event.coefficientAfter}` : ""}
                   </p>
                   <p className="text-muted-foreground">
-                    Оформил {event.createdBy.name} {dateTimeRu(event.createdAt)}
+                    Оформил {event.createdBy.name} <span className="tabular-nums">{dateTimeRu(event.createdAt)}</span>
                     {event.reason ? ` · ${event.reason}` : ""}
                   </p>
                   {event.isCancelled ? (
@@ -422,7 +474,7 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
                   ) : null}
                 </div>
                 {access.canManage && !event.isCancelled && event.id === latestEvent?.id ? (
-                  <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setDialog({ kind: "cancelEvent", event })}>
+                  <Button type="button" variant="outline" size="lg" className="w-full sm:w-auto" onClick={() => setDialog({ kind: "cancelEvent", event })}>
                     Отменить
                   </Button>
                 ) : null}
@@ -438,21 +490,30 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
             Доли помещений
           </h2>
           {meter.shares.length === 0 ? (
-            <p className="text-sm text-destructive">Доли не заданы: расход общего прибора не распределится по помещениям.</p>
+            <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              Доли не заданы: расход общего прибора не распределится по помещениям.
+            </p>
           ) : (
-            <ul className="space-y-1 text-sm">
+            <ul className="space-y-2 rounded-xl border bg-card p-4 text-sm shadow-sm">
               {meter.shares.map((share) => (
-                <li key={share.premiseId}>
-                  Помещение {share.premiseNumber}: {share.percent}%
+                <li key={share.premiseId} className="flex items-center justify-between gap-3">
+                  <span>Помещение {share.premiseNumber}</span>
+                  <span className="font-medium tabular-nums">{Number(share.percent)}%</span>
                 </li>
               ))}
-              <li className={cn("text-muted-foreground", Math.abs(shareTotal - 100) > 0.0001 && "text-destructive")}>
-                Итого: {Number(shareTotal.toFixed(4))}%
+              <li
+                className={cn(
+                  "flex items-center justify-between gap-3 border-t pt-2 font-medium",
+                  Math.abs(shareTotal - 100) > 0.0001 ? "text-destructive" : "text-muted-foreground",
+                )}
+              >
+                <span>Итого</span>
+                <span className="tabular-nums">{Number(shareTotal.toFixed(4))}%</span>
               </li>
             </ul>
           )}
           {access.canManage ? (
-            <Button type="button" variant="outline" disabled={!options} onClick={() => setDialog({ kind: "shares" })}>
+            <Button type="button" variant="outline" size="lg" disabled={!options} onClick={() => setDialog({ kind: "shares" })}>
               Изменить доли
             </Button>
           ) : null}
@@ -470,7 +531,12 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
         />
       ) : null}
       {dialog?.kind === "return" ? (
-        <ReturnDialog item={dialog.reading} onClose={() => setDialog(null)} onSaved={() => refresh("Показание возвращено на исправление.")} />
+        <ReturnDialog
+          item={dialog.reading}
+          unit={meter.unit}
+          onClose={() => setDialog(null)}
+          onSaved={() => refresh("Показание возвращено на исправление.")}
+        />
       ) : null}
       {dialog?.kind === "event" ? (
         <EventDialog meter={meter} onClose={() => setDialog(null)} onSaved={() => refresh("Замена оформлена.")} />
@@ -484,7 +550,13 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
         />
       ) : null}
       {dialog?.kind === "edit" && options ? (
-        <EditMeterDialog meter={meter} options={options} onClose={() => setDialog(null)} onSaved={() => refresh("Данные прибора сохранены.")} />
+        <EditMeterDialog
+          meter={meter}
+          options={options}
+          locked={readings.length > 0}
+          onClose={() => setDialog(null)}
+          onSaved={() => refresh("Данные прибора сохранены.")}
+        />
       ) : null}
       {dialog?.kind === "shares" && options ? (
         <SharesDialog meter={meter} options={options} onClose={() => setDialog(null)} onSaved={() => refresh("Доли сохранены.")} />
@@ -535,6 +607,7 @@ function EventDialog({ meter, onClose, onSaved }: { meter: MeterDto; onClose: ()
       error={error}
       saving={saving}
       submitLabel="Оформить"
+      submitDisabled={reason.trim().length < 3}
       onClose={onClose}
       onSubmit={() => void submit()}
     >
@@ -552,7 +625,7 @@ function EventDialog({ meter, onClose, onSaved }: { meter: MeterDto; onClose: ()
           type="date"
           required
           max={today}
-          className="w-full min-w-0"
+          className="h-11 w-full min-w-0 tabular-nums"
           value={occurredAt}
           onChange={(event) => setOccurredAt(event.target.value)}
         />
@@ -564,18 +637,18 @@ function EventDialog({ meter, onClose, onSaved }: { meter: MeterDto; onClose: ()
             id="event-final"
             inputMode="decimal"
             required
-            className="w-full min-w-0"
+            className="h-11 w-full min-w-0 tabular-nums"
             value={finalValue}
             onChange={(event) => setFinalValue(event.target.value)}
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="event-initial">Начальное показание {kind === "REPLACEMENT" ? "нового" : "после обнуления"}</Label>
+          <Label htmlFor="event-initial">Новое начальное показание {kind === "REPLACEMENT" ? "(нового прибора)" : "(после обнуления)"}</Label>
           <Input
             id="event-initial"
             inputMode="decimal"
             required
-            className="w-full min-w-0"
+            className="h-11 w-full min-w-0 tabular-nums"
             value={initialValue}
             onChange={(event) => setInitialValue(event.target.value)}
           />
@@ -585,14 +658,14 @@ function EventDialog({ meter, onClose, onSaved }: { meter: MeterDto; onClose: ()
         <>
           <div className="space-y-1.5">
             <Label htmlFor="event-serial">Номер нового прибора</Label>
-            <Input id="event-serial" className="w-full min-w-0" value={newSerial} onChange={(event) => setNewSerial(event.target.value)} />
+            <Input id="event-serial" className="h-11 w-full min-w-0 tabular-nums" value={newSerial} onChange={(event) => setNewSerial(event.target.value)} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="event-coefficient">Коэффициент нового прибора, если меняется</Label>
             <Input
               id="event-coefficient"
               inputMode="decimal"
-              className="w-full min-w-0"
+              className="h-11 w-full min-w-0 tabular-nums"
               placeholder={`сейчас ${meter.coefficient}`}
               value={coefficientAfter}
               onChange={(event) => setCoefficientAfter(event.target.value)}
@@ -601,8 +674,8 @@ function EventDialog({ meter, onClose, onSaved }: { meter: MeterDto; onClose: ()
         </>
       ) : null}
       <div className="space-y-1.5">
-        <Label htmlFor="event-reason">Основание (акт, причина)</Label>
-        <Textarea id="event-reason" rows={2} value={reason} onChange={(event) => setReason(event.target.value)} />
+        <Label htmlFor="event-reason">Причина замены (акт, основание, обязательно)</Label>
+        <Textarea id="event-reason" rows={2} required minLength={3} value={reason} onChange={(event) => setReason(event.target.value)} />
       </div>
       <p className="text-xs text-muted-foreground">
         Расход до замены считается по старому прибору до конечного показания, после — по новому от начального.
@@ -648,6 +721,7 @@ function CancelEventDialog({
       error={error}
       saving={saving}
       submitLabel="Отменить замену"
+      submitDisabled={reason.trim().length < 3}
       onClose={onClose}
       onSubmit={() => void submit()}
     >
@@ -663,11 +737,14 @@ function CancelEventDialog({
 function EditMeterDialog({
   meter,
   options,
+  locked,
   onClose,
   onSaved,
 }: {
   meter: MeterDto
   options: MeterOptions
+  /** После первого показания день начала периода не меняется. */
+  locked: boolean
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
@@ -677,17 +754,25 @@ function EditMeterDialog({
   const [groupName, setGroupName] = useState(meter.groupName)
   const [responsibleId, setResponsibleId] = useState(meter.responsible?.id ?? "")
   const [coefficient, setCoefficient] = useState(meter.coefficient)
+  const [startDayText, setStartDayText] = useState(String(meter.periodStartDay))
   const [note, setNote] = useState(meter.note)
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
+  const startDay = Number(startDayText)
+  const startDayValid = Number.isInteger(startDay) && startDay >= 1 && startDay <= 28
 
   async function submit() {
+    if (!locked && !startDayValid) {
+      setError("Начало расчётного периода - число месяца от 1 до 28.")
+      return
+    }
     const patch: Record<string, unknown> = {}
     if (serialNumber.trim() !== meter.serialNumber) patch.serialNumber = serialNumber.trim()
     if (!meter.isShared && (premiseId || null) !== (meter.premise?.id ?? null)) patch.premiseId = premiseId || null
     if (meter.isShared && groupName.trim() !== meter.groupName) patch.groupName = groupName.trim()
     if ((responsibleId || null) !== (meter.responsible?.id ?? null)) patch.responsibleId = responsibleId || null
     if (normalizeDecimal(coefficient) !== meter.coefficient) patch.coefficient = normalizeDecimal(coefficient)
+    if (!locked && startDay !== meter.periodStartDay) patch.periodStartDay = startDay
     if (note.trim() !== meter.note) patch.note = note.trim()
     if (Object.keys(patch).length === 0) {
       onClose()
@@ -708,12 +793,12 @@ function EditMeterDialog({
     <MeterModal title="Данные прибора" subtitle={meterPlace(meter)} error={error} saving={saving} onClose={onClose} onSubmit={() => void submit()}>
       <div className="space-y-1.5">
         <Label htmlFor="edit-serial">Заводской номер</Label>
-        <Input id="edit-serial" required className="w-full min-w-0" value={serialNumber} onChange={(event) => setSerialNumber(event.target.value)} />
+        <Input id="edit-serial" required className="h-11 w-full min-w-0" value={serialNumber} onChange={(event) => setSerialNumber(event.target.value)} />
       </div>
       {meter.isShared ? (
         <div className="space-y-1.5">
           <Label htmlFor="edit-group">Группа помещений</Label>
-          <Input id="edit-group" className="w-full min-w-0" value={groupName} onChange={(event) => setGroupName(event.target.value)} />
+          <Input id="edit-group" className="h-11 w-full min-w-0" value={groupName} onChange={(event) => setGroupName(event.target.value)} />
         </div>
       ) : (
         <div className="space-y-1.5">
@@ -739,20 +824,39 @@ function EditMeterDialog({
           ))}
         </select>
       </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="edit-coefficient">Коэффициент</Label>
-        <Input
-          id="edit-coefficient"
-          inputMode="decimal"
-          className="w-full min-w-0"
-          value={coefficient}
-          onChange={(event) => setCoefficient(event.target.value)}
-        />
-        <p className="text-xs text-muted-foreground">
-          После первого показания номер и коэффициент меняются только заменой прибора — так расход прошлых периодов не
-          пересчитается задним числом.
-        </p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="edit-coefficient">Коэффициент трансформации</Label>
+          <Input
+            id="edit-coefficient"
+            inputMode="decimal"
+            className="h-11 w-full min-w-0 tabular-nums"
+            value={coefficient}
+            onChange={(event) => setCoefficient(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="edit-period-start">Начало расчётного периода, число (1-28)</Label>
+          <Input
+            id="edit-period-start"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={28}
+            step={1}
+            disabled={locked}
+            aria-invalid={!locked && !startDayValid ? true : undefined}
+            className="h-11 w-full min-w-0 tabular-nums"
+            value={startDayText}
+            onChange={(event) => setStartDayText(event.target.value)}
+          />
+        </div>
       </div>
+      <p className="text-xs text-muted-foreground">
+        {locked
+          ? "После первого показания номер, коэффициент и начало периода меняются только заменой прибора: расход прошлых периодов не пересчитается задним числом."
+          : "Начало расчётного периода меняется до первого показания."}
+      </p>
       <div className="space-y-1.5">
         <Label htmlFor="edit-note">Заметка для персонала</Label>
         <Textarea id="edit-note" rows={2} value={note} onChange={(event) => setNote(event.target.value)} />
@@ -773,20 +877,20 @@ function SharesDialog({
   onSaved: () => Promise<void>
 }) {
   const premises = options.buildings.find((item) => item.id === meter.building.id)?.premises ?? []
-  const [rows, setRows] = useState(
+  const [rows, setRows] = useState<ShareRow[]>(
     meter.shares.length > 0
-      ? meter.shares.map((share) => ({ premiseId: share.premiseId, percent: share.percent }))
+      ? meter.shares.map((share) => ({ premiseId: share.premiseId, percent: String(Number(share.percent)) }))
       : [{ premiseId: "", percent: "" }],
   )
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
-  const total = rows.reduce((sum, row) => sum + (Number(normalizeDecimal(row.percent)) || 0), 0)
-
-  function update(index: number, patch: Partial<{ premiseId: string; percent: string }>) {
-    setRows((current) => current.map((row, position) => (position === index ? { ...row, ...patch } : row)))
-  }
+  const problem = sharesProblem(rows)
 
   async function submit() {
+    if (problem) {
+      setError(problem)
+      return
+    }
     setSaving(true)
     setError("")
     const result = await requestJson(`/api/meters/${encodeURIComponent(meter.id)}/shares`, {
@@ -806,56 +910,17 @@ function SharesDialog({
   }
 
   return (
-    <MeterModal title="Доли помещений" subtitle={meterPlace(meter)} error={error} saving={saving} onClose={onClose} onSubmit={() => void submit()}>
-      <p className="text-sm text-muted-foreground">Расход общего прибора делится по долям; сумма долей — 100%.</p>
-      <ul className="space-y-2">
-        {rows.map((row, index) => (
-          <li key={index} className="grid grid-cols-[1fr_6rem_auto] items-end gap-2">
-            <div className="min-w-0 space-y-1.5">
-              <Label htmlFor={`share-premise-${index}`}>Помещение</Label>
-              <select
-                id={`share-premise-${index}`}
-                className={selectClass}
-                value={row.premiseId}
-                onChange={(event) => update(index, { premiseId: event.target.value })}
-              >
-                <option value="">—</option>
-                {premises.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.number}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`share-percent-${index}`}>%</Label>
-              <Input
-                id={`share-percent-${index}`}
-                inputMode="decimal"
-                className="w-full min-w-0"
-                value={row.percent}
-                onChange={(event) => update(index, { percent: event.target.value })}
-              />
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              aria-label="Убрать строку"
-              onClick={() => setRows((current) => current.filter((_, position) => position !== index))}
-            >
-              ×
-            </Button>
-          </li>
-        ))}
-      </ul>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button type="button" variant="outline" onClick={() => setRows((current) => [...current, { premiseId: "", percent: "" }])}>
-          Добавить помещение
-        </Button>
-        <span className={cn("text-sm", Math.abs(total - 100) > 0.0001 ? "text-destructive" : "text-muted-foreground")}>
-          Итого: {Number(total.toFixed(4))}%
-        </span>
-      </div>
+    <MeterModal
+      title="Доли помещений"
+      subtitle={meterPlace(meter)}
+      error={error}
+      saving={saving}
+      submitDisabled={Boolean(problem)}
+      onClose={onClose}
+      onSubmit={() => void submit()}
+    >
+      <p className="text-sm text-muted-foreground">Расход общего прибора делится по долям; сумма долей - ровно 100%.</p>
+      <SharesEditor idPrefix="share" premises={premises} rows={rows} onChange={setRows} />
     </MeterModal>
   )
 }

@@ -27,6 +27,8 @@ export type ChargeLine = {
   premise: { id: string; number: string } | null
   status: "OK" | "ISSUE" | "UNASSIGNED"
   statusLabel: string
+  /** Составляющая тарифа: "water", "wastewater"; "" - единственная. */
+  component: string
   sharePercent: string | null
   consumption: string | null
   amount: string | null
@@ -35,6 +37,8 @@ export type ChargeLine = {
   issueMessage: string | null
   details: {
     serialNumber: string
+    priceBasis?: "GROSS" | "NET"
+    eventIds?: string[]
     meterConsumption?: string
     meterAmount?: string
     opening?: MeterChargeSuccess["opening"]

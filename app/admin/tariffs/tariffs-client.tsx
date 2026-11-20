@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { BillingTabs } from "@/components/meters/billing-tabs"
-import { formatAmount, normalizeDecimal, requestJson } from "@/components/meters/http"
+import { componentLabel } from "@/components/meters/format"
+import { formatAmount, formatPrice, normalizeDecimal, requestJson } from "@/components/meters/http"
 import { MeterModal, selectClass } from "@/components/meters/modal"
-import { dateRu, dateTimeRu } from "@/components/meters/view"
+import { ListSkeleton, LoadError, MetersHero } from "@/components/meters/summary-hero"
+import { StatusPill, dateRu, dateTimeRu } from "@/components/meters/view"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -21,6 +23,9 @@ type Tariff = {
   resourceLabel: string
   unit: string
   price: string | null
+  component: string
+  vatRate: string
+  priceWithVat: string | null
   validFrom: string
   validTo: string | null
   building: { id: string; name: string } | null
@@ -39,7 +44,7 @@ function validity(tariff: Pick<Tariff, "validFrom" | "validTo">) {
 }
 
 export function TariffsClient({ access }: { access: MeterScreenAccess }) {
-  const [items, setItems] = useState<Tariff[]>([])
+  const [items, setItems] = useState<Tariff[] | null>(null)
   const [options, setOptions] = useState<MeterOptions | null>(null)
   const [resource, setResource] = useState("")
   const [buildingId, setBuildingId] = useState("")
@@ -79,22 +84,25 @@ export function TariffsClient({ access }: { access: MeterScreenAccess }) {
 
   const groups = useMemo(() => {
     const map = new Map<string, Tariff[]>()
-    for (const tariff of items) map.set(tariff.resourceLabel, [...(map.get(tariff.resourceLabel) ?? []), tariff])
+    for (const tariff of items ?? []) map.set(tariff.resourceLabel, [...(map.get(tariff.resourceLabel) ?? []), tariff])
     return [...map.entries()]
   }, [items])
 
   return (
     <div className="space-y-6">
-      <div className="space-y-3">
-        <BillingTabs active="/admin/tariffs" showBilling />
-        <h1 className="text-2xl font-semibold">Тарифы</h1>
-        <p className="text-sm text-muted-foreground">
-          Цена за единицу ресурса и сроки действия. Тариф здания применяется вместо общего. Исправление создаёт новую
-          версию: подтверждённые расчёты остаются с той версией, по которой считались.
-        </p>
-      </div>
+      <BillingTabs active="/admin/tariffs" showBilling />
+      <MetersHero
+        eyebrow="Цены на ресурсы"
+        title={<h1 className="text-2xl font-semibold sm:text-3xl">Тарифы</h1>}
+        description="Цена за единицу ресурса без НДС, ставка НДС и сроки действия. Тариф здания применяется вместо общего. Исправление создаёт новую версию: подтверждённые расчёты остаются с той версией, по которой считались."
+        loading={items === null && !error}
+        stats={[
+          { label: "Действующих тарифов", value: items ? items.filter((tariff) => tariff.isCurrent).length : "-" },
+          { label: "Ресурсов с тарифами", value: items ? new Set(items.map((tariff) => tariff.resource)).size : "-" },
+        ]}
+      />
       {notice ? (
-        <p className="text-sm text-muted-foreground" role="status">
+        <p className="rounded-lg border border-success/30 bg-success/5 px-4 py-3 text-sm" role="status">
           {notice}
         </p>
       ) : null}
@@ -122,42 +130,69 @@ export function TariffsClient({ access }: { access: MeterScreenAccess }) {
             ))}
           </select>
         </div>
-        <label className="flex h-10 items-center gap-2 text-sm">
-          <input type="checkbox" checked={history} onChange={(event) => setHistory(event.target.checked)} />
+        <label className="flex min-h-11 items-center gap-3 text-sm">
+          <input type="checkbox" className="size-5" checked={history} onChange={(event) => setHistory(event.target.checked)} />
           Прежние версии
         </label>
       </div>
 
       {access.canManageBilling ? (
-        <Button type="button" disabled={!options} onClick={() => setDialog({ kind: "create" })}>
+        <Button type="button" size="lg" disabled={!options} onClick={() => setDialog({ kind: "create" })}>
           Новый тариф
         </Button>
       ) : null}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {items.length === 0 && !error ? <p className="text-sm text-muted-foreground">Тарифов пока нет.</p> : null}
+      {error ? <LoadError message={error} onRetry={() => void load()} /> : null}
+      {items === null && !error ? <ListSkeleton rows={3} /> : null}
+      {items && items.length === 0 && !error ? (
+        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+          Тарифов пока нет. {access.canManageBilling ? "Добавьте тариф, чтобы рассчитывать начисления." : "Тарифы добавляет администратор."}
+        </p>
+      ) : null}
 
       {groups.map(([label, tariffs]) => (
         <section key={label} className="space-y-3" aria-label={label}>
           <h2 className="text-lg font-medium">{label}</h2>
           <ul className="space-y-3">
             {tariffs.map((tariff) => (
-              <li key={tariff.id} className={cn("rounded-xl border border-border px-4 py-3", !tariff.isCurrent && "opacity-70")}>
+              <li
+                key={tariff.id}
+                className={cn(
+                  "rounded-xl border bg-card p-4 shadow-sm border-l-4",
+                  tariff.isCurrent ? "border-l-success" : "border-l-border opacity-70",
+                )}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1 text-sm">
                     <p className="text-base font-medium">
-                      {tariff.name}: {formatAmount(tariff.price)} ₽ за {tariff.unit}
+                      {tariff.name}
+                      {tariff.component ? (
+                        <span className="ml-2 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
+                          {componentLabel(tariff.component)}
+                        </span>
+                      ) : null}
                     </p>
-                    <p>
+                    <p className="text-2xl font-semibold tabular-nums">
+                      {formatPrice(tariff.price)} ₽ <span className="text-base font-normal text-muted-foreground">за {tariff.unit}, без НДС</span>
+                    </p>
+                    {Number(tariff.vatRate) > 0 ? (
+                      <p className="tabular-nums">
+                        НДС {Number(tariff.vatRate)}%, с НДС{" "}
+                        <span className="font-medium">{tariff.priceWithVat ? formatAmount(tariff.priceWithVat) : "-"} ₽</span> за {tariff.unit}
+                      </p>
+                    ) : (
+                      <p className="text-muted-foreground">Без НДС</p>
+                    )}
+                    <p className="tabular-nums">
                       {validity(tariff)} · {tariff.building ? tariff.building.name : "все здания"}
                     </p>
                     <p className="text-muted-foreground">
-                      Версия {tariff.version}
-                      {tariff.isCurrent ? "" : " (заменена исправлением)"} · {tariff.createdBy.name ?? "—"} {dateTimeRu(tariff.createdAt)}
+                      <StatusPill status={tariff.isCurrent ? "CONFIRMED" : "SUPERSEDED"} label={tariff.isCurrent ? "действует" : "заменена исправлением"} />{" "}
+                      версия {tariff.version} · {tariff.createdBy.name ?? "—"} <span className="tabular-nums">{dateTimeRu(tariff.createdAt)}</span>
                     </p>
                     {tariff.note ? <p className="text-muted-foreground">{tariff.note}</p> : null}
                   </div>
                   {access.canManageBilling && tariff.isCurrent ? (
-                    <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setDialog({ kind: "correct", tariff })}>
+                    <Button type="button" variant="outline" size="lg" className="w-full sm:w-auto" onClick={() => setDialog({ kind: "correct", tariff })}>
                       Исправить
                     </Button>
                   ) : null}
@@ -201,6 +236,8 @@ function TariffDialog({
   const [resource, setResource] = useState(source?.resource ?? options.resources[0]?.value ?? "")
   const [buildingId, setBuildingId] = useState(source?.building?.id ?? "")
   const [price, setPrice] = useState(source?.price ?? "")
+  const [vatRate, setVatRate] = useState(source?.vatRate !== undefined ? String(Number(source.vatRate)) : "22")
+  const [component, setComponent] = useState(source?.component ?? "")
   const [validFrom, setValidFrom] = useState(source?.validFrom ?? today)
   const [validTo, setValidTo] = useState(source?.validTo ?? "")
   const [note, setNote] = useState(source?.note ?? "")
@@ -218,6 +255,8 @@ function TariffDialog({
         name: name.trim(),
         resource,
         price: normalizeDecimal(price),
+        vatRate: normalizeDecimal(vatRate) || "0",
+        ...(component ? { component } : {}),
         validFrom,
         validTo: validTo || null,
         buildingId: buildingId || null,
@@ -235,6 +274,7 @@ function TariffDialog({
       const body: Record<string, unknown> = { reason: reason.trim() }
       if (name.trim() !== source.name) body.name = name.trim()
       if (normalizeDecimal(price) !== source.price) body.price = normalizeDecimal(price)
+      if (Number(normalizeDecimal(vatRate) || "0") !== Number(source.vatRate)) body.vatRate = normalizeDecimal(vatRate) || "0"
       if (validFrom !== source.validFrom) body.validFrom = validFrom
       if ((validTo || null) !== source.validTo) body.validTo = validTo || null
       if (note.trim() !== source.note) body.note = note.trim()
@@ -294,14 +334,14 @@ function TariffDialog({
             Действующий тариф «{clash.name}» ({validity(clash)}) можно закрыть по {formatDateRu(addDays(validFrom, -1))} и сразу
             добавить новый.
           </p>
-          <Button type="button" variant="outline" disabled={saving} onClick={() => void closeAndCreate(clash)}>
+          <Button type="button" variant="outline" size="lg" disabled={saving} onClick={() => void closeAndCreate(clash)}>
             Закрыть прежний и добавить новый
           </Button>
         </div>
       ) : null}
       <div className="space-y-1.5">
         <Label htmlFor="tariff-name">Название</Label>
-        <Input id="tariff-name" required className="w-full min-w-0" value={name} onChange={(event) => setName(event.target.value)} />
+        <Input id="tariff-name" required className="h-11 w-full min-w-0 tabular-nums" value={name} onChange={(event) => setName(event.target.value)} />
       </div>
       {source ? null : (
         <>
@@ -328,17 +368,42 @@ function TariffDialog({
           </div>
         </>
       )}
-      <div className="space-y-1.5">
-        <Label htmlFor="tariff-price">Цена, ₽ за {source?.unit ?? (unit || "единицу")}</Label>
-        <Input
-          id="tariff-price"
-          inputMode="decimal"
-          required
-          className="w-full min-w-0"
-          value={price}
-          onChange={(event) => setPrice(event.target.value)}
-        />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="tariff-price">Цена без НДС, ₽ за {source?.unit ?? (unit || "единицу")}</Label>
+          <Input
+            id="tariff-price"
+            inputMode="decimal"
+            required
+            className="h-11 w-full min-w-0 tabular-nums"
+            value={price}
+            onChange={(event) => setPrice(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="tariff-vat">НДС, %</Label>
+          <Input
+            id="tariff-vat"
+            inputMode="decimal"
+            className="h-11 w-full min-w-0 tabular-nums"
+            value={vatRate}
+            onChange={(event) => setVatRate(event.target.value)}
+          />
+        </div>
       </div>
+      {source ? null : (
+        <div className="space-y-1.5">
+          <Label htmlFor="tariff-component">Составляющая тарифа</Label>
+          <select id="tariff-component" className={selectClass} value={component} onChange={(event) => setComponent(event.target.value)}>
+            <option value="">Единственная (без составляющих)</option>
+            <option value="water">Питьевая вода</option>
+            <option value="wastewater">Водоотведение</option>
+          </select>
+          <p className="text-xs text-muted-foreground">
+            Для холодной воды заводятся два тарифа: вода и водоотведение. По одному счётчику получится две строки начислений.
+          </p>
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="tariff-from">Действует с</Label>
@@ -346,14 +411,14 @@ function TariffDialog({
             id="tariff-from"
             type="date"
             required
-            className="w-full min-w-0"
+            className="h-11 w-full min-w-0 tabular-nums"
             value={validFrom}
             onChange={(event) => setValidFrom(event.target.value)}
           />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="tariff-to">по (пусто — без срока)</Label>
-          <Input id="tariff-to" type="date" className="w-full min-w-0" value={validTo} onChange={(event) => setValidTo(event.target.value)} />
+          <Input id="tariff-to" type="date" className="h-11 w-full min-w-0 tabular-nums" value={validTo} onChange={(event) => setValidTo(event.target.value)} />
         </div>
       </div>
       <div className="space-y-1.5">

@@ -19,8 +19,8 @@ export function BillingTabs({ active, showBilling }: { active: (typeof TABS)[num
           href={tab.href}
           aria-current={tab.href === active ? "page" : undefined}
           className={cn(
-            "rounded-full border px-3 py-1.5 text-sm",
-            tab.href === active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted",
+            "inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            tab.href === active ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card hover:bg-accent",
           )}
         >
           {tab.label}

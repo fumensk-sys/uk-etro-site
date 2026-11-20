@@ -92,7 +92,7 @@ export function MeterModal({
       className="m-0 mt-auto max-h-none w-full max-w-none overscroll-contain border-0 bg-transparent p-3 text-foreground backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/40 sm:m-auto sm:max-w-lg"
     >
       <form
-        className="max-h-[92vh] w-full min-w-0 space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-background p-4"
+        className="max-h-[92vh] w-full min-w-0 space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-4 shadow-lg"
         aria-label={title}
         onSubmit={(event) => {
           event.preventDefault()
@@ -121,10 +121,10 @@ export function MeterModal({
         ) : null}
         {children}
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Button type="submit" disabled={saving || submitDisabled}>
+          <Button type="submit" size="lg" disabled={saving || submitDisabled}>
             {saving ? "Сохраняю…" : submitLabel}
           </Button>
-          <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
+          <Button type="button" variant="outline" size="lg" disabled={saving} onClick={onClose}>
             Отмена
           </Button>
         </div>
@@ -133,4 +133,5 @@ export function MeterModal({
   )
 }
 
-export const selectClass = "h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+export const selectClass =
+  "h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
