@@ -121,15 +121,18 @@ test("deadline job escalates an unaccepted request once the working-minute thres
   await runDeadlineCheck(deps, minutes(T0, 30))
   assert.equal(mine().length, 0, "30 рабочих минут — рано")
 
-  await runDeadlineCheck(deps, minutes(T0, 61))
+  // Порог по протоколу настройки — 120 рабочих минут.
+  await runDeadlineCheck(deps, minutes(T0, 119))
+  assert.equal(mine().length, 0, "119 рабочих минут — рано")
+  await runDeadlineCheck(deps, minutes(T0, 121))
   assert.deepEqual(
     mine().map((event) => ({ assigneeId: event.assigneeId, departmentId: event.departmentId, assignedAt: event.assignedAt })),
     [{ assigneeId: ids.master, departmentId: ids.dept, assignedAt: T0 }],
   )
   assert.match(String(mine()[0].idempotencyKey), new RegExp(`^request\\.unaccepted:${id}:${T0.toISOString()}$`))
 
-  await transition(id, "accept", actor("master", "EMPLOYEE"), {}, {}, at(minutes(T0, 70)))
+  await transition(id, "accept", actor("master", "EMPLOYEE"), {}, {}, at(minutes(T0, 130)))
   sent.length = 0
-  await runDeadlineCheck(deps, minutes(T0, 90))
+  await runDeadlineCheck(deps, minutes(T0, 150))
   assert.equal(mine().length, 0, "после принятия эскалации нет")
 })

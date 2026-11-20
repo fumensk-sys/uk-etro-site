@@ -17,14 +17,15 @@ export interface DeadlineSource {
 export type DeadlineJobDeps = {
   source: DeadlineSource
   notify: (event: DomainEvent) => Promise<NotifyResult>
-  settings: () => DeadlineSettings
+  /** Настройки на момент проверки: каждый запуск перечитывает протокол настройки из БД. */
+  settings: () => DeadlineSettings | Promise<DeadlineSettings>
   logger?: NotificationLogger
 }
 
 export type DeadlineReport = { checked: number; created: number; duplicates: number; skipped: number }
 
 export async function runDeadlineCheck(deps: DeadlineJobDeps, now: Date, signal?: AbortSignal): Promise<DeadlineReport> {
-  const settings = deps.settings()
+  const settings = await deps.settings()
   const requests = await deps.source.findTracked({
     dueAfter: new Date(now.getTime() - settings.overdueLookbackMs),
     dueBefore: new Date(now.getTime() + settings.reminderLeadMs),

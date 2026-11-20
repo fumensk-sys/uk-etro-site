@@ -9,6 +9,9 @@ export const routes: RouteRule[] = [
   // Журнал действий (контракт платформы, раздел 5): только ADMIN.
   { path: "/admin/audit", methods: ["GET"], access: ["ADMIN"], capability: "audit" },
   { path: "/api/audit", methods: ["GET"], access: ["ADMIN"], capability: "audit" },
+  // Протокол настройки (ТЗ 1.3): рабочее время и пороги сроков, правило 29–31, правила начислений — только ADMIN.
+  { path: "/api/admin/settings", methods: ["GET"], access: ["ADMIN"] },
+  { path: "/api/admin/settings/:key", methods: ["GET", "PATCH"], access: ["ADMIN"] },
   // Файлы модулей: права проверяет обработчик (PUBLIC — всем, PRIVATE — assertCanAccess на владельца).
   { path: "/api/files/:id", methods: ["GET"], access: "public" },
 ]

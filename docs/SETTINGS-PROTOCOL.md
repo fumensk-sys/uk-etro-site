@@ -4,10 +4,22 @@
 версии; каждое изменение пишется в `AuditLog` (`siteSetting.update`, было/стало). Нет записи или значение
 некорректно — действует значение по умолчанию из кода (поле за полем).
 
+API (только ADMIN, маршруты в `lib/surface/modules/platform.ts`):
+
+- `GET /api/admin/settings` — все параметры с действующими значениями;
+- `GET /api/admin/settings/<ключ>`, `PATCH /api/admin/settings/<ключ>` — частичное изменение; лишние поля и
+  некорректные значения — 400 `VALIDATION_ERROR`, неизвестный ключ — 404.
+
 ## Параметры
 
 | Ключ | Поле | По умолчанию | Варианты | Код |
 |---|---|---|---|---|
+| `notifications.deadlines` | `workHours` | `08:00-17:00` | «ЧЧ:ММ-ЧЧ:ММ» | `lib/notifications/deadlines/settings.ts` |
+| | `workDays` | `[1,2,3,4,5]` | 1 — пн … 7 — вс | |
+| | `unacceptedMinutes` | 120 (эскалация непринятой заявки, рабочие минуты) | 5…10080 | |
+| | `reminderLeadMinutes` | 120 (напоминание исполнителю до срока) | 5…10080 | |
+| | `overdueRepeatHours`, `overdueLookbackHours` | 0 (один раз), 24 | | |
+| | `timeZone` | `Asia/Novosibirsk` | IANA | |
 | `requests.recurrence` | `monthEndRule` | `CLAMP_TO_MONTH_END` (29–31 → последний день месяца) | `NEXT_MONTH_FIRST_DAY` | `lib/requests/recurrence.ts` |
 | | `businessDayShift` | `NONE` | `NEXT_BUSINESS_DAY`, `PREVIOUS_BUSINESS_DAY` | |
 | | `timeZone` | `Asia/Novosibirsk` | IANA | |

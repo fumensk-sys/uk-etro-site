@@ -10,7 +10,7 @@ import { getPushRuntime } from "./push"
 import { notify } from "./index"
 import { runDeadlineCheck } from "./deadlines/job"
 import { createPrismaDeadlineSource } from "./deadlines/prisma-source"
-import { readDeadlineSettings } from "./deadlines/settings"
+import { loadDeadlineSettings } from "./deadlines/settings"
 import { notificationsLog } from "./log"
 
 const DAY_MS = 86_400_000
@@ -45,7 +45,7 @@ export function registerNotificationJobs() {
     async run({ now, signal }) {
       return {
         ...(await runDeadlineCheck(
-          { source: createPrismaDeadlineSource(prisma), notify, settings: () => readDeadlineSettings(), logger: notificationsLog },
+          { source: createPrismaDeadlineSource(prisma), notify, settings: () => loadDeadlineSettings(prisma), logger: notificationsLog },
           now,
           signal,
         )),

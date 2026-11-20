@@ -204,16 +204,16 @@ test("С4: если при назначении до срока меньше д�
 })
 
 test("С4: непринятая заявка эскалируется руководителю по порогу с учётом рабочего времени", () => {
-  // Назначена в пятницу 17:30 по Новосибирску; рабочее время 09:00–18:00, порог 60 рабочих минут.
-  const assignedAt = new Date("2026-10-09T10:30:00.000Z")
+  // Назначена в пятницу 16:30 по Новосибирску; рабочее время 08:00–17:00, порог 120 рабочих минут (протокол настройки).
+  const assignedAt = new Date("2026-10-09T09:30:00.000Z")
   const request = tracked({ status: "ASSIGNED", accepted: false, assignedAt, dueAt: new Date("2026-10-20T10:00:00.000Z") })
   assert.deepEqual(types(new Date("2026-10-09T11:30:00.000Z"), request), [], "пятница 18:30 — прошло 30 рабочих минут")
   assert.deepEqual(types(new Date("2026-10-11T05:00:00.000Z"), request), [], "воскресенье не в счёт")
-  assert.deepEqual(types(new Date("2026-10-12T02:29:00.000Z"), request), [], "понедельник 09:29 — 59 минут")
+  assert.deepEqual(types(new Date("2026-10-12T02:29:00.000Z"), request), [], "понедельник 09:29 — 119 минут")
   const events = planDeadlineEvents([request], new Date("2026-10-12T02:30:00.000Z"), settings)
   assert.deepEqual(events.map((event) => event.type), ["request.unaccepted"])
   assert.equal(events[0].idempotencyKey, notificationKey("request.unaccepted", "r1", assignedAt))
-  assert.equal(workingMinutesBetween(assignedAt, new Date("2026-10-12T02:30:00.000Z"), settings), 60)
+  assert.equal(workingMinutesBetween(assignedAt, new Date("2026-10-12T02:30:00.000Z"), settings), 120)
 })
 
 test("С4: принятие останавливает эскалацию непринятия, но не контроль срока", () => {
@@ -264,6 +264,6 @@ test("С4: параметры сроков настраиваются без п�
     [3_600_000, 30, 510, 1050, [1, 2, 3, 4, 5, 6], 7_200_000],
   )
   const fallback = readDeadlineSettings({ NOTIFY_WORK_HOURS: "18:00-09:00", NOTIFY_WORK_DAYS: "8", NOTIFY_REMINDER_LEAD_MINUTES: "abc" })
-  assert.deepEqual([fallback.workStartMinute, fallback.workEndMinute, [...fallback.workDays], fallback.reminderLeadMs], [540, 1080, [1, 2, 3, 4, 5], 7_200_000])
+  assert.deepEqual([fallback.workStartMinute, fallback.workEndMinute, [...fallback.workDays], fallback.reminderLeadMs], [480, 1020, [1, 2, 3, 4, 5], 7_200_000])
   assert.equal(readDeadlineSettings({}).timeZone, "Asia/Novosibirsk")
 })
