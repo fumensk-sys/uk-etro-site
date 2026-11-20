@@ -71,7 +71,7 @@ const formatDate = (value: string) => new Date(value).toLocaleDateString('ru-RU'
 
 function CardSkeleton() {
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Загрузка заявки">
+    <div className="space-y-6" role="status" aria-busy="true" aria-label="Загрузка заявки">
       <Skeleton variant="shimmer" className="h-24 w-full rounded-xl" />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">

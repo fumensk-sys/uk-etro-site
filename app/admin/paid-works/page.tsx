@@ -214,7 +214,7 @@ export default function AdminPaidWorksPage() {
           ) : null}
 
           {loading ? (
-            <div className="space-y-3" aria-busy="true" aria-label="Загрузка очереди">
+            <div className="space-y-3" role="status" aria-busy="true" aria-label="Загрузка очереди">
               {[0, 1, 2].map((key) => (
                 <Skeleton key={key} variant="shimmer" className="h-24 rounded-xl" />
               ))}

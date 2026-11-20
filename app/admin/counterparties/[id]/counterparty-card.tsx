@@ -105,7 +105,7 @@ export function CounterpartyCard({ id, mailEnabled, initialTab }: { id: string; 
 
   if (state.status === "loading") {
     return (
-      <div className="space-y-6" aria-busy="true" aria-label="Загрузка карточки контрагента">
+      <div className="space-y-6" role="status" aria-busy="true" aria-label="Загрузка карточки контрагента">
         <Skeleton variant="shimmer" className="h-44 w-full rounded-2xl" />
         <Skeleton variant="shimmer" className="h-11 w-2/3 rounded-full" />
         <Skeleton variant="shimmer" className="h-64 w-full rounded-xl" />

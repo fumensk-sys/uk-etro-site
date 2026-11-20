@@ -60,7 +60,7 @@ type CardViewProps = {
 /** Крупная версия для кабинета сотрудника: статус, понятное пояснение и кнопки ≥48px. */
 function CardView({ state, busy, message, onEnable, onDisable }: CardViewProps) {
   if (state.kind === "loading") {
-    return <div className="h-24 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Проверяем уведомления" />
+    return <div className="h-24 animate-pulse rounded-xl bg-muted" role="status" aria-busy="true" aria-label="Проверяем уведомления" />
   }
 
   const status = {
@@ -216,7 +216,7 @@ export function PushSettings({ variant = "default" }: { variant?: "default" | "c
   if (variant === "card") return <CardView state={state} busy={busy} message={message} onEnable={enable} onDisable={disable} />
 
   if (state.kind === "loading") {
-    return <Skeleton variant="shimmer" className="h-20 w-full rounded-xl" aria-busy="true" aria-label="Проверяем веб-уведомления" />
+    return <Skeleton variant="shimmer" className="h-20 w-full rounded-xl" role="status" aria-busy="true" aria-label="Проверяем веб-уведомления" />
   }
   if (state.kind === "not-configured") return null
 

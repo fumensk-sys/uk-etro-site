@@ -50,7 +50,7 @@ function InstallGuide() {
   const [picked, setPicked] = useState<Platform | null>(null)
 
   if (env === "server") {
-    return <div className="h-48 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Загружаем инструкцию" />
+    return <div className="h-48 animate-pulse rounded-xl bg-muted" role="status" aria-busy="true" aria-label="Загружаем инструкцию" />
   }
 
   if (env === "installed") {

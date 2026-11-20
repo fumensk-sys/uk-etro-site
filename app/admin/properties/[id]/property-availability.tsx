@@ -57,7 +57,7 @@ export function PropertyAvailabilityPanel({ id, enabled, canManage }: { id: stri
         actions={back}
       />
 
-      {state.status === "loading" ? <Skeleton variant="shimmer" className="h-56 w-full rounded-2xl" aria-label="Загрузка помещения" /> : null}
+      {state.status === "loading" ? <Skeleton variant="shimmer" className="h-56 w-full rounded-2xl" aria-label="Загрузка помещения" role="status" /> : null}
 
       {state.status === "error" ? (
         <div className="space-y-3 rounded-xl border border-destructive/30 bg-card p-4" role="alert">

@@ -217,7 +217,7 @@ export default function RequestsPage() {
         )}
 
         {isLoading ? (
-          <div className="space-y-3" aria-busy="true" aria-label="Загрузка заявок">
+          <div className="space-y-3" role="status" aria-busy="true" aria-label="Загрузка заявок">
             {[0, 1, 2].map((item) => (
               <Skeleton key={item} variant="shimmer" className="h-28 rounded-xl" />
             ))}

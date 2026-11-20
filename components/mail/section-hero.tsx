@@ -41,7 +41,7 @@ export function HeroStat({ label, value, hint }: { label: string; value: ReactNo
     <div className="rounded-xl border border-primary-foreground/15 bg-primary-foreground/10 px-4 py-3">
       <dt className="text-xs text-primary-foreground/75">{label}</dt>
       <dd className="mt-0.5 text-2xl font-semibold tabular-nums">{value}</dd>
-      {hint ? <p className="mt-0.5 text-xs text-primary-foreground/70">{hint}</p> : null}
+      {hint ? <dd className="mt-0.5 text-xs text-primary-foreground/70">{hint}</dd> : null}
     </div>
   )
 }

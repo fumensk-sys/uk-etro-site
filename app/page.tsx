@@ -280,7 +280,7 @@ export default async function HomePage() {
                 </Button>
               </Reveal>
             </div>
-            <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {featuredProperties.map((property, index) => (
                 <Reveal key={property.id} delay={index * 110}>
                   <PropertyCard property={property} />
@@ -302,7 +302,7 @@ export default async function HomePage() {
             <div className="mt-14 grid gap-10 md:grid-cols-3">
               {steps.map((step, index) => (
                 <Reveal key={step.number} delay={index * 120} className="relative">
-                  <p className="font-display text-7xl text-brass/30">{step.number}</p>
+                  <p className="font-display text-7xl text-brass/80" aria-hidden="true">{step.number}</p>
                   <h3 className="mt-4 text-xl font-semibold">{step.title}</h3>
                   <p className="mt-3 leading-relaxed text-muted-foreground">{step.description}</p>
                 </Reveal>
@@ -343,7 +343,7 @@ export default async function HomePage() {
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="grid items-center gap-12 lg:grid-cols-[1.2fr_1fr]">
               <Reveal>
-                <p className="eyebrow-rule text-brass-light">Наш подход</p>
+                <p className="eyebrow-rule text-primary-foreground/85">Наш подход</p>
                 <p className="mt-6 font-display text-3xl leading-snug text-balance sm:text-4xl xl:text-5xl">
                   Мы управляем помещениями так, как будто наша команда работает в них сама.
                 </p>

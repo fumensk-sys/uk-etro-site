@@ -542,7 +542,7 @@ function LineTitle({ line, breakdown }: { line: ChargeLine; breakdown: LineBreak
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="min-w-0 font-medium">
         {premiseText(line)} ·{" "}
-        <Link className="text-primary underline-offset-4 hover:underline" href={`/admin/meters/${encodeURIComponent(line.meter.id)}`}>
+        <Link className="text-primary underline underline-offset-4 hover:no-underline" href={`/admin/meters/${encodeURIComponent(line.meter.id)}`}>
           {line.meter.resourceLabel}, № {line.meter.serialNumber}
         </Link>
         {component ? <span className="ml-2 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">{component}</span> : null}

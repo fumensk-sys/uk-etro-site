@@ -134,7 +134,7 @@ async function readError(response: Response, fallback: string) {
 
 function FeedSkeleton() {
   return (
-    <div className="space-y-3" aria-busy="true" aria-label="Загружаем уведомления">
+    <div className="space-y-3" role="status" aria-busy="true" aria-label="Загружаем уведомления">
       <Skeleton variant="shimmer" className="h-5 w-24" />
       {[0, 1, 2].map((row) => (
         <Skeleton key={row} variant="shimmer" className="h-32 w-full rounded-xl" />

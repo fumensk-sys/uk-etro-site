@@ -44,12 +44,12 @@ export function Footer() {
           </div>
 
           <div>
-            <h3 className="eyebrow text-primary-foreground/60">Разделы</h3>
+            <h3 className="eyebrow text-primary-foreground/80">Разделы</h3>
             <FooterNav />
           </div>
 
           <div>
-            <h3 className="eyebrow text-primary-foreground/60">Контакты</h3>
+            <h3 className="eyebrow text-primary-foreground/80">Контакты</h3>
             <div className="mt-5 space-y-3 text-sm text-primary-foreground/80">
               <a
                 href={siteConfig.phoneHref}
@@ -84,7 +84,7 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-14 flex flex-col gap-3 border-t border-primary-foreground/15 pt-6 text-xs text-primary-foreground/60 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-14 flex flex-col gap-3 border-t border-primary-foreground/15 pt-6 text-xs text-primary-foreground/75 sm:flex-row sm:items-center sm:justify-between">
           <p>
             © {currentYear} {siteConfig.legalName} · ИНН {siteConfig.requisites.inn}
           </p>
@@ -102,9 +102,7 @@ export function Footer() {
         aria-hidden="true"
         className="pointer-events-none select-none overflow-hidden px-4"
       >
-        <p className="-mb-[0.18em] translate-y-[0.08em] text-center font-display text-[22vw] leading-none text-primary-foreground/[0.05]">
-          ЭТРО
-        </p>
+        <div className="-mb-[0.18em] translate-y-[0.08em] text-center font-display text-[22vw] leading-none text-primary-foreground/[0.05] before:content-['ЭТРО']" />
       </div>
     </footer>
   )

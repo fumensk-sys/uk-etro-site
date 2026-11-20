@@ -949,10 +949,10 @@ function SettingsForm({ initial }: { initial: FormValues }) {
             )}
           </p>
           <div className="flex gap-2">
-            <Button type="button" variant="outline" size="lg" className="flex-1 sm:flex-none" disabled={!dirty || saving} onClick={discard}>
+            <Button type="button" variant="outline" size="lg" className="min-w-0 flex-1 px-3 sm:flex-none sm:px-6" disabled={!dirty || saving} onClick={discard}>
               Отменить изменения
             </Button>
-            <Button type="submit" size="lg" className="flex-1 sm:flex-none" disabled={!dirty || saving}>
+            <Button type="submit" size="lg" className="min-w-0 flex-1 px-3 sm:flex-none sm:px-6" disabled={!dirty || saving}>
               <Save aria-hidden="true" />
               {saving ? "Сохраняем…" : "Сохранить"}
             </Button>
