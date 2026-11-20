@@ -23,7 +23,7 @@ export function getMarketingNavItems(features: PublicFeatures) {
 
 export function Logo({ className, tone = "default" }: { className?: string; tone?: "default" | "invert" }) {
   return (
-    <Link href="/" className={cn("group flex items-center gap-2.5", className)}>
+    <Link href="/" className={cn("group flex min-h-11 shrink-0 items-center gap-2.5", className)}>
       <span
         className={cn(
           "flex h-9 w-9 items-center justify-center rounded-full font-display text-lg leading-none transition-transform duration-300 group-hover:rotate-[8deg] group-hover:scale-105",
@@ -34,7 +34,7 @@ export function Logo({ className, tone = "default" }: { className?: string; tone
       >
         Э
       </span>
-      <span className="font-display text-xl tracking-wide">{siteConfig.shortName}</span>
+      <span className="whitespace-nowrap font-display text-xl tracking-wide">{siteConfig.shortName}</span>
     </Link>
   )
 }
@@ -69,7 +69,7 @@ export function Header() {
       >
         <Logo />
 
-        <nav className="hidden items-center gap-1 md:flex">
+        <nav className="hidden items-center gap-1 lg:flex">
           {navItems.map((item) => {
             const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
             return (
@@ -77,7 +77,7 @@ export function Header() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative rounded-full px-2.5 py-2 text-sm font-medium transition-colors lg:px-4",
+                  "relative whitespace-nowrap rounded-full px-2.5 py-2 text-sm font-medium transition-colors lg:px-4",
                   isActive
                     ? "text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -95,7 +95,7 @@ export function Header() {
           })}
         </nav>
 
-        <div className="hidden items-center gap-2 md:flex">
+        <div className="hidden items-center gap-2 lg:flex">
           <a
             href={siteConfig.phoneHref}
             className="mr-2 hidden items-center gap-2 text-sm font-medium text-foreground transition-colors hover:text-primary xl:flex"
@@ -115,7 +115,7 @@ export function Header() {
         </div>
 
         <button
-          className="inline-flex items-center justify-center rounded-full p-2 text-muted-foreground hover:bg-accent md:hidden"
+          className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-accent lg:hidden"
           onClick={() => setIsMobileMenuOpen(true)}
           aria-label="Открыть меню"
         >
@@ -124,7 +124,7 @@ export function Header() {
       </div>
 
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden">
+        <div className="fixed inset-0 z-50 lg:hidden">
           <div
             className="absolute inset-0 bg-foreground/30 backdrop-blur-sm"
             onClick={() => setIsMobileMenuOpen(false)}

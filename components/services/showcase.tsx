@@ -1,11 +1,27 @@
 import Link from "next/link"
-import { ArrowUpRight, Phone } from "lucide-react"
+import {
+  ArrowDown,
+  ArrowUpRight,
+  Building2,
+  CircleCheck,
+  ClipboardList,
+  Hash,
+  MapPinned,
+  Phone,
+  PhoneCall,
+} from "lucide-react"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb, type BreadcrumbItemValue } from "@/components/Breadcrumb"
-import { InquiryForm } from "@/components/services/inquiry-form"
+import { Button } from "@/components/ui/button"
+import { DirectionNav } from "@/components/services/direction-nav"
+import { FormHost } from "@/components/services/form-host"
+import { OrderLink } from "@/components/services/order-link"
+import { ServiceRow } from "@/components/services/service-row"
+import { StickyCta } from "@/components/services/sticky-cta"
 import { serviceChoices, showcaseSections, type PublicServiceOffer } from "@/lib/services/public"
 import { siteConfig } from "@/lib/site-config"
+import { cn } from "@/lib/utils"
 
 export interface ServicesShowcaseProps {
   scope: "TERRITORY" | "EXTERNAL"
@@ -20,7 +36,35 @@ export interface ServicesShowcaseProps {
   crossLink: { href: string; label: string }
 }
 
-/** Страница витрины ТЗ 3.1.1: разделы услуг и форма обращения ТЗ 3.1.2. */
+const ENTRIES = {
+  TERRITORY: {
+    title: "Услуги на территории УК",
+    text: "Для арендаторов и гостей наших объектов.",
+    Icon: Building2,
+  },
+  EXTERNAL: {
+    title: "Услуги за пределами территории",
+    text: "Для заказчиков без договора аренды: работаем на вашем объекте.",
+    Icon: MapPinned,
+  },
+} as const
+
+const NEXT_STEPS = [
+  { text: "Выберите услугу и оставьте телефон.", Icon: ClipboardList },
+  { text: "Сразу получите номер обращения.", Icon: Hash },
+  { text: "Специалист свяжется и согласует условия.", Icon: PhoneCall },
+]
+
+function servicesCount(count: number) {
+  if (count === 0) return "по запросу"
+  const mod10 = count % 10
+  const mod100 = count % 100
+  if (mod10 === 1 && mod100 !== 11) return `${count} услуга`
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} услуги`
+  return `${count} услуг`
+}
+
+/** Витрина ТЗ 3.1.1: направления с рядами услуг, форма обращения ТЗ 3.1.2 и закреплённое действие. */
 export function ServicesShowcase({
   scope,
   eyebrow,
@@ -32,87 +76,167 @@ export function ServicesShowcase({
   crossLink,
 }: ServicesShowcaseProps) {
   const sections = showcaseSections(offers)
+  const choices = serviceChoices(offers)
+  const entryKeys = ["TERRITORY", "EXTERNAL"] as const
 
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
 
-      <main className="flex-1">
+      <main className={cn("flex-1", inquiriesEnabled && "pb-24 md:pb-0")}>
         <section className="relative overflow-hidden border-b border-border/70 bg-background-secondary">
-          <div className="aurora opacity-70" aria-hidden="true" />
-          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
-            <Breadcrumb className="mb-6" items={breadcrumb} />
+          <div className="aurora opacity-50" aria-hidden="true" />
+          <div className="mx-auto max-w-7xl px-4 pb-5 pt-3 sm:px-6 sm:py-14 lg:px-8">
+            <Breadcrumb className="mb-2 sm:mb-4 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center" items={breadcrumb} />
             <p className="eyebrow-rule">{eyebrow}</p>
-            <h1 className="mt-4 max-w-3xl font-display text-4xl leading-tight tracking-tight text-balance sm:text-5xl">
+            <h1 className="mt-2 max-w-3xl font-display text-3xl leading-tight tracking-tight text-balance sm:mt-3 sm:text-4xl lg:text-5xl">
               {title}
             </h1>
-            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">{lead}</p>
-            <div className="mt-8 flex flex-wrap gap-x-8 gap-y-3 text-sm">
-              <a href="#inquiry" className="link-underline inline-flex items-center gap-1.5 font-medium text-primary">
-                Оставить обращение
-                <ArrowUpRight className="h-4 w-4" />
-              </a>
-              <Link href={crossLink.href} className="link-underline inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
-                {crossLink.label}
-                <ArrowUpRight className="h-4 w-4" />
-              </Link>
+            <p className="mt-2 max-w-2xl text-[15px] leading-normal text-muted-foreground sm:mt-4 sm:text-lg sm:leading-relaxed">{lead}</p>
+
+            <div className="mt-5 grid grid-cols-2 gap-2 sm:mt-8 sm:gap-4">
+              {entryKeys.map((key) => {
+                const entry = ENTRIES[key]
+                const current = key === scope
+                const body = (
+                  <>
+                    <span
+                      className={cn(
+                        "hidden size-11 shrink-0 items-center justify-center rounded-full sm:flex",
+                        current ? "bg-primary-foreground/15" : "bg-accent text-accent-foreground",
+                      )}
+                    >
+                      <entry.Icon className="size-5" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base font-semibold leading-snug sm:text-lg">{entry.title}</span>
+                      <span
+                        className={cn(
+                          "mt-1 hidden text-sm leading-relaxed sm:block",
+                          current ? "text-primary-foreground/85" : "text-muted-foreground",
+                        )}
+                      >
+                        {entry.text}
+                      </span>
+                    </span>
+                    {current ? (
+                      <ArrowDown className="size-5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ArrowUpRight className="size-5 shrink-0" aria-hidden="true" />
+                    )}
+                  </>
+                )
+                const cardClass = cn(
+                  "flex min-h-11 items-start gap-2 rounded-xl p-3 outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:gap-4 sm:p-5",
+                  current
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "bg-card ring-1 ring-border hover:ring-primary",
+                )
+                return current ? (
+                  <a key={key} href="#services" aria-current="page" className={cardClass}>
+                    {body}
+                  </a>
+                ) : (
+                  <Link key={key} href={crossLink.href} className={cardClass}>
+                    {body}
+                  </Link>
+                )
+              })}
             </div>
+
+            <p className="mt-3 flex items-start gap-2 text-sm font-medium sm:mt-5 sm:items-center">
+              <CircleCheck className="mt-0.5 size-4 shrink-0 text-success sm:mt-0" aria-hidden="true" />
+              Договор аренды не нужен — обращение принимаем без входа и регистрации.
+            </p>
           </div>
         </section>
 
-        <section className="py-16 sm:py-24">
-          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:px-8 [&>*]:min-w-0">
-            {sections.map((section) => (
-              <div key={section.category} id={section.category.toLowerCase()}>
-                <div className="max-w-2xl">
-                  <h2 className="font-display text-2xl tracking-tight sm:text-3xl">{section.label}</h2>
-                  <p className="mt-2 text-muted-foreground">{section.description}</p>
-                </div>
-                {section.offers.length > 0 ? (
-                  <div className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-                    {section.offers.map((offer) => (
-                      <Link
-                        key={offer.id}
-                        href={`/services/${offer.slug}`}
-                        className="group rounded-3xl bg-card p-6 ring-1 ring-border transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:shadow-primary/5"
-                      >
-                        <h3 className="text-lg font-semibold group-hover:text-primary">{offer.title}</h3>
-                        {offer.summary ? <p className="mt-2 leading-relaxed text-muted-foreground">{offer.summary}</p> : null}
-                        <p className="mt-4 text-sm font-medium">{offer.priceLabel}</p>
-                        {offer.territory ? <p className="mt-1 text-sm text-muted-foreground">{offer.territory}</p> : null}
-                      </Link>
-                    ))}
+        <section id="services" className="scroll-mt-24">
+          <div className="border-b border-border/70 bg-background">
+            <DirectionNav
+              items={sections.map((section) => ({ id: section.category.toLowerCase(), label: section.label }))}
+            />
+          </div>
+
+          {sections.map((section, index) => (
+            <div
+              key={section.category}
+              id={section.category.toLowerCase()}
+              className={cn(
+                "scroll-mt-16 border-b border-border/70 py-6 sm:py-14",
+                index % 2 === 0 ? "bg-background" : "bg-background-secondary",
+              )}
+            >
+              <div className="mx-auto grid max-w-7xl gap-4 px-4 sm:gap-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-14 lg:px-8">
+                <div className="lg:sticky lg:top-24 lg:self-start">
+                  <p className="eyebrow-rule tabular-nums">{`Раздел ${String(index + 1).padStart(2, "0")}`}</p>
+                  <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <h2 className="font-display text-2xl tracking-tight sm:text-3xl">{section.label}</h2>
+                    <span className="text-sm text-muted-foreground">{servicesCount(section.offers.length)}</span>
                   </div>
+                  <p className="mt-2 max-w-sm leading-relaxed text-muted-foreground">{section.description}</p>
+                </div>
+
+                {section.offers.length > 0 ? (
+                  <ul className="min-w-0 divide-y divide-border self-start overflow-hidden rounded-xl border bg-card shadow-sm">
+                    {section.offers.map((offer) => (
+                      <ServiceRow key={offer.id} offer={offer} />
+                    ))}
+                  </ul>
                 ) : (
-                  <p className="mt-4 rounded-2xl bg-muted/50 px-5 py-4 text-sm text-muted-foreground">
-                    Условия и стоимость — по запросу. Опишите задачу в форме ниже.
-                  </p>
+                  <div className="min-w-0 self-start rounded-xl border border-dashed border-input bg-card/60 px-5 py-5">
+                    <p className="font-semibold">Условия и стоимость — по запросу</p>
+                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                      Опишите задачу в форме ниже, и специалист подготовит предложение.
+                    </p>
+                    <div className="mt-4">
+                      <OrderLink value={`category:${section.category}`} variant="outline">
+                        Описать задачу
+                      </OrderLink>
+                    </div>
+                  </div>
                 )}
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
         </section>
 
-        <section id="inquiry" className="scroll-mt-24 border-t border-border/70 bg-background-secondary py-16 sm:py-24">
-          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:px-8 [&>*]:min-w-0">
+        <section
+          id="inquiry"
+          className="scroll-mt-16 border-b border-primary-foreground/15 bg-primary py-14 text-primary-foreground sm:py-20"
+        >
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:gap-14 lg:px-8 [&>*]:min-w-0">
             <div>
-              <p className="eyebrow-rule">Обращение</p>
+              <p className="eyebrow text-primary-foreground/80">Обращение</p>
               <h2 className="mt-3 font-display text-3xl tracking-tight sm:text-4xl">Заказать услугу</h2>
-              <p className="mt-4 leading-relaxed text-muted-foreground">
-                Договор с нами для обращения не нужен. Ответственный специалист свяжется с вами и согласует
-                условия.
+              <p className="mt-4 leading-relaxed text-primary-foreground/90">
+                Договор с нами для обращения не нужен. Ответственный специалист свяжется с вами и согласует условия.
               </p>
-              <a
-                href={siteConfig.phoneHref}
-                className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-primary"
+              <ol className="mt-6 space-y-3">
+                {NEXT_STEPS.map((step) => (
+                  <li key={step.text} className="flex items-start gap-3 text-sm leading-relaxed">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-foreground/15">
+                      <step.Icon className="size-4" aria-hidden="true" />
+                    </span>
+                    <span className="pt-1.5">{step.text}</span>
+                  </li>
+                ))}
+              </ol>
+              <Button
+                asChild
+                size="lg"
+                variant="outline"
+                className="mt-8 border-primary-foreground/40 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
               >
-                <Phone className="h-4 w-4" />
-                {siteConfig.phone}
-              </a>
+                <a href={siteConfig.phoneHref}>
+                  <Phone className="size-4" aria-hidden="true" />
+                  {siteConfig.phone}
+                </a>
+              </Button>
             </div>
-            <div className="rounded-3xl bg-card p-6 ring-1 ring-border sm:p-8">
+            <div className="rounded-xl bg-card p-6 text-card-foreground shadow-lg sm:p-8">
               {inquiriesEnabled ? (
-                <InquiryForm scope={scope} choices={serviceChoices(offers)} idPrefix={`inquiry-${scope.toLowerCase()}`} />
+                <FormHost scope={scope} choices={choices} idPrefix={`inquiry-${scope.toLowerCase()}`} />
               ) : (
                 <p className="text-muted-foreground">
                   Онлайн-обращения скоро заработают. Пока позвоните нам: {siteConfig.phone}.
@@ -124,6 +248,7 @@ export function ServicesShowcase({
       </main>
 
       <Footer />
+      {inquiriesEnabled ? <StickyCta /> : null}
     </div>
   )
 }

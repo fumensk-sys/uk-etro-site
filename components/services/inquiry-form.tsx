@@ -182,6 +182,14 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
   const invalid = (field: string) =>
     fieldErrors[field] ? { "aria-invalid": true, "aria-describedby": id(`${field}-error`) } : {}
 
+  const submitHint = submitting
+    ? null
+    : !consent
+      ? "Отметьте согласие на обработку персональных данных, чтобы отправить обращение."
+      : !token && !tokenFailed
+        ? "Форма загружается — кнопка станет доступна через секунду."
+        : null
+
   return (
     <form onSubmit={handleSubmit} className="relative space-y-5 text-left" noValidate data-testid="inquiry-form">
       {fixedOffer ? (
@@ -246,10 +254,11 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
             onChange={(event) => setName(event.target.value)}
             {...invalid("name")}
           />
-          {fieldError("name") ?? (
-            <p className="text-xs text-muted-foreground">Укажите организацию или имя.</p>
-          )}
+          {fieldError("name")}
         </div>
+        {!fieldErrors.name ? (
+          <p className="-mt-2 text-sm text-muted-foreground sm:col-span-2">Укажите организацию или имя.</p>
+        ) : null}
         <div className="space-y-2">
           <Label htmlFor={id("phone")}>Телефон *</Label>
           <Input
@@ -275,7 +284,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
             {...invalid("email")}
           />
           {fieldError("email") ?? (
-            <p className="text-xs text-muted-foreground">Пришлём подтверждение с номером обращения.</p>
+            <p className="text-sm text-muted-foreground">Пришлём подтверждение с номером обращения.</p>
           )}
         </div>
       </div>
@@ -363,8 +372,12 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
         type="submit"
         data-testid="inquiry-submit"
         size="lg"
-        className={cn("w-full sm:w-auto")}
+        className={cn(
+          "w-full bg-primary text-primary-foreground sm:w-auto",
+          "disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-60",
+        )}
         disabled={submitting || !consent || (!token && !tokenFailed)}
+        aria-describedby={submitHint ? id("submit-hint") : undefined}
       >
         {submitting ? (
           "Отправка…"
@@ -375,6 +388,11 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
           </>
         )}
       </Button>
+      {submitHint ? (
+        <p id={id("submit-hint")} className="text-sm text-muted-foreground">
+          {submitHint}
+        </p>
+      ) : null}
     </form>
   )
 }
