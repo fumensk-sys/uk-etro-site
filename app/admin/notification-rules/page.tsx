@@ -1,4 +1,5 @@
 import { FeaturePlaceholder } from "@/components/stage1/feature-placeholder"
+import { EmailOutboxLog } from "@/components/notifications/email-outbox-log"
 import { NotificationRulesEditor } from "@/components/notifications/rules-editor"
 import { getCapability } from "@/lib/capabilities"
 
@@ -17,5 +18,10 @@ export default function NotificationRulesPage() {
       />
     )
   }
-  return <NotificationRulesEditor />
+  return (
+    <div className="space-y-10">
+      <NotificationRulesEditor settingsHref={getCapability("adminSettings").enabled ? "/admin/settings" : undefined} />
+      <EmailOutboxLog />
+    </div>
+  )
 }

@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react"
 import { Bell, BellOff, BellRing } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { pushRegistration } from "./push-registration"
 
 type State =
@@ -214,41 +215,68 @@ export function PushSettings({ variant = "default" }: { variant?: "default" | "c
 
   if (variant === "card") return <CardView state={state} busy={busy} message={message} onEnable={enable} onDisable={disable} />
 
-  if (state.kind === "loading" || state.kind === "not-configured") return null
+  if (state.kind === "loading") {
+    return <Skeleton variant="shimmer" className="h-20 w-full rounded-xl" aria-busy="true" aria-label="Проверяем веб-уведомления" />
+  }
+  if (state.kind === "not-configured") return null
+
+  const status = {
+    unsupported: { icon: BellOff, label: "Не поддерживаются этим браузером", bar: "border-l-border", tone: "text-muted-foreground" },
+    denied: { icon: BellOff, label: "Запрещены в браузере", bar: "border-l-warning", tone: "text-warning" },
+    off: { icon: BellOff, label: "Выключены", bar: "border-l-border", tone: "text-muted-foreground" },
+    on: { icon: BellRing, label: "Включены", bar: "border-l-success", tone: "text-success" },
+  }[state.kind]
+  const StatusIcon = status.icon
 
   return (
-    <div className="rounded-xl border p-4 text-sm">
-      <p className="font-medium">Уведомления на этом устройстве</p>
+    <div className={`rounded-xl border border-l-4 bg-card p-4 text-sm shadow-sm ${status.bar}`}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <p className="font-medium">Веб-уведомления на этом устройстве</p>
+          <p className={`flex items-center gap-1.5 font-semibold ${status.tone}`}>
+            <StatusIcon className="size-4 shrink-0" aria-hidden />
+            {status.label}
+          </p>
+        </div>
+        {state.kind === "off" && (
+          <Button size="lg" className="w-full sm:w-auto" disabled={busy} onClick={() => void enable(state.publicKey)}>
+            <Bell aria-hidden />
+            Включить уведомления
+          </Button>
+        )}
+        {state.kind === "on" && (
+          <Button size="lg" variant="outline" className="w-full sm:w-auto" disabled={busy} onClick={() => void disable(state.publicKey, state.endpoint)}>
+            <BellOff aria-hidden />
+            Отключить
+          </Button>
+        )}
+      </div>
       {state.kind === "unsupported" && (
-        <p className="mt-1 text-muted-foreground">
+        <p className="mt-2 text-muted-foreground">
           {state.reason === "ios-not-installed"
             ? "На iPhone и iPad уведомления работают после установки кабинета на экран «Домой»: «Поделиться» → «На экран „Домой“», затем откройте кабинет с главного экрана."
-            : "Этот браузер не поддерживает веб-уведомления. Все уведомления доступны в ленте и на почте."}
+            : "Этот браузер не поддерживает веб-уведомления."}{" "}
+          Все события доступны в ленте ниже и на почте.
         </p>
       )}
       {state.kind === "denied" && (
-        <p className="mt-1 text-muted-foreground">
-          Уведомления запрещены в настройках браузера. Разрешите их для этого сайта, если хотите получать их на устройство.
+        <p className="mt-2 text-muted-foreground">
+          Вы запретили уведомления для этого сайта. Разрешите их в настройках браузера (значок рядом с адресом сайта) и обновите страницу. Пока они запрещены, события приходят
+          в ленту ниже и на почту.
         </p>
       )}
       {state.kind === "off" && (
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <p className="text-muted-foreground">Короткое уведомление без подробностей; подробности — в кабинете после входа.</p>
-          <Button size="sm" disabled={busy} onClick={() => void enable(state.publicKey)}>
-            Включить
-          </Button>
-        </div>
+        <p className="mt-2 text-muted-foreground">
+          Браузер спросит разрешение только после нажатия кнопки. На устройство приходит короткое уведомление без подробностей — подробности вы увидите в кабинете после входа.
+        </p>
       )}
       {state.kind === "on" && (
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <p className="text-muted-foreground">Включены. После выхода из кабинета уведомления на это устройство приходить перестанут.</p>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void disable(state.publicKey, state.endpoint)}>
-            Отключить
-          </Button>
-        </div>
+        <p className="mt-2 text-muted-foreground">
+          Приходит только короткое уведомление без подробностей. После выхода из кабинета уведомления на это устройство приходить перестанут.
+        </p>
       )}
       {message && (
-        <p role="status" className="mt-2">
+        <p role="status" className="mt-2 font-medium">
           {message}
         </p>
       )}
