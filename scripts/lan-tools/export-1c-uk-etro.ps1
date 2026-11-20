@@ -106,11 +106,32 @@ $BF_Invoke = [Reflection.BindingFlags]::InvokeMethod
 $BF_Get = [Reflection.BindingFlags]::GetProperty
 $BF_Set = [Reflection.BindingFlags]::SetProperty
 
+# Унарная запятая: PowerShell 5.1 иначе разворачивает перечисляемые COM-коллекции 1С
+# (Колонки, Массив, ТаблицаЗначений) в System.Object[] при возврате из функции.
 function ComCall($obj, [string]$name, [object[]]$arguments = @()) {
-  return $obj.GetType().InvokeMember($name, $BF_Invoke, $null, $obj, $arguments)
+  $result = $obj.GetType().InvokeMember($name, $BF_Invoke, $null, $obj, $arguments)
+  if ($null -eq $result) { return $null }
+  return , $result
 }
 function ComGet($obj, [string]$name) {
-  return $obj.GetType().InvokeMember($name, $BF_Get, $null, $obj, $null)
+  $result = $obj.GetType().InvokeMember($name, $BF_Get, $null, $obj, $null)
+  if ($null -eq $result) { return $null }
+  return , $result
+}
+# Имена колонок результата запроса: и COM-коллекция, и уже развёрнутый массив.
+function Get-ColumnNames($columns) {
+  $names = New-Object System.Collections.Generic.List[string]
+  if ($columns -is [System.Array]) {
+    foreach ($column in $columns) { $names.Add([string](ComGet $column "Имя")) }
+    return , $names.ToArray()
+  }
+  try {
+    $count = [int](ComCall $columns "Количество")
+    for ($i = 0; $i -lt $count; $i++) { $names.Add([string](ComGet (ComCall $columns "Получить" @($i)) "Имя")) }
+  } catch {
+    foreach ($column in $columns) { $names.Add([string](ComGet $column "Имя")) }
+  }
+  return , $names.ToArray()
 }
 function ComSet($obj, [string]$name, $value) {
   [void]$obj.GetType().InvokeMember($name, $BF_Set, $null, $obj, @($value))
@@ -160,10 +181,7 @@ function Invoke-1CQuery($conn, [string]$text, [hashtable]$params = @{}, [string[
   ComSet $q "Текст" $text
   foreach ($k in $params.Keys) { [void](ComCall $q "УстановитьПараметр" @($k, $params[$k])) }
   $res = ComCall $q "Выполнить"
-  $cols = ComGet $res "Колонки"
-  $count = [int](ComCall $cols "Количество")
-  $names = @()
-  for ($i = 0; $i -lt $count; $i++) { $names += [string](ComGet (ComCall $cols "Получить" @($i)) "Имя") }
+  $names = Get-ColumnNames (ComGet $res "Колонки")
   $sel = ComCall $res "Выбрать"
   $rows = New-Object System.Collections.Generic.List[object]
   while ([bool](ComCall $sel "Следующий")) {
