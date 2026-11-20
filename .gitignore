@@ -68,3 +68,6 @@ P-[0-9][0-9][0-9]_S[0-9]*
 test-results/
 playwright-report/
 blob-report/
+
+# Design Harness: скриншоты для design-critic (не коммитим PNG)
+design/shots/

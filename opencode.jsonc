@@ -1,0 +1,34 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Design Harness Light. Глобальный ~/.config/opencode/opencode.jsonc не трогаем: проектный конфиг его дополняет.
+  // Модели: anthropic/claude-opus-5-5 (критик), anthropic/claude-sonnet-5-5 (исполнители) — актуальные ID из `opencode models`.
+  "instructions": ["CLAUDE.md", "DESIGN.md"],
+  "mcp": {
+    "servers": {
+      // Глаза агента: скриншоты и живая проверка страниц.
+      "playwright": {
+        "type": "local",
+        "command": ["npx", "-y", "@playwright/mcp@latest"],
+      },
+      // Актуальная документация Next.js / Radix / Tailwind.
+      "context7": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp",
+        "oauth": false,
+      },
+    },
+  },
+  // Правила применяются по порядку, побеждает последнее совпадение.
+  "permissions": [
+    { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
+    { "action": "shell", "resource": "rm -fr *", "effect": "deny" },
+    { "action": "shell", "resource": "Remove-Item * -Recurse*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "read", "resource": ".env*", "effect": "deny" },
+    { "action": "read", "resource": "**/.env*", "effect": "deny" },
+    { "action": "read", "resource": ".env.example", "effect": "allow" },
+    { "action": "read", "resource": "**/.env.example", "effect": "allow" },
+  ],
+  // Агенты design-critic / ui-implementer / ui-quality-gate лежат в .opencode/agents/*.md,
+  // команды /design-refine и /design-hero — в .opencode/commands/*.md.
+}
