@@ -89,6 +89,7 @@ export type Summary = {
   conflictsByType: Array<{ type: ConflictType; label: string; total: number; sides: number; decided: number; notApplied: number }>
   linksByKind: Array<{ kind: string; field: string; status: string; blocking: number; count: number }>
   entities: Array<{ label: string; records: number; entities: number; inTwoSources: number; duplicatesWithinSource: number }>
+  premiseDrafts: { drafts: number; noArea: number; noFloor: number; noBuilding: number; areaRecovered: number; markedDeleted: number }
   contracts: {
     rental: number
     loadable: number
@@ -275,6 +276,14 @@ export function buildSummary(dataset: Dataset, match: MatchResult): Summary {
       entityRow(KIND_LABELS.buildings, dataset.records.buildings.length, match.buildings),
       entityRow(KIND_LABELS.premises, dataset.records.premises.length, match.premises),
     ],
+    premiseDrafts: {
+      drafts: dataset.records.premises.filter((premise) => premise.incomplete.length).length,
+      noArea: dataset.records.premises.filter((premise) => premise.incomplete.includes("AREA")).length,
+      noFloor: dataset.records.premises.filter((premise) => premise.incomplete.includes("FLOOR")).length,
+      noBuilding: dataset.records.premises.filter((premise) => premise.incomplete.includes("BUILDING")).length,
+      areaRecovered: dataset.records.premises.filter((premise) => premise.areaSource).length,
+      markedDeleted: dataset.records.premises.filter((premise) => premise.deleted).length,
+    },
     contracts: {
       rental: match.contracts.length,
       loadable: match.contracts.filter((item) => item.loadable).length,
@@ -411,6 +420,13 @@ function summaryMarkdown(summary: Summary, manifest: Manifest): string {
         )
       : "_нет_\n",
   )
+  const drafts = summary.premiseDrafts
+  if (drafts.drafts || drafts.areaRecovered || drafts.markedDeleted) {
+    add("## Помещения: черновики и восстановление")
+    add()
+    add(`Площадь восстановлена из пакета ставок: ${drafts.areaRecovered}. Скрытых черновиков (требуют уточнения Заказчиком): ${drafts.drafts} — без площади ${drafts.noArea}, без этажа ${drafts.noFloor}, без здания ${drafts.noBuilding}. Помечено на удаление в 1С (загрузятся архивными): ${drafts.markedDeleted}.`)
+    add()
+  }
   add("## Договоры")
   add()
   const contracts = summary.contracts
@@ -419,7 +435,7 @@ function summaryMarkdown(summary: Summary, manifest: Manifest): string {
   add(`Пропущено как не аренда: ${contracts.notRental}.`)
   if (contracts.duplicateNumbers) {
     add(
-      `Повторяющихся номеров внутри одной базы: ${contracts.duplicateNumbers}, договоров с такими номерами: ${contracts.contractsWithDuplicateNumbers}. Платформа требует уникальный номер внутри источника: из договоров с одним номером загрузится первый по дате, не загрузятся из-за повтора: ${contracts.blockedByNumber} (список — лист «Номера договоров» полного отчёта).`,
+      `Повторяющихся номеров внутри одной базы: ${contracts.duplicateNumbers}, договоров с такими номерами: ${contracts.contractsWithDuplicateNumbers}. Уникальность номера платформа не требует (ключ — ID записи 1С), такие договоры загружаются все; не загрузятся из-за повтора: ${contracts.blockedByNumber} (список — лист «Номера договоров» полного отчёта).`,
     )
   }
   if (contracts.sameNumberAcrossSources) add(`Одинаковый номер в разных базах: ${contracts.sameNumberAcrossSources} (это разные договоры, на экранах рядом с номером показывается источник).`)
@@ -724,6 +740,16 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
 
   const kinds = summary.contracts.kinds.map((row) => [row.value || "(пусто)", row.count, row.rental ? "да" : "нет"])
   if (kinds.length) XLSX.utils.book_append_sheet(workbook, sheet(["Значение «ВидДоговора»", "Строк", "Переносится как аренда"], kinds, [40, 10, 22]), "Виды договоров")
+  const drafts = dataset.records.premises
+    .filter((premise) => premise.incomplete.length || premise.areaSource)
+    .map((premise) => [premise.packageId, premise.line, premise.key, premise.number, premise.incomplete.join(", "), premise.areaSource ?? "", premise.deleted ? "да" : ""])
+  if (drafts.length) {
+    XLSX.utils.book_append_sheet(
+      workbook,
+      sheet(["Пакет", "Строка", "Ключ", "Номер", "Не заполнено (AREA/FLOOR/BUILDING)", "Площадь восстановлена из", "Помечено на удаление"], drafts, [8, 7, 38, 14, 34, 24, 14]),
+      "Требуют уточнения Заказчиком",
+    )
+  }
   return workbook
 }
 

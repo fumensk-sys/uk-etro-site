@@ -896,29 +896,9 @@ export function matchDataset(dataset: Dataset, decisions: Decisions = new Map())
     contracts.push({ record, tenant, premises: [...premiseEntities.values()], loadable: reasons.length === 0, reasons })
   }
 
-  // Номер договора уникален внутри базы (Contract: source + contractNumber): из договоров с одним
-  // номером загрузится первый по дате, остальные — после решения по номерам
-  const loadableByNumber = new Map<string, ContractMatch[]>()
-  for (const item of contracts) {
-    if (!item.loadable) continue
-    const key = `${item.record.sourceCode}|${item.record.number}`
-    loadableByNumber.set(key, [...(loadableByNumber.get(key) ?? []), item])
-  }
-  let blockedByNumber = 0
-  for (const list of loadableByNumber.values()) {
-    if (list.length < 2) continue
-    list.sort(
-      (left, right) =>
-        left.record.date.localeCompare(right.record.date) ||
-        left.record.packageId.localeCompare(right.record.packageId) ||
-        left.record.line - right.record.line,
-    )
-    for (const item of list.slice(1)) {
-      item.loadable = false
-      item.reasons.push("номер договора повторяется в базе")
-      blockedByNumber += 1
-    }
-  }
+  // LeaseContract уникален по (externalSystem, externalId), а не по номеру: одинаковые номера в 1С (разные даты и
+  // арендаторы) договоры не блокируют, их список остаётся в отчёте для сведения
+  const blockedByNumber = 0
 
   const tenantIds = new Set(contracts.filter((item) => item.loadable && item.tenant).map((item) => item.tenant!.id))
 

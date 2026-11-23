@@ -86,6 +86,10 @@ export type PremiseRecord = RecordBase & {
   occupied: boolean | null
   vacateDate: string | null
   monthlyRate: number | null
+  // Что не заполнено в выгрузке (AREA/FLOOR/BUILDING): такое помещение грузится только скрытым черновиком
+  incomplete: string[]
+  // Пакет, из которого восстановлена площадь (например P-210), иначе null
+  areaSource: string | null
 }
 
 export type ContractStatus = "ACTIVE" | "EXPIRED" | "TERMINATED"
@@ -160,7 +164,13 @@ export type ParseContext = {
   keyIsCode: boolean
   snapshotDate: string
   rentalKinds: Set<string>
+  allowIncompletePremises?: boolean
+  // GUID/код помещения → последняя ненулевая площадь из пакета ставок
+  areaFallback?: Map<string, { area: number; packageId: string }>
 }
+
+export const SERVICE_BUILDING_REF = "__unresolved_building__"
+export const SERVICE_BUILDING_NAME = "Корпус требует уточнения (1С)"
 
 export type SkippedKey = { key: string; reason: SkipReason; line: number }
 
@@ -375,23 +385,44 @@ export function parseRows(context: ParseContext, rows: CellValue[][], lineNumber
         break
       }
       case "premises": {
-        const buildingRef = ref("buildingRef")
+        const allow = context.allowIncompletePremises === true
+        const rawBuilding = ref("buildingRef")
         const numberValue = text("number")
-        const floor = number("floor")
-        const area = number("area")
-        if (!buildingRef) issue("error", "NO_REF", "Не указано здание", "buildingRef")
+        const rawFloor = number("floor")
+        let rawArea = number("area")
+        let areaSource: string | null = null
+        if (rawArea === null || rawArea <= 0) {
+          const fallback = [guid, code].map((candidate) => (candidate ? context.areaFallback?.get(candidate) : undefined)).find(Boolean)
+          if (fallback) {
+            rawArea = fallback.area
+            areaSource = fallback.packageId
+            issue("warning", "AREA_RECOVERED", `Площадь восстановлена из пакета ${fallback.packageId} (последняя ненулевая)`, "area")
+          }
+        }
+        const incomplete: string[] = []
+        if (!rawBuilding) incomplete.push("BUILDING")
+        if (rawFloor === null) incomplete.push("FLOOR")
+        if (rawArea === null || rawArea <= 0) incomplete.push("AREA")
+        const level: IssueLevel = allow ? "warning" : "error"
+        const suffix = allow ? ": помещение загрузится скрытым черновиком" : ""
+        if (!rawBuilding) issue(level, allow ? "INCOMPLETE_BUILDING" : "NO_REF", `Не указано здание${suffix}`, "buildingRef")
         if (!numberValue) issue("error", "NO_NUMBER", "Нет номера помещения", "number")
-        if (floor === null) issue("error", "NO_FLOOR", "Нет этажа", "floor")
-        if (area === null || area <= 0) issue("error", "NO_AREA", "Нет площади или она не больше нуля", "area")
-        const valid = buildingRef && numberValue && floor !== null && area !== null && area > 0
+        if (rawFloor === null) issue(level, allow ? "INCOMPLETE_FLOOR" : "NO_FLOOR", `Нет этажа${suffix}`, "floor")
+        if (rawArea === null || rawArea <= 0) issue(level, allow ? "INCOMPLETE_AREA" : "NO_AREA", `Нет площади или она не больше нуля${suffix}`, "area")
+        const valid = numberValue && (allow || incomplete.length === 0)
+        const buildingRef = rawBuilding ?? SERVICE_BUILDING_REF
+        const floor = rawFloor ?? 0
+        const area = rawArea !== null && rawArea > 0 ? rawArea : 0
         const head = valid ? base(`bld:${buildingRef}:num:${numberValue.toLowerCase()}`) : null
-        if (head && buildingRef && floor !== null && area !== null) {
+        if (head && valid) {
           const item: PremiseRecord = {
             ...head,
             buildingRef,
             number: numberValue,
             floor: Math.round(floor),
             area,
+            incomplete,
+            areaSource,
             title: text("title"),
             purpose: text("purpose"),
             occupied: flag("occupied"),
@@ -403,16 +434,22 @@ export function parseRows(context: ParseContext, rows: CellValue[][], lineNumber
         break
       }
       case "contracts": {
-        const numberValue = text("number")
-        const contractDate = date("date")
-        const counterpartyRef = ref("counterpartyRef")
         const kindText = text("contractKind")
-        if (!numberValue) issue("error", "NO_NUMBER", "Нет номера договора", "number")
-        if (!contractDate) issue("error", "NO_DATE", "Нет даты договора", "date")
-        if (!counterpartyRef) issue("error", "NO_REF", "Не указан контрагент", "counterpartyRef")
         const hasKindColumn = fieldIndex.has("contractKind")
         if (hasKindColumn) contractKinds[kindText] = (contractKinds[kindText] ?? 0) + 1
         const rental = hasKindColumn ? context.rentalKinds.has(rentalKindKey(kindText)) : true
+        // Неарендные строки отсеиваем до проверки обязательных полей: у них часто нет даты и номера
+        if (!rental) {
+          skipped.notRental += 1
+          if (key) skippedKeys.push({ key, reason: "notRental", line })
+          return
+        }
+        const numberValue = text("number")
+        const contractDate = date("date")
+        const counterpartyRef = ref("counterpartyRef")
+        if (!numberValue) issue("error", "NO_NUMBER", "Нет номера договора", "number")
+        if (!contractDate) issue("error", "NO_DATE", "Нет даты договора", "date")
+        if (!counterpartyRef) issue("error", "NO_REF", "Не указан контрагент", "counterpartyRef")
         const startDate = date("startDate") ?? contractDate
         const endDate = date("endDate")
         const terminationDate = date("terminationDate")
@@ -526,7 +563,8 @@ export function parseRows(context: ParseContext, rows: CellValue[][], lineNumber
       if (key) skippedKeys.push({ key, reason: "invalid", line })
       return
     }
-    if (deleted) {
+    // Помеченные на удаление помещения при черновом режиме остаются: на них могут ссылаться договоры (лишние отсеет загрузчик)
+    if (deleted && !(context.kind === "premises" && context.allowIncompletePremises)) {
       skipped.deleted += 1
       skippedKeys.push({ key: record.key, reason: "deleted", line })
       return

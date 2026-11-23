@@ -14,6 +14,7 @@ export type CheckOptions = {
   out?: string
   snapshotDate?: string
   rentalKinds?: string[]
+  allowIncompletePremises?: boolean
   sourceCodes?: Record<string, string>
   decisions?: string
   // Дополнительные корни, внутрь которых нельзя (по умолчанию — репозиторий загрузчика и текущей папки).
@@ -184,7 +185,7 @@ export function runCheck(options: CheckOptions): CheckResult {
     warnings.push(...read.problems)
   }
 
-  const dataset = loadDataset({ dir, registry, snapshotDate: options.snapshotDate ?? null, rentalKinds: options.rentalKinds })
+  const dataset = loadDataset({ dir, registry, snapshotDate: options.snapshotDate ?? null, rentalKinds: options.rentalKinds, allowIncompletePremises: options.allowIncompletePremises })
   dataset.registryProblems.push(...warnings)
   const match = matchDataset(dataset, decisions)
   // Решения групп, которых больше нет, и строки с чужой записью: по каждому ID и номера строк

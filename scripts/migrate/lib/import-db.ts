@@ -540,7 +540,11 @@ async function importDocuments(ctx: Ctx, leaseIds: Map<string, string>, amendmen
     }
     const leaseContractId = byKeyAnySource(leaseIds, record.sourceCode, record.contractRef)
     const amendmentId = byKeyAnySource(amendmentIds, record.sourceCode, record.agreementRef)
-    const counterpartyId = byKeyAnySource(counterpartyIds, record.sourceCode, record.counterpartyRef)
+    // Договор не загрузился (например, нет помещений): скан остаётся у арендатора этого договора
+    const viaContract = record.contractRef ? ctx.dataset.records.contracts.find((item) => item.key === record.contractRef)?.counterpartyRef : null
+    const counterpartyId =
+      byKeyAnySource(counterpartyIds, record.sourceCode, record.counterpartyRef) ??
+      (leaseContractId ? null : byKeyAnySource(counterpartyIds, record.sourceCode, viaContract ?? null))
     if (!leaseContractId && !counterpartyId) {
       c.skipped += 1
       ctx.problems.push({ kind: "documents", sourceKey, code: "OWNER_NOT_IMPORTED" })

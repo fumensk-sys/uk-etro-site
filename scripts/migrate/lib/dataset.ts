@@ -12,8 +12,11 @@ import {
   type RecordBase,
   type RecordsByKind,
   rentalKindKey,
+  SERVICE_BUILDING_NAME,
+  SERVICE_BUILDING_REF,
   type SkipReason,
 } from "./records"
+import { normalizeKey, parseDate, parseNumber } from "./normalize"
 import type { Registry, RegistryPackage, RegistrySource } from "./registry"
 
 export type PackageStatus = "ok" | "missing" | "unreadable" | "badColumns" | "unsupported"
@@ -107,6 +110,7 @@ export type LoadOptions = {
   snapshotDate?: string | null
   rentalKinds?: string[]
   today?: string
+  allowIncompletePremises?: boolean
 }
 
 const NOT_LOADED_KINDS: Array<[string, string]> = [
@@ -170,6 +174,40 @@ const TABLE_EXTENSIONS = new Set([".xlsx", ".xlsm", ".xls", ".csv", ".txt", ".js
 type Located = { path: string | null; problem: string | null; isDirectory: boolean }
 
 // Файл пакета: точное имя, маска в последней части пути или (если не нашёлся) то же имя глубже по папкам.
+// Пакеты вида «Иное» с колонками «ОбъектАренды», «Период», «Площадь» (ставки): из них берём последнюю ненулевую площадь помещения
+function loadAreaFallback(dir: string, registry: Registry): { areas: Map<string, { area: number; packageId: string }>; packages: Map<string, number> } {
+  const areas = new Map<string, { area: number; packageId: string; period: string }>()
+  const packages = new Map<string, number>()
+  for (const item of registry.packages) {
+    if (item.kind) continue
+    const located = locate(dir, item.fileName)
+    if (!located.path || located.isDirectory) continue
+    let table: Table
+    try {
+      table = tableAt(readRaw(located.path, { format: item.format, encoding: item.encoding }))
+    } catch {
+      continue
+    }
+    const keys = table.headers.map((header) => headerKey(header))
+    const objectIndex = keys.indexOf(headerKey("ОбъектАренды"))
+    const areaIndex = keys.indexOf(headerKey("Площадь"))
+    const periodIndex = keys.indexOf(headerKey("Период"))
+    if (objectIndex < 0 || areaIndex < 0 || periodIndex < 0) continue
+    const found = new Set<string>()
+    for (const row of table.rows) {
+      const object = normalizeKey(row[objectIndex])
+      const area = parseNumber(row[areaIndex]).value
+      if (!object || area === null || area <= 0) continue
+      const period = parseDate(row[periodIndex]).value ?? ""
+      const current = areas.get(object)
+      if (!current || period >= current.period) areas.set(object, { area, packageId: item.id, period })
+      found.add(object)
+    }
+    packages.set(item.id, found.size)
+  }
+  return { areas: new Map([...areas].map(([key, value]) => [key, { area: value.area, packageId: value.packageId }])), packages }
+}
+
 function locate(dir: string, fileName: string): Located {
   const name = fileName.trim()
   if (!name) return { path: null, problem: "В реестре не указано имя файла", isDirectory: false }
@@ -348,6 +386,7 @@ export function loadDataset(options: LoadOptions): Dataset {
   const unlistedFiles: Array<{ packageId: string; path: string }> = []
   const packages: PackageResult[] = []
   const knownPackages = new Set(registry.packages.map((item) => item.id))
+  const areaFallback = loadAreaFallback(dir, registry)
 
   // Сначала то, на что ссылаются: так в отчёте пакеты идут в порядке загрузки
   const ordered = [...registry.packages].sort((left, right) => {
@@ -388,6 +427,7 @@ export function loadDataset(options: LoadOptions): Dataset {
       const note = NOT_LOADED_KINDS.find(([label]) => headerKey(item.kindLabel).startsWith(label))
       result.status = "unsupported"
       result.message = note ? note[1] : `Вид данных «${item.kindLabel}» загрузчик не обрабатывает`
+      if (areaFallback.packages.has(item.id)) result.message += `; используется только для восстановления площади помещений (${areaFallback.packages.get(item.id)} шт.)`
       continue
     }
     const located = locate(dir, item.fileName)
@@ -499,6 +539,8 @@ export function loadDataset(options: LoadOptions): Dataset {
         keyIsCode: /код/i.test(item.idField) && !/guid|ссылк/i.test(item.idField),
         snapshotDate: item.snapshotDate ?? snapshotDate,
         rentalKinds: rentalSet,
+        allowIncompletePremises: options.allowIncompletePremises === true,
+        areaFallback: areaFallback.areas,
       },
       table.rows,
       table.lineNumbers,
@@ -547,6 +589,7 @@ export function loadDataset(options: LoadOptions): Dataset {
     }
   }
 
+  if (options.allowIncompletePremises) finishDraftPremises(records, skippedRecords)
   removeDuplicateKeys(records, issues, skippedRecords)
 
   const valid = new Map<string, number>()
@@ -649,6 +692,36 @@ function checkDocumentFiles(
 }
 
 // Один ключ в одном источнике дважды: первая запись остаётся, повтор без изменений не считается ошибкой.
+// Черновой режим: помеченные на удаление помещения без ссылок из договоров отбрасываем, для безадресных добавляем служебное здание
+function finishDraftPremises(records: RecordsByKind, skipped: SkippedRecord[]) {
+  const referenced = new Set<string>()
+  for (const contract of records.contracts) for (const ref of contract.premisesRefs) referenced.add(ref)
+  for (const row of records.contractPremises) referenced.add(row.premiseRef)
+  records.premises = records.premises.filter((premise) => {
+    if (!premise.deleted || referenced.has(premise.key)) return true
+    skipped.push({ kind: "premises", sourceCode: premise.sourceCode, packageId: premise.packageId, key: premise.key, reason: "deleted", line: premise.line })
+    return false
+  })
+  const buildingKeys = new Set(records.buildings.map((building) => building.key))
+  for (const premise of records.premises) {
+    if (premise.buildingRef === SERVICE_BUILDING_REF || buildingKeys.has(premise.buildingRef)) continue
+    premise.buildingRef = SERVICE_BUILDING_REF
+    if (!premise.incomplete.includes("BUILDING")) premise.incomplete.push("BUILDING")
+    const { hash: _hash, line: _line, packageId: _package, ...content } = premise
+    premise.hash = createHash("sha256").update(JSON.stringify(content)).digest("hex").slice(0, 32)
+  }
+  const seen = new Set<string>()
+  for (const premise of records.premises) {
+    if (premise.buildingRef !== SERVICE_BUILDING_REF || seen.has(premise.sourceCode)) continue
+    seen.add(premise.sourceCode)
+    const packageId = records.buildings.find((building) => building.sourceCode === premise.sourceCode)?.packageId ?? premise.packageId
+    const head = { packageId, sourceId: premise.sourceId, sourceCode: premise.sourceCode, line: 0, key: SERVICE_BUILDING_REF, keyKind: "natural" as const, deleted: false }
+    const content = { ...head, name: SERVICE_BUILDING_NAME, address: "", totalArea: null, floors: null }
+    const { line: _line, packageId: _package, ...hashed } = content
+    records.buildings.push({ ...content, hash: createHash("sha256").update(JSON.stringify(hashed)).digest("hex").slice(0, 32) })
+  }
+}
+
 function removeDuplicateKeys(records: RecordsByKind, issues: Issue[], skipped: SkippedRecord[]) {
   for (const kind of KIND_ORDER) {
     const list = records[kind] as RecordBase[]

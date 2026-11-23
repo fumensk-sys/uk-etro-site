@@ -21,6 +21,7 @@ const USAGE = `Использование: ${RUN} <команда> [ключи]
     --dir <папка>          каталог выгрузок (по умолчанию папка реестра)
     --out <папка>          куда сохранить отчёт (по умолчанию <каталог>/_reports/check-<дата>)
     --snapshot <дата>      дата среза ГГГГ-ММ-ДД (по умолчанию самая поздняя из реестра)
+    --allow-incomplete-premises  помещения без площади/этажа/здания грузить скрытыми черновиками (площадь берётся из ставок, если они в реестре)
     --rental-kinds <список> значения «ВидДоговора», которые считаются арендой, через ;
     --source-code S7=1c:x  код источника для нового ID (можно несколько раз)
     --decisions <файл>     прошлый Отчёт-сверки.xlsx с заполненной колонкой «Решение»
@@ -38,7 +39,7 @@ const USAGE = `Использование: ${RUN} <команда> [ключи]
 type Parsed = { command: string; positional: string[]; options: Map<string, string[]> }
 
 // Ключи без значения
-const FLAGS = new Set(["force", "help", "with-files"])
+const FLAGS = new Set(["force", "help", "with-files", "allow-incomplete-premises"])
 
 function parse(argv: string[]): Parsed {
   const [first = "", ...others] = argv
@@ -109,6 +110,7 @@ async function main(argv: string[]): Promise<number> {
         rentalKinds: rental ? rental.split(/[;,]/).map((item) => item.trim()).filter(Boolean) : undefined,
         sourceCodes,
         decisions: one("decisions"),
+        allowIncompletePremises: parsed.options.has("allow-incomplete-premises"),
       })
       const { summary } = result
       // В консоль — только числа: её вывод могут переслать в чат
@@ -137,6 +139,7 @@ async function main(argv: string[]): Promise<number> {
         snapshotDate: one("snapshot"),
         rentalKinds: rental ? rental.split(/[;,]/).map((item) => item.trim()).filter(Boolean) : undefined,
         decisions: one("decisions"),
+        allowIncompletePremises: parsed.options.has("allow-incomplete-premises"),
         links: one("links"),
         confirm,
         mode,
