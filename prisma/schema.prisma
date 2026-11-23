@@ -779,8 +779,8 @@ model MailSource {
 }
 
 model MailMessage {
-  id                    String              @id @default(cuid())
-  dedupKey              String              @unique
+  id                    String                  @id @default(cuid())
+  dedupKey              String                  @unique
   messageId             String?
   inReplyTo             String?
   references            String[]
@@ -791,17 +791,18 @@ model MailMessage {
   direction             MailDirection
   text                  String
   htmlSanitized         String?
-  externalImagesBlocked Boolean             @default(false)
-  messageIdConflict     Boolean             @default(false)
-  state                 MailMessageState    @default(RECEIVING)
-  receivedAt            DateTime            @default(now())
+  externalImagesBlocked Boolean                 @default(false)
+  messageIdConflict     Boolean                 @default(false)
+  state                 MailMessageState        @default(RECEIVING)
+  receivedAt            DateTime                @default(now())
   completedAt           DateTime?
   participants          MailParticipant[]
   origins               MailMessageOrigin[]
   attachments           MailAttachment[]
   // Сопоставление с контрагентом (ТЗ 3.6.3–3.6.4): PENDING — ещё не разбирали; AMBIGUOUS/UNMATCHED — очередь ручного разбора.
-  triageStatus          MailTriageStatus    @default(PENDING)
+  triageStatus          MailTriageStatus        @default(PENDING)
   links                 MailLink[]
+  tenantPublications    MailTenantPublication[]
 
   @@index([messageId])
   @@index([sentAt])
@@ -895,6 +896,28 @@ model MailAttachment {
 
   @@unique([messageId, partKey])
   @@index([sha256, state])
+}
+
+// Явная публикация фрагмента письма в кабинет арендатора (Сценарий 9 ТЗ): по умолчанию письма арендатору не видны.
+// Арендатор видит только отмеченное здесь; revokedAt — отзыв. comment — внутренняя заметка, наружу не отдаётся.
+model MailTenantPublication {
+  id             String       @id @default(cuid())
+  messageId      String
+  counterpartyId String
+  requestId      String?
+  includeBody    Boolean      @default(false)
+  excerpt        String?
+  comment        String?
+  attachmentIds  String[]
+  publishedById  String?
+  publishedAt    DateTime     @default(now())
+  revokedAt      DateTime?
+  revokedById    String?
+  message        MailMessage  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  counterparty   Counterparty @relation(fields: [counterpartyId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([counterpartyId, revokedAt])
 }
 
 model MailBlob {
@@ -1543,32 +1566,33 @@ enum CounterpartyKind {
 }
 
 model Counterparty {
-  id             String                @id @default(cuid())
-  name           String
-  fullName       String                @default("")
-  kind           CounterpartyKind?
-  inn            String?
-  kpp            String?
-  ogrn           String?
-  legalAddress   String                @default("")
-  postalAddress  String                @default("")
-  phones         String[]
-  emails         String[]
-  comment        String                @default("")
-  isArchived     Boolean               @default(false)
-  externalSystem ExternalSystem        @default(PORTAL)
-  externalId     String?
-  sourceHash     String?
-  portalUserId   String?
-  edoProvider    String?
-  edoId          String?
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
-  portalUser     User?                 @relation("CounterpartyPortalUser", fields: [portalUserId], references: [id], onDelete: SetNull)
-  contacts       CounterpartyContact[]
-  leaseContracts LeaseContract[]
-  documents      ExternalDocument[]
-  mailLinks      MailLink[]
+  id               String                  @id @default(cuid())
+  name             String
+  fullName         String                  @default("")
+  kind             CounterpartyKind?
+  inn              String?
+  kpp              String?
+  ogrn             String?
+  legalAddress     String                  @default("")
+  postalAddress    String                  @default("")
+  phones           String[]
+  emails           String[]
+  comment          String                  @default("")
+  isArchived       Boolean                 @default(false)
+  externalSystem   ExternalSystem          @default(PORTAL)
+  externalId       String?
+  sourceHash       String?
+  portalUserId     String?
+  edoProvider      String?
+  edoId            String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  portalUser       User?                   @relation("CounterpartyPortalUser", fields: [portalUserId], references: [id], onDelete: SetNull)
+  contacts         CounterpartyContact[]
+  leaseContracts   LeaseContract[]
+  documents        ExternalDocument[]
+  mailLinks        MailLink[]
+  mailPublications MailTenantPublication[]
 
   @@unique([externalSystem, externalId])
   @@index([inn])

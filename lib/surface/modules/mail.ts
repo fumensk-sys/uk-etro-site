@@ -17,6 +17,11 @@ export const routes: RouteRule[] = [
   { path: "/api/mail/messages/:id/attachments/:attachmentId", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/links", methods: ["POST"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/links/:linkId", methods: ["DELETE"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  // Публикация письма арендатору (сценарий 9): только ADMIN и договорной отдел; арендатор читает лишь опубликованное ему.
+  { path: "/api/mail/messages/:id/publish", methods: ["GET", "POST"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/mail/messages/:id/publish/:pubId", methods: ["DELETE"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/tenant/published-mail", methods: ["GET"], access: ["TENANT"], capability: "mail" },
+  { path: "/api/tenant/published-mail/:pubId/attachments/:attachmentId", methods: ["GET"], access: ["TENANT"], capability: "mail" },
   // Экраны переписки (чат 6, фронтенд): очередь разбора и панель коннектора (только ADMIN, флаг ingest).
   { path: "/admin/mail", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/admin/mail/queue", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },

@@ -307,10 +307,17 @@ function LinkForm({
   )
 }
 
-/* ───────────── Публикация арендатору (серверного API пока нет) ───────────── */
+/* ───────────── Публикация арендатору (сценарий 9): явно, по выбору сотрудника ───────────── */
 
-/** Серверный API публикации письма в кабинет арендатора не реализован (handoff 2.2: привязка письмо не публикует). */
-export const PUBLISH_API_AVAILABLE = false
+type Publication = {
+  id: string
+  counterpartyName: string
+  includeBody: boolean
+  hasExcerpt: boolean
+  attachmentIds: string[]
+  publishedAt: string
+  revokedAt: string | null
+}
 
 export function PublishDialog({
   open,
@@ -331,13 +338,32 @@ export function PublishDialog({
 }
 
 function PublishForm({ message, onCancel }: { message: MailDetail; onCancel: () => void }) {
+  const counterparties = message.links.flatMap((link) => (link.counterparty ? [link.counterparty] : []))
+  const [counterpartyId, setCounterpartyId] = useState(counterparties[0]?.id ?? "")
   const [text, setText] = useState(false)
+  const [excerpt, setExcerpt] = useState("")
+  const [comment, setComment] = useState("")
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [confirmed, setConfirmed] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  const [done, setDone] = useState("")
+  const [publications, setPublications] = useState<Publication[]>([])
   const confirmId = useId()
-  const counterparties = message.links.flatMap((link) => (link.counterparty ? [link.counterparty] : []))
-  const selectedCount = (text ? 1 : 0) + picked.size
+  const hasExcerpt = excerpt.trim().length > 0
+  const selectedCount = (text || hasExcerpt ? 1 : 0) + picked.size
   const nothingSelected = selectedCount === 0
+  const messageId = encodeURIComponent(message.id)
+
+  async function loadPublications() {
+    const result = await requestJson<{ items?: Publication[] }>(`/api/mail/messages/${messageId}/publish`)
+    if (result.ok) setPublications((result.data.items ?? []).filter((item) => !item.revokedAt))
+  }
+
+  useEffect(() => {
+    void loadPublications()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message.id])
 
   function toggle(attachment: MailAttachment, on: boolean) {
     setPicked((current) => {
@@ -348,15 +374,51 @@ function PublishForm({ message, onCancel }: { message: MailDetail; onCancel: () 
     })
   }
 
-  const formReady = counterparties.length > 0 && !nothingSelected && confirmed
+  const formReady = Boolean(counterpartyId) && !nothingSelected && confirmed && !pending
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
+    if (!formReady) return
+    setPending(true)
+    setError("")
+    setDone("")
+    const result = await requestJson(`/api/mail/messages/${messageId}/publish`, {
+      method: "POST",
+      body: {
+        counterpartyId,
+        includeBody: text,
+        ...(hasExcerpt ? { customExcerpt: excerpt.trim() } : {}),
+        attachmentIds: [...picked],
+        ...(comment.trim() ? { comment: comment.trim() } : {}),
+      },
+    })
+    setPending(false)
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    setDone("Опубликовано: арендатор увидит выбранное в своём кабинете.")
+    setConfirmed(false)
+    setPicked(new Set())
+    setText(false)
+    setExcerpt("")
+    setComment("")
+    await loadPublications()
+  }
+
+  async function revoke(publicationId: string) {
+    setError("")
+    const result = await requestJson(`/api/mail/messages/${messageId}/publish/${encodeURIComponent(publicationId)}`, { method: "DELETE" })
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    setDone("Публикация отозвана: арендатор её больше не видит.")
+    await loadPublications()
+  }
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault()
-      }}
-      className="grid gap-4"
-    >
+    <form onSubmit={(event) => void submit(event)} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>Опубликовать арендатору</DialogTitle>
         <DialogDescription>
@@ -367,16 +429,29 @@ function PublishForm({ message, onCancel }: { message: MailDetail; onCancel: () 
       <div className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 p-3 text-sm text-warning" role="note">
         <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <p>
-          Выбранное станет видно арендатору в его личном кабинете. Остальная переписка и скрытые вложения не публикуются.
+          Арендатор увидит тему письма и отмеченное ниже. Остальная переписка, адреса получателей и скрытые вложения не публикуются.
         </p>
       </div>
 
       <div className="text-sm">
         <p className="font-medium">Арендатор</p>
-        {counterparties.length > 0 ? (
-          <p className="text-muted-foreground">{counterparties.map((item) => item.name).join(", ")}</p>
-        ) : (
+        {counterparties.length === 0 ? (
           <p className="text-muted-foreground">Письмо не связано с контрагентом: сначала свяжите его через «Связать».</p>
+        ) : counterparties.length === 1 ? (
+          <p className="text-muted-foreground">{counterparties[0]!.name}</p>
+        ) : (
+          <select
+            className="mt-1 h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+            value={counterpartyId}
+            onChange={(event) => setCounterpartyId(event.target.value)}
+            aria-label="Арендатор"
+          >
+            {counterparties.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
         )}
       </div>
 
@@ -385,10 +460,16 @@ function PublishForm({ message, onCancel }: { message: MailDetail; onCancel: () 
         <label className="flex min-h-11 items-start gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-sm">
           <input type="checkbox" className="mt-0.5 size-4" checked={text} onChange={(event) => setText(event.target.checked)} />
           <span>
-            Текст письма
+            Текст письма целиком
             <span className="block text-xs text-muted-foreground">Скрыт, пока вы его не отметите</span>
           </span>
         </label>
+        <div className="grid gap-1">
+          <Label htmlFor="publish-excerpt" className="text-sm">
+            Или только выдержка (вместо полного текста)
+          </Label>
+          <Textarea id="publish-excerpt" value={excerpt} maxLength={5000} rows={3} onChange={(event) => setExcerpt(event.target.value)} />
+        </div>
         {message.attachments.length === 0 ? (
           <p className="text-sm text-muted-foreground">Во вложениях ничего нет.</p>
         ) : (
@@ -421,10 +502,17 @@ function PublishForm({ message, onCancel }: { message: MailDetail; onCancel: () 
         )}
       </fieldset>
 
+      <div className="grid gap-1">
+        <Label htmlFor="publish-comment" className="text-sm">
+          Внутренний комментарий (арендатору не виден, попадает в журнал)
+        </Label>
+        <Input id="publish-comment" value={comment} maxLength={1000} onChange={(event) => setComment(event.target.value)} />
+      </div>
+
       <p className="text-sm tabular-nums" role="status" aria-live="polite">
         {nothingSelected
           ? "Ничего не выбрано: арендатор ничего не увидит."
-          : `Будет опубликовано: ${text ? "текст письма" : "без текста"}, вложений: ${picked.size}.`}
+          : `Будет опубликовано: ${hasExcerpt ? "выдержка" : text ? "текст письма" : "без текста"}, вложений: ${picked.size}.`}
       </p>
 
       <label className="flex min-h-11 items-start gap-3 text-sm" htmlFor={confirmId}>
@@ -432,19 +520,43 @@ function PublishForm({ message, onCancel }: { message: MailDetail; onCancel: () 
         Понимаю, что выбранное будет опубликовано в кабинете арендатора
       </label>
 
-      {!PUBLISH_API_AVAILABLE ? (
-        <div className="flex items-start gap-2 rounded-xl border border-border bg-muted/60 p-3 text-sm text-muted-foreground" role="note">
-          <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <p>Публикация станет доступна после доработки сервера. Сейчас письма в кабинет арендатора не передаются.</p>
+      {publications.length > 0 ? (
+        <div className="grid gap-2 text-sm">
+          <p className="font-medium">Уже опубликовано</p>
+          <ul className="grid gap-2">
+            {publications.map((item) => (
+              <li key={item.id} className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2">
+                <span className="min-w-0 break-words">
+                  {item.counterpartyName}: {item.hasExcerpt ? "выдержка" : item.includeBody ? "текст" : "без текста"}, вложений: {item.attachmentIds.length}
+                  <span className="block text-xs text-muted-foreground">{new Date(item.publishedAt).toLocaleString("ru-RU")}</span>
+                </span>
+                <Button type="button" variant="outline" className="min-h-11" onClick={() => void revoke(item.id)}>
+                  Отозвать
+                </Button>
+              </li>
+            ))}
+          </ul>
         </div>
+      ) : null}
+
+      {error ? (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {done ? (
+        <p className="flex items-center gap-2 text-sm" role="status">
+          <Check className="size-4" aria-hidden="true" />
+          {done}
+        </p>
       ) : null}
 
       <DialogFooter>
         <Button type="button" variant="outline" className="min-h-11" onClick={onCancel}>
           Закрыть
         </Button>
-        <Button type="submit" className="min-h-11" disabled={!PUBLISH_API_AVAILABLE || !formReady}>
-          Опубликовать
+        <Button type="submit" className="min-h-11" disabled={!formReady}>
+          {pending ? "Публикую…" : "Опубликовать"}
         </Button>
       </DialogFooter>
     </form>

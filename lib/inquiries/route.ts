@@ -168,6 +168,10 @@ export function createInquiryHandlers(deps: InquiryHandlersDeps) {
     const multipart = (request.headers.get("content-type") ?? "").includes("multipart/form-data")
     const contentLength = Number(request.headers.get("content-length") ?? "")
     const limit = multipart ? MAX_MULTIPART_BYTES : MAX_FORM_BYTES
+    // Chunked-multipart: размер тела заранее неизвестен и обходил бы лимит Content-Length — не читаем.
+    if (multipart && (request.headers.get("transfer-encoding") ?? "").toLowerCase().includes("chunked")) {
+      return apiError(411, "LENGTH_REQUIRED", "Не удалось отправить форму. Обновите страницу и попробуйте ещё раз.")
+    }
     if (Number.isFinite(contentLength) && contentLength > limit) {
       if (multipart) {
         return apiError(413, "PAYLOAD_TOO_LARGE", "Файлы слишком большие. Общий размер вложений — до 25 МБ.", {

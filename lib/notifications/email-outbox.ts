@@ -99,16 +99,20 @@ export function createEmailOutboxRoutes(deps: EmailOutboxRouteDeps = {}) {
         throw new ApiError(409, "INVALID_STATUS", "Повторить можно только письмо со статусом «ошибка отправки».")
       }
       const updated = await client().$transaction(async (tx) => {
-        const next = await tx.emailOutbox.update({
-          where: { id: row.id },
+        // Условный переход FAILED → PENDING: параллельные повторы не сбросят письмо, уже взятое в отправку.
+        const moved = await tx.emailOutbox.updateMany({
+          where: { id: row.id, status: "FAILED" },
           data: {
             status: "PENDING",
             attempts: 0,
             nextAttemptAt: now,
             lockedUntil: null,
           },
-          select,
         })
+        if (moved.count === 0) {
+          throw new ApiError(409, "INVALID_STATUS", "Повторить можно только письмо в статусе «ошибка отправки».")
+        }
+        const next = await tx.emailOutbox.findUniqueOrThrow({ where: { id: row.id }, select })
         await audit(
           {
             actorId: actor.id,

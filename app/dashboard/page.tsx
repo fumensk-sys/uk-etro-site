@@ -1,5 +1,6 @@
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
+import { PublishedMailPanel } from "@/components/mail/published-mail-panel"
 import { prisma } from "@/lib/prisma"
 import { CLOSED_REQUEST_STATUSES } from "@/lib/requests/status-view"
 import { TenantDashboardView, buildTenantDashboardModel } from "@/lib/tenant-dashboard"
@@ -67,7 +68,10 @@ export default async function TenantDashboard() {
     ? `Помещение не привязано — обратитесь к администратору: ${siteConfig.phone}`
     : null
 
+  const mailEnabled = getCapability("mail").enabled
+
   return (
+    <>
     <TenantDashboardView
       model={buildTenantDashboardModel({
         activeContracts,
@@ -85,5 +89,7 @@ export default async function TenantDashboard() {
       })}
       firstName={currentUser?.firstName}
     />
+    {mailEnabled && currentUser ? <PublishedMailPanel /> : null}
+    </>
   )
 }

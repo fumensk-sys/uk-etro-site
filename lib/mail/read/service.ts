@@ -201,10 +201,7 @@ export async function downloadMailAttachment(
   if (attachment.state !== "STORED" || attachment.scanStatus !== "CLEAN") {
     throw new ApiError(409, "ATTACHMENT_NOT_AVAILABLE", "Вложение не прошло проверку или ещё не загружено.", { state: attachment.state, scanStatus: attachment.scanStatus })
   }
-  const blob = await db.mailBlob.findUnique({ where: { sha256: attachment.sha256 }, select: { storageKey: true, size: true } })
-  if (!blob) throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
-  const bytes = await readFile(blobPath(blob.storageKey)).catch(() => null)
-  if (!bytes) throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
+  const response = await mailAttachmentResponse(db, attachment, options.inline ? "inline" : "attachment")
   await audit({
     actorId: actor.id,
     action: "mail.attachment.download",
@@ -213,10 +210,23 @@ export async function downloadMailAttachment(
     after: { messageId, sha256: attachment.sha256 },
     meta: options.meta,
   }, db)
+  return response
+}
+
+/** Тело проверенного вложения с безопасными заголовками; вызывающий обязан сам проверить права и STORED + CLEAN. */
+export async function mailAttachmentResponse(
+  db: PrismaClient,
+  attachment: { fileName: string; detectedType: string | null; sha256: string },
+  disposition: "inline" | "attachment",
+): Promise<Response> {
+  const blob = await db.mailBlob.findUnique({ where: { sha256: attachment.sha256 }, select: { storageKey: true, size: true } })
+  if (!blob) throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
+  const bytes = await readFile(blobPath(blob.storageKey)).catch(() => null)
+  if (!bytes) throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
   const mime = attachment.detectedType || "application/octet-stream"
   return new Response(new Uint8Array(bytes), {
     status: 200,
-    headers: fileResponseHeaders({ mime, size: bytes.byteLength, originalName: attachment.fileName }, options.inline ? "inline" : "attachment"),
+    headers: fileResponseHeaders({ mime, size: bytes.byteLength, originalName: attachment.fileName }, disposition),
   })
 }
 
