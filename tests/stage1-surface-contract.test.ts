@@ -41,7 +41,6 @@ const FEATURE_FLAGS = [
   "UKETRO_FEATURE_METERS",
   "UKETRO_FEATURE_TENANT_NOTIFICATIONS",
   "UKETRO_FEATURE_TENANT_SETTINGS",
-  "UKETRO_FEATURE_ADMIN_SETTINGS",
 ] as const
 
 function decision(pathname: string, method = "GET") {
@@ -160,11 +159,12 @@ test("known next-stage UI pages are placeholders with required roles", () => {
     requiredRoles: ["ADMIN"],
     capability: "reports",
   })
-  assert.deepEqual(decision("/admin/settings"), {
-    kind: "placeholder",
-    requiredRoles: ["ADMIN"],
-    capability: "adminSettings",
-  })
+  // /admin/settings — не заглушка: правило платформы, включается вместе с notifications.
+  assert.deepEqual(decision("/admin/settings"), { kind: "notFound", feature: "notifications" })
+  assert.deepEqual(
+    getStage1Surface("/admin/settings", "GET", { env: { UKETRO_FEATURE_NOTIFICATIONS: "true" } }),
+    { kind: "allow", requiredRoles: ["ADMIN"] },
+  )
   assert.deepEqual(decision("/admin/leads"), {
     kind: "placeholder",
     requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"],

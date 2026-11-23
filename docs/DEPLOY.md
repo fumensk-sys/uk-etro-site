@@ -55,7 +55,7 @@ CACHE_DIR / CATALOG_ASSET_DIR, RELEASE_ID.
 `UKETRO_FEATURE_METERS` из Этапа 1 теперь флаг модуля приборов (ТЗ 3.5): запуск его
 больше не запрещает, включать так же после приёмки. Остальные заглушки Этапа 1
 (`LANDLORD`, `ONE_C`, `SBIS`, `WEBHOOKS`, `DRAG_AND_DROP`, `COMPLEX_EMAIL_TEMPLATES`,
-`TENANT_NOTIFICATIONS`, `TENANT_SETTINGS`, `ADMIN_SETTINGS`) со значением `true`
+`TENANT_NOTIFICATIONS`, `TENANT_SETTINGS`) со значением `true`
 по-прежнему не дают слоту запуститься.
 
 ### Поиск пользователей

@@ -10,6 +10,8 @@ export const routes: RouteRule[] = [
   { path: "/admin/audit", methods: ["GET"], access: ["ADMIN"], capability: "audit" },
   { path: "/api/audit", methods: ["GET"], access: ["ADMIN"], capability: "audit" },
   // Протокол настройки (ТЗ 1.3): рабочее время и пороги сроков, правило 29–31, правила начислений — только ADMIN.
+  // Экран /admin/settings открывается вместе с модулем уведомлений (сроки и пороги — его настройки).
+  { path: "/admin/settings", methods: ["GET"], access: ["ADMIN"], capability: "notifications" },
   { path: "/api/admin/settings", methods: ["GET"], access: ["ADMIN"] },
   { path: "/api/admin/settings/:key", methods: ["GET", "PATCH"], access: ["ADMIN"] },
   // Файлы модулей: права проверяет обработчик (PUBLIC — всем, PRIVATE — assertCanAccess на владельца).

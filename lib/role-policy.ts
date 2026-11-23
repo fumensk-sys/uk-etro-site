@@ -158,6 +158,7 @@ export function getStage1NavItems(
     addMailModuleItems(items, role, options)
     if (options.employeeCabinet) items.push({ name: "Виды работ", href: "/admin/work-types" })
     if (options.audit) items.push({ name: "Журнал", href: "/admin/audit" })
+    if (options.notifications) items.push({ name: "Настройки протокола", href: "/admin/settings" })
     if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
     return items
   }

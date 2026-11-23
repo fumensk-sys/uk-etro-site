@@ -36,7 +36,7 @@
 - `billing.rules`: `tariffSplit "BOUNDARY_ONLY" | "PROPORTIONAL_DAYS"`, `missingPeriod "CARRY_OVER" | "REQUIRE_PREVIOUS"`,
   `priceBasis "GROSS" | "NET"`.
 
-Экран: `/admin/settings` (флаг `adminSettings` сейчас скрывает страницу-заглушку — API работает без флага).
+Экран: `/admin/settings` (только `ADMIN`, открывается вместе с флагом `notifications`; отдельного флага нет).
 Подписи и открытые вопросы — `docs/SETTINGS-PROTOCOL.md`.
 
 ### 2.2 Корпоративная переписка (ТЗ 3.6.4–3.6.5; флаг `mail`) — ADMIN и CONTRACT_OFFICER

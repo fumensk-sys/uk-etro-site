@@ -53,7 +53,6 @@ const ADMIN_PLACEHOLDERS: Array<{
   { prefix: "/admin/requests", capability: "helpdesk", requiredRoles: STAFF },
   { prefix: "/admin/reports", exact: true, capability: "reports", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN"] },
-  { prefix: "/admin/settings", exact: true, capability: "adminSettings", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: STAFF },
 ]
 

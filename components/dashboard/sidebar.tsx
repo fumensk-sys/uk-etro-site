@@ -82,6 +82,7 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/dashboard": LayoutDashboard,
   "/dashboard/requests": MessageSquare,
   "/admin/notifications": Bell,
+  "/admin/settings": Settings,
   "/dashboard/notifications": Bell,
 }
 

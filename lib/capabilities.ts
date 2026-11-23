@@ -16,7 +16,6 @@ const envNames = {
   meters: "UKETRO_FEATURE_METERS",
   tenantNotifications: "UKETRO_FEATURE_TENANT_NOTIFICATIONS",
   tenantSettings: "UKETRO_FEATURE_TENANT_SETTINGS",
-  adminSettings: "UKETRO_FEATURE_ADMIN_SETTINGS",
   // Этап 2: модули ТЗ № 2, выключены в production до приёмки модуля (контракт платформы, раздел 10).
   services: "UKETRO_FEATURE_SERVICES",
   inquiries: "UKETRO_FEATURE_INQUIRIES",

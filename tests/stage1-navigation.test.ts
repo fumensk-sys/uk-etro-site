@@ -45,6 +45,16 @@ test("premise availability link appears for staff the layout lets into the secti
   assert.equal(getStage1NavItems("DEPT_HEAD", { premiseAvailability: false }).some((item) => item.href === "/admin/availability"), false)
 })
 
+test("protocol settings link is ADMIN-only and appears with the notifications flag", () => {
+  const withSettings = (role: Parameters<typeof getStage1NavItems>[0]) =>
+    getStage1NavItems(role, { notifications: true }).map((item) => item.href)
+  assert.equal(withSettings("ADMIN").includes("/admin/settings"), true)
+  for (const role of ["DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE", "TENANT"] as const) {
+    assert.equal(withSettings(role).includes("/admin/settings"), false, role)
+  }
+  assert.equal(getStage1NavItems("ADMIN").some((item) => item.href === "/admin/settings"), false)
+})
+
 test("stage-1 navigation excludes closed next-stage modules", () => {
   for (const role of ["ADMIN", "EMPLOYEE", "TENANT"] as const) {
     const set = new Set(hrefs(role))

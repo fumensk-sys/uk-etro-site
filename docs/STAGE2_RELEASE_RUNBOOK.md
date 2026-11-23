@@ -152,11 +152,11 @@ sudo nginx -T | grep client_max_body_size
 | `UKETRO_FEATURE_INGEST` | `true` — после готовности коннектора | Приём писем; без `INGEST_TOKEN_SHA256` отвечает 503 |
 | `UKETRO_FEATURE_MIGRATION` | `true` — только на время импорта 1С | После импорта вернуть `false` |
 | `UKETRO_FEATURE_SBIS`, `WEBHOOKS`, `LANDLORD`, `ONE_C` | `false` | Заделы, не включаются |
-| `UKETRO_FEATURE_DRAG_AND_DROP`, `COMPLEX_EMAIL_TEMPLATES`, `TENANT_NOTIFICATIONS`, `TENANT_SETTINGS`, `ADMIN_SETTINGS` | `false` | Заглушки Этапа 1: со значением `true` слот не запустится |
+| `UKETRO_FEATURE_DRAG_AND_DROP`, `COMPLEX_EMAIL_TEMPLATES`, `TENANT_NOTIFICATIONS`, `TENANT_SETTINGS` | `false` | Заглушки Этапа 1: со значением `true` слот не запустится |
 
 Флаги Этапа 1 (`DOCUMENTS`, `HELPDESK`, `ADMIN_PROPERTIES`, `ADMIN_DOCUMENTS`, `REPORTS`, `RATINGS`, `EXCEL_EXPORT`, `LEADS`) остаются `true`.
 
-- [ ] `UKETRO_FEATURE_ADMIN_SETTINGS` остаётся `false`: это устаревший флаг-заглушка, с `true` production-слот не запустится. Экран `/admin/settings` до снятия заглушки может показывать «Раздел следующего этапа»; API `/api/admin/settings` при этом работает.
+- [ ] Экран `/admin/settings` («Настройки протокола») отдельного флага не имеет: `UKETRO_FEATURE_ADMIN_SETTINGS` удалён из кода и `.env.example`. Экран открывается только роли `ADMIN` и только при `UKETRO_FEATURE_NOTIFICATIONS=true`. Проверить: `ADMIN` видит пункт меню и форму, остальные роли получают 404; с `NOTIFICATIONS=false` экран закрыт для всех.
 
 ### 3.2. Общие переменные
 
@@ -197,7 +197,7 @@ sudo nginx -T | grep client_max_body_size
 
 ## 4. Миграции и справочники
 
-### 4.1. Десять аддитивных миграций
+### 4.1. Одиннадцать аддитивных миграций
 
 Все миграции только добавляют таблицы, столбцы и значения перечислений; данные не удаляются.
 
@@ -212,9 +212,12 @@ sudo nginx -T | grep client_max_body_size
 20261120120000_lease_registry_external_systems
 20261120130000_billing_cycles_vat_components
 20261120140000_mail_triage_links
+20261123100000_mail_tenant_publication
 ```
 
-`prisma migrate deploy` применяет все недостающие миграции по порядку, включая более ранние миграции Этапа 2, если они ещё не применены на этом сервере. Выше — десять новых в этой поставке.
+Последняя миграция создаёт таблицу `MailTenantPublication` (публикация писем арендатору) с двумя индексами и внешними ключами на `MailMessage` и `Counterparty`; существующие данные не затрагиваются.
+
+`prisma migrate deploy` применяет все недостающие миграции по порядку, включая более ранние миграции Этапа 2, если они ещё не применены на этом сервере. Выше — одиннадцать новых в этой поставке (в `prisma/migrations/` всего 33 каталога).
 
 Порядок:
 

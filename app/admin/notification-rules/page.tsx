@@ -20,7 +20,7 @@ export default function NotificationRulesPage() {
   }
   return (
     <div className="space-y-10">
-      <NotificationRulesEditor settingsHref={getCapability("adminSettings").enabled ? "/admin/settings" : undefined} />
+      <NotificationRulesEditor settingsHref="/admin/settings" />
       <EmailOutboxLog />
     </div>
   )

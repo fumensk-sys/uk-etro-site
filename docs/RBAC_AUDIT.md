@@ -150,6 +150,9 @@
 | GET | `/api/mail/messages/:id/attachments/:attachmentId` | сессия | ADMIN, CONTRACT_OFFICER | — |
 | DELETE | `/api/mail/messages/:id/links/:linkId` | сессия | ADMIN, CONTRACT_OFFICER | — |
 | POST | `/api/mail/messages/:id/links` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| DELETE | `/api/mail/messages/:id/publish/:pubId` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| GET | `/api/mail/messages/:id/publish` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| POST | `/api/mail/messages/:id/publish` | сессия | ADMIN, CONTRACT_OFFICER | — |
 | GET | `/api/mail/messages/:id` | сессия | ADMIN, CONTRACT_OFFICER | — |
 | PATCH | `/api/mail/messages/:id` | сессия | ADMIN, CONTRACT_OFFICER | — |
 | GET | `/api/mail/messages` | сессия | ADMIN, CONTRACT_OFFICER | — |
@@ -218,6 +221,8 @@
 | DELETE | `/api/tenant-documents/:id` | сессия | ADMIN | обработчик модуля |
 | GET | `/api/tenant-documents` | сессия | ADMIN, TENANT | обработчик модуля |
 | POST | `/api/tenant-documents` | сессия | ADMIN, TENANT | обработчик модуля |
+| GET | `/api/tenant/published-mail/:pubId/attachments/:attachmentId` | сессия | TENANT | — |
+| GET | `/api/tenant/published-mail` | сессия | TENANT | — |
 | GET | `/api/uploads/:filename` | закрыт (404) | — | — |
 | PUT | `/api/users/:id` | сессия | ADMIN | — |
 | GET | `/api/users/me` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |

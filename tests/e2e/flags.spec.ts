@@ -15,6 +15,7 @@ const STAGE2_HREFS = [
   "/admin/inquiries",
   "/admin/paid-works",
   "/admin/notification-rules",
+  "/admin/settings",
   "/admin/meters",
   "/admin/tariffs",
   "/admin/charges",

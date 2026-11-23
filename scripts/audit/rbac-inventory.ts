@@ -19,7 +19,7 @@ export type RouteEntry = {
   guard: string
 }
 
-const CAPABILITIES: Capability[] = ["documents","helpdesk","adminProperties","adminDocuments","leads","reports","ratings","excelExport","landlord","oneC","sbis","webhooks","dragAndDrop","complexEmailTemplates","meters","tenantNotifications","tenantSettings","adminSettings","services","inquiries","employeeCabinet","paidWorks","notifications","premiseAvailability","mail","ingest","migration","departments","audit"]
+const CAPABILITIES: Capability[] = ["documents","helpdesk","adminProperties","adminDocuments","leads","reports","ratings","excelExport","landlord","oneC","sbis","webhooks","dragAndDrop","complexEmailTemplates","meters","tenantNotifications","tenantSettings","services","inquiries","employeeCabinet","paidWorks","notifications","premiseAvailability","mail","ingest","migration","departments","audit"]
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const
 
