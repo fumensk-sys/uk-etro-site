@@ -22,7 +22,8 @@ export function notificationLink(entity: NotificationEntity, role: string): stri
     case "lead":
       return "/admin/leads"
     case "connector":
-      return "/admin/mail"
+      // Состояние Exchange-коннектора живёт на отдельной панели (п. 5.3 handoff), не в переписке.
+      return "/admin/connector"
     case "premise":
       // Экран доступности помещений (чат 5, ТЗ 3.7): подсвечивает помещение из напоминания.
       return `/admin/availability?premise=${id}`

@@ -7,8 +7,8 @@ import { INQUIRY_ATTACHMENT_LIMITS } from "./attachment-limits"
 import { validateAttachments, type InquiryUpload } from "./attachments"
 import { INQUIRY_CONSENT } from "./consent"
 import type { CreatedInquiry, NewInquiry } from "./create"
-import { INQUIRY_HONEYPOT_FIELD, INQUIRY_TOKEN_FIELD } from "./form-fields"
-import { FORM_TOKEN_MIN_FILL_MS, type FormTokens } from "./form-token"
+import { INQUIRY_HONEYPOT_FIELD, INQUIRY_TOKEN_FIELD, INQUIRY_TOKEN_HEADER } from "./form-fields"
+import { FORM_TOKEN_MIN_FILL_MS, type FormTokenCheck, type FormTokens } from "./form-token"
 import {
   apiError,
   featureGate,
@@ -147,6 +147,14 @@ export function createInquiryHandlers(deps: InquiryHandlersDeps) {
     return jsonOk({ token: deps.formTokens.issue(), minFillSeconds: FORM_TOKEN_MIN_FILL_MS / 1000 })
   }
 
+  /** Отказ по токену формы — одинаковый для заголовка (до чтения тела) и поля JSON. */
+  function tokenFailure(token: Extract<FormTokenCheck, { ok: false }>): NextResponse {
+    if (token.reason === "too-fast") {
+      return apiError(400, "FORM_TOO_FAST", "Форма отправлена слишком быстро. Проверьте данные и отправьте ещё раз.")
+    }
+    return apiError(400, "FORM_EXPIRED", "Форма устарела. Отправьте её ещё раз.")
+  }
+
   async function POST(request: Request): Promise<NextResponse> {
     const disabled = featureGate("inquiries", deps.env)
     if (disabled) return disabled
@@ -155,13 +163,34 @@ export function createInquiryHandlers(deps: InquiryHandlersDeps) {
     } catch {
       return apiError(403, "ORIGIN_DENIED", "Запрос отклонён. Обновите страницу и отправьте форму ещё раз.")
     }
+    // Всё, что можно проверить без тела, проверяется до formData(): большое тело не читается
+    // впустую (п. 5.9 handoff, защита от DoS через multipart).
     const multipart = (request.headers.get("content-type") ?? "").includes("multipart/form-data")
-    if (Number(request.headers.get("content-length") ?? "0") > (multipart ? MAX_MULTIPART_BYTES : MAX_FORM_BYTES)) {
-      return multipart
-        ? apiError(400, "ATTACHMENT_TOO_LARGE", "Файлы слишком большие. Общий размер — до 25 МБ.", {
-            details: [{ field: "attachments", message: "Общий размер файлов больше 25 МБ." }],
-          })
-        : apiError(413, "PAYLOAD_TOO_LARGE", "Обращение слишком большое. Сократите описание.")
+    const contentLength = Number(request.headers.get("content-length") ?? "")
+    const limit = multipart ? MAX_MULTIPART_BYTES : MAX_FORM_BYTES
+    if (Number.isFinite(contentLength) && contentLength > limit) {
+      if (multipart) {
+        return apiError(413, "PAYLOAD_TOO_LARGE", "Файлы слишком большие. Общий размер вложений — до 25 МБ.", {
+          details: [{ field: "attachments", message: "Общий размер файлов больше 25 МБ." }],
+        })
+      }
+      return apiError(413, "PAYLOAD_TOO_LARGE", "Обращение слишком большое. Сократите описание.")
+    }
+
+    const ipLimit = await deps.consumeLimit({ ...INQUIRY_LIMITS.ip, key: deps.clientAddress(request) ?? "unknown" })
+    if (!ipLimit.allowed) return tooManyRequests(ipLimit.retryAfterSeconds)
+
+    // Токен из заголовка проверяется до чтения тела. Для multipart он обязателен: клиент витрины
+    // передаёт его заголовком, а JSON-запросы Этапа 1 продолжают работать с токеном в теле.
+    const headerToken = request.headers.get(INQUIRY_TOKEN_HEADER)?.trim() ?? ""
+    let prechecked: Extract<FormTokenCheck, { ok: true }> | null = null
+    if (multipart && !headerToken) {
+      return apiError(400, "FORM_EXPIRED", "Форма устарела. Обновите страницу и отправьте её ещё раз.")
+    }
+    if (headerToken) {
+      const checked = deps.formTokens.verify(headerToken)
+      if (!checked.ok) return tokenFailure(checked)
+      prechecked = checked
     }
 
     const form = await readForm(request)
@@ -173,13 +202,8 @@ export function createInquiryHandlers(deps: InquiryHandlersDeps) {
       return apiError(400, "SPAM_SUSPECTED", `Не удалось отправить обращение. Позвоните нам: ${siteConfig.phone}.`)
     }
 
-    const token = deps.formTokens.verify(form.fields[INQUIRY_TOKEN_FIELD])
-    if (!token.ok) {
-      if (token.reason === "too-fast") {
-        return apiError(400, "FORM_TOO_FAST", "Форма отправлена слишком быстро. Проверьте данные и отправьте ещё раз.")
-      }
-      return apiError(400, "FORM_EXPIRED", "Форма устарела. Отправьте её ещё раз.")
-    }
+    const token = prechecked ?? deps.formTokens.verify(form.fields[INQUIRY_TOKEN_FIELD])
+    if (!token.ok) return tokenFailure(token)
 
     const parsed = publicInquirySchema.safeParse(form.fields)
     if (!parsed.success) return validationError(issuesFromZod(parsed.error))
@@ -205,8 +229,6 @@ export function createInquiryHandlers(deps: InquiryHandlersDeps) {
     }
 
     const email = input.email ?? null
-    const ipLimit = await deps.consumeLimit({ ...INQUIRY_LIMITS.ip, key: deps.clientAddress(request) ?? "unknown" })
-    if (!ipLimit.allowed) return tooManyRequests(ipLimit.retryAfterSeconds)
     for (const key of contactLimitKeys({ phone: input.phone, email })) {
       const contactLimit = await deps.consumeLimit({ ...INQUIRY_LIMITS.contact, key })
       if (!contactLimit.allowed) return tooManyRequests(contactLimit.retryAfterSeconds)

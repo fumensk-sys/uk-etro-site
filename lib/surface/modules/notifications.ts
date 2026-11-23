@@ -17,4 +17,7 @@ export const routes: RouteRule[] = [
   { path: "/admin/notification-rules", methods: ["GET"], access: ["ADMIN"], capability: "notifications" },
   { path: "/api/admin/notification-rules", methods: ["GET"], access: ["ADMIN"], capability: "notifications" },
   { path: "/api/admin/notification-rules/:eventType", methods: ["PUT", "DELETE"], access: ["ADMIN"], capability: "notifications" },
+  // Журнал почтовой очереди (п. 5.2 handoff): только ADMIN; тело письма наружу не отдаётся.
+  { path: "/api/admin/email-outbox", methods: ["GET"], access: ["ADMIN"], capability: "notifications" },
+  { path: "/api/admin/email-outbox/:id/retry", methods: ["POST"], access: ["ADMIN"], capability: "notifications" },
 ]

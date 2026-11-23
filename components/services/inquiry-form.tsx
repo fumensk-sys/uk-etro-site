@@ -15,7 +15,7 @@ import {
   formatAttachmentSize,
 } from "@/lib/inquiries/attachment-limits"
 import { INQUIRY_CONSENT } from "@/lib/inquiries/consent"
-import { INQUIRY_HONEYPOT_FIELD, INQUIRY_TOKEN_FIELD } from "@/lib/inquiries/form-fields"
+import { INQUIRY_HONEYPOT_FIELD, INQUIRY_TOKEN_FIELD, INQUIRY_TOKEN_HEADER } from "@/lib/inquiries/form-fields"
 import type { ServiceChoice } from "@/lib/services/public"
 import { siteConfig } from "@/lib/site-config"
 import { cn } from "@/lib/utils"
@@ -178,7 +178,13 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
     try {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), files.length > 0 ? 90000 : 15000)
-      const response = await fetch("/api/inquiries", { method: "POST", body, signal: controller.signal })
+      // Токен в заголовке: сервер проверяет антиспам до чтения multipart-тела (п. 5.9 handoff).
+      const response = await fetch("/api/inquiries", {
+        method: "POST",
+        body,
+        signal: controller.signal,
+        headers: { [INQUIRY_TOKEN_HEADER]: token },
+      })
       clearTimeout(timer)
       const data = (await response.json().catch(() => ({}))) as {
         numberLabel?: string

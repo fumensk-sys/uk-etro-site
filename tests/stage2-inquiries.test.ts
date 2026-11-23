@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client"
 import { canViewInquiry, inquiryAccessWhere } from "../lib/inquiries/access"
 import { consumeWindowLimit } from "../lib/inquiries/antispam"
 import type { CreatedInquiry, NewInquiry } from "../lib/inquiries/create"
+import { INQUIRY_TOKEN_FIELD, INQUIRY_TOKEN_HEADER } from "../lib/inquiries/form-fields"
 import { createFormTokens } from "../lib/inquiries/form-token"
 import { getStage1Surface } from "../lib/stage1-surface"
 import { createLeadHandlers, type LeadRow } from "../lib/leads-route"
@@ -280,9 +281,14 @@ function postFiles(h: Harness, uploads: Upload[], extra: Record<string, unknown>
     if (value !== undefined) form.set(key, String(value))
   }
   for (const upload of uploads) form.append("attachments", new Blob([new Uint8Array(upload.bytes)], { type: upload.type }), upload.name)
+  // Витрина передаёт токен заголовком: для multipart сервер требует его до чтения тела.
+  const token = form.get(INQUIRY_TOKEN_FIELD)
   return new Request("http://127.0.0.1:3000/api/inquiries", {
     method: "POST",
-    headers: { origin: "http://127.0.0.1:3000" },
+    headers: {
+      origin: "http://127.0.0.1:3000",
+      ...(typeof token === "string" ? { [INQUIRY_TOKEN_HEADER]: token } : {}),
+    },
     body: form,
   })
 }
@@ -384,6 +390,46 @@ test("multipart inquiry keeps honeypot, token and rate limit checks", async () =
   assert.equal(response.status, 429)
   assert.equal(response.headers.get("retry-after"), "90")
   assert.equal(limited.stored.length, 0)
+})
+
+test("multipart body is not read when the IP limit, Content-Length or form token is already wrong (п. 5.9)", async () => {
+  function spyMultipart(headers: Record<string, string>) {
+    const state = { parsed: false }
+    const request = {
+      method: "POST",
+      url: "http://127.0.0.1:3000/api/inquiries",
+      headers: new Headers({ origin: "http://127.0.0.1:3000", "content-type": "multipart/form-data; boundary=x", ...headers }),
+      async formData() {
+        state.parsed = true
+        throw new Error("body must not be read")
+      },
+    } as unknown as Request
+    return { request, state }
+  }
+
+  const limited = harness({ consumeLimit: async () => ({ allowed: false, retryAfterSeconds: 30 }) })
+  const rate = spyMultipart({})
+  const rateResponse = await createInquiryHandlers(limited.deps).POST(rate.request)
+  assert.equal(rateResponse.status, 429)
+  assert.equal(rate.state.parsed, false, "rate limit is checked before formData()")
+
+  const oversized = spyMultipart({ "content-length": String(26 * 1024 * 1024 + 1) })
+  const tooLarge = await createInquiryHandlers(harness().deps).POST(oversized.request)
+  assert.equal(tooLarge.status, 413)
+  assert.equal((await tooLarge.json()).code, "PAYLOAD_TOO_LARGE")
+  assert.equal(oversized.state.parsed, false, "Content-Length is checked before formData()")
+
+  const missing = spyMultipart({})
+  const noHeader = await createInquiryHandlers(harness().deps).POST(missing.request)
+  assert.equal(noHeader.status, 400)
+  assert.equal((await noHeader.json()).code, "FORM_EXPIRED")
+  assert.equal(missing.state.parsed, false, "multipart requires X-Inquiry-Form-Token before the body")
+
+  const wrong = spyMultipart({ [INQUIRY_TOKEN_HEADER]: "forged.token.value.signature" })
+  const forged = await createInquiryHandlers(harness().deps).POST(wrong.request)
+  assert.equal(forged.status, 400)
+  assert.equal((await forged.json()).code, "FORM_EXPIRED")
+  assert.equal(wrong.state.parsed, false, "an invalid header token is rejected before formData()")
 })
 
 test("inquiry is still created when storing a file fails, and the answer says so", async () => {

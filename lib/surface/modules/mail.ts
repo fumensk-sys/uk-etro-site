@@ -21,4 +21,6 @@ export const routes: RouteRule[] = [
   { path: "/admin/mail", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/admin/mail/queue", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/admin/connector", methods: ["GET"], access: ["ADMIN"], capability: "ingest" },
+  // Состояние коннектора для кнопки «Обновить статус» (п. 5.3 handoff): только ADMIN, без секретов.
+  { path: "/api/admin/connector/status", methods: ["GET"], access: ["ADMIN"], capability: "ingest" },
 ]

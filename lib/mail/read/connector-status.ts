@@ -55,6 +55,47 @@ function sourcesOf(value: unknown): ConnectorSnapshot["heartbeats"][number]["sou
   })
 }
 
+/** Порог «нет сигнала» по умолчанию и предел настройки: heartbeat приходит раз в минуту (docs/CONNECTOR.md). */
+export const DEFAULT_CONNECTOR_STALE_MINUTES = 5
+export const MAX_CONNECTOR_STALE_MINUTES = 24 * 60
+
+export type ConnectorStatus = ConnectorSnapshot & {
+  /** Порог «нет сигнала» в минутах, с которым посчитан ответ. */
+  staleMinutes: number
+  /** Коннекторы без свежего сигнала на момент ответа. */
+  stalledConnectorIds: string[]
+}
+
+/** Порог из настройки окружения/запроса; некорректное значение заменяется умолчанием. */
+export function resolveConnectorStaleMinutes(
+  raw: unknown,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): number {
+  const candidates = [raw, env.CONNECTOR_STALE_MINUTES]
+  for (const candidate of candidates) {
+    const value = Number(candidate)
+    if (Number.isInteger(value) && value >= 1 && value <= MAX_CONNECTOR_STALE_MINUTES) return value
+  }
+  return DEFAULT_CONNECTOR_STALE_MINUTES
+}
+
+/** Снимок коннектора с вычисленным порогом «нет сигнала»: страница и API отдают одно и то же. */
+export async function readConnectorStatus(
+  options: { db?: PrismaClient; now?: Date; staleMinutes?: number } = {},
+): Promise<ConnectorStatus> {
+  const now = options.now ?? new Date()
+  const snapshot = await readConnectorSnapshot(options.db ?? prisma, now)
+  const staleMinutes = resolveConnectorStaleMinutes(options.staleMinutes)
+  const cutoff = now.getTime() - staleMinutes * 60_000
+  return {
+    ...snapshot,
+    staleMinutes,
+    stalledConnectorIds: snapshot.heartbeats
+      .filter((heartbeat) => Date.parse(heartbeat.receivedAt) < cutoff)
+      .map((heartbeat) => heartbeat.connectorId),
+  }
+}
+
 export async function readConnectorSnapshot(db: PrismaClient = prisma, now: Date = new Date()): Promise<ConnectorSnapshot> {
   const quarantineWhere = { OR: [{ state: { in: ["QUARANTINED", "REJECTED"] as Array<"QUARANTINED" | "REJECTED"> } }, { scanStatus: "INFECTED" as const }] }
   const [heartbeats, errors, openErrors, quarantineTotal, quarantine, lastMessage] = await Promise.all([

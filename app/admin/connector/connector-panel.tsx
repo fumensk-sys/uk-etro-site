@@ -1,15 +1,14 @@
 "use client"
 
-import { useEffect, useState, useTransition, type ElementType } from "react"
+import { useCallback, useEffect, useState, type ElementType } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { Clock, Inbox, RefreshCw, ShieldAlert, TriangleAlert, Wifi, WifiOff } from "lucide-react"
 import { HeroStat, SectionHero } from "@/components/mail/section-hero"
 import { formatDateTime, reasonText } from "@/components/mail/mail-shared"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Reveal, StaggerList } from "@/components/ui/motion"
-import type { ConnectorSnapshot } from "@/lib/mail/read/connector-status"
+import type { ConnectorSnapshot, ConnectorStatus } from "@/lib/mail/read/connector-status"
 import { cn } from "@/lib/utils"
 
 /** Heartbeat приходит раз в минуту (docs/CONNECTOR.md, п. 5.5); порог платформы для «нет сигнала» пока не задан, берём 5 минут. */
@@ -65,10 +64,10 @@ function agoText(iso: string | null, nowMs: number): string {
   return `${Math.floor(hours / 24)} дн. назад`
 }
 
-function verdictOf(heartbeat: Heartbeat, nowMs: number): Verdict {
+function verdictOf(heartbeat: Heartbeat, nowMs: number, staleMinutes: number): Verdict {
   const minutes = ageMinutes(heartbeat.receivedAt, nowMs)
-  if (minutes > STALE_MINUTES) {
-    return { label: "Нет связи", hint: `Сигнала нет дольше ${STALE_MINUTES} минут`, tone: "bad", icon: WifiOff }
+  if (minutes > staleMinutes) {
+    return { label: "Нет связи", hint: `Сигнала нет дольше ${staleMinutes} минут`, tone: "bad", icon: WifiOff }
   }
   if (heartbeat.status === "STOPPING") return { label: "Останавливается", hint: "Служба останавливается штатно", tone: "warn", icon: Clock }
   if (heartbeat.status === "DEGRADED") return { label: "Работает с ошибками", hint: "Обмен идёт, но есть ошибки", tone: "warn", icon: TriangleAlert }
@@ -77,27 +76,52 @@ function verdictOf(heartbeat: Heartbeat, nowMs: number): Verdict {
 
 const clockFormat = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Novosibirsk" })
 
-export function ConnectorPanel({ snapshot, failure }: { snapshot: ConnectorSnapshot | null; failure: string }) {
-  const router = useRouter()
-  const [pending, startTransition] = useTransition()
+export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFailure }: { snapshot: ConnectorSnapshot | null; failure: string }) {
+  const [snapshot, setSnapshot] = useState(initialSnapshot)
+  const [failure, setFailure] = useState(initialFailure)
+  const [staleMinutes, setStaleMinutes] = useState(STALE_MINUTES)
+  const [pending, setPending] = useState(false)
   const [tick, setTick] = useState<number | null>(null)
+
+  // Кнопка «Обновить статус» и автообновление читают состояние через API, без перезагрузки страницы (п. 5.3 handoff).
+  const refreshNow = useCallback(async () => {
+    setPending(true)
+    try {
+      const response = await fetch(`/api/admin/connector/status?staleMinutes=${STALE_MINUTES}`, {
+        credentials: "include",
+        cache: "no-store",
+      })
+      if (!response.ok) {
+        setFailure(response.status === 404 ? "Панель коннектора недоступна для вашей учётной записи." : "Не удалось обновить состояние коннектора.")
+        return
+      }
+      const body = (await response.json()) as ConnectorStatus
+      setSnapshot(body)
+      setStaleMinutes(body.staleMinutes ?? STALE_MINUTES)
+      setFailure("")
+      setTick(Date.now())
+    } catch {
+      setFailure("Нет связи с сервером: состояние коннектора не обновлено.")
+    } finally {
+      setPending(false)
+    }
+  }, [])
 
   useEffect(() => {
     const clock = window.setInterval(() => setTick(Date.now()), CLOCK_MS)
     const refresh = window.setInterval(() => {
-      if (document.visibilityState === "visible") startTransition(() => router.refresh())
+      if (document.visibilityState === "visible") void refreshNow()
     }, REFRESH_MS)
     return () => {
       window.clearInterval(clock)
       window.clearInterval(refresh)
     }
-  }, [router])
+  }, [refreshNow])
 
   const generatedMs = snapshot ? Date.parse(snapshot.generatedAt) : 0
   const nowMs = Math.max(tick ?? 0, generatedMs)
-  const refreshNow = () => startTransition(() => router.refresh())
 
-  const verdicts = snapshot ? snapshot.heartbeats.map((item) => verdictOf(item, nowMs)) : []
+  const verdicts = snapshot ? snapshot.heartbeats.map((item) => verdictOf(item, nowMs, staleMinutes)) : []
   const overall: Verdict =
     verdicts.find((item) => item.tone === "bad") ??
     verdicts.find((item) => item.tone === "warn") ??
