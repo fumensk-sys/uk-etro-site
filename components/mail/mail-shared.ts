@@ -13,6 +13,8 @@ export type MailLinkView = {
 
 export type MailListItem = {
   id: string
+  /** Ключ цепочки, вычисленный сервером (п. 5.4 handoff). */
+  threadKey?: string
   subject: string
   fromAddress: string
   fromName: string | null
@@ -163,13 +165,13 @@ export function senderName(item: Pick<MailListItem, "fromName" | "fromAddress">)
   return item.fromName?.trim() || item.fromAddress
 }
 
-/** Цепочки в списке: письма с одной темой (тема приходит без «Re:») и общим набором страницы. */
+/** Цепочки в списке: ключ приходит с сервера (inReplyTo/references или нормализованная тема). */
 export type MailThreadGroup = { key: string; subject: string; items: MailListItem[]; attachments: number; senders: string[] }
 
 export function groupThreads(items: MailListItem[]): MailThreadGroup[] {
   const groups = new Map<string, MailThreadGroup>()
   for (const item of items) {
-    const key = item.subject.trim().toLowerCase() || item.id
+    const key = item.threadKey?.trim() || item.subject.trim().toLowerCase() || item.id
     const group = groups.get(key) ?? { key, subject: item.subject || "Без темы", items: [], attachments: 0, senders: [] }
     group.items.push(item)
     group.attachments += item.attachmentsCount

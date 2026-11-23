@@ -45,8 +45,12 @@ export type ChargeLineDetails = {
   /** Расход и сумма по прибору целиком (для общего — до деления по долям). */
   meterConsumption?: string
   meterAmount?: string
+  /** Коэффициент трансформации, действовавший в расчёте (при замене — значения через « / »). */
+  coefficient?: string
   opening?: MeterChargeSuccess["opening"]
   closing?: MeterChargeSuccess["closing"]
+  /** Отрезки между показаниями и заменами: даты, показания на границе, расход по каждому. */
+  segments?: MeterChargeSuccess["segments"]
   readingIds?: string[]
   eventIds?: string[]
   carriedOverPeriods?: string[]
@@ -133,12 +137,15 @@ function meterComponentLines(
       lines.push({ ...issueLine(meter, charge.issue, base), component })
       return lines
     }
+    const coefficients = [...new Set(charge.segments.map((segment) => segment.coefficient))]
     const details: ChargeLineDetails = {
       ...base,
       meterConsumption: charge.consumption,
       meterAmount: charge.amount,
+      coefficient: coefficients.join(" / "),
       opening: charge.opening,
       closing: charge.closing,
+      segments: charge.segments,
       readingIds: charge.readingIds,
       eventIds: charge.eventIds,
       carriedOverPeriods: charge.carriedOverPeriods,

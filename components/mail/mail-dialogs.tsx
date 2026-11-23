@@ -88,7 +88,7 @@ function ReasonForm({
 
 /* ───────────── Связать письмо с контрагентом или заявкой ───────────── */
 
-type CounterpartyOption = { id: string; name: string; inn: string | null; contractsCount: number }
+type CounterpartyOption = { id: string; name: string; inn: string | null; contractsCount: number; isArchived?: boolean }
 type RequestOption = { id: string; subject: string; status: string; premise?: { number: string } | null }
 
 export function LinkDialog({
@@ -133,6 +133,7 @@ function LinkForm({
 }) {
   const [kind, setKind] = useState<"counterparty" | "request">("counterparty")
   const [query, setQuery] = useState("")
+  const [includeArchived, setIncludeArchived] = useState(false)
   const [counterparties, setCounterparties] = useState<CounterpartyOption[]>([])
   const [requests, setRequests] = useState<RequestOption[]>([])
   const [searching, setSearching] = useState(true)
@@ -149,7 +150,9 @@ function LinkForm({
       const q = encodeURIComponent(query.trim())
       const result =
         kind === "counterparty"
-          ? await requestJson<{ items?: CounterpartyOption[] }>(`/api/counterparties?pageSize=8${q ? `&q=${q}` : ""}`)
+          ? await requestJson<{ items?: CounterpartyOption[] }>(
+              `/api/counterparties?pageSize=8${q ? `&q=${q}` : ""}${includeArchived ? "&includeArchived=true" : ""}`,
+            )
           : await requestJson<{ items?: RequestOption[] }>(`/api/requests?pageSize=8${q ? `&q=${q}` : ""}`)
       if (cancelled) return
       setSearching(false)
@@ -165,7 +168,7 @@ function LinkForm({
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [kind, query])
+  }, [kind, query, includeArchived])
 
   const linkedCounterparties = new Set(links.flatMap((link) => (link.counterparty ? [link.counterparty.id] : [])))
   const linkedRequests = new Set(links.flatMap((link) => (link.request ? [link.request.id] : [])))
@@ -223,6 +226,20 @@ function LinkForm({
           />
         </div>
       </div>
+      {kind === "counterparty" ? (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="size-4"
+            checked={includeArchived}
+            onChange={(event) => {
+              setIncludeArchived(event.target.checked)
+              setSelected(null)
+            }}
+          />
+          Искать и в архивных контрагентах
+        </label>
+      ) : null}
       <div className="min-h-[8rem]" aria-live="polite">
         {searchError ? (
           <p className="text-sm text-destructive" role="alert">
@@ -253,7 +270,7 @@ function LinkForm({
                       <span className="block truncate font-medium">{"name" in row ? row.name : row.subject}</span>
                       <span className="block truncate text-xs text-muted-foreground">
                         {"name" in row
-                          ? `${row.inn ? `ИНН ${row.inn}` : "ИНН не указан"} · договоров: ${row.contractsCount}`
+                          ? `${row.inn ? `ИНН ${row.inn}` : "ИНН не указан"} · договоров: ${row.contractsCount}${row.isArchived ? " · архив" : ""}`
                           : row.premise?.number
                             ? `Помещение ${row.premise.number}`
                             : "Внешний объект"}

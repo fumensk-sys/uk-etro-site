@@ -34,7 +34,8 @@ const listQuery = z.object({
 const linkBody = z.object({ counterpartyId: id.optional(), requestId: id.optional() }).strict()
 const reason = z.string().trim().min(3, "Укажите причину (не меньше 3 символов).").max(1000)
 const unlinkBody = z.object({ reason }).strict()
-const triageBody = z.object({ triageStatus: z.enum(["DISMISSED", "UNMATCHED"]), reason }).strict()
+// AMBIGUOUS — неоднозначное совпадение: письмо возвращается в очередь разбора с объяснением (п. 5.4 handoff).
+const triageBody = z.object({ triageStatus: z.enum(["DISMISSED", "UNMATCHED", "AMBIGUOUS"]), reason }).strict()
 
 type MessageParams = { id: string }
 type AttachmentParams = { id: string; attachmentId: string }

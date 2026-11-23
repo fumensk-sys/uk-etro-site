@@ -60,6 +60,7 @@ export function createMemoryMeterStore(seed: Partial<MemoryState> = {}) {
       unit: row.unit,
       building: { id: building.id, name: building.name, address: building.address },
       premise: premise ? { id: premise.id, number: premise.number } : null,
+      tenant: null,
       isShared: row.isShared,
       groupName: row.groupName,
       responsible: person(row.responsibleId),
@@ -113,6 +114,13 @@ export function createMemoryMeterStore(seed: Partial<MemoryState> = {}) {
         return true
       })
       return { items: rows.slice(page.skip, page.skip + page.take).map(toMeter), total: rows.length }
+    },
+    async lastReadings(meterIds) {
+      const result: Record<string, ReadingRecord | null> = Object.fromEntries([...new Set(meterIds)].map((id) => [id, null]))
+      for (const row of state.readings.filter((item) => item.activeKey !== null && meterIds.includes(item.meterId)).sort(byDateDesc)) {
+        if (result[row.meterId] == null) result[row.meterId] = toReading(row)
+      }
+      return result
     },
     async listReadings(meterId, options) {
       return state.readings

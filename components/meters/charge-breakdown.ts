@@ -32,11 +32,20 @@ export type BreakdownInput = {
   details: {
     priceBasis?: "GROSS" | "NET"
     meterConsumption?: string
+    /** Коэффициент трансформации, сохранённый расчётом (при замене — значения через « / »). */
+    coefficient?: string
     opening?: PointRef
     closing?: PointRef
     eventIds?: string[]
     splitByDays?: boolean
     carriedOverPeriods?: string[]
+    segments?: Array<{
+      from: PointRef
+      to: PointRef
+      difference: string
+      coefficient: string
+      consumption: string
+    }>
     tariffs?: Array<{ tariffId: string; tariffVersion: number; price: string; days: number; consumption: string; amount: string }>
   }
 }
@@ -99,8 +108,12 @@ export function buildLineBreakdown(line: BreakdownInput, tariffs: ReadonlyMap<st
   const opening = pointValue(details.opening)
   const closing = pointValue(details.closing)
 
-  let coefficient: Rational | null = null
-  if (!hasEvents && opening !== null && closing !== null && details.meterConsumption !== undefined) {
+  // Коэффициент приходит сохранённым в details; старые расчёты без него восстанавливаются по расходу.
+  // Несколько коэффициентов (была замена прибора) одной строкой показываем как есть.
+  const storedCoefficient = details.coefficient?.trim() || null
+  let coefficient: Rational | null =
+    storedCoefficient && !storedCoefficient.includes("/") ? Rational.tryParse(storedCoefficient) : null
+  if (!coefficient && !hasEvents && opening !== null && closing !== null && details.meterConsumption !== undefined) {
     const difference = Rational.parse(closing).sub(opening)
     if (difference.isPositive()) coefficient = Rational.parse(details.meterConsumption).div(difference)
   }
@@ -151,7 +164,7 @@ export function buildLineBreakdown(line: BreakdownInput, tariffs: ReadonlyMap<st
       to,
       previous,
       current,
-      coefficient: coefficient !== null ? trimNumber(coefficient, 4) : null,
+      coefficient: coefficient !== null ? trimNumber(coefficient, 4) : storedCoefficient,
       consumption: piece.consumption,
       days: piece.days,
       tariffVersion: piece.tariffVersion,

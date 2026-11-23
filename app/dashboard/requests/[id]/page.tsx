@@ -11,6 +11,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getRequestCategoryLabel } from '@/lib/labels'
+import { PAID_WORK_STATUS_LABELS, type PaidWorkStatusValue } from '@/lib/paid-works/status'
 import { requestStatusView } from '@/lib/requests/status-view'
 import { RequestCommentFeed } from '@/components/dashboard/request-comment-feed'
 import { AttachmentUpload } from '@/components/requests/attachment-upload'
@@ -59,6 +60,22 @@ type RequestDetail = {
   history?: RequestHistoryEntry[]
   result?: RequestResultView | null
   permissions?: { canCancel: boolean; canRate: boolean }
+  /** Решение по платным работам без сумм и файлов (п. 5.7 handoff). */
+  paidWorkSummary?: {
+    status: PaidWorkStatusValue
+    decisionNote: string | null
+    terms: string
+    decidedAt: string | null
+  } | null
+}
+
+const PAID_WORK_TONE: Record<PaidWorkStatusValue, string> = {
+  NOT_REQUIRED: 'border-border bg-muted text-muted-foreground',
+  PENDING: 'border-info/30 bg-info/10 text-info',
+  AWAITING_PAYMENT: 'border-info/30 bg-info/10 text-info',
+  APPROVED_PAID: 'border-success/30 bg-success/10 text-success',
+  APPROVED_BEFORE_PAYMENT: 'border-success/30 bg-success/10 text-success',
+  DECLINED: 'border-destructive/30 bg-destructive/10 text-destructive',
 }
 
 const priorityConfig = {
@@ -319,6 +336,35 @@ export default function RequestDetailPage() {
               )}
             </CardContent>
           </Card>
+
+          {request.paidWorkSummary ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Дополнительные работы</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <Badge className={`${PAID_WORK_TONE[request.paidWorkSummary.status]} border px-3 py-1 text-sm`}>
+                  {PAID_WORK_STATUS_LABELS[request.paidWorkSummary.status]}
+                </Badge>
+                {request.paidWorkSummary.terms ? (
+                  <p className="whitespace-pre-line break-words text-sm text-muted-foreground">{request.paidWorkSummary.terms}</p>
+                ) : null}
+                {request.paidWorkSummary.decisionNote ? (
+                  <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
+                    Решение договорного отдела: {request.paidWorkSummary.decisionNote}
+                  </p>
+                ) : null}
+                {request.paidWorkSummary.decidedAt ? (
+                  <p className="text-sm text-muted-foreground tabular-nums">
+                    Решение от {formatDate(request.paidWorkSummary.decidedAt)}
+                  </p>
+                ) : null}
+                <p className="text-xs text-muted-foreground">
+                  Суммы и документы по работам арендатору в карточке не показываются.
+                </p>
+              </CardContent>
+            </Card>
+          ) : null}
 
           {!request.premise && request.externalAddress ? (
             <Card>

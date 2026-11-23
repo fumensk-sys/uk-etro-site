@@ -1,7 +1,7 @@
 import { loadRequestScope, requestWhereForScope } from "@/lib/access/requests"
 import { prisma } from "@/lib/prisma"
 import { serializeRequest } from "@/lib/request-serializers"
-import { requestCardPermissions, requestHistory, requestPaidWork, requestResult } from "@/lib/requests/card"
+import { requestCardPermissions, requestHistory, requestPaidWork, requestResult, tenantPaidWorkSummary } from "@/lib/requests/card"
 
 // Карточка заявки для GET /api/requests/[id] и ответов на действия с ней: заявка, история статусов,
 // результат и доступные открывшему действия. Невидимая заявка — null (маршрут отвечает 404).
@@ -16,6 +16,8 @@ const cardInclude = {
   premise: { include: { building: { select: { id: true, name: true, address: true } } } },
   comments: { include: { user: { select: userSelect } }, orderBy: { createdAt: "asc" } },
   attachments: { orderBy: { createdAt: "asc" } },
+  // Только нефинансовые поля согласования: суммы и документы арендатору не нужны (п. 5.7 handoff).
+  paidWork: { select: { conditions: true, decidedAt: true, paidAt: true, declineReason: true, permitReason: true } },
 } as const
 
 export async function loadRequestCard(id: string, viewer: CardViewer, env: NodeJS.ProcessEnv = process.env) {
@@ -36,8 +38,9 @@ export async function loadRequestCard(id: string, viewer: CardViewer, env: NodeJ
     history: requestHistory(events),
     result: requestResult(found, events),
     permissions,
-    // Состояние платных работ — только тем, кто ими управляет; арендатор и мастер видят статус заявки.
+    // Полная картина — только договорному отделу; арендатор получает безопасную проекцию без сумм и файлов.
     paidWork: permissions.canManagePaidWork ? requestPaidWork(found) : null,
+    paidWorkSummary: viewer.role === "TENANT" ? tenantPaidWorkSummary(found.paidWorkStatus, found.paidWork) : null,
   }
 }
 

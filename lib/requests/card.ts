@@ -157,6 +157,41 @@ export function requestCardPermissions(input: {
 
 const PAID_WORK_MANAGERS = new Set(["ADMIN", "CONTRACT_OFFICER"])
 
+export type TenantPaidWorkSummary = {
+  status: PaidWorkStatusValue
+  /** Решение договорного отдела: причина отказа или основание разрешения до оплаты. */
+  decisionNote: string | null
+  /** Условия выполнения работ без сумм. */
+  terms: string
+  decidedAt: string | null
+}
+
+export type TenantPaidWorkSource = {
+  conditions: string
+  decidedAt: Date | null
+  paidAt: Date | null
+  declineReason: string | null
+  permitReason: string | null
+}
+
+/**
+ * Безопасная проекция платных работ для арендатора (п. 5.7 handoff): статус, решение, условия и дата.
+ * Суммы, документы и внутренние события сюда не попадают по типу входа и по форме ответа.
+ */
+export function tenantPaidWorkSummary(
+  status: PaidWorkStatusValue,
+  approval: TenantPaidWorkSource | null,
+): TenantPaidWorkSummary | null {
+  if (!approval && status === "NOT_REQUIRED") return null
+  const decidedAt = approval?.decidedAt ?? approval?.paidAt ?? null
+  return {
+    status,
+    decisionNote: status === "DECLINED" ? (approval?.declineReason ?? null) : (approval?.permitReason ?? null),
+    terms: status === "NOT_REQUIRED" ? "" : (approval?.conditions ?? ""),
+    decidedAt: decidedAt ? decidedAt.toISOString() : null,
+  }
+}
+
 export type RequestPaidWorkSummary = {
   status: PaidWorkStatusValue
   label: string

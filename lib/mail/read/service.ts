@@ -15,6 +15,7 @@ import { audit } from "@/lib/audit/log"
 import { getUploadsDirectory } from "@/lib/file-storage"
 import { fileResponseHeaders } from "@/lib/files/serve"
 import { sanitizeMailHtml } from "@/lib/mail/ingest/sanitize"
+import { threadKeyOf } from "./thread"
 
 export const MAIL_ROLES = ["ADMIN", "CONTRACT_OFFICER"] as const
 export const TRIAGE_QUEUE: MailTriageStatus[] = ["AMBIGUOUS", "UNMATCHED"]
@@ -87,6 +88,9 @@ export async function listMail(db: PrismaClient, actor: Actor, query: MailListQu
       take: page.take,
       select: {
         id: true,
+        messageId: true,
+        inReplyTo: true,
+        references: true,
         subject: true,
         fromAddress: true,
         fromName: true,
@@ -102,8 +106,10 @@ export async function listMail(db: PrismaClient, actor: Actor, query: MailListQu
     db.mailMessage.count({ where }),
   ])
   return {
-    items: rows.map(({ text, _count, ...row }) => ({
+    items: rows.map(({ text, _count, messageId: _messageId, inReplyTo: _inReplyTo, references: _references, ...row }) => ({
       ...row,
+      // Ключ цепочки считает сервер: UI группирует письма, не разбирая тему (п. 5.4 handoff).
+      threadKey: threadKeyOf({ id: row.id, subject: row.subject, inReplyTo: _inReplyTo, references: _references }),
       snippet: text.replace(/\s+/g, " ").trim().slice(0, 200),
       attachmentsCount: _count.attachments,
     })),
@@ -274,8 +280,15 @@ export async function unlinkMail(db: PrismaClient, actor: Actor, messageId: stri
   })
 }
 
-/** Убрать из очереди разбора (DISMISSED — не относится к контрагентам) или вернуть в очередь (UNMATCHED). */
-export async function setMailTriage(db: PrismaClient, actor: Actor, messageId: string, status: "DISMISSED" | "UNMATCHED", reason: string, meta: Meta = {}) {
+/** Убрать из очереди разбора (DISMISSED — не относится к контрагентам) или вернуть в очередь (UNMATCHED, AMBIGUOUS). */
+export async function setMailTriage(
+  db: PrismaClient,
+  actor: Actor,
+  messageId: string,
+  status: "DISMISSED" | "UNMATCHED" | "AMBIGUOUS",
+  reason: string,
+  meta: Meta = {},
+) {
   requireMailRole(actor)
   return db.$transaction(async (tx) => {
     const message = await tx.mailMessage.findFirst({ where: { id: messageId, state: "COMPLETE" }, select: { triageStatus: true } })

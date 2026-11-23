@@ -19,7 +19,10 @@ export type FeedItem = {
 export type MarkReadTarget = { ids: string[] } | { all: true }
 
 export interface FeedStore {
-  list(userId: string, options: { unreadOnly: boolean; skip: number; take: number }): Promise<{ items: FeedItem[]; total: number }>
+  list(
+    userId: string,
+    options: { unreadOnly: boolean; readOnly?: boolean; skip: number; take: number },
+  ): Promise<{ items: FeedItem[]; total: number }>
   countUnread(userId: string): Promise<number>
   /** Отмечает прочитанными только уведомления этого пользователя; возвращает число изменённых. */
   markRead(userId: string, target: MarkReadTarget, now: Date): Promise<number>
@@ -38,8 +41,8 @@ const itemSelect = {
 
 export function createPrismaFeedStore(db: PrismaClient): FeedStore {
   return {
-    async list(userId, { unreadOnly, skip, take }) {
-      const where = { userId, ...(unreadOnly ? { isRead: false } : {}) }
+    async list(userId, { unreadOnly, readOnly, skip, take }) {
+      const where = { userId, ...(unreadOnly ? { isRead: false } : {}), ...(readOnly ? { isRead: true } : {}) }
       const [items, total] = await Promise.all([
         db.notification.findMany({
           where,

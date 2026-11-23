@@ -53,8 +53,6 @@ type FeedResponse = {
 type Filter = "all" | "unread" | "read"
 
 const PAGE_SIZE = 20
-/** API не умеет фильтр «прочитанные»: берём максимальную страницу и отбираем на клиенте. */
-const READ_PAGE_SIZE = 100
 const TIME_ZONE = "Asia/Novosibirsk"
 
 const FILTER_TABS = [
@@ -155,8 +153,8 @@ export function NotificationFeed({ rulesHref }: { rulesHref?: string }) {
 
   useEffect(() => {
     let active = true
-    const pageSize = filter === "read" ? READ_PAGE_SIZE : PAGE_SIZE
-    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), filter: filter === "unread" ? "unread" : "all" })
+    // Фильтр «прочитанные» считает сервер (?filter=read), клиент больше не отбирает страницы (п. 5.5 handoff).
+    const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE), filter })
     async function load() {
       try {
         const response = await fetch(`/api/notifications?${params}`, { credentials: "include", cache: "no-store" })
@@ -216,10 +214,9 @@ export function NotificationFeed({ rulesHref }: { rulesHref?: string }) {
     if (next !== filter || page !== 1) reload({ filter: next as Filter, page: 1 })
   }
 
-  const pageSize = filter === "read" ? READ_PAGE_SIZE : PAGE_SIZE
-  const items = (data?.items ?? []).filter((item) => (filter === "read" ? item.read : true))
+  const items = data?.items ?? []
   const groups = groupByDay(items)
-  const pages = data ? Math.max(1, Math.ceil(data.total / (data.pageSize || pageSize))) : 1
+  const pages = data ? Math.max(1, Math.ceil(data.total / (data.pageSize || PAGE_SIZE))) : 1
   const unreadCount = data?.unreadCount ?? 0
   const failedWithoutData = Boolean(errorMessage) && !data
 
@@ -377,10 +374,6 @@ export function NotificationFeed({ rulesHref }: { rulesHref?: string }) {
             </div>
           ))}
         </div>
-      )}
-
-      {filter === "read" && data && data.total > READ_PAGE_SIZE && (
-        <p className="text-xs text-muted-foreground">Прочитанные отбираются из каждых {READ_PAGE_SIZE} уведомлений; листайте страницы, чтобы увидеть остальные.</p>
       )}
 
       {pages > 1 && (

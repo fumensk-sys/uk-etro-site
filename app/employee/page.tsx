@@ -224,7 +224,7 @@ export default async function EmployeeTasksPage({
             {visible.map((task) => {
               const active = isActiveStage(taskStage(task.status))
               const due = dueState(task.deadline, now, active)
-              const external = !task.premise
+              const external = task.isExternal
               const place = splitPremise(task.premise)
               return (
                 <InteractiveCard asChild key={task.id}>

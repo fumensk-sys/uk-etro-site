@@ -81,6 +81,8 @@ const formSchema = z.object({
   recurrence: z.object({
     monthEndRule: z.enum(MONTH_END_RULES),
     businessDayShift: z.enum(BUSINESS_DAY_SHIFTS),
+    workDays: z.array(z.number().int().min(1).max(7)).min(1, "Выберите хотя бы один рабочий день"),
+    timeZone: z.string().min(1, "Выберите часовой пояс").max(64),
     holidays: z
       .array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Дата в формате ГГГГ-ММ-ДД"))
       .max(400, "Не больше 400 дат"),
@@ -107,7 +109,13 @@ const DEFAULTS: FormValues = {
     overdueLookbackHours: 24,
     timeZone: "Asia/Novosibirsk",
   },
-  recurrence: { monthEndRule: "CLAMP_TO_MONTH_END", businessDayShift: "NONE", holidays: [] },
+  recurrence: {
+    monthEndRule: "CLAMP_TO_MONTH_END",
+    businessDayShift: "NONE",
+    workDays: [1, 2, 3, 4, 5],
+    timeZone: "Asia/Novosibirsk",
+    holidays: [],
+  },
   billing: { tariffSplit: "BOUNDARY_ONLY", missingPeriod: "CARRY_OVER", priceBasis: "GROSS" },
 }
 
@@ -179,6 +187,8 @@ function toFormValues(items: SettingItem[]): FormValues {
     recurrence: {
       monthEndRule: pick(MONTH_END_RULES, recurrence.monthEndRule, DEFAULTS.recurrence.monthEndRule),
       businessDayShift: pick(BUSINESS_DAY_SHIFTS, recurrence.businessDayShift, DEFAULTS.recurrence.businessDayShift),
+      workDays: Array.isArray(recurrence.workDays) ? [...(recurrence.workDays as number[])].sort((a, b) => a - b) : DEFAULTS.recurrence.workDays,
+      timeZone: typeof recurrence.timeZone === "string" && recurrence.timeZone ? recurrence.timeZone : DEFAULTS.recurrence.timeZone,
       holidays: Array.isArray(recurrence.holidays) ? [...(recurrence.holidays as string[])].sort() : [],
     },
     billing: {
@@ -459,6 +469,7 @@ function SettingsGroup({
 function SettingsForm({ initial }: { initial: FormValues }) {
   const [baseline, setBaseline] = useState<FormValues>(initial)
   const [saving, setSaving] = useState(false)
+  const [resettingRecurrence, setResettingRecurrence] = useState(false)
   const [formError, setFormError] = useState("")
   const [holidayInput, setHolidayInput] = useState("")
   const [holidayError, setHolidayError] = useState("")
@@ -509,6 +520,37 @@ function SettingsForm({ initial }: { initial: FormValues }) {
     },
     [clearErrors, setValue],
   )
+
+  // Сброс плановых задач к умолчанию сразу пишет PATCH (п. 5.5 handoff): после подтверждения.
+  const resetRecurrence = useCallback(async () => {
+    if (!window.confirm("Сбросить настройки плановых задач к значениям по умолчанию? Правило 29–31 числа, перенос на рабочий день, рабочие дни, часовой пояс и список праздников будут заменены.")) {
+      return
+    }
+    setResettingRecurrence(true)
+    setFormError("")
+    try {
+      const response = await fetch(`/api/admin/settings/${encodeURIComponent(RECURRENCE_KEY)}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(DEFAULTS.recurrence),
+      })
+      if (!response.ok) {
+        const failure = await readFailure(response)
+        setFormError(`${GROUP_TITLES.recurrence}: ${failure.message}`)
+        return
+      }
+      const body = (await response.json()) as { value?: Record<string, unknown> }
+      const normalized = toFormValues([{ key: RECURRENCE_KEY, title: "", value: body.value ?? {} }]).recurrence
+      setValue("recurrence", normalized as never, { shouldValidate: true })
+      setBaseline((current) => ({ ...current, recurrence: normalized }))
+      toast.success("Плановые задачи: настройки сброшены к значениям по умолчанию.")
+    } catch {
+      setFormError(`${GROUP_TITLES.recurrence}: нет связи с сервером.`)
+    } finally {
+      setResettingRecurrence(false)
+    }
+  }, [setValue])
 
   function discard() {
     clearErrors()
@@ -835,6 +877,77 @@ function SettingsForm({ initial }: { initial: FormValues }) {
           </GroupFieldset>
 
           <GroupFieldset
+            legend="Рабочие дни"
+            hint="На эти дни недели переносятся сроки плановых задач; остальные считаются нерабочими."
+            error={(errors.recurrence?.workDays as { message?: string } | undefined)?.message}
+          >
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Рабочие дни для плановых задач">
+              {WEEK_DAYS.map((day) => {
+                const active = values.recurrence.workDays.includes(day.value)
+                return (
+                  <button
+                    key={day.value}
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={day.full}
+                    onClick={() =>
+                      setValue(
+                        "recurrence.workDays",
+                        active
+                          ? values.recurrence.workDays.filter((value) => value !== day.value)
+                          : [...values.recurrence.workDays, day.value].sort((a, b) => a - b),
+                        { shouldValidate: true },
+                      )
+                    }
+                    className={cn(
+                      "inline-flex min-h-11 min-w-12 items-center justify-center gap-1 rounded-full border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      active ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card hover:bg-accent",
+                    )}
+                  >
+                    {active && <Check className="size-3.5" aria-hidden="true" />}
+                    {day.short}
+                  </button>
+                )
+              })}
+            </div>
+          </GroupFieldset>
+
+          <Field
+            id="recurrence-zone"
+            label="Часовой пояс"
+            hint="По нему считаются даты, сроки и перенос плановых задач на рабочий день."
+            error={errors.recurrence?.timeZone?.message}
+          >
+            <Controller
+              control={control}
+              name="recurrence.timeZone"
+              render={({ field }) => {
+                const known = TIME_ZONES.some((zone) => zone.value === field.value)
+                return (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger
+                      id="recurrence-zone"
+                      className="h-11 w-full data-[size=default]:h-11 sm:max-w-sm"
+                      aria-describedby="recurrence-zone-hint"
+                      aria-invalid={Boolean(errors.recurrence?.timeZone)}
+                    >
+                      <SelectValue placeholder="Выберите часовой пояс" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {!known && field.value && <SelectItem value={field.value}>{field.value}</SelectItem>}
+                      {TIME_ZONES.map((zone) => (
+                        <SelectItem key={zone.value} value={zone.value}>
+                          {zone.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )
+              }}
+            />
+          </Field>
+
+          <GroupFieldset
             legend="Праздничные и нерабочие дни"
             hint="Эти даты считаются нерабочими при переносе плановых задач."
             error={holidaysError}
@@ -886,6 +999,22 @@ function SettingsForm({ initial }: { initial: FormValues }) {
               </ul>
             )}
           </GroupFieldset>
+
+          <div className="flex flex-col gap-2 rounded-xl border border-dashed p-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-muted-foreground">
+              Вернуть правило 29–31 числа, перенос, рабочие дни, часовой пояс и праздники к заводским значениям.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 shrink-0"
+              disabled={saving || resettingRecurrence}
+              onClick={() => void resetRecurrence()}
+            >
+              <RotateCcw aria-hidden="true" />
+              {resettingRecurrence ? "Сбрасываем…" : "Сбросить к умолчанию"}
+            </Button>
+          </div>
         </SettingsGroup>
 
         <SettingsGroup

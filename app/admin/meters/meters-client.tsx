@@ -12,7 +12,6 @@ import { ReadingDialog, defaultReadingPeriod } from "@/components/meters/reading
 import { ReturnDialog } from "@/components/meters/return-dialog"
 import { SharesEditor } from "@/components/meters/shares-editor"
 import { ListSkeleton, LoadError, MetersHero } from "@/components/meters/summary-hero"
-import { useLastReading } from "@/components/meters/use-last-reading"
 import { StatusPill, dateRu, dateTimeRu, meterPlace, statusBar } from "@/components/meters/view"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -176,7 +175,6 @@ function Registry({
   const [error, setError] = useState("")
   const [creating, setCreating] = useState(false)
   const [reading, setReading] = useState<MeterDto | null>(null)
-  const [version, setVersion] = useState(0)
   const today = todayIn(CUSTOMER_TIME_ZONE, new Date())
 
   const load = useCallback(
@@ -342,7 +340,7 @@ function Registry({
                 </TableHeader>
                 <TableBody>
                   {page.items.map((meter) => (
-                    <RegistryRow key={meter.id} meter={meter} today={today} version={version} canSubmit={access.canSubmit} onReading={setReading} />
+                    <RegistryRow key={meter.id} meter={meter} today={today} canSubmit={access.canSubmit} onReading={setReading} />
                   ))}
                 </TableBody>
               </Table>
@@ -350,7 +348,7 @@ function Registry({
           </div>
           <StaggerList as="ul" className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:hidden">
             {page.items.map((meter) => (
-              <RegistryCard key={meter.id} meter={meter} today={today} version={version} canSubmit={access.canSubmit} onReading={setReading} />
+              <RegistryCard key={meter.id} meter={meter} today={today} canSubmit={access.canSubmit} onReading={setReading} />
             ))}
           </StaggerList>
         </>
@@ -368,7 +366,6 @@ function Registry({
           onSaved={async (message) => {
             setCreating(false)
             onNotice(message)
-            setVersion((current) => current + 1)
             await load()
           }}
         />
@@ -381,8 +378,9 @@ function Registry({
           onClose={() => setReading(null)}
           onSaved={(message) => {
             setReading(null)
-            setVersion((current) => current + 1)
             onNotice(message)
+            // Реестр перечитывает последнее показание вместе со списком (без дозапросов на строку).
+            void load()
           }}
         />
       ) : null}
@@ -412,10 +410,9 @@ function PeriodText({ meter, today }: { meter: MeterDto; today: string }) {
   )
 }
 
-function LastReading({ meter, version }: { meter: MeterDto; version: number }) {
-  const { loading, failed, reading } = useLastReading(meter.id, version)
-  if (loading) return <span className="text-sm text-muted-foreground">Загрузка...</span>
-  if (failed) return <span className="text-sm text-muted-foreground">Не загрузилось</span>
+function LastReading({ meter }: { meter: MeterDto }) {
+  // Последнее показание приходит в строке списка (GET /api/meters), отдельный запрос не нужен.
+  const reading = meter.lastReading
   if (!reading) return <span className="text-sm text-muted-foreground">Показаний нет</span>
   return (
     <span className="block space-y-1">
@@ -423,7 +420,7 @@ function LastReading({ meter, version }: { meter: MeterDto; version: number }) {
         {formatQuantity(reading.value)} {meter.unit}
       </span>
       <span className="block text-xs tabular-nums text-muted-foreground">
-        {reading.kind === "REGULAR" ? formatPeriodRu(reading.period) : "на дату смены тарифа"}, снято {dateRu(reading.readAt)}
+        {reading.kind === "REGULAR" ? formatPeriodRu(reading.period) : "на дату смены тарифа"}, снято {dateRu(reading.readingDate)}
       </span>
       <StatusPill status={reading.status} label={reading.statusLabel} />
     </span>
@@ -433,13 +430,11 @@ function LastReading({ meter, version }: { meter: MeterDto; version: number }) {
 function RegistryRow({
   meter,
   today,
-  version,
   canSubmit,
   onReading,
 }: {
   meter: MeterDto
   today: string
-  version: number
   canSubmit: boolean
   onReading: (meter: MeterDto) => void
 }) {
@@ -452,7 +447,10 @@ function RegistryRow({
         <span className="block text-xs tabular-nums text-muted-foreground">№ {meter.serialNumber}</span>
         {meter.isArchived ? <StatusPill status="SUPERSEDED" label="выведен из учёта" className="mt-1" /> : null}
       </TableCell>
-      <TableCell className="max-w-48 whitespace-normal text-sm">{meterPlace(meter)}</TableCell>
+      <TableCell className="max-w-48 whitespace-normal text-sm">
+        {meterPlace(meter)}
+        {meter.tenant ? <span className="mt-0.5 block text-xs text-muted-foreground">Арендатор: {meter.tenant.name}</span> : null}
+      </TableCell>
       <TableCell className="text-right tabular-nums">{meter.coefficient}</TableCell>
       <TableCell className="max-w-40 whitespace-normal text-sm">
         <SharesText meter={meter} />
@@ -461,7 +459,7 @@ function RegistryRow({
         <PeriodText meter={meter} today={today} />
       </TableCell>
       <TableCell className="whitespace-normal">
-        <LastReading meter={meter} version={version} />
+        <LastReading meter={meter} />
       </TableCell>
       <TableCell className="text-right">
         {canSubmit && !meter.isArchived ? (
@@ -477,25 +475,23 @@ function RegistryRow({
 function RegistryCard({
   meter,
   today,
-  version,
   canSubmit,
   onReading,
 }: {
   meter: MeterDto
   today: string
-  version: number
   canSubmit: boolean
   onReading: (meter: MeterDto) => void
 }) {
-  const last = useLastReading(meter.id, version)
   return (
-    <li className={cn("rounded-xl border bg-card p-4 shadow-sm", statusBar(last.reading?.status), meter.isArchived && "opacity-70")}>
+    <li className={cn("rounded-xl border bg-card p-4 shadow-sm", statusBar(meter.lastReading?.status), meter.isArchived && "opacity-70")}>
       <div className="space-y-3">
           <div className="space-y-1">
             <Link href={`/admin/meters/${encodeURIComponent(meter.id)}`} className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline">
               {meter.resourceLabel}, № {meter.serialNumber}
             </Link>
             <p className="text-sm">{meterPlace(meter)}</p>
+            {meter.tenant ? <p className="text-xs text-muted-foreground">Арендатор: {meter.tenant.name}</p> : null}
             {meter.isArchived ? <StatusPill status="SUPERSEDED" label="выведен из учёта" /> : null}
           </div>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
@@ -518,7 +514,7 @@ function RegistryCard({
             <div>
               <dt className="text-xs text-muted-foreground">Последнее показание</dt>
               <dd>
-                <LastReading meter={meter} version={version} />
+                <LastReading meter={meter} />
               </dd>
             </div>
           </dl>

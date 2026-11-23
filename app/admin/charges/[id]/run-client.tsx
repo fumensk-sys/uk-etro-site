@@ -53,6 +53,7 @@ function formula(slice: BreakdownSlice, hasValues: boolean, unit: string) {
   if (hasValues && slice.current !== null && slice.previous !== null) {
     return `(${formatQuantity(slice.current)} − ${formatQuantity(slice.previous)}) × ${slice.coefficient ?? "1"} = ${formatQuantity(slice.consumption)} ${unit}`
   }
+  if (slice.coefficient) return `${formatQuantity(slice.consumption)} ${unit} · коэффициент ${slice.coefficient}`
   return `${formatQuantity(slice.consumption)} ${unit}`
 }
 

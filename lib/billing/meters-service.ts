@@ -13,7 +13,7 @@ import { getMeterUnit } from "@/lib/labels"
 import { canCorrectReading, isStaff, meterAccess, photoRequiredFor, type MeterAction } from "./access"
 import { calculateMeterConsumption, validateShares } from "./calc"
 import { Rational } from "./decimal"
-import { eventDto, meterDto, queueReadingDto, readingDto, STAFF_VIEW, type MeterView } from "./meters-dto"
+import { eventDto, meterDto, meterListDto, queueReadingDto, readingDto, STAFF_VIEW, type MeterView } from "./meters-dto"
 import type {
   MeterEventCreateInput,
   MeterCreateInput,
@@ -264,7 +264,9 @@ export async function listMeters(
   if (ctx.actor.role === "TENANT") filter.premiseScope = premiseIds
   const { items, total } = await ctx.store.listMeters(filter, page)
   const view = viewFor(ctx, premiseIds)
-  return { items: items.map((meter) => meterDto(meter, view)), total }
+  // Последние показания — одним пакетным запросом: строки реестра больше не ходят за ними по одной.
+  const lastReadings = await ctx.store.lastReadings(items.map((meter) => meter.id))
+  return { items: items.map((meter) => meterListDto(meter, view, lastReadings[meter.id] ?? null)), total }
 }
 
 export async function getMeterCard(ctx: MetersContext, meterId: string) {

@@ -18,7 +18,10 @@ export type LeaseRouteDeps = AuthDeps & { client?: PrismaClient }
 
 const listQuery = z.object({
   q: z.string().trim().max(200).optional(),
+  /** archived=true — только архив, false (по умолчанию) — только действующие. */
   archived: z.enum(["true", "false"]).optional(),
+  /** includeArchived=true — и действующие, и архивные: поиск в диалоге «Связать» (п. 5.4 handoff). */
+  includeArchived: z.enum(["true", "false"]).optional(),
   page: z.string().optional(),
   pageSize: z.string().optional(),
 })
@@ -37,7 +40,7 @@ export function createLeaseRoutes(deps: LeaseRouteDeps = {}) {
       const page = parsePagination(request)
       const q = query.q
       const where: Prisma.CounterpartyWhereInput = {
-        isArchived: query.archived === "true",
+        ...(query.includeArchived === "true" ? {} : { isArchived: query.archived === "true" }),
         ...(q
           ? {
               OR: [
@@ -62,6 +65,7 @@ export function createLeaseRoutes(deps: LeaseRouteDeps = {}) {
             kpp: true,
             kind: true,
             externalSystem: true,
+            isArchived: true,
             _count: { select: { leaseContracts: true, mailLinks: true } },
           },
         }),

@@ -43,6 +43,11 @@ export type EmployeeTaskRow = TaskListItem & {
   floor: number | null
   premise: string
   tenantName: string | null
+  /**
+   * Внешний объект (ТЗ 3.1, 3.4): заявка пришла по внешнему обращению или без помещения УК.
+   * Считается на сервере, чтобы UI не угадывал по пустому помещению (п. 5.8 handoff).
+   */
+  isExternal: boolean
   attachmentCount: number
 }
 
@@ -103,6 +108,7 @@ export async function listAssignedTasks(userId: string): Promise<EmployeeTaskRow
       createdAt: true,
       workType: { select: { name: true } },
       externalAddress: true,
+      inquiry: { select: { scope: true } },
       premise: {
         select: {
           number: true,
@@ -130,6 +136,7 @@ export async function listAssignedTasks(userId: string): Promise<EmployeeTaskRow
     floor: row.premise?.floor ?? null,
     premise: row.premise ? premiseLabel(row.premise) : "",
     tenantName: row.premise?.tenant ? row.premise.tenant.companyName || personName(row.premise.tenant) : null,
+    isExternal: !row.premise || row.inquiry?.scope === "EXTERNAL" || row.externalAddress.trim() !== "",
     attachmentCount: row._count.attachments,
   }))
 }
