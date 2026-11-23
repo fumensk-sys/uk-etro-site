@@ -61,168 +61,171 @@
 Генерируется: `node node_modules/tsx/dist/cli.mjs scripts/audit/rbac-inventory.ts`. «Proxy»: сессия — нужна сессия и
 одна из ролей; без сессии — права проверяет обработчик (белый список); закрыт — 404 до обработчика.
 
-| ╨Ь╨╡╤В╨╛╨┤ | ╨Я╤Г╤В╤М | Proxy | ╨а╨╛╨╗╨╕ | ╨Я╤А╨╛╨▓╨╡╤А╨║╨░ ╨▓ ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║╨╡ |
+| Метод | Путь | Proxy | Роли | Проверка в обработчике |
 |---|---|---|---|---|
-| PATCH | `/api/admin/contracts/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/admin/contracts` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/admin/contracts` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/admin/documents/:id/replace` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| PUT | `/api/admin/notification-rules/:eventType` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| DELETE | `/api/admin/notification-rules/:eventType` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/admin/notification-rules` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/admin/overview` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | тАФ |
-| GET | `/api/admin/properties/:id/photos/:photoId` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| DELETE | `/api/admin/properties/:id/photos/:photoId` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/admin/properties/:id/photos` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/admin/properties/:id/photos` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| PATCH | `/api/admin/properties/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/admin/properties` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/admin/properties` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/admin/reports` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/admin/settings/:key` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| PATCH | `/api/admin/settings/:key` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/admin/settings` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/audit` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| POST | `/api/auth/login` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | тАФ |
-| GET | `/api/auth/logout` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | тАФ |
-| POST | `/api/auth/logout` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | тАФ |
-| POST | `/api/auth/password-reset/confirm` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | тАФ |
-| POST | `/api/auth/password-reset/request` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | тАФ |
-| POST | `/api/auth/register` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| GET | `/api/buildings/:id` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| PUT | `/api/buildings/:id` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| DELETE | `/api/buildings/:id` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| GET | `/api/buildings` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| POST | `/api/buildings` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| GET | `/api/charges/:id/export` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | тАФ |
-| GET | `/api/charges/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | тАФ |
-| PATCH | `/api/charges/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/charges` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | тАФ |
-| POST | `/api/charges` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| POST | `/api/connector/v1/email-outbox/claim` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | machine (IP + HMAC + nonce + Bearer) |
-| POST | `/api/connector/v1/email-outbox/result` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | machine (IP + HMAC + nonce + Bearer) |
-| GET | `/api/contracts/:id/documents` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| PUT | `/api/contracts/:id` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| DELETE | `/api/contracts/:id` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| GET | `/api/contracts` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| POST | `/api/contracts` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| GET | `/api/counterparties/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | тАФ |
-| GET | `/api/counterparties` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | тАФ |
-| PATCH | `/api/departments/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/departments` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| POST | `/api/departments` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/documents/:id/download` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| POST | `/api/documents/:id/send` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| POST | `/api/documents/upload` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| POST | `/api/employee/tasks/:id/actions` | ╤Б╨╡╤Б╤Б╨╕╤П | EMPLOYEE, DEPT_HEAD | тАФ |
-| DELETE | `/api/employee/tasks/:id/photos/:photoId` | ╤Б╨╡╤Б╤Б╨╕╤П | EMPLOYEE, DEPT_HEAD | тАФ |
-| POST | `/api/employee/tasks/:id/photos` | ╤Б╨╡╤Б╤Б╨╕╤П | EMPLOYEE, DEPT_HEAD | тАФ |
-| POST | `/api/employee/team/tasks/:id/assign` | ╤Б╨╡╤Б╤Б╨╕╤П | EMPLOYEE, DEPT_HEAD | тАФ |
-| POST | `/api/employee/team/tasks/:id/return` | ╤Б╨╡╤Б╤Б╨╕╤П | EMPLOYEE, DEPT_HEAD | тАФ |
-| POST | `/api/feedback` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | тАФ |
-| GET | `/api/files/:id` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | тАФ |
-| GET | `/api/health/live` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/health/ready` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/helpdesk/premises` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╤Б╨╡╤Б╤Б╨╕╤П ╨▓ ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║╨╡ |
-| PUT | `/api/ingest/v1/blobs/:sha256` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | machine (IP + HMAC + nonce + Bearer) |
-| POST | `/api/ingest/v1/errors` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | machine (IP + HMAC + nonce + Bearer) |
-| POST | `/api/ingest/v1/heartbeat` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | machine (IP + HMAC + nonce + Bearer) |
-| GET | `/api/ingest/v1/messages/lookup` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | machine (IP + HMAC + nonce + Bearer) |
-| POST | `/api/ingest/v1/messages` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | machine (IP + HMAC + nonce + Bearer) |
-| POST | `/api/inquiries/:id/request` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| GET | `/api/inquiries/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| PATCH | `/api/inquiries/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/inquiries/form-token` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/inquiries` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/inquiries` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| PATCH | `/api/inquiries/routing-rules/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| DELETE | `/api/inquiries/routing-rules/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/inquiries/routing-rules` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/inquiries/routing-rules` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| PATCH | `/api/leads/:id/approve` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| POST | `/api/leads/:id/convert` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| PATCH | `/api/leads/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/leads` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| POST | `/api/leads` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | тАФ |
-| GET | `/api/mail/messages/:id/attachments/:attachmentId` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | тАФ |
-| DELETE | `/api/mail/messages/:id/links/:linkId` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | тАФ |
-| POST | `/api/mail/messages/:id/links` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | тАФ |
-| GET | `/api/mail/messages/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | тАФ |
-| PATCH | `/api/mail/messages/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | тАФ |
-| GET | `/api/mail/messages` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | тАФ |
-| GET | `/api/meters/:id/consumption` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | тАФ |
-| PATCH | `/api/meters/:id/events/:eventId` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/meters/:id/events` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | тАФ |
-| POST | `/api/meters/:id/events` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| PATCH | `/api/meters/:id/readings/:readingId` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, EMPLOYEE, TENANT | тАФ |
-| GET | `/api/meters/:id/readings` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | тАФ |
-| POST | `/api/meters/:id/readings` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, EMPLOYEE, TENANT | тАФ |
-| GET | `/api/meters/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | тАФ |
-| PATCH | `/api/meters/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| PUT | `/api/meters/:id/shares` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/meters/export` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | тАФ |
-| GET | `/api/meters/options` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/meters/photos` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, EMPLOYEE, TENANT | тАФ |
-| GET | `/api/meters/readings` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| GET | `/api/meters` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | тАФ |
-| POST | `/api/meters` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| POST | `/api/notifications/read` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/notifications` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/notifications/unread-count` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/paid-works/:requestId/documents` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/paid-works/:requestId` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| PATCH | `/api/paid-works/:requestId` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/paid-works` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, CONTRACT_OFFICER | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| PATCH | `/api/premises/:id/availability` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/premises/:id/meters` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | тАФ |
-| DELETE | `/api/premises/:id/photos/:photoId` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| GET | `/api/premises/:id/photos` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| POST | `/api/premises/:id/photos` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| PATCH | `/api/premises/:id/photos` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| POST | `/api/premises/:id/readiness` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| PUT | `/api/premises/:id` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| DELETE | `/api/premises/:id` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| GET | `/api/premises/availability` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| GET | `/api/premises/display-rule` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| PUT | `/api/premises/display-rule` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| POST | `/api/premises` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| GET | `/api/public/catalog-photos/:hash` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | тАФ |
-| GET | `/api/push/config` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/push/subscribe` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/push/unsubscribe` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| PUT | `/api/request-templates/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| DELETE | `/api/request-templates/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| GET | `/api/request-templates` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| POST | `/api/request-templates` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/requests/:id/attachments/:attachmentId` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/requests/:id/attachments` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| POST | `/api/requests/:id/cancel` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/requests/:id/comments` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| POST | `/api/requests/:id/rating` | ╨▒╨╡╨╖ ╤Б╨╡╤Б╤Б╨╕╨╕ | тАФ | тАФ |
-| GET | `/api/requests/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| PATCH | `/api/requests/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| PATCH | `/api/requests/:id/status` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| GET | `/api/requests` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| POST | `/api/requests` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| PATCH | `/api/services/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/services` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/services` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| PATCH | `/api/tariffs/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/tariffs` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | тАФ |
-| POST | `/api/tariffs` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/tenant-contracts` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT | ╤Б╨╡╤Б╤Б╨╕╤П ╨▓ ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║╨╡ |
-| GET | `/api/tenant-documents/:id/download` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, TENANT | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| DELETE | `/api/tenant-documents/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/tenant-documents` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, TENANT | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| POST | `/api/tenant-documents` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, TENANT | ╨╛╨▒╤А╨░╨▒╨╛╤В╤З╨╕╨║ ╨╝╨╛╨┤╤Г╨╗╤П |
-| GET | `/api/uploads/:filename` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| PUT | `/api/users/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/users/me` | ╤Б╨╡╤Б╤Б╨╕╤П | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| PUT | `/api/users/me` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| GET | `/api/users` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| POST | `/api/users` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/webhooks/sbis` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| POST | `/api/webhooks/sbis` | ╨╖╨░╨║╤А╤Л╤В (404) | тАФ | тАФ |
-| PATCH | `/api/work-types/:id` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
-| GET | `/api/work-types` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | тАФ |
-| POST | `/api/work-types` | ╤Б╨╡╤Б╤Б╨╕╤П | ADMIN | тАФ |
+| GET | `/api/admin/connector/status` | сессия | ADMIN | machine (IP + HMAC + nonce + Bearer) |
+| PATCH | `/api/admin/contracts/:id` | сессия | ADMIN | обработчик модуля |
+| GET | `/api/admin/contracts` | сессия | ADMIN | обработчик модуля |
+| POST | `/api/admin/contracts` | сессия | ADMIN | обработчик модуля |
+| POST | `/api/admin/documents/:id/replace` | сессия | ADMIN | — |
+| POST | `/api/admin/email-outbox/:id/retry` | сессия | ADMIN | — |
+| GET | `/api/admin/email-outbox` | сессия | ADMIN | — |
+| PUT | `/api/admin/notification-rules/:eventType` | сессия | ADMIN | обработчик модуля |
+| DELETE | `/api/admin/notification-rules/:eventType` | сессия | ADMIN | обработчик модуля |
+| GET | `/api/admin/notification-rules` | сессия | ADMIN | обработчик модуля |
+| GET | `/api/admin/overview` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | — |
+| GET | `/api/admin/properties/:id/photos/:photoId` | сессия | ADMIN | обработчик модуля |
+| DELETE | `/api/admin/properties/:id/photos/:photoId` | сессия | ADMIN | обработчик модуля |
+| GET | `/api/admin/properties/:id/photos` | сессия | ADMIN | обработчик модуля |
+| POST | `/api/admin/properties/:id/photos` | сессия | ADMIN | обработчик модуля |
+| PATCH | `/api/admin/properties/:id` | сессия | ADMIN | обработчик модуля |
+| GET | `/api/admin/properties` | сессия | ADMIN | обработчик модуля |
+| POST | `/api/admin/properties` | сессия | ADMIN | обработчик модуля |
+| GET | `/api/admin/reports` | сессия | ADMIN | — |
+| GET | `/api/admin/settings/:key` | сессия | ADMIN | — |
+| PATCH | `/api/admin/settings/:key` | сессия | ADMIN | — |
+| GET | `/api/admin/settings` | сессия | ADMIN | — |
+| GET | `/api/audit` | сессия | ADMIN | — |
+| POST | `/api/auth/login` | без сессии | — | — |
+| GET | `/api/auth/logout` | без сессии | — | — |
+| POST | `/api/auth/logout` | без сессии | — | — |
+| POST | `/api/auth/password-reset/confirm` | без сессии | — | — |
+| POST | `/api/auth/password-reset/request` | без сессии | — | — |
+| POST | `/api/auth/register` | закрыт (404) | — | — |
+| GET | `/api/buildings/:id` | закрыт (404) | — | — |
+| PUT | `/api/buildings/:id` | закрыт (404) | — | — |
+| DELETE | `/api/buildings/:id` | закрыт (404) | — | — |
+| GET | `/api/buildings` | закрыт (404) | — | — |
+| POST | `/api/buildings` | закрыт (404) | — | — |
+| GET | `/api/charges/:id/export` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | — |
+| GET | `/api/charges/:id` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | — |
+| PATCH | `/api/charges/:id` | сессия | ADMIN | — |
+| GET | `/api/charges` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | — |
+| POST | `/api/charges` | сессия | ADMIN | — |
+| POST | `/api/connector/v1/email-outbox/claim` | закрыт (404) | — | machine (IP + HMAC + nonce + Bearer) |
+| POST | `/api/connector/v1/email-outbox/result` | закрыт (404) | — | machine (IP + HMAC + nonce + Bearer) |
+| GET | `/api/contracts/:id/documents` | закрыт (404) | — | — |
+| PUT | `/api/contracts/:id` | закрыт (404) | — | — |
+| DELETE | `/api/contracts/:id` | закрыт (404) | — | — |
+| GET | `/api/contracts` | закрыт (404) | — | — |
+| POST | `/api/contracts` | закрыт (404) | — | — |
+| GET | `/api/counterparties/:id` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| GET | `/api/counterparties` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| PATCH | `/api/departments/:id` | сессия | ADMIN | — |
+| GET | `/api/departments` | сессия | ADMIN | — |
+| POST | `/api/departments` | сессия | ADMIN | — |
+| GET | `/api/documents/:id/download` | закрыт (404) | — | — |
+| POST | `/api/documents/:id/send` | закрыт (404) | — | — |
+| POST | `/api/documents/upload` | закрыт (404) | — | — |
+| POST | `/api/employee/tasks/:id/actions` | сессия | EMPLOYEE, DEPT_HEAD | — |
+| DELETE | `/api/employee/tasks/:id/photos/:photoId` | сессия | EMPLOYEE, DEPT_HEAD | — |
+| POST | `/api/employee/tasks/:id/photos` | сессия | EMPLOYEE, DEPT_HEAD | — |
+| POST | `/api/employee/team/tasks/:id/assign` | сессия | EMPLOYEE, DEPT_HEAD | — |
+| POST | `/api/employee/team/tasks/:id/return` | сессия | EMPLOYEE, DEPT_HEAD | — |
+| POST | `/api/feedback` | без сессии | — | — |
+| GET | `/api/files/:id` | без сессии | — | — |
+| GET | `/api/health/live` | без сессии | — | обработчик модуля |
+| GET | `/api/health/ready` | без сессии | — | обработчик модуля |
+| GET | `/api/helpdesk/premises` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | сессия в обработчике |
+| PUT | `/api/ingest/v1/blobs/:sha256` | закрыт (404) | — | machine (IP + HMAC + nonce + Bearer) |
+| POST | `/api/ingest/v1/errors` | закрыт (404) | — | machine (IP + HMAC + nonce + Bearer) |
+| POST | `/api/ingest/v1/heartbeat` | закрыт (404) | — | machine (IP + HMAC + nonce + Bearer) |
+| GET | `/api/ingest/v1/messages/lookup` | закрыт (404) | — | machine (IP + HMAC + nonce + Bearer) |
+| POST | `/api/ingest/v1/messages` | закрыт (404) | — | machine (IP + HMAC + nonce + Bearer) |
+| POST | `/api/inquiries/:id/request` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| GET | `/api/inquiries/:id` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| PATCH | `/api/inquiries/:id` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| GET | `/api/inquiries/form-token` | без сессии | — | обработчик модуля |
+| GET | `/api/inquiries` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| POST | `/api/inquiries` | без сессии | — | обработчик модуля |
+| PATCH | `/api/inquiries/routing-rules/:id` | сессия | ADMIN | обработчик модуля |
+| DELETE | `/api/inquiries/routing-rules/:id` | сессия | ADMIN | обработчик модуля |
+| GET | `/api/inquiries/routing-rules` | сессия | ADMIN | обработчик модуля |
+| POST | `/api/inquiries/routing-rules` | сессия | ADMIN | обработчик модуля |
+| PATCH | `/api/leads/:id/approve` | закрыт (404) | — | — |
+| POST | `/api/leads/:id/convert` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| PATCH | `/api/leads/:id` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| GET | `/api/leads` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| POST | `/api/leads` | без сессии | — | — |
+| GET | `/api/mail/messages/:id/attachments/:attachmentId` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| DELETE | `/api/mail/messages/:id/links/:linkId` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| POST | `/api/mail/messages/:id/links` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| GET | `/api/mail/messages/:id` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| PATCH | `/api/mail/messages/:id` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| GET | `/api/mail/messages` | сессия | ADMIN, CONTRACT_OFFICER | — |
+| GET | `/api/meters/:id/consumption` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | — |
+| PATCH | `/api/meters/:id/events/:eventId` | сессия | ADMIN | — |
+| GET | `/api/meters/:id/events` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | — |
+| POST | `/api/meters/:id/events` | сессия | ADMIN | — |
+| PATCH | `/api/meters/:id/readings/:readingId` | сессия | ADMIN, DEPT_HEAD, EMPLOYEE, TENANT | — |
+| GET | `/api/meters/:id/readings` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | — |
+| POST | `/api/meters/:id/readings` | сессия | ADMIN, DEPT_HEAD, EMPLOYEE, TENANT | — |
+| GET | `/api/meters/:id` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | — |
+| PATCH | `/api/meters/:id` | сессия | ADMIN | — |
+| PUT | `/api/meters/:id/shares` | сессия | ADMIN | — |
+| GET | `/api/meters/export` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | — |
+| GET | `/api/meters/options` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| POST | `/api/meters/photos` | сессия | ADMIN, DEPT_HEAD, EMPLOYEE, TENANT | — |
+| GET | `/api/meters/readings` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| GET | `/api/meters` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | — |
+| POST | `/api/meters` | сессия | ADMIN | — |
+| POST | `/api/notifications/read` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| GET | `/api/notifications` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| GET | `/api/notifications/unread-count` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| POST | `/api/paid-works/:requestId/documents` | сессия | ADMIN, CONTRACT_OFFICER | обработчик модуля |
+| GET | `/api/paid-works/:requestId` | сессия | ADMIN, CONTRACT_OFFICER | обработчик модуля |
+| PATCH | `/api/paid-works/:requestId` | сессия | ADMIN, CONTRACT_OFFICER | обработчик модуля |
+| GET | `/api/paid-works` | сессия | ADMIN, CONTRACT_OFFICER | обработчик модуля |
+| PATCH | `/api/premises/:id/availability` | сессия | ADMIN | — |
+| GET | `/api/premises/:id/meters` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE, TENANT | — |
+| DELETE | `/api/premises/:id/photos/:photoId` | закрыт (404) | — | — |
+| GET | `/api/premises/:id/photos` | закрыт (404) | — | — |
+| POST | `/api/premises/:id/photos` | закрыт (404) | — | — |
+| PATCH | `/api/premises/:id/photos` | закрыт (404) | — | — |
+| POST | `/api/premises/:id/readiness` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| PUT | `/api/premises/:id` | закрыт (404) | — | — |
+| DELETE | `/api/premises/:id` | закрыт (404) | — | — |
+| GET | `/api/premises/availability` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| GET | `/api/premises/display-rule` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| PUT | `/api/premises/display-rule` | сессия | ADMIN | — |
+| POST | `/api/premises` | закрыт (404) | — | — |
+| GET | `/api/public/catalog-photos/:hash` | без сессии | — | — |
+| GET | `/api/push/config` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| POST | `/api/push/subscribe` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| POST | `/api/push/unsubscribe` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| PUT | `/api/request-templates/:id` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| DELETE | `/api/request-templates/:id` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| GET | `/api/request-templates` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| POST | `/api/request-templates` | сессия | ADMIN | — |
+| GET | `/api/requests/:id/attachments/:attachmentId` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| POST | `/api/requests/:id/attachments` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| POST | `/api/requests/:id/cancel` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
+| POST | `/api/requests/:id/comments` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| POST | `/api/requests/:id/rating` | без сессии | — | — |
+| GET | `/api/requests/:id` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| PATCH | `/api/requests/:id` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| PATCH | `/api/requests/:id/status` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| GET | `/api/requests` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| POST | `/api/requests` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| PATCH | `/api/services/:id` | сессия | ADMIN | обработчик модуля |
+| GET | `/api/services` | сессия | ADMIN | обработчик модуля |
+| POST | `/api/services` | сессия | ADMIN | обработчик модуля |
+| PATCH | `/api/tariffs/:id` | сессия | ADMIN | — |
+| GET | `/api/tariffs` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER | — |
+| POST | `/api/tariffs` | сессия | ADMIN | — |
+| GET | `/api/tenant-contracts` | сессия | TENANT | сессия в обработчике |
+| GET | `/api/tenant-documents/:id/download` | сессия | ADMIN, TENANT | обработчик модуля |
+| DELETE | `/api/tenant-documents/:id` | сессия | ADMIN | обработчик модуля |
+| GET | `/api/tenant-documents` | сессия | ADMIN, TENANT | обработчик модуля |
+| POST | `/api/tenant-documents` | сессия | ADMIN, TENANT | обработчик модуля |
+| GET | `/api/uploads/:filename` | закрыт (404) | — | — |
+| PUT | `/api/users/:id` | сессия | ADMIN | — |
+| GET | `/api/users/me` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| PUT | `/api/users/me` | закрыт (404) | — | — |
+| GET | `/api/users` | сессия | ADMIN | — |
+| POST | `/api/users` | сессия | ADMIN | — |
+| GET | `/api/webhooks/sbis` | закрыт (404) | — | — |
+| POST | `/api/webhooks/sbis` | закрыт (404) | — | — |
+| PATCH | `/api/work-types/:id` | сессия | ADMIN | — |
+| GET | `/api/work-types` | сессия | ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| POST | `/api/work-types` | сессия | ADMIN | — |
