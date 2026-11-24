@@ -89,7 +89,7 @@ export type Summary = {
   conflictsByType: Array<{ type: ConflictType; label: string; total: number; sides: number; decided: number; notApplied: number }>
   linksByKind: Array<{ kind: string; field: string; status: string; blocking: number; count: number }>
   entities: Array<{ label: string; records: number; entities: number; inTwoSources: number; duplicatesWithinSource: number }>
-  premiseDrafts: { drafts: number; noArea: number; noFloor: number; noBuilding: number; areaRecovered: number; markedDeleted: number }
+  premiseDrafts: { drafts: number; noArea: number; noFloor: number; noBuilding: number; areaRecovered: number; markedDeleted: number; buildingLeases: number; otherLeases: number }
   contracts: {
     rental: number
     loadable: number
@@ -283,6 +283,8 @@ export function buildSummary(dataset: Dataset, match: MatchResult): Summary {
       noBuilding: dataset.records.premises.filter((premise) => premise.incomplete.includes("BUILDING")).length,
       areaRecovered: dataset.records.premises.filter((premise) => premise.areaSource).length,
       markedDeleted: dataset.records.premises.filter((premise) => premise.deleted).length,
+      buildingLeases: dataset.draftAccounting.buildingLeases,
+      otherLeases: dataset.draftAccounting.otherObjects,
     },
     contracts: {
       rental: match.contracts.length,
@@ -425,6 +427,7 @@ function summaryMarkdown(summary: Summary, manifest: Manifest): string {
     add("## Помещения: черновики и восстановление")
     add()
     add(`Площадь восстановлена из пакета ставок: ${drafts.areaRecovered}. Скрытых черновиков (требуют уточнения Заказчиком): ${drafts.drafts} — без площади ${drafts.noArea}, без этажа ${drafts.noFloor}, без здания ${drafts.noBuilding}. Помечено на удаление в 1С (загрузятся архивными): ${drafts.markedDeleted}.`)
+    add(`Объектов учёта под договоры: аренда здания целиком (P-203) — ${drafts.buildingLeases}, прочие объекты аренды (P-212, земля/фасад/оборудование) — ${drafts.otherLeases}. Они создаются скрытыми (visibility HIDDEN), номер «здание целиком» или «объект-XXXXXXXX», и нужны, чтобы договоры и допсоглашения по ним загрузились; список — лист «Требуют уточнения Заказчиком» с отметками BUILDING_LEASE / OTHER_LEASE_OBJECT.`)
     add()
   }
   add("## Договоры")
@@ -746,7 +749,7 @@ export function buildWorkbook(dataset: Dataset, match: MatchResult, summary: Sum
   if (drafts.length) {
     XLSX.utils.book_append_sheet(
       workbook,
-      sheet(["Пакет", "Строка", "Ключ", "Номер", "Не заполнено (AREA/FLOOR/BUILDING)", "Площадь восстановлена из", "Помечено на удаление"], drafts, [8, 7, 38, 14, 34, 24, 14]),
+      sheet(["Пакет", "Строка", "Ключ", "Номер", "Не заполнено (AREA/FLOOR/BUILDING/BUILDING_LEASE/OTHER_LEASE_OBJECT)", "Площадь восстановлена из", "Помечено на удаление"], drafts, [8, 7, 38, 20, 52, 24, 14]),
       "Требуют уточнения Заказчиком",
     )
   }

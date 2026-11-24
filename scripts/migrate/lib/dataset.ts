@@ -9,6 +9,7 @@ import {
   emptyRecords,
   type Issue,
   parseRows,
+  type PremiseRecord,
   type RecordBase,
   type RecordsByKind,
   rentalKindKey,
@@ -16,7 +17,7 @@ import {
   SERVICE_BUILDING_REF,
   type SkipReason,
 } from "./records"
-import { normalizeKey, parseDate, parseNumber } from "./normalize"
+import { cellText, normalizeKey, parseDate, parseNumber } from "./normalize"
 import type { Registry, RegistryPackage, RegistrySource } from "./registry"
 
 export type PackageStatus = "ok" | "missing" | "unreadable" | "badColumns" | "unsupported"
@@ -75,6 +76,19 @@ export type SkippedRecord = {
 
 export type FileKind = "pdf" | "jpeg" | "png" | "gif" | "tiff" | "webp" | "office" | "ole" | "rtf" | "text" | "unknown"
 
+// Прочие объекты аренды (P-212): земля, фасады, оборудование. На платформе это не помещения, но договоры
+// на них ссылаются; в черновом режиме из них делаются скрытые объекты учёта.
+export type OtherLeaseObject = {
+  key: string
+  name: string
+  type: string
+  category: string
+  packageId: string
+  sourceId: string
+  sourceCode: string
+  line: number
+}
+
 export type DocumentFile = {
   packageId: string
   line: number
@@ -102,6 +116,8 @@ export type Dataset = {
   documentFiles: DocumentFile[]
   unlistedFiles: Array<{ packageId: string; path: string }>
   rentalKinds: string[]
+  // Черновой режим: сколько скрытых объектов учёта создано под ссылки договоров
+  draftAccounting: { buildingLeases: number; otherObjects: number }
 }
 
 export type LoadOptions = {
@@ -387,6 +403,13 @@ export function loadDataset(options: LoadOptions): Dataset {
   const packages: PackageResult[] = []
   const knownPackages = new Set(registry.packages.map((item) => item.id))
   const areaFallback = loadAreaFallback(dir, registry)
+  // Прочие объекты аренды читаются только в черновом режиме: из них делаются скрытые объекты учёта
+  const otherLeaseObjects = options.allowIncompletePremises ? readOtherLeaseObjects(dir, registry, sourceById) : []
+  const premisesPackages = new Map<string, string>()
+  for (const item of registry.packages) {
+    if (item.kind === "premises" && !premisesPackages.has(item.sourceId)) premisesPackages.set(item.sourceId, item.id)
+  }
+  let draftAccounting = { buildingLeases: 0, otherObjects: 0 }
 
   // Сначала то, на что ссылаются: так в отчёте пакеты идут в порядке загрузки
   const ordered = [...registry.packages].sort((left, right) => {
@@ -589,7 +612,7 @@ export function loadDataset(options: LoadOptions): Dataset {
     }
   }
 
-  if (options.allowIncompletePremises) finishDraftPremises(records, skippedRecords)
+  if (options.allowIncompletePremises) draftAccounting = finishDraftPremises(records, skippedRecords, otherLeaseObjects, premisesPackages)
   removeDuplicateKeys(records, issues, skippedRecords)
 
   const valid = new Map<string, number>()
@@ -618,6 +641,7 @@ export function loadDataset(options: LoadOptions): Dataset {
     documentFiles,
     unlistedFiles,
     rentalKinds,
+    draftAccounting,
   }
 }
 
@@ -693,7 +717,133 @@ function checkDocumentFiles(
 
 // Один ключ в одном источнике дважды: первая запись остаётся, повтор без изменений не считается ошибкой.
 // Черновой режим: помеченные на удаление помещения без ссылок из договоров отбрасываем, для безадресных добавляем служебное здание
-function finishDraftPremises(records: RecordsByKind, skipped: SkippedRecord[]) {
+
+// Пакеты «Иное» вида «Прочие объекты аренды» (P-212): «Ссылка; Наименование; Тип; Категория».
+// Загрузчик эти пакеты не переносит, но по их GUID договоры ссылаются на землю/фасад/оборудование.
+function readOtherLeaseObjects(dir: string, registry: Registry, sourceById: Map<string, RegistrySource>): OtherLeaseObject[] {
+  const result: OtherLeaseObject[] = []
+  for (const item of registry.packages) {
+    if (item.kind) continue
+    if (!/прочие\s*объекты\s*аренды/i.test(`${item.kindLabel} ${item.fileName}`)) continue
+    const located = locate(dir, item.fileName)
+    if (!located.path || located.isDirectory) continue
+    let table: Table
+    try {
+      table = tableAt(readRaw(located.path, { format: item.format, encoding: item.encoding }))
+    } catch {
+      continue
+    }
+    const keys = table.headers.map((header) => headerKey(header))
+    const keyIndex = keys.indexOf(headerKey("Ссылка"))
+    const nameIndex = keys.indexOf(headerKey("Наименование"))
+    if (keyIndex < 0 || nameIndex < 0) continue
+    const typeIndex = keys.indexOf(headerKey("Тип"))
+    const categoryIndex = keys.indexOf(headerKey("Категория"))
+    const source = sourceById.get(item.sourceId)
+    table.rows.forEach((row, index) => {
+      const key = normalizeKey(row[keyIndex])
+      if (!key) return
+      result.push({
+        key,
+        name: cellText(row[nameIndex]),
+        type: typeIndex >= 0 ? cellText(row[typeIndex]) : "",
+        category: categoryIndex >= 0 ? cellText(row[categoryIndex]) : "",
+        packageId: item.id,
+        sourceId: item.sourceId,
+        sourceCode: source?.code ?? `src:${item.sourceId.toLowerCase()}`,
+        line: table.lineNumbers[index] ?? index + 2,
+      })
+    })
+  }
+  return result
+}
+
+// Договор может ссылаться на здание целиком (GUID из P-203) или на прочий объект аренды (GUID из P-212).
+// Без объекта учёта такой договор не загружается целиком. В черновом режиме создаём скрытое помещение-
+// «объект учёта» с отметкой в incomplete (BUILDING_LEASE / OTHER_LEASE_OBJECT), чтобы договор и его
+// допсоглашения загрузились; настоящие помещения и их отметки не затрагиваются.
+// packageId берётся из пакета помещений того же источника: реестр разрешает ссылку «Помещения → P-204»,
+// и запись из другого пакета (P-203/P-212) по этой области видимости не нашлась бы.
+export function addAccountingPremises(
+  records: RecordsByKind,
+  otherObjects: OtherLeaseObject[],
+  premisesPackages: Map<string, string> = new Map(),
+): { buildingLeases: number; otherObjects: number } {
+  const referenced = new Set<string>()
+  for (const contract of records.contracts) for (const ref of contract.premisesRefs) referenced.add(ref)
+  for (const row of records.contractPremises) referenced.add(row.premiseRef)
+  const premiseKeys = new Set(records.premises.map((premise) => premise.key))
+  const buildings = new Map(records.buildings.map((building) => [building.key, building]))
+  const others = new Map(otherObjects.map((item) => [item.key, item]))
+  const counters = { buildingLeases: 0, otherObjects: 0 }
+  const add = (premise: PremiseRecord) => {
+    const { hash: _hash, line: _line, packageId: _package, ...content } = premise
+    premise.hash = createHash("sha256").update(JSON.stringify(content)).digest("hex").slice(0, 32)
+    records.premises.push(premise)
+    premiseKeys.add(premise.key)
+  }
+  for (const ref of referenced) {
+    if (!ref || premiseKeys.has(ref)) continue
+    const building = buildings.get(ref)
+    if (building) {
+      add({
+        packageId: premisesPackages.get(building.sourceId) ?? building.packageId,
+        sourceId: building.sourceId,
+        sourceCode: building.sourceCode,
+        line: 0,
+        key: ref,
+        keyKind: "externalId",
+        deleted: false,
+        hash: "",
+        buildingRef: ref,
+        number: "здание целиком",
+        floor: 0,
+        area: 0,
+        incomplete: ["AREA", "FLOOR", "BUILDING_LEASE"],
+        areaSource: null,
+        title: building.name,
+        purpose: "Аренда здания целиком (выгрузка 1С)",
+        occupied: null,
+        vacateDate: null,
+        monthlyRate: null,
+      })
+      counters.buildingLeases += 1
+      continue
+    }
+    const other = others.get(ref)
+    if (!other) continue
+    add({
+      packageId: premisesPackages.get(other.sourceId) ?? other.packageId,
+      sourceId: other.sourceId,
+      sourceCode: other.sourceCode,
+      line: 0,
+      key: ref,
+      keyKind: "externalId",
+      deleted: false,
+      hash: "",
+      buildingRef: SERVICE_BUILDING_REF,
+      number: `объект-${ref.replace(/-/g, "").slice(0, 8)}`,
+      floor: 0,
+      area: 0,
+      incomplete: ["BUILDING", "AREA", "FLOOR", "OTHER_LEASE_OBJECT"],
+      areaSource: null,
+      title: other.name,
+      purpose: ([other.type, other.category].filter(Boolean).join(" / ") || "Прочий объект аренды (выгрузка 1С)").slice(0, 500),
+      occupied: null,
+      vacateDate: null,
+      monthlyRate: null,
+    })
+    counters.otherObjects += 1
+  }
+  return counters
+}
+
+function finishDraftPremises(
+  records: RecordsByKind,
+  skipped: SkippedRecord[],
+  otherObjects: OtherLeaseObject[],
+  premisesPackages: Map<string, string>,
+): { buildingLeases: number; otherObjects: number } {
   const referenced = new Set<string>()
   for (const contract of records.contracts) for (const ref of contract.premisesRefs) referenced.add(ref)
   for (const row of records.contractPremises) referenced.add(row.premiseRef)
@@ -702,6 +852,7 @@ function finishDraftPremises(records: RecordsByKind, skipped: SkippedRecord[]) {
     skipped.push({ kind: "premises", sourceCode: premise.sourceCode, packageId: premise.packageId, key: premise.key, reason: "deleted", line: premise.line })
     return false
   })
+  const accounting = addAccountingPremises(records, otherObjects, premisesPackages)
   const buildingKeys = new Set(records.buildings.map((building) => building.key))
   for (const premise of records.premises) {
     if (premise.buildingRef === SERVICE_BUILDING_REF || buildingKeys.has(premise.buildingRef)) continue
@@ -720,6 +871,7 @@ function finishDraftPremises(records: RecordsByKind, skipped: SkippedRecord[]) {
     const { line: _line, packageId: _package, ...hashed } = content
     records.buildings.push({ ...content, hash: createHash("sha256").update(JSON.stringify(hashed)).digest("hex").slice(0, 32) })
   }
+  return accounting
 }
 
 function removeDuplicateKeys(records: RecordsByKind, issues: Issue[], skipped: SkippedRecord[]) {
