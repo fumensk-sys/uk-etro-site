@@ -6,7 +6,7 @@ import { expect, test } from "../../fixtures/test"
 
 /** Заполнить уже открытую форму входа (страница /login с адресом возврата). */
 async function submitLogin(page: Page, account: AccountKey) {
-  await page.getByLabel("Email").fill(ACCOUNTS[account].email)
+  await page.getByLabel("Электронная почта").fill(ACCOUNTS[account].email)
   await page.getByLabel("Пароль", { exact: true }).fill(E2E_PASSWORD)
   await page.getByRole("button", { name: "Войти" }).click()
 }

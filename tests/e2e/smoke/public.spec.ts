@@ -81,7 +81,7 @@ test.describe("публичный сайт @smoke", () => {
   test("форма обратной связи отправляет сообщение", async ({ page, tag }) => {
     await page.goto("/contacts")
     await page.getByLabel("Имя").fill(`E2E Гость ${tag}`)
-    await page.getByLabel("Email").fill("guest@uketro.test")
+    await page.getByLabel("Электронная почта").fill("guest@uketro.test")
     await page.getByLabel("Сообщение").fill(`E2E: вопрос по аренде ${tag}`)
     await page.getByRole("checkbox").check()
     await page.getByRole("button", { name: "Отправить сообщение" }).click()

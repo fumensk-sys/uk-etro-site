@@ -46,21 +46,16 @@ export function PhoneInput({ value, onChange, className, onFocus, onBlur, onPast
       placeholder="+7 (___) ___-__-__"
       value={display}
       className={cn("tabular-nums", className)}
-      onFocus={(event) => {
-        // Префикс виден сразу при фокусе, но пустое поле не проходит обязательную проверку.
-        if (!event.currentTarget.value) onChange("+7 ")
-        onFocus?.(event)
-      }}
-      onBlur={(event) => {
-        if (parseRuPhoneDigits(event.currentTarget.value) === "7") onChange("")
-        onBlur?.(event)
-      }}
+      onFocus={onFocus}
+      onBlur={onBlur}
       onChange={(event) => {
         const input = event.currentTarget
         const before = digitsBeforeCaret(input.value, input.selectionStart ?? input.value.length)
+        const rawDigits = input.value.replace(/\D/g, "").length
         const digits = parseRuPhoneDigits(input.value)
         onChange(formatRuPhone(digits))
-        pendingCaret.current = Math.min(before, digits.length)
+        // Код страны 7 мог быть добавлен к введённым цифрам — курсор сдвигается вместе с ним.
+        pendingCaret.current = Math.min(before + (digits.length - rawDigits), digits.length)
       }}
       onPaste={(event) => {
         const pasted = event.clipboardData.getData("text")

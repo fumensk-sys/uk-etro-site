@@ -26,7 +26,7 @@ test.describe("кабинет администратора @smoke", () => {
     await row.getByRole("link", { name: "Карточка" }).click()
     await expect(page).toHaveURL(new RegExp(`/admin/users/${tenant.id}$`))
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${tenant.firstName} ${tenant.lastName}`)
-    await expect(page.getByLabel("Email", { exact: true })).toHaveValue(tenant.email)
+    await expect(page.getByLabel("Электронная почта", { exact: true })).toHaveValue(tenant.email)
     await expect(page.getByRole("link", { name: "← К списку" })).toBeVisible()
   })
 

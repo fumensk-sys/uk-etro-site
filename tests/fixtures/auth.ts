@@ -21,7 +21,7 @@ export async function loginViaApi(request: APIRequestContext, account: AccountKe
 /** Вход через форму /login — пользовательский путь Этапа 1. */
 export async function loginViaUi(page: Page, account: AccountKey, password = E2E_PASSWORD) {
   await page.goto("/login")
-  await page.getByLabel("Email").fill(ACCOUNTS[account].email)
+  await page.getByLabel("Электронная почта").fill(ACCOUNTS[account].email)
   await page.getByLabel("Пароль", { exact: true }).fill(password)
   await page.getByRole("button", { name: "Войти" }).click()
 }
