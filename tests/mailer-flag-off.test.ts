@@ -91,6 +91,7 @@ test("lib/mailer.ts loads the queue and Prisma only lazily, behind the notificat
   const staticImports = [...source.matchAll(/^import .* from "([^"]+)"/gm)].map((match) => match[1])
   assert.deepEqual(staticImports.sort(), [
     "@/lib/capabilities",
+    "@/lib/notifications/email/config",
     "@/lib/notifications/email/direct",
     "@/lib/notifications/email/legacy",
   ])

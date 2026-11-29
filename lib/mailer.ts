@@ -12,20 +12,34 @@
  *
  * SMTP-реквизиты Заказчика задаются переменными окружения:
  *   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_SECURE
+ *
+ * `EMAIL_TRANSPORT=connector_relay` — площадка не хранит SMTP-паролей: письма попадают в
+ * `EmailOutbox`, а забирает их почтовый шлюз (`/api/connector/v1/email-outbox/*`). В этом
+ * режиме очередь работает всегда, даже если флаг `notifications` ещё не включён.
  */
 import { getCapability } from "@/lib/capabilities"
-import { createDirectMailer, isDirectSmtpConfigured } from "@/lib/notifications/email/direct"
+import { createDirectMailer } from "@/lib/notifications/email/direct"
+import { isSmtpConfigured as isTransportConfigured, readEmailTransport } from "@/lib/notifications/email/config"
 import type { MailDeliveryResult, MailMessage, MailOptions } from "@/lib/notifications/email/legacy"
 
 export type { MailDeliveryResult, MailMessage, MailOptions } from "@/lib/notifications/email/legacy"
 
-/** SMTP считается настроенным при `SMTP_HOST` и `SMTP_FROM` (как на Этапе 1). */
-export const isSmtpConfigured = isDirectSmtpConfigured
+/**
+ * Почта считается настроенной и в прямом режиме (`SMTP_HOST` + `SMTP_FROM`), и в режиме
+ * `EMAIL_TRANSPORT=connector_relay` (достаточно `SMTP_FROM`: письма забирает почтовый шлюз).
+ */
+export function isSmtpConfigured(env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env) {
+  return isTransportConfigured(env)
+}
 
 const direct = createDirectMailer()
 
+/**
+ * Очередь `EmailOutbox` включается флагом `notifications`; в режиме релея она обязательна,
+ * иначе письмо ушло бы в прямой SMTP, которого на площадке нет.
+ */
 function queueEnabled() {
-  return getCapability("notifications").enabled
+  return getCapability("notifications").enabled || readEmailTransport() === "connector_relay"
 }
 
 async function queued() {
