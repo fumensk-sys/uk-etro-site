@@ -53,7 +53,10 @@ test("загрузка контрольных выгрузок и повторн
   const first = await runImport({ registry, confirm: dbName, db: prisma, withFiles: true, storageRoot, repoRoots: [] })
   const c = first.summary.counters
   assert.equal(c.counterparties.created, 7, "контрагенты после объединения двух баз")
-  assert.equal(c.contracts.created, 4, "договоры аренды, которые загружаются по отчёту сверки")
+  // 5, а не 4: LeaseContract уникален по (externalSystem, externalId), а не по номеру. Номер «А-1/2024»
+  // встречается дважды (разные даты, арендаторы и GUID) и с 7092adc не блокирует второй договор.
+  // Не загружаются: «Услуги» (не аренда), договор на неизвестное помещение и договор без контрагента.
+  assert.equal(c.contracts.created, 5, "договоры аренды, которые загружаются по отчёту сверки")
   assert.ok(c.documents.created >= 1)
   assert.ok(c.documents.errors >= 2, "битый и отсутствующий файлы — ошибки")
   assert.equal(await prisma.user.count(), usersBefore, "учётные записи не создаются")
