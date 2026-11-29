@@ -783,7 +783,8 @@ test("with flags on: the form is public, inquiries are staff-only, routing rules
   assert.deepEqual(getStage1Surface("/api/inquiries/routing-rules", "GET", { env }), { kind: "allow", requiredRoles: ["ADMIN"] })
   assert.deepEqual(getStage1Surface("/api/services/abc", "PATCH", { env }), { kind: "allow", requiredRoles: ["ADMIN"] })
   assert.deepEqual(getStage1Surface("/admin/services", "GET", { env }), { kind: "allow", requiredRoles: ["ADMIN"] })
-  assert.deepEqual(getStage1Surface("/api/inquiries/abc", "DELETE", { env }).kind, "notFound")
+  // Полное удаление тестового обращения — только ADMIN (задача владельца), остальным 404.
+  assert.deepEqual(getStage1Surface("/api/inquiries/abc", "DELETE", { env }), { kind: "allow", requiredRoles: ["ADMIN"] })
 })
 
 test("public form: the sixth inquiry from one IP within 15 minutes gets 429, without proxy limits", async () => {

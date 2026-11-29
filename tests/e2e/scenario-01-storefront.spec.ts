@@ -16,7 +16,7 @@ type Contact = { name: string; phone: string; email: string; address: string }
 /** Телефон, которого нет у других тестов: форма принимает 3 обращения в час на контакт. */
 function uniquePhone() {
   const digits = `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-7)
-  return `+7 913 ${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}`
+  return `+7 (913) ${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}`
 }
 
 /** Заполнить форму заказа на открытой странице и отправить; вернуть номер обращения («№ 12»). */
@@ -24,7 +24,7 @@ async function sendInquiry(page: Page, contact: Contact, comment: string) {
   const form = page.getByTestId("inquiry-form")
   await form.getByLabel("Контактное лицо").fill(contact.name)
   await form.getByLabel("Телефон").fill(contact.phone)
-  await form.getByLabel("E-mail").fill(contact.email)
+  await form.getByLabel("Электронная почта").fill(contact.email)
   await form.getByLabel("Адрес объекта").fill(contact.address)
   await form.getByLabel("Описание задачи").fill(comment)
   await form.getByRole("checkbox", { name: /Согласен на обработку персональных данных/ }).check()

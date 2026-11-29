@@ -26,7 +26,7 @@ test.describe("кабинет администратора @smoke", () => {
     await row.getByRole("link", { name: "Карточка" }).click()
     await expect(page).toHaveURL(new RegExp(`/admin/users/${tenant.id}$`))
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${tenant.firstName} ${tenant.lastName}`)
-    await expect(page.getByLabel("Email", { exact: true })).toHaveValue(tenant.email)
+    await expect(page.getByLabel("Электронная почта", { exact: true })).toHaveValue(tenant.email)
     await expect(page.getByRole("link", { name: "← К списку" })).toBeVisible()
   })
 
@@ -54,7 +54,7 @@ test.describe("кабинет администратора @smoke", () => {
     await expect(page.getByText(TEXT.lead).first()).toBeVisible()
 
     const downloadPromise = page.waitForEvent("download")
-    await page.getByRole("button", { name: "Экспорт CSV" }).click()
+    await page.getByRole("button", { name: "Выгрузить таблицу" }).click()
     const download = await downloadPromise
     expect(download.suggestedFilename()).toBe("leads.csv")
     expect(await readFile(await download.path(), "utf8")).toContain(TEXT.lead)
@@ -62,7 +62,7 @@ test.describe("кабинет администратора @smoke", () => {
 
   test("заявки: канбан, таблица и карточка", async ({ page }) => {
     await page.goto("/admin/requests")
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Заявки CRM")
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Заявки")
     for (const column of ["Новые", "В работе", "Уточнение", "Завершенные", "Отклоненные"]) {
       await expect(page.getByText(column, { exact: true }).first()).toBeVisible()
     }
@@ -81,7 +81,7 @@ test.describe("кабинет администратора @smoke", () => {
   test("отчёты по заявкам и выгрузка XLSX", async ({ page }) => {
     await page.goto("/admin/reports")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Отчёты по заявкам")
-    const download = page.getByRole("button", { name: "Скачать XLSX" })
+    const download = page.getByRole("button", { name: "Выгрузить в Excel" })
     await expect(download).toBeEnabled()
 
     const downloadPromise = page.waitForEvent("download")

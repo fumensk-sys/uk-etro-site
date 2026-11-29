@@ -251,7 +251,7 @@ export function ServicesShowcase({
                 <FormHost scope={scope} choices={choices} idPrefix={`inquiry-${scope.toLowerCase()}`} />
               ) : (
                 <p className="text-muted-foreground">
-                  Онлайн-обращения скоро заработают. Пока позвоните нам: {siteConfig.phone}.
+                  Обращения через сайт скоро заработают. Пока позвоните нам: {siteConfig.phone}.
                 </p>
               )}
             </div>

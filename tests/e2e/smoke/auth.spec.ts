@@ -6,7 +6,7 @@ import { expect, test } from "../../fixtures/test"
 
 /** Заполнить уже открытую форму входа (страница /login с адресом возврата). */
 async function submitLogin(page: Page, account: AccountKey) {
-  await page.getByLabel("Email").fill(ACCOUNTS[account].email)
+  await page.getByLabel("Электронная почта").fill(ACCOUNTS[account].email)
   await page.getByLabel("Пароль", { exact: true }).fill(E2E_PASSWORD)
   await page.getByRole("button", { name: "Войти" }).click()
 }
@@ -35,7 +35,7 @@ test.describe("вход в кабинет @smoke", () => {
 
   test("неверный пароль: понятная ошибка, вход не выполнен", async ({ page }) => {
     await loginViaUi(page, "tenantA", "wrong-password")
-    await expect(page.getByText("Неверный email или пароль.")).toBeVisible()
+    await expect(page.getByText("Неверная электронная почта или пароль.")).toBeVisible()
     await expect(page).toHaveURL(/\/login/)
   })
 
@@ -43,7 +43,7 @@ test.describe("вход в кабинет @smoke", () => {
     test(`роль без доступа не входит: ${ACCOUNTS[account].role}${ACCOUNTS[account].isActive ? "" : " (заблокирован)"}`, async ({ page }) => {
       test.skip(test.info().project.name !== "desktop-chromium", "права одинаковы на всех устройствах")
       await loginViaUi(page, account)
-      await expect(page.getByText("Неверный email или пароль.")).toBeVisible()
+      await expect(page.getByText("Неверная электронная почта или пароль.")).toBeVisible()
       await expect(page).toHaveURL(/\/login/)
     })
   }

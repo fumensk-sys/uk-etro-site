@@ -45,7 +45,7 @@ export const publicInquirySchema = z
         const digits = value.replace(/\D/g, "").length
         return digits >= 10 && digits <= 15
       }, "Проверьте номер телефона"),
-    email: z.preprocess(emptyAsUndefined, text(254).email("Проверьте адрес e-mail").optional()),
+    email: z.preprocess(emptyAsUndefined, text(254).email("Проверьте адрес электронной почты").optional()),
     objectAddress: text(300).default(""),
     comment: text(4000).default(""),
     consent: z.preprocess(

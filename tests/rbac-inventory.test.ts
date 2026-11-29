@@ -92,7 +92,14 @@ test("financial data, contracts and settings are closed to the field employee an
 test("correspondence and the 1C registry: only ADMIN and the contracts department", () => {
   const restricted = inventory.filter((entry) => /^\/api\/(mail|counterparties)/.test(entry.path))
   assert.ok(restricted.length >= 7)
-  for (const entry of restricted) assert.deepEqual([...entry.roles].sort(), ["ADMIN", "CONTRACT_OFFICER"], key(entry))
+  for (const entry of restricted) {
+    // Полное удаление тестового письма — только ADMIN (задача владельца), остальное — ADMIN и договорной отдел.
+    if (entry.method === "DELETE" && entry.path === "/api/mail/messages/:id") {
+      assert.deepEqual(entry.roles, ["ADMIN"], key(entry))
+      continue
+    }
+    assert.deepEqual([...entry.roles].sort(), ["ADMIN", "CONTRACT_OFFICER"], key(entry))
+  }
 })
 
 test("staff-only and admin-only write routes", () => {

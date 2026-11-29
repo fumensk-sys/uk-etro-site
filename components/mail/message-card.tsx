@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SlidingTabs } from "@/components/ui/motion"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusPill } from "@/components/employee/status-pill"
+import { DeleteEntityButton } from "@/components/admin/delete-entity-button"
 import { cn } from "@/lib/utils"
 import { LinkDialog, PublishDialog, ReasonDialog } from "./mail-dialogs"
 import { DirectionBadge, TriagePill } from "./mail-parts"
@@ -37,12 +38,18 @@ export function MessageCard({
   onBack,
   onOpenMessage,
   onChanged,
+  onDeleted,
+  canDelete = false,
 }: {
   messageId: string
   onBack?: () => void
   onOpenMessage: (id: string) => void
   /** Письмо изменилось (связь, отбор): список и значок в меню обновляются. */
   onChanged: () => void
+  /** Письмо удалено: выбор сбрасывается, список перечитывается. */
+  onDeleted?: () => void
+  /** Кнопка полного удаления: только ADMIN. */
+  canDelete?: boolean
 }) {
   const [state, setState] = useState<CardState>({ status: "loading" })
   const [nonce, setNonce] = useState(0)
@@ -82,6 +89,8 @@ export function MessageCard({
         <CardBody
           key={state.message.id}
           message={state.message}
+          canDelete={canDelete}
+          onDeleted={onDeleted}
           onOpenMessage={onOpenMessage}
           onChanged={() => {
             reload()
@@ -109,7 +118,19 @@ type Action =
   | { kind: "triage"; status: "DISMISSED" | "UNMATCHED" }
   | null
 
-function CardBody({ message, onOpenMessage, onChanged }: { message: MailDetail; onOpenMessage: (id: string) => void; onChanged: () => void }) {
+function CardBody({
+  message,
+  onOpenMessage,
+  onChanged,
+  onDeleted,
+  canDelete,
+}: {
+  message: MailDetail
+  onOpenMessage: (id: string) => void
+  onChanged: () => void
+  onDeleted?: () => void
+  canDelete?: boolean
+}) {
   const [view, setView] = useState<"text" | "html">(message.html ? "html" : "text")
   const [action, setAction] = useState<Action>(null)
   const [linking, setLinking] = useState(false)
@@ -177,7 +198,7 @@ function CardBody({ message, onOpenMessage, onChanged }: { message: MailDetail; 
             </div>
           ))}
         </dl>
-        <p className="mt-2 text-xs text-muted-foreground">Скрытые копии коннектор не передаёт.</p>
+        <p className="mt-2 text-xs text-muted-foreground">Скрытые копии почтовый шлюз не передаёт.</p>
       </section>
 
       <section aria-labelledby="mail-links" className="space-y-3 rounded-xl border border-border bg-card p-4">
@@ -338,6 +359,16 @@ function CardBody({ message, onOpenMessage, onChanged }: { message: MailDetail; 
           <Send aria-hidden="true" />
           Опубликовать арендатору…
         </Button>
+        {canDelete ? (
+          <DeleteEntityButton
+            endpoint={`/api/mail/messages/${encodeURIComponent(message.id)}`}
+            entityLabel={`Письмо «${message.subject || "без темы"}»`}
+            triggerLabel="Удалить письмо"
+            data-testid="mail-delete"
+            className="min-h-11 text-destructive"
+            onDeleted={onDeleted}
+          />
+        ) : null}
       </footer>
 
       <LinkDialog

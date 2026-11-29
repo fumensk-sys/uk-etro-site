@@ -75,7 +75,7 @@ const comment = z.string().trim().max(2000).optional()
 const completeSchema = z
   .object({
     acceptance: z.enum(["ACCEPTED", "ABSENT", "REFUSED"], {
-      errorMap: () => ({ message: "Укажите результат приёмки: ACCEPTED, ABSENT или REFUSED." }),
+      errorMap: () => ({ message: "Укажите результат приёмки: принято, отсутствовал или отказ." }),
     }),
     acceptedByName: z.string().trim().max(200).optional(),
     acceptedAt: z.string().datetime({ offset: true }).optional(),

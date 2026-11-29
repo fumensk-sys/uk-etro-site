@@ -10,7 +10,7 @@ export const EXTERNAL_SYSTEM_LABELS: Record<string, string> = {
   PORTAL: "Портал",
   ONE_C_BUH: "1С: Бухгалтерия",
   ONE_C_DOC: "1С: Документооборот",
-  EXCHANGE: "Почта Exchange",
+  EXCHANGE: "Корпоративная почта",
   SBIS: "СБИС",
 }
 

@@ -394,7 +394,7 @@ export default function AdminRequestsPage() {
     <div className="p-8">
       <div className="mb-8 flex items-center justify-between">
         <div>
-          <h1 className="font-display text-3xl text-foreground">Заявки CRM</h1>
+          <h1 className="font-display text-3xl text-foreground">Заявки</h1>
           <p className="mt-1 text-muted-foreground">Управление заявками арендаторов</p>
         </div>
         <div className="flex items-center gap-2">
@@ -548,7 +548,7 @@ export default function AdminRequestsPage() {
                           <DropdownMenuItem onClick={() => openRequest(request.id)}>Просмотр</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => advanceStatus(request)}>Изменить статус</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => void openAssignDialog(request.id)}>
-                            Назначить / дедлайн
+                            Назначить / срок
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -572,7 +572,7 @@ export default function AdminRequestsPage() {
           <DialogHeader>
             <DialogTitle>Назначение и срок исполнения</DialogTitle>
             <DialogDescription>
-              Выберите ответственного сотрудника и установите дедлайн (SLA)
+              Выберите ответственного сотрудника и установите нормативный срок
             </DialogDescription>
           </DialogHeader>
 
@@ -602,7 +602,7 @@ export default function AdminRequestsPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="sla-deadline">Дедлайн (SLA)</Label>
+              <Label htmlFor="sla-deadline">Нормативный срок</Label>
               <Input
                 id="sla-deadline"
                 type="datetime-local"
@@ -785,7 +785,7 @@ export default function AdminRequestsPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="task-sla">Срок исполнения (SLA)</Label>
+              <Label htmlFor="task-sla">Нормативный срок</Label>
               <Input
                 id="task-sla"
                 type="datetime-local"

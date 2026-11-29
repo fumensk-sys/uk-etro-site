@@ -49,7 +49,7 @@ export async function validateAttachments(
     if (!mime || !ALLOWED.includes(mime)) {
       return fail(
         "ATTACHMENT_TYPE_NOT_ALLOWED",
-        `Файл «${file.name}» не подходит. Допустимы JPG, PNG, WebP, PDF, Word (DOCX) и Excel (XLSX).`,
+        `Файл «${file.name}» не подходит. Допустимы изображения JPG, PNG, WebP, документы PDF, Word и Excel.`,
       )
     }
     uploads.push({ name: file.name, size: bytes.byteLength, bytes, mime })

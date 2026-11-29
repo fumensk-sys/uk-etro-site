@@ -33,14 +33,14 @@ function newRequest(db: PrismaClient, subject: string) {
   })
 }
 
-/** «Назначить / дедлайн» в таблице /admin/requests: выбрать мастера и сохранить. */
+/** «Назначить / срок» в таблице /admin/requests: выбрать мастера и сохранить. */
 async function assignFromAdminRequests(page: Page, subject: string) {
   await page.goto("/admin/requests")
   await page.getByRole("button", { name: "Таблица" }).click()
   await page.getByPlaceholder("Поиск заявок...").fill(subject)
   const row = page.getByRole("row").filter({ hasText: subject })
   await row.getByRole("button").click()
-  await page.getByRole("menuitem", { name: "Назначить / дедлайн" }).click()
+  await page.getByRole("menuitem", { name: "Назначить / срок" }).click()
 
   const dialog = page.getByRole("dialog", { name: "Назначение и срок исполнения" })
   await dialog.getByRole("combobox").click()

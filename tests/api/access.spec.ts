@@ -185,7 +185,7 @@ test.describe("вход", () => {
         headers: JSON_HEADERS,
         data: { email: ACCOUNTS[account].email, password: E2E_PASSWORD },
       })
-      expect((await expectJsonError(response, [401])).error).toBe("Неверный email или пароль.")
+      expect((await expectJsonError(response, [401])).error).toBe("Неверная электронная почта или пароль.")
       expect(response.headers()["set-cookie"] ?? "").not.toContain("uketro_session=")
     })
   }

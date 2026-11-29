@@ -180,7 +180,7 @@ export default function AdminDepartmentsPage() {
           </select>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor={`${prefix}-email`}>Общий e-mail (необязательно)</Label>
+          <Label htmlFor={`${prefix}-email`}>Общая электронная почта (необязательно)</Label>
           <Input id={`${prefix}-email`} type="email" value={value.email} onChange={(e) => onChange({ ...value, email: e.target.value })} />
         </div>
         {peopleFields(value, onChange, prefix)}

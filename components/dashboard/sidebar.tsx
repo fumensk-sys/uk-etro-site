@@ -47,6 +47,7 @@ import type { UserRole } from "@/lib/types"
 import { activeNavHref, getStage1NavItems, normalizeUiRole, ROLE_LABELS, type NavOptions } from "@/lib/role-policy"
 import { useUnreadCount } from "@/components/notifications/use-unread-count"
 import { useMailQueueCount } from "@/components/mail/use-mail-queue-count"
+import { useInquiryCount } from "@/components/inquiries/use-inquiry-count"
 
 interface NavItem {
   name: string
@@ -88,6 +89,7 @@ const iconsByHref: Record<string, React.ElementType> = {
 
 const NOTIFICATION_HREFS = new Set(["/admin/notifications", "/dashboard/notifications"])
 const MAIL_QUEUE_HREF = "/admin/mail/queue"
+const INQUIRIES_HREF = "/admin/inquiries"
 
 function navItemsForRole(role: UserRole, navOptions: NavOptions): NavItem[] {
   const productionRole = normalizeUiRole(role)
@@ -106,6 +108,8 @@ interface DashboardSidebarProps {
   navOptions?: NavOptions
   /** Размер очереди ручного разбора переписки на момент отрисовки layout. */
   mailQueueCount?: number
+  /** Неразобранные обращения (статус «Новое») на момент отрисовки layout. */
+  inquiryCount?: number
 }
 
 interface SidebarContentProps {
@@ -210,15 +214,18 @@ export function DashboardSidebar({
   leadCount = 0,
   navOptions = {},
   mailQueueCount = 0,
+  inquiryCount = 0,
 }: DashboardSidebarProps) {
   const pathname = usePathname()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
   const unreadCount = useUnreadCount(Boolean(navOptions.notifications))
   const queueCount = useMailQueueCount(mailQueueCount, Boolean(navOptions.mail))
+  const newInquiries = useInquiryCount(inquiryCount, Boolean(navOptions.inquiries))
   const navItems = navItemsForRole(role, navOptions).map((item) => {
     if (NOTIFICATION_HREFS.has(item.href) && unreadCount) return { ...item, badge: unreadCount }
     if (item.href === MAIL_QUEUE_HREF && queueCount) return { ...item, badge: queueCount }
+    if (item.href === INQUIRIES_HREF && newInquiries) return { ...item, badge: newInquiries }
     return item
   })
   const productionRole = normalizeUiRole(role)

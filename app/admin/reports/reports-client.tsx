@@ -67,7 +67,7 @@ const chartColors = ["#315fdf", "#0f9d76", "#91562f", "#7c3aed", "#db2777"]
 
 const sortLabels: Record<ReportSortBy, string> = {
   createdAt: "Создана",
-  slaDeadline: "Срок SLA",
+  slaDeadline: "Нормативный срок",
   completedAt: "Завершена",
   rating: "Оценка",
   status: "Статус",
@@ -210,7 +210,7 @@ export function ReportsClient() {
         { label: "Принято", value: String(currentReport.metrics.accepted), note: "заявок по фильтру" },
         { label: "Закрыто", value: String(currentReport.metrics.closed), note: "со статусом «Завершена»" },
         { label: "Отклонено", value: String(currentReport.metrics.rejected), note: "по фильтру" },
-        { label: "SLA выполнен", value: `${currentReport.metrics.slaCompliancePercent}%`, note: "среди всех закрытых" },
+        { label: "Срок соблюдён", value: `${currentReport.metrics.slaCompliancePercent}%`, note: "среди всех закрытых" },
         { label: "Среднее закрытие", value: `${currentReport.metrics.averageCloseHours} ч`, note: "от создания до завершения" },
         { label: "Средняя оценка", value: currentReport.metrics.averageRating ? String(currentReport.metrics.averageRating) : "—", note: "по оценённым заявкам" },
         { label: "Просрочено", value: String(currentReport.metrics.overdue), note: "незавершённые заявки" },
@@ -222,11 +222,11 @@ export function ReportsClient() {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="font-display text-3xl tracking-tight text-foreground">Отчёты по заявкам</h1>
-          <p className="mt-1 text-muted-foreground">SLA, сроки исполнения и оценки арендаторов</p>
+          <p className="mt-1 text-muted-foreground">Нормативные сроки, исполнение и оценки арендаторов</p>
         </div>
         <Button variant="outline" onClick={downloadExport} disabled={!currentReport || currentReport.rows.length === 0}>
           <Download className="h-4 w-4" />
-          Скачать XLSX
+          Выгрузить в Excel
         </Button>
       </div>
 

@@ -8,6 +8,8 @@ import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
 import { getCapability } from "@/lib/capabilities"
 import { ApiError, apiErrorResponse } from "@/lib/api/errors"
 import { transition } from "@/lib/requests/state-machine"
+import { createAdminDeleteHandler } from "@/lib/admin-delete/handler"
+import { deleteRequest } from "@/lib/requests/delete"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -96,7 +98,7 @@ export async function PATCH(
     const deadline = new Date(body.slaDeadline)
 
     if (Number.isNaN(deadline.getTime())) {
-      return NextResponse.json({ error: "Некорректная дата дедлайна." }, { status: 400 })
+      return NextResponse.json({ error: "Некорректная дата нормативного срока." }, { status: 400 })
     }
 
     data.slaDeadline = deadline
@@ -150,3 +152,5 @@ export async function PATCH(
     request: await loadRequestCard(id, user),
   })
 }
+
+export const DELETE = createAdminDeleteHandler({ capability: "helpdesk", remove: deleteRequest })

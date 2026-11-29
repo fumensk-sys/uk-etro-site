@@ -129,7 +129,7 @@ export default function AdminLeadsPage() {
             })()
           }}
         >
-          Экспорт CSV
+          Выгрузить таблицу
         </Button>
       </div>
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
@@ -191,7 +191,7 @@ export default function AdminLeadsPage() {
                 </option>
               ))}
             </select>
-            <Label>Дедлайн</Label>
+            <Label>Нормативный срок</Label>
             <Input type="datetime-local" className="w-full min-w-0" value={slaDeadline} onChange={(e) => setSlaDeadline(e.target.value)} />
             <div className="flex flex-col gap-2 sm:flex-row">
               <Button type="button" className="w-full sm:w-auto" onClick={() => void confirmConvert()} disabled={saving}>

@@ -21,7 +21,7 @@ test("export preserves the exact filtered report rows without sensitive fields",
 
   assert.deepEqual(toReportExportRows(rows), [
     {
-      "ID заявки": "request-1",
+      "Код заявки": "request-1",
       Тема: "Заменить лампу",
       Категория: "Электрика",
       Статус: "Завершена",
@@ -29,7 +29,7 @@ test("export preserves the exact filtered report rows without sensitive fields",
       Автор: "Ирина Петрова",
       Исполнитель: "Алексей Сидоров",
       Создана: "01.08.2026 15:00",
-      "Срок SLA": "01.08.2026 19:00",
+      "Нормативный срок": "01.08.2026 19:00",
       Завершена: "01.08.2026 17:00",
       Оценка: 5,
     },
