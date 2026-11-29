@@ -355,15 +355,29 @@ function PublishForm({ message, onCancel }: { message: MailDetail; onCancel: () 
   const nothingSelected = selectedCount === 0
   const messageId = encodeURIComponent(message.id)
 
-  async function loadPublications() {
-    const result = await requestJson<{ items?: Publication[] }>(`/api/mail/messages/${messageId}/publish`)
-    if (result.ok) setPublications((result.data.items ?? []).filter((item) => !item.revokedAt))
+  function applyPublications(items: Publication[] | undefined) {
+    setPublications((items ?? []).filter((item) => !item.revokedAt))
   }
 
+  // Начальная загрузка публикаций: синхронизация с внешней системой (API),
+  // setState вызывается только внутри async-колбэка после await.
   useEffect(() => {
-    void loadPublications()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [message.id])
+    let cancelled = false
+    const timer = window.setTimeout(async () => {
+      const result = await requestJson<{ items?: Publication[] }>(`/api/mail/messages/${messageId}/publish`)
+      if (cancelled || !result.ok) return
+      applyPublications(result.data.items)
+    }, 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [messageId])
+
+  async function loadPublications() {
+    const result = await requestJson<{ items?: Publication[] }>(`/api/mail/messages/${messageId}/publish`)
+    if (result.ok) applyPublications(result.data.items)
+  }
 
   function toggle(attachment: MailAttachment, on: boolean) {
     setPicked((current) => {
