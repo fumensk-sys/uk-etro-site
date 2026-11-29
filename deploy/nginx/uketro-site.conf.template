@@ -26,6 +26,11 @@ server {
   # Приложение принимает файлы до 30 МБ, proxy.ts — тело до 32 МБ (next.config.mjs).
   client_max_body_size 32m;
 
+  # Долгие операции (выгрузка Excel/PDF, разбор почты, тяжёлые отчёты) не должны
+  # обрываться на 60-секундном дефолте nginx: держим те же 300s, что и на бою.
+  proxy_read_timeout 300s;
+  proxy_send_timeout 300s;
+
   # Статические фото каталога. SVG/HTML/XML при прямом открытии не исполняются (XSS через SVG):
   # attachment + CSP sandbox; в <img> значки SVG по-прежнему отображаются.
   location /catalog-assets/ {
@@ -68,8 +73,13 @@ server {
     proxy_set_header Host $host;
   }
 
+  # Готовность слота проверяется снаружи (деплой, мониторинг, откат),
+  # поэтому запрос уходит в приложение, а не отдаётся локальным 404.
   location = /api/health/ready {
-    return 404;
+    proxy_pass http://127.0.0.1:__LOOPBACK_PORT__;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header Host $host;
   }
 
   # Коннектор Exchange (чат 6): вложения писем до 50 МБ, тело передаётся потоком.
