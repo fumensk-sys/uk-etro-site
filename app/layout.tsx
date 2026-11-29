@@ -1,4 +1,4 @@
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 import { Onest, Prata } from "next/font/google"
 import { siteConfig } from "@/lib/site-config"
 import { getCapability } from "@/lib/capabilities"
@@ -55,6 +55,14 @@ export const metadata: Metadata = {
     ],
     apple: "/apple-icon.png",
   },
+}
+
+// viewportFit: "cover" включает env(safe-area-inset-*) на iPhone: в PWA контент не уезжает под Dynamic Island
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#f7f5ef",
 }
 
 export default function RootLayout({

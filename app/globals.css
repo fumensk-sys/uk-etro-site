@@ -45,13 +45,40 @@
   --sidebar-border: #e3decf;
   --sidebar-ring: #2c4a33;
 
-  /* Многослойные тени тёплого тона — глубина без «грязного» серого */
+  /* Многослойные тени тёплого тона — глубина без «грязного» серого.
+     Верхний внутренний блик читается как «лист бумаги на бумаге», а не как приклеенная карточка. */
+  --shadow-tint: 52 44 30;
+  --shadow-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+
   --shadow-xs: 0 1px 2px rgba(44, 40, 28, 0.04);
-  --shadow-sm: 0 1px 2px rgba(44, 40, 28, 0.05), 0 2px 6px rgba(44, 40, 28, 0.04);
-  --shadow-md: 0 4px 12px rgba(44, 40, 28, 0.07), 0 2px 4px rgba(44, 40, 28, 0.04);
-  --shadow-lg: 0 18px 40px -12px rgba(36, 52, 38, 0.18), 0 6px 14px -8px rgba(44, 40, 28, 0.1);
+  --shadow-sm:
+    var(--shadow-highlight),
+    0 1px 2px rgb(var(--shadow-tint) / 0.05),
+    0 2px 6px -1px rgb(var(--shadow-tint) / 0.06);
+  --shadow-md:
+    var(--shadow-highlight),
+    0 0 0 1px rgb(var(--shadow-tint) / 0.04),
+    0 3px 8px rgb(var(--shadow-tint) / 0.05),
+    0 10px 24px -8px rgb(var(--shadow-tint) / 0.11);
+  --shadow-lg:
+    var(--shadow-highlight),
+    0 0 0 1px rgb(var(--shadow-tint) / 0.05),
+    0 8px 18px -6px rgb(var(--shadow-tint) / 0.1),
+    0 28px 56px -20px rgb(var(--shadow-tint) / 0.2);
   --shadow-xl: 0 40px 80px -24px rgba(28, 44, 32, 0.28), 0 12px 28px -16px rgba(44, 40, 28, 0.14);
-  --shadow-card-hover: 0 14px 28px -14px rgba(36, 52, 38, 0.2), 0 4px 10px -4px rgba(44, 40, 28, 0.1), 0 1px 2px rgba(44, 40, 28, 0.06);
+  --shadow-card-hover:
+    var(--shadow-highlight),
+    0 14px 28px -14px rgba(36, 52, 38, 0.2),
+    0 4px 10px -4px rgba(44, 40, 28, 0.1),
+    0 1px 2px rgba(44, 40, 28, 0.06);
+
+  /* Алиасы для Tailwind v4: он инлайнит тени в утилиты, поэтому связываем shadow-* с токенами выше */
+  --elevation-xs: var(--shadow-xs);
+  --elevation-sm: var(--shadow-sm);
+  --elevation-md: var(--shadow-md);
+  --elevation-lg: var(--shadow-lg);
+  --elevation-xl: var(--shadow-xl);
+  --elevation-card-hover: var(--shadow-card-hover);
 
   /* Движение: одна кривая и три длительности на весь сайт (см. DESIGN.md, «Движение и глубина») */
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
@@ -107,6 +134,13 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --shadow-soft-lg: var(--shadow-lg);
   --shadow-soft-xl: var(--shadow-xl);
+  /* Утилиты shadow-xs/sm/md/lg/xl берут тёплую шкалу из :root, имена токенов не меняются */
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-xl: var(--elevation-xl);
+  --shadow-card-hover: var(--elevation-card-hover);
 }
 
 @layer base {
@@ -115,12 +149,23 @@
   }
   html {
     scroll-behavior: smooth;
+    font-synthesis-weight: none;
+    -webkit-text-size-adjust: 100%;
   }
   body {
     @apply bg-background text-foreground;
     font-feature-settings: 'ss01' on, 'cv01' on;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+  /* Заголовки без висячего слова, абзацы без висячих предлогов (Safari < 17.5 просто игнорирует) */
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
   }
   ::selection {
     background: var(--primary);
@@ -143,7 +188,9 @@
     background: color-mix(in oklab, var(--primary) 45%, var(--background-secondary));
   }
   .font-display {
-    letter-spacing: -0.012em;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    font-optical-sizing: auto;
   }
 }
 
@@ -263,11 +310,15 @@
       opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1),
       transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
     transition-delay: var(--reveal-delay, 0ms);
-    will-change: opacity, transform;
   }
   [data-reveal].is-visible {
     opacity: 1;
     transform: none;
+  }
+  /* Композитный слой нужен только пока блок скрыт: после появления отпускаем память (важно для iPhone) */
+  [data-reveal='soft']:not(.is-visible),
+  [data-stagger='armed'] > * {
+    will-change: opacity, transform;
   }
 }
 
@@ -302,7 +353,8 @@
   [data-stagger='visible'] > *,
   [data-stagger='mount'] > * {
     animation: reveal-in var(--motion-base) var(--ease-soft) backwards;
-    animation-delay: calc(var(--i, 0) * 45ms);
+    /* 28 мс на шаг: последняя карточка списка ждёт максимум 196 мс, укладывается в лимит 280 мс */
+    animation-delay: calc(var(--i, 0) * 28ms);
   }
   /* Появление при загрузке для первого экрана: чистый CSS, работает и без JS */
   [data-enter] {
@@ -381,6 +433,11 @@
   background-image:
     radial-gradient(60% 90% at 88% 0%, color-mix(in oklab, #f3f1e9 12%, transparent), transparent 70%),
     radial-gradient(45% 70% at 0% 100%, color-mix(in oklab, #6e8b74 28%, transparent), transparent 75%);
+  /* Верхний блик и нижняя подрезка: панель читается объёмной, а не залитым прямоугольником */
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 24px 48px -24px rgba(28, 44, 32, 0.45);
   &::before {
     content: '';
     position: absolute;
@@ -447,4 +504,21 @@
 img {
   max-width: 100%;
   height: auto;
+}
+
+/* Анти-автозум iOS: Safari увеличивает страницу, если шрифт поля меньше 16px.
+   Только тач-устройства, десктоп не затронут. !important нужен, чтобы перебить утилиту text-sm. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1rem) !important;
+  }
+}
+
+/* Диалог и шторка не должны тянуть страницу за собой (pull-to-refresh) на телефоне */
+@media (max-width: 640px) {
+  [role='dialog'] {
+    overscroll-behavior: contain;
+  }
 }

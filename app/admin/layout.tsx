@@ -23,7 +23,7 @@ export default async function AdminLayout({
   const mailQueueCount = mailEnabled ? await countMailQueue() : 0
 
   return (
-    <div className="min-h-screen bg-muted/30">
+    <div className="min-h-dvh bg-muted/30">
       <DashboardSidebar
         role={currentUser.role.toLowerCase() as UserRole}
         mailQueueCount={mailQueueCount}

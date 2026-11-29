@@ -261,6 +261,9 @@ function CreateRunDialog({ options, initialBuildingId, onClose }: { options: Met
           ))}
         </select>
       </div>
+      <p className="text-xs text-muted-foreground">
+        Пропуск не равен нулю: строка без данных не получает 0,00 ₽ — причина сохраняется в расчёте и видна в списке строк.
+      </p>
       <div className="space-y-1.5">
         <Label htmlFor="run-note">Комментарий</Label>
         <Textarea id="run-note" rows={2} value={note} onChange={(event) => setNote(event.target.value)} />

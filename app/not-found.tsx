@@ -6,7 +6,7 @@ import { Footer } from "@/components/marketing/footer"
 
 export default function NotFound() {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
       <Header />
 
       <main className="flex flex-1 items-center justify-center px-4 py-24">

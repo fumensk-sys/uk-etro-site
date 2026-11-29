@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ChevronLeft, ChevronRight, Download, FileText, RotateCw, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Download, ExternalLink, FileText, RotateCw, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
@@ -36,15 +36,35 @@ function inlineUrl(url: string): string {
   return `${url}${url.includes("?") ? "&" : "?"}inline=1`
 }
 
+/**
+ * Встроенный просмотр PDF честно работает только на устройствах с точным указателем.
+ * iOS/iPadOS (в том числе Chrome — это тот же WebKit) рисует в iframe лишь первую страницу без прокрутки,
+ * Android-браузеры часто предлагают скачать файл. На тач-устройствах отдаём карточку с кнопкой «Открыть PDF»:
+ * системный просмотрщик покажет все страницы.
+ */
+function canInlinePdf() {
+  const touch = window.matchMedia("(pointer: coarse)").matches
+  const ios =
+    /iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  const android = /Android/.test(navigator.userAgent)
+  return !touch && !ios && !android
+}
+
 function PdfFrame({ file }: { file: PreviewFile }) {
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading")
   const [blobUrl, setBlobUrl] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [inline, setInline] = useState<boolean | null>(null)
   const created = useRef<string | null>(null)
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- решение зависит от navigator, только на клиенте
+  useEffect(() => setInline(canInlinePdf()), [])
 
   // Ответ файла приходит с CSP sandbox: встроенный просмотрщик PDF в браузере его блокирует. Поэтому файл
   // читается тем же запросом с cookie сессии и показывается через blob: своего origin.
   useEffect(() => {
+    if (inline !== true) return
     const controller = new AbortController()
     // eslint-disable-next-line react-hooks/set-state-in-effect -- запрос стартует при открытии файла
     setState("loading")
@@ -66,8 +86,23 @@ function PdfFrame({ file }: { file: PreviewFile }) {
       created.current = null
       setBlobUrl(null)
     }
-  }, [file.url, attempt])
+  }, [file.url, attempt, inline])
 
+  // До гидратации — нейтральная заглушка, чтобы десктоп не мигал карточкой
+  if (inline === null) {
+    return <div className="h-full w-full animate-pulse bg-muted/40" aria-hidden="true" />
+  }
+  // На телефоне blob не создаём вовсе: экономит трафик и снимает «одну страницу»
+  if (inline !== true) {
+    return (
+      <PreviewMessage
+        title="Предпросмотр PDF"
+        text="На телефоне документ открывается в системном просмотрщике — со всеми страницами."
+        file={file}
+        openHref={inlineUrl(file.url)}
+      />
+    )
+  }
   if (state === "failed") {
     return (
       <PreviewMessage
@@ -90,7 +125,20 @@ function PdfFrame({ file }: { file: PreviewFile }) {
   )
 }
 
-function PreviewMessage({ title, text, onRetry, file }: { title: string; text: string; onRetry?: () => void; file: PreviewFile }) {
+function PreviewMessage({
+  title,
+  text,
+  onRetry,
+  openHref,
+  file,
+}: {
+  title: string
+  text: string
+  onRetry?: () => void
+  /** Прямой inline-адрес файла: открыть в системном просмотрщике (телефон). */
+  openHref?: string
+  file: PreviewFile
+}) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center" role={onRetry ? "alert" : undefined}>
       <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
@@ -106,7 +154,14 @@ function PreviewMessage({ title, text, onRetry, file }: { title: string; text: s
             <RotateCw /> Повторить
           </Button>
         ) : null}
-        <Button asChild size="lg">
+        {openHref ? (
+          <Button asChild size="lg">
+            <a href={openHref} target="_blank" rel="noopener">
+              <ExternalLink /> Открыть PDF
+            </a>
+          </Button>
+        ) : null}
+        <Button asChild size="lg" variant={openHref ? "outline" : "default"}>
           <a href={file.url} download={file.name}>
             <Download /> Скачать
           </a>
