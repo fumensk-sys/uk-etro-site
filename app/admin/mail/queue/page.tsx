@@ -21,7 +21,11 @@ export default async function MailQueuePage({ searchParams }: { searchParams: Pr
         title="Разбор почты"
         description="Письма, которые система не смогла уверенно отнести к контрагенту. Свяжите письмо с контрагентом или заявкой, отметьте как не относящееся или отклоните."
       />
-      <MailWorkspace scope={{ kind: "queue" }} initialMessageId={typeof message === "string" ? message : null} />
+      <MailWorkspace
+        scope={{ kind: "queue" }}
+        initialMessageId={typeof message === "string" ? message : null}
+        canDelete={user.role === "ADMIN"}
+      />
     </div>
   )
 }

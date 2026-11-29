@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { DeleteEntityButton } from "@/components/admin/delete-entity-button"
+import { notifyInquiriesChanged } from "@/components/inquiries/use-inquiry-count"
 import { formatAttachmentSize } from "@/lib/inquiries/attachment-limits"
 import { INQUIRY_STATUS_LABELS, type InquiryStatus } from "@/lib/inquiries/labels"
 import { INQUIRY_TRANSITIONS, canAssignInquiries } from "@/lib/inquiries/workflow"
@@ -54,6 +56,7 @@ const selectClass = "h-10 w-full min-w-0 rounded-md border border-input bg-backg
 /** Карточка обращения ТЗ 3.1.3: данные заявителя, история, статус, ответственный и связи. */
 export default function AdminInquiryPage() {
   const { id } = useParams<{ id: string }>()
+  const router = useRouter()
   const [inquiry, setInquiry] = useState<Inquiry | null>(null)
   const [role, setRole] = useState("")
   const [staff, setStaff] = useState<Option[]>([])
@@ -134,6 +137,7 @@ export default function AdminInquiryPage() {
       return
     }
     show(data.inquiry)
+    notifyInquiriesChanged()
   }
 
   async function createRequest() {
@@ -174,7 +178,7 @@ export default function AdminInquiryPage() {
     { label: "Организация", value: inquiry.organization || "—" },
     { label: "Имя", value: inquiry.name || "—" },
     { label: "Телефон", value: inquiry.phone },
-    { label: "E-mail", value: inquiry.email || "—" },
+    { label: "Электронная почта", value: inquiry.email || "—" },
     { label: "Адрес объекта", value: inquiry.objectAddress || "—" },
     { label: "Ответственный", value: inquiry.assignee?.name ?? "не назначен" },
     {
@@ -193,6 +197,18 @@ export default function AdminInquiryPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold">Обращение {inquiry.numberLabel}</h1>
         <span className="rounded-full bg-muted px-3 py-1 text-sm">{inquiry.statusLabel}</span>
+        {role === "ADMIN" ? (
+          <span className="ml-auto">
+            <DeleteEntityButton
+              endpoint={`/api/inquiries/${inquiry.id}`}
+              entityLabel={`Обращение ${inquiry.numberLabel}`}
+              triggerLabel="Удалить обращение"
+              redirectTo="/admin/inquiries"
+              data-testid="inquiry-delete"
+              onDeleted={() => notifyInquiriesChanged()}
+            />
+          </span>
+        ) : null}
       </div>
       {inquiry.closeReason ? <p className="text-sm">Причина закрытия: {inquiry.closeReason}</p> : null}
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}

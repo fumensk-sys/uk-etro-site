@@ -13,6 +13,8 @@ export const routes: RouteRule[] = [
   { path: "/api/connector/v1/email-outbox/result", methods: ["POST"], access: "machine", capability: "ingest" },
   // Переписка (ТЗ 3.6.4–3.6.5): только уполномоченные сотрудники — ADMIN и договорной отдел; мастер и арендатор — 404.
   { path: "/api/mail/messages", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  // Полное удаление тестового письма — только ADMIN (договорному отделу 404).
+  { path: "/api/mail/messages/:id", methods: ["DELETE"], access: ["ADMIN"], capability: "mail" },
   { path: "/api/mail/messages/:id", methods: ["GET", "PATCH"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/attachments/:attachmentId", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/links", methods: ["POST"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },

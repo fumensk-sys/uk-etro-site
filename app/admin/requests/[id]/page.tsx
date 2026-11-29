@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft, Clock, AlertTriangle, User } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
+import { DeleteEntityButton } from '@/components/admin/delete-entity-button'
 import { getRequestCategoryLabel } from '@/lib/labels'
 import { requestStatusView } from '@/lib/requests/status-view'
 import { RequestCommentFeed } from '@/components/dashboard/request-comment-feed'
@@ -61,8 +62,10 @@ const priorityConfig = {
 
 export default function RequestDetailPage() {
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const requestId = params.id
   const [request, setRequest] = useState<RequestDetail | null>(null)
+  const [role, setRole] = useState('')
   const [comment, setComment] = useState('')
   const [isSending, setIsSending] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
@@ -93,6 +96,23 @@ export default function RequestDetailPage() {
       loadRequest()
     }
   }, [requestId])
+
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const response = await fetch('/api/users/me', { cache: 'no-store' })
+        if (!response.ok) return
+        const data = (await response.json()) as { user?: { role?: string }; role?: string }
+        if (active) setRole(data.user?.role ?? data.role ?? '')
+      } catch {
+        // роль не критична: кнопка удаления просто не показывается
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleSendComment = async () => {
     if (!comment.trim()) return
@@ -289,6 +309,27 @@ export default function RequestDetailPage() {
                     {request.paidWork.awaitingDecision ? 'Принять решение' : 'Открыть в «Платных работах»'}
                   </Link>
                 </Button>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {role === 'ADMIN' ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Удаление</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  Полное удаление тестовой или ошибочной заявки: комментарии, вложения, фото и история будут удалены.
+                </p>
+                <DeleteEntityButton
+                  endpoint={`/api/requests/${request.id}`}
+                  entityLabel={`Заявка «${request.subject}»`}
+                  triggerLabel="Удалить заявку"
+                  redirectTo="/admin/requests"
+                  data-testid="request-delete"
+                  className="w-full text-destructive"
+                />
               </CardContent>
             </Card>
           ) : null}

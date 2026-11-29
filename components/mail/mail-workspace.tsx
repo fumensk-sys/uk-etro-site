@@ -37,7 +37,16 @@ const QUEUE_FILTERS = [
 ]
 
 /** Список писем и карточка письма: общий для вкладки «Переписка» контрагента и очереди ручного разбора. */
-export function MailWorkspace({ scope, initialMessageId = null }: { scope: MailScope; initialMessageId?: string | null }) {
+export function MailWorkspace({
+  scope,
+  initialMessageId = null,
+  canDelete = false,
+}: {
+  scope: MailScope
+  initialMessageId?: string | null
+  /** Полное удаление письма: только ADMIN (права проверяет сервер). */
+  canDelete?: boolean
+}) {
   const queue = scope.kind === "queue"
   const [draftQ, setDraftQ] = useState("")
   const [q, setQ] = useState("")
@@ -304,9 +313,15 @@ export function MailWorkspace({ scope, initialMessageId = null }: { scope: MailS
           <MessageCard
             key={selectedId}
             messageId={selectedId}
+            canDelete={canDelete}
             onBack={() => setSelectedId(null)}
             onOpenMessage={setSelectedId}
             onChanged={() => {
+              reload()
+              notifyMailQueueChanged()
+            }}
+            onDeleted={() => {
+              setSelectedId(null)
               reload()
               notifyMailQueueChanged()
             }}
