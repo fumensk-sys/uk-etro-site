@@ -97,7 +97,9 @@ export function createLegacyMailer(deps: LegacyMailerDeps) {
     }
     if (outcome === "SENT") return { delivered: true }
     if (outcome === "SKIPPED") return { delivered: false, reason: "not-configured" }
-    if (outcome === "RETRY" || outcome === "BUSY" || outcome === "RATE_LIMITED") {
+    // QUEUED — письмо уже в EmailOutbox: в режиме connector_relay его заберёт LAN-шлюз.
+    // Это не отказ доставки: иначе сервис сброса пароля аннулирует ещё живую ссылку.
+    if (outcome === "QUEUED" || outcome === "RETRY" || outcome === "BUSY" || outcome === "RATE_LIMITED") {
       return { delivered: false, reason: "failed", queued: true }
     }
     return { delivered: false, reason: "failed" }

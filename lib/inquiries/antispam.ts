@@ -48,7 +48,7 @@ export async function claimFormToken(
   return count === 1
 }
 
-/** Ключи лимита по контакту: последние 10 цифр телефона и e-mail в нижнем регистре. */
+/** Ключи лимита по контакту: последние 10 цифр телефона и электронная почта в нижнем регистре. */
 export function contactLimitKeys(contact: { phone: string; email: string | null }): string[] {
   const keys: string[] = []
   const digits = contact.phone.replace(/\D/g, "")
