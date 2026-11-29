@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { readStoredFile } from "@/lib/file-storage"
 import { canSeeRequest, loadRequestScope, type RequestScope } from "@/lib/access/requests"
+import { fileResponseHeaders } from "@/lib/files/serve"
 
 const noStore = { "Cache-Control": "no-store" }
 
@@ -20,6 +21,7 @@ export type RequestMeta = {
   assignedToId?: string | null
   departmentId?: string | null
   status?: string
+  paidWorkStatus?: string
   isPlanned: boolean
   premise?: {
     building?: {
@@ -65,6 +67,7 @@ export function canActorAccessRequest(
       departmentId: request.departmentId ?? null,
       isPlanned: request.isPlanned,
       status: request.status,
+      paidWorkStatus: request.paidWorkStatus,
       premise: request.premise,
     },
     scope,
@@ -85,6 +88,7 @@ export function createRequestAttachmentHandlers(deps?: RequestAttachmentDeps) {
           assignedToId: true,
           departmentId: true,
           status: true,
+          paidWorkStatus: true,
           isPlanned: true,
           premise: {
             select: {
@@ -186,13 +190,11 @@ export function createRequestAttachmentHandlers(deps?: RequestAttachmentDeps) {
       )
     }
 
+    // Те же заголовки, что у файлов платформы: имя вложения, nosniff и песочница, поэтому документ
+    // арендатора не откроется на сайте как страница (замечание чата 7 к #18).
     return new NextResponse(file.buffer, {
       status: 200,
-      headers: {
-        "Content-Type": file.contentType,
-        "Content-Length": String(file.size),
-        "Cache-Control": "private, no-store",
-      },
+      headers: fileResponseHeaders({ mime: file.contentType, size: file.size, originalName: attachment.fileName }),
     })
   }
 

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { ArrowLeft, Clock, AlertTriangle, Paperclip, User } from 'lucide-react'
+import { ArrowLeft, Clock, AlertTriangle, User } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -12,6 +12,10 @@ import { Separator } from '@/components/ui/separator'
 import { getRequestCategoryLabel } from '@/lib/labels'
 import { requestStatusView } from '@/lib/requests/status-view'
 import { RequestCommentFeed } from '@/components/dashboard/request-comment-feed'
+import { CancelRequest } from '@/components/requests/cancel-request'
+import { RequestAttachments, type RequestAttachmentItem } from '@/components/requests/request-attachments'
+import { RequestHistory, type RequestHistoryEntry } from '@/components/requests/request-history'
+import { RequestResult, type RequestResultView } from '@/components/requests/request-result'
 
 type RequestCommentItem = {
   id: string
@@ -38,8 +42,15 @@ type RequestDetail = {
     title: string
     address: string
   } | null
+  externalAddress?: string
   comments: RequestCommentItem[]
-  attachments: { id: string; fileUrl: string; fileName: string }[]
+  attachments: RequestAttachmentItem[]
+  rating: number | null
+  ratingComment: string | null
+  history?: RequestHistoryEntry[]
+  result?: RequestResultView | null
+  permissions?: { canCancel: boolean; canRate: boolean; canManagePaidWork?: boolean }
+  paidWork?: { status: string; label: string; awaitingDecision: boolean } | null
 }
 
 const priorityConfig = {
@@ -54,7 +65,6 @@ export default function RequestDetailPage() {
   const [request, setRequest] = useState<RequestDetail | null>(null)
   const [comment, setComment] = useState('')
   const [isSending, setIsSending] = useState(false)
-  const [lightbox, setLightbox] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -164,10 +174,12 @@ export default function RequestDetailPage() {
                 <div>
                   <CardTitle className="text-xl">{request.subject}</CardTitle>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {request.premise?.title} • {getRequestCategoryLabel(request.category)}
+                    {[request.premise?.title || request.externalAddress, getRequestCategoryLabel(request.category)]
+                      .filter(Boolean)
+                      .join(' • ')}
                   </p>
                 </div>
-                <Badge className={`${status.className} border`}>
+                <Badge className={`${status.className} border`} data-testid="request-status">
                   {status.label}
                 </Badge>
               </div>
@@ -177,35 +189,23 @@ export default function RequestDetailPage() {
                 {request.description}
               </p>
 
-              {request.attachments.length > 0 && (
-                <div className="mt-6">
-                  <p className="mb-3 flex items-center gap-2 text-sm font-medium">
-                    <Paperclip className="h-4 w-4 text-muted-foreground" />
-                    Фотографии ({request.attachments.length})
-                  </p>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                    {request.attachments.map((attachment) => (
-                      <button
-                        type="button"
-                        key={attachment.id}
-                        className="group relative block aspect-square overflow-hidden rounded-xl border bg-muted"
-                        title={attachment.fileName}
-                        onClick={() => setLightbox(attachment.fileUrl)}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={attachment.fileUrl}
-                          alt={attachment.fileName}
-                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                          loading="lazy"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <RequestAttachments attachments={request.attachments} />
             </CardContent>
           </Card>
+
+          {request.result ? (
+            <RequestResult<RequestDetail>
+              requestId={request.id}
+              result={request.result}
+              rating={request.rating}
+              ratingComment={request.ratingComment}
+              canRate={false}
+              ratingHint="Арендатор ещё не оценил выполнение."
+              onRated={(updated) => setRequest(updated)}
+            />
+          ) : null}
+
+          <RequestHistory createdAt={request.createdAt} items={request.history ?? []} />
 
           <RequestCommentFeed
             comments={request.comments}
@@ -224,9 +224,7 @@ export default function RequestDetailPage() {
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Статус</span>
-                <Badge className={status.className}>
-                  {status.label}
-                </Badge>
+                <Badge className={status.className}>{status.label}</Badge>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Приоритет</span>
@@ -277,26 +275,36 @@ export default function RequestDetailPage() {
             </Card>
           )}
 
-          {!status.closed && (
+          {request.paidWork ? (
+            <Card data-testid="request-paid-work">
+              <CardHeader>
+                <CardTitle className="text-lg">Платные работы</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className={`text-sm ${request.paidWork.awaitingDecision ? 'font-medium' : 'text-muted-foreground'}`}>
+                  {request.paidWork.label}
+                </p>
+                <Button variant="outline" className="w-full" asChild>
+                  <Link href={`/admin/paid-works?request=${encodeURIComponent(request.id)}`}>
+                    {request.paidWork.awaitingDecision ? 'Принять решение' : 'Открыть в «Платных работах»'}
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {request.permissions?.canCancel ? (
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Действия</CardTitle>
               </CardHeader>
               <CardContent>
-                <Button variant="outline" className="w-full">
-                  Отменить заявку
-                </Button>
+                <CancelRequest<RequestDetail> requestId={request.id} onCancelled={(updated) => setRequest(updated)} />
               </CardContent>
             </Card>
-          )}
+          ) : null}
         </div>
       </div>
-      {lightbox ? (
-        <button type="button" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setLightbox(null)}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={lightbox} alt="Фото заявки" className="max-h-full max-w-full object-contain" />
-        </button>
-      ) : null}
     </div>
   )
 }

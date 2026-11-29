@@ -32,6 +32,29 @@ test("employee cabinet link appears for EMPLOYEE and DEPT_HEAD only when its fla
   assert.equal(getStage1NavItems("EMPLOYEE").some((item) => item.href === "/employee"), false)
 })
 
+test("premise availability link appears for staff the layout lets into the section when its flag is on", () => {
+  // Layout передаёт premiseAvailability только тем, кому открыт раздел (lib/premises/access.ts).
+  const withAvailability = (role: Parameters<typeof getStage1NavItems>[0]) =>
+    getStage1NavItems(role, { premiseAvailability: true }).map((item) => item.href)
+  assert.deepEqual(withAvailability("ADMIN").slice(0, 4), ["/admin", "/admin/users", "/admin/properties", "/admin/availability"])
+  assert.deepEqual(withAvailability("DEPT_HEAD"), ["/admin", "/admin/leads", "/admin/requests", "/admin/availability"])
+  assert.deepEqual(withAvailability("CONTRACT_OFFICER"), ["/admin", "/admin/leads", "/admin/requests", "/admin/availability"])
+  assert.deepEqual(withAvailability("EMPLOYEE"), ["/admin", "/admin/leads", "/admin/requests", "/admin/availability"])
+  assert.equal(withAvailability("TENANT").includes("/admin/availability"), false)
+  assert.equal(getStage1NavItems("ADMIN").some((item) => item.href === "/admin/availability"), false)
+  assert.equal(getStage1NavItems("DEPT_HEAD", { premiseAvailability: false }).some((item) => item.href === "/admin/availability"), false)
+})
+
+test("protocol settings link is ADMIN-only and appears with the notifications flag", () => {
+  const withSettings = (role: Parameters<typeof getStage1NavItems>[0]) =>
+    getStage1NavItems(role, { notifications: true }).map((item) => item.href)
+  assert.equal(withSettings("ADMIN").includes("/admin/settings"), true)
+  for (const role of ["DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE", "TENANT"] as const) {
+    assert.equal(withSettings(role).includes("/admin/settings"), false, role)
+  }
+  assert.equal(getStage1NavItems("ADMIN").some((item) => item.href === "/admin/settings"), false)
+})
+
 test("stage-1 navigation excludes closed next-stage modules", () => {
   for (const role of ["ADMIN", "EMPLOYEE", "TENANT"] as const) {
     const set = new Set(hrefs(role))

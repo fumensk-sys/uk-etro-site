@@ -1,9 +1,11 @@
-import { Prisma, type PrismaClient, type RequestStatus } from "@prisma/client"
+import { Prisma, type PaidWorkStatus, type PrismaClient, type RequestStatus } from "@prisma/client"
 import { z } from "zod"
-import { canManageRequest, canSeeRequest, loadRequestScope, type RequestScope } from "@/lib/access/requests"
+import { canContractsReject, canManageRequest, canSeeRequest, loadRequestScope, type RequestScope } from "@/lib/access/requests"
 import { ApiError } from "@/lib/api/errors"
 import { audit } from "@/lib/audit/log"
+import { getCapability } from "@/lib/capabilities"
 import { publishDomainEvent, type DomainEvent, type RequestEventType } from "@/lib/events/publish"
+import { logger } from "@/lib/logger"
 import { prisma } from "@/lib/prisma"
 import { isStaffRole } from "@/lib/role-policy"
 
@@ -28,7 +30,8 @@ export type RequestAction =
 export type TransitionActor = { id: string; role: string; departmentId: string | null }
 
 // Кто выполняет действие: manager — ADMIN, руководитель или замещающий подразделения заявки;
-// assignee — назначенный исполнитель; approver — ADMIN и CONTRACT_OFFICER; contracts — CONTRACT_OFFICER;
+// assignee — назначенный исполнитель; approver — ADMIN и CONTRACT_OFFICER; contracts — CONTRACT_OFFICER
+// по заявкам своего подразделения, созданным им или назначенным ему (canContractsReject);
 // tenantAuthor — автор-арендатор, пока заявка NEW или ASSIGNED; admin — только ADMIN.
 type Who = "manager" | "assignee" | "approver" | "contracts" | "tenantAuthor" | "admin"
 
@@ -129,7 +132,7 @@ function actorCan(who: Who, actor: TransitionActor, request: PlannedRequest, sco
     case "approver":
       return actor.role === "ADMIN" || actor.role === "CONTRACT_OFFICER"
     case "contracts":
-      return actor.role === "CONTRACT_OFFICER"
+      return canContractsReject(actor, request, scope)
     case "tenantAuthor":
       return actor.role === "TENANT" && request.authorId === actor.id && (request.status === "NEW" || request.status === "ASSIGNED")
     case "admin":
@@ -299,6 +302,8 @@ const requestSelect = {
   authorId: true,
   departmentId: true,
   isPlanned: true,
+  recurrence: true,
+  paidWorkStatus: true,
   premise: { select: { building: { select: { landlordId: true } } } },
 } as const
 
@@ -306,17 +311,29 @@ function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
 }
 
-async function replay(db: PrismaClient, requestId: string, idempotencyKey: string): Promise<TransitionResult | null> {
+// Повтор по ключу отдаёт прежний результат только тому, кто видит заявку: чужая заявка с совпавшим
+// ключом — 404, как и без ключа.
+async function replay(
+  db: PrismaClient,
+  requestId: string,
+  idempotencyKey: string,
+  actor: TransitionActor,
+  scope: RequestScope,
+): Promise<TransitionResult | null> {
   const event = await db.requestEvent.findUnique({
     where: { requestId_idempotencyKey: { requestId, idempotencyKey } },
     select: { id: true, action: true },
   })
   if (!event) return null
-  const request = await db.request.findUniqueOrThrow({
-    where: { id: requestId },
-    select: { id: true, status: true, assignedToId: true },
-  })
-  return { request, event, replayed: true }
+  const request = await db.request.findUnique({ where: { id: requestId }, select: requestSelect })
+  if (!request || !canSeeRequest(actor, request, scope)) {
+    throw new ApiError(404, "NOT_FOUND", "Заявка не найдена.")
+  }
+  return {
+    request: { id: request.id, status: request.status, assignedToId: request.assignedToId },
+    event,
+    replayed: true,
+  }
 }
 
 export async function transition(
@@ -329,15 +346,15 @@ export async function transition(
 ): Promise<TransitionResult> {
   const db = deps.db ?? prisma
   const key = options.idempotencyKey?.trim() || undefined
+  const scope = await (deps.loadScope ?? loadRequestScope)(actor)
   if (key) {
-    const previous = await replay(db, requestId, key)
+    const previous = await replay(db, requestId, key, actor, scope)
     if (previous) return previous
   }
   await loadModuleGuards()
-  const scope = await (deps.loadScope ?? loadRequestScope)(actor)
   const now = (deps.now ?? (() => new Date()))()
 
-  let committed: { result: TransitionResult; domainEvent: DomainEvent }
+  let committed: { result: TransitionResult; domainEvent: DomainEvent; isRecurring: boolean }
   try {
     committed = await db.$transaction(async (tx) => {
       const request = await tx.request.findUnique({ where: { id: requestId }, select: requestSelect })
@@ -439,18 +456,29 @@ export async function transition(
           replayed: false,
         },
         domainEvent,
+        isRecurring: request.isPlanned && request.recurrence !== "NONE",
       }
     })
   } catch (error) {
     // Параллельный повтор с тем же ключом: вторая транзакция упала на уникальном индексе.
     if (key && isUniqueViolation(error)) {
-      const previous = await replay(db, requestId, key)
+      const previous = await replay(db, requestId, key, actor, scope)
       if (previous) return previous
     }
     throw error
   }
 
   await (deps.publish ?? publishDomainEvent)(committed.domainEvent)
+  if (committed.result.request.status === "DONE" && committed.isRecurring) {
+    // Следующая итерация плановой задачи (lib/requests/recurrence.ts). Сбой не отменяет завершение:
+    // пропуск подберёт задание планировщика requests.recurrence.reconcile.
+    try {
+      const { spawnNextIteration } = await import("./recurrence")
+      await spawnNextIteration(requestId, { actorId: actor.id, mode: "platform" }, { db, publish: deps.publish, now: deps.now })
+    } catch (error) {
+      logger.error("Следующая итерация плановой задачи не создана", { module: "requests", requestId, error: error instanceof Error ? error : String(error) })
+    }
+  }
   return committed.result
 }
 
@@ -481,29 +509,74 @@ export async function recordRequestEvent(
     })
     idempotencyKey = `view:${assigned?.id ?? "initial"}:${actor.id}`
   }
-  try {
-    await db.requestEvent.create({
-      data: {
-        requestId,
-        actorId: actor.id,
-        action,
-        fromStatus: request.status,
-        toStatus: request.status,
-        payload: payload as Prisma.InputJsonValue,
-        idempotencyKey,
-      },
-    })
-  } catch (error) {
-    if (idempotencyKey && isUniqueViolation(error)) return
-    throw error
+  const data = {
+    requestId,
+    actorId: actor.id,
+    action,
+    fromStatus: request.status,
+    toStatus: request.status,
+    payload: payload as Prisma.InputJsonValue,
+    idempotencyKey,
   }
+  if (idempotencyKey) {
+    // INSERT … ON CONFLICT DO NOTHING: повторный просмотр не даёт нарушения уникального ключа,
+    // которое Prisma пишет в лог как ошибку, даже если приложение его перехватывает.
+    await db.requestEvent.createMany({ data: [data], skipDuplicates: true })
+    return
+  }
+  await db.requestEvent.create({ data })
 }
 
-// Старый маршрут PATCH /api/requests/[id]/status (экран заявок Этапа 1): пишет историю и журнал
-// в той же транзакции, что и смену статуса. Заявку на согласовании он не меняет (409).
-export function assertLegacyStatusAllowed(current: RequestStatus): void {
-  if (current === "ON_APPROVAL") {
+// ===== Старый маршрут статуса =====
+
+export type LegacyStatusCheck = {
+  request: { status: RequestStatus; paidWorkStatus: PaidWorkStatus }
+  toStatus: RequestStatus
+  actor: { role: string }
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>
+}
+
+const CLOSED_STATUSES: readonly RequestStatus[] = ["CANCELLED", "REJECTED"]
+const EXECUTION_STATUSES: readonly RequestStatus[] = ["IN_PROGRESS", "DONE"]
+// Маршрут платных работ открыт, решения нет (ТЗ 3.4.4); то же правило у проверок чата 2 для start и resume.
+const PAID_WORK_UNDECIDED: readonly PaidWorkStatus[] = ["PENDING", "AWAITING_PAYMENT"]
+
+// Старый маршрут PATCH /api/requests/[id]/status (экран заявок Этапа 1) пишет историю и журнал в той же
+// транзакции, что и смену статуса, и не делает того, что запрещает машина состояний (контракт, раздел 7):
+// - заявку на согласовании не меняет: 409 INVALID_TRANSITION;
+// - отменённую или отклонённую заявку возвращает только ADMIN, как reopen: 403 TRANSITION_FORBIDDEN;
+// - при включённом кабинете сотрудника EMPLOYEE ведёт заявку только там, а завершает её исполнитель
+//   в кабинете, с фото и данными приёмки (ТЗ 3.2.4–3.2.5); здесь DONE ставит только ADMIN: иначе 403;
+// - пока платные работы не согласованы, заявку не переводят в работу и не завершают: 409.
+export function assertLegacyStatusAllowed({ request, toStatus, actor, env = process.env }: LegacyStatusCheck): void {
+  if (request.status === "ON_APPROVAL") {
     throw new ApiError(409, "INVALID_TRANSITION", "Заявка на согласовании: статус меняется после решения по согласованию.")
+  }
+  if (CLOSED_STATUSES.includes(request.status) && actor.role !== "ADMIN") {
+    throw new ApiError(403, "TRANSITION_FORBIDDEN", "Вернуть отменённую или отклонённую заявку может только администратор.")
+  }
+  if (getCapability("employeeCabinet", env).enabled) {
+    if (actor.role === "EMPLOYEE") {
+      throw new ApiError(403, "TRANSITION_FORBIDDEN", "Статус заявки сотрудник меняет в кабинете сотрудника.")
+    }
+    if (toStatus === "DONE" && actor.role !== "ADMIN") {
+      throw new ApiError(
+        403,
+        "TRANSITION_FORBIDDEN",
+        "Заявку завершает исполнитель в кабинете сотрудника, с фото и данными приёмки.",
+      )
+    }
+  }
+  if (
+    getCapability("paidWorks", env).enabled &&
+    PAID_WORK_UNDECIDED.includes(request.paidWorkStatus) &&
+    EXECUTION_STATUSES.includes(toStatus)
+  ) {
+    throw new ApiError(
+      409,
+      "PAID_WORK_NOT_APPROVED",
+      "Платные работы ещё не согласованы: выполнять их можно после решения договорного отдела.",
+    )
   }
 }
 

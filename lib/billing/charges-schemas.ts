@@ -28,10 +28,16 @@ export const tariffCreateSchema = z
     resource: z.enum(METER_RESOURCES),
     unit: z.string().trim().min(1).max(16).optional(),
     price: decimal,
+    /** Составляющая по одному прибору («water», «wastewater»). */
+    component: z.string().trim().max(40).optional(),
+    /** НДС, % (0…100); цена с НДС за единицу считается до копеек. */
+    vatRate: decimal.optional(),
     validFrom: z.string().max(32),
     validTo: z.string().max(32).nullable().optional(),
     buildingId: id.nullable().optional(),
     note: z.string().trim().max(2000).optional(),
+    /** Смена тарифа: прежний тариф закрывается днём раньше validFrom в той же транзакции. */
+    replaceTariffId: id.optional(),
   })
   .strict()
 
@@ -40,6 +46,7 @@ export const tariffCorrectSchema = z
     reason,
     name: z.string().trim().min(1).max(200).optional(),
     price: decimal.optional(),
+    vatRate: decimal.optional(),
     validFrom: z.string().max(32).optional(),
     validTo: z.string().max(32).nullable().optional(),
     note: z.string().trim().max(2000).optional(),

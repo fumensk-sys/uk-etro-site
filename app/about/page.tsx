@@ -7,6 +7,7 @@ import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import { getCatalogStats } from "@/lib/catalog"
+import { documentsText, feedbackText, getCabinetFeatures, speedText, transparencyText, type CabinetFeatures } from "@/lib/public-cabinet-copy"
 import { siteConfig } from "@/lib/site-config"
 import { pluralRu } from "@/lib/plural"
 
@@ -18,7 +19,8 @@ export const metadata: Metadata = {
     'ООО "УК Этро" — управляющая компания коммерческой недвижимости в Новосибирске. Аренда помещений и обслуживание объектов.',
 }
 
-const services = [
+// Тексты о кабинете зависят от включённых модулей (lib/public-cabinet-copy.ts).
+const servicesFor = (cabinet: CabinetFeatures) => [
   {
     icon: Building2,
     title: "Управление объектами",
@@ -28,29 +30,25 @@ const services = [
   {
     icon: FileText,
     title: "Договоры и документы",
-    description:
-      "Документы оформляются при заключении договора. Онлайн-архив запланирован на следующий этап.",
+    description: documentsText(cabinet),
   },
   {
     icon: MessageSquare,
     title: "Обратная связь",
-    description:
-      "Вопросы по аренде принимаем по телефону и через форму на сайте. Это не сервис заявок арендатора.",
+    description: feedbackText(cabinet, "about"),
   },
 ]
 
-const principles = [
+const principlesFor = (cabinet: CabinetFeatures) => [
   {
     number: "01",
     title: "Прозрачность",
-    description:
-      "Условия аренды и контакты публикуются открыто. Онлайн-заявки и документы кабинета появятся позже.",
+    description: transparencyText(cabinet),
   },
   {
     number: "02",
     title: "Скорость",
-    description:
-      "На звонок и письмо отвечаем в рабочее время. Сроки сервисных заявок появятся на следующем этапе.",
+    description: speedText(cabinet),
   },
   {
     number: "03",
@@ -61,10 +59,13 @@ const principles = [
 ]
 
 export default async function AboutPage() {
+  const cabinet = getCabinetFeatures()
+  const services = servicesFor(cabinet)
+  const principles = principlesFor(cabinet)
   const stats = await getCatalogStats()
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
       <Header />
 
       <main className="flex-1">

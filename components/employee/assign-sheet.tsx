@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { readErrorResponse } from "@/lib/employee/client-errors"
 import { cn } from "@/lib/utils"
 import { useOnline } from "./use-online"
 
@@ -48,8 +49,7 @@ export function AssignSheet({ taskId, subject, currentAssigneeId, members }: { t
         body: JSON.stringify({ assigneeId, reason: reason || undefined, comment: comment.trim() || undefined, idempotencyKey: attempt }),
       })
       if (!response.ok) {
-        const data = (await response.json().catch(() => ({}))) as { error?: string; details?: Array<{ message: string }> }
-        setError([data.error, data.details?.map((item) => item.message).join(", ")].filter(Boolean).join(" ") || "Не удалось назначить.")
+        setError(await readErrorResponse(response, "Не удалось назначить."))
         return
       }
       setKey(null)

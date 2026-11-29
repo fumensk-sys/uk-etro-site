@@ -80,6 +80,8 @@ enum MeterType {
   ELECTRICITY
   HEATING
   GAS
+  // Хим. очищенная вода для подпитки тепловых сетей (уведомление о ценах 2026); прибор назначает администратор.
+  MAKEUP_WATER
 }
 
 model User {
@@ -101,6 +103,7 @@ model User {
   createdAt           DateTime             @default(now())
   buildings           Building[]           @relation("LandlordBuildings")
   tenantContracts     Contract[]           @relation("TenantContracts")
+  counterparties      Counterparty[]       @relation("CounterpartyPortalUser") // relation for 3.8: кабинет арендатора ↔ контрагент 1С
   authoredRequests    Request[]            @relation("RequestAuthor")
   assignedRequests    Request[]            @relation("RequestAssignee")
   requestComments     RequestComment[]
@@ -131,9 +134,12 @@ model User {
   meterEvents         MeterEvent[]         @relation("MeterEventAuthor") // relation for 3.5
   cancelledEvents     MeterEvent[]         @relation("MeterEventCanceller") // relation for 3.5
   createdTariffs      Tariff[]             @relation("TariffAuthor") // relation for 3.5
+  mailLinks           MailLink[]           @relation("MailLinkAuthor") // relation for 3.6 (почта)
   paidWorkRequired    PaidWorkApproval[]   @relation("PaidWorkRequiredBy") // relation for 3.4
   paidWorkDecided     PaidWorkApproval[]   @relation("PaidWorkDecidedBy") // relation for 3.4
   paidWorkEvents      PaidWorkEvent[]      @relation("PaidWorkEventActor") // relation for 3.4
+  confirmedReadiness  Premise[]            @relation("PremiseReadyConfirmer") // relation for 3.7
+  siteSettings        SiteSetting[]        @relation("SiteSettingAuthor") // relation for 3.7
 
   @@index([departmentId])
 }
@@ -153,27 +159,40 @@ model Building {
 }
 
 model Premise {
-  id            String               @id @default(cuid())
+  id            String                 @id @default(cuid())
   buildingId    String
   number        String
-  title         String               @default("")
+  title         String                 @default("")
   floor         Int
   area          Float
   status        PremiseStatus
   monthlyRent   Float
-  description   String               @default("")
+  description   String                 @default("")
   // ТЗ 4.3: «архивирование карточек помещений» — архив скрыт из публичного каталога
-  isArchived    Boolean              @default(false)
+  isArchived    Boolean                @default(false)
   tenantId      String?
-  building      Building             @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  building      Building               @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   chargeLines   ChargeLine[] // relation for 3.5
-  tenant        User?                @relation("PremiseTenant", fields: [tenantId], references: [id], onDelete: SetNull)
+  tenant        User?                  @relation("PremiseTenant", fields: [tenantId], references: [id], onDelete: SetNull)
   photos        PremisePhoto[]
+  leaseLinks    LeaseContractPremise[] // relation for 3.8: помещения договоров 1С
   contracts     Contract[]
   requests      Request[]
   meterReadings LegacyMeterReading[]
   meters        Meter[] // relation for 3.5
   meterShares   MeterShare[] // relation for 3.5
+
+  // ТЗ 3.7 (владелец: чат 5): публичная видимость, плановая дата освобождения,
+  // подтверждение готовности и разрешение автопубликации. Фактическая занятость — status.
+  visibility            PremiseVisibility @default(AUTO)
+  plannedVacateAt       DateTime?         @db.Date
+  readyAt               DateTime?         @db.Date
+  readyConfirmedAt      DateTime?
+  readyConfirmedById    String?
+  autoPublish           Boolean           @default(false)
+  // Последнее напоминание администратору «причина:дата»: задача не повторяет его каждый запуск.
+  availabilityNoticeKey String?
+  readyConfirmedBy      User?             @relation("PremiseReadyConfirmer", fields: [readyConfirmedById], references: [id], onDelete: SetNull)
 
   @@unique([buildingId, number])
   @@index([tenantId])
@@ -223,6 +242,7 @@ model Contract {
   premise        Premise        @relation(fields: [premiseId], references: [id], onDelete: Restrict)
   tenant         User           @relation("TenantContracts", fields: [tenantId], references: [id], onDelete: Restrict)
   documents      Document[]
+  leaseContract  LeaseContract? @relation("LeaseContractPortal") // relation for 3.8: договор 1С
 
   @@unique([source, contractNumber])
   @@unique([source, externalId])
@@ -265,12 +285,20 @@ model Request {
   // Плановая (служебная) задача — создаётся администратором, а не арендатором
   isPlanned            Boolean             @default(false)
   recurrence           RequestRecurrence   @default(NONE)
+  // Цепочка итераций плановой задачи (lib/requests/recurrence.ts): уникальный источник — ровно одна
+  // следующая итерация; якорь дня месяца и номинальный срок до переноса на рабочий день (правило 29–31).
+  recurrenceSourceId   String?             @unique
+  recurrenceAnchorDay  Int?
+  recurrenceNominalAt  DateTime?
+  recurrenceSource     Request?            @relation("RequestRecurrenceChain", fields: [recurrenceSourceId], references: [id], onDelete: SetNull)
+  recurrenceNext       Request?            @relation("RequestRecurrenceChain")
   createdAt            DateTime            @default(now())
   premise              Premise?            @relation(fields: [premiseId], references: [id], onDelete: Restrict)
   author               User                @relation("RequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)
   assignedTo           User?               @relation("RequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   comments             RequestComment[]
   attachments          RequestAttachment[]
+  mailLinks            MailLink[]
   // relation for 3.2.2: история переходов (контракт платформы, раздел 7, чат 1)
   events               RequestEvent[]
   // relation for 2.3: ответственное подразделение (контракт платформы, чат 1)
@@ -279,6 +307,8 @@ model Request {
   // relation for 3.2: вид работ (чат 3)
   workTypeId           String?
   workType             WorkType?           @relation(fields: [workTypeId], references: [id], onDelete: SetNull)
+  // relation for 3.2.4: фото «до» и «после» и подпись принимающего (чат 3)
+  photos               RequestPhoto[]
   // ===== 3.1/3.4 внешние заявки и платные работы (владелец: чат 2; TEAM.md, раздел 6, п. 6) =====
   externalAddress      String              @default("")
   externalAddressNote  String              @default("")
@@ -544,24 +574,33 @@ enum FileVisibility {
 }
 
 model StoredFile {
-  id             String         @id @default(cuid())
-  ownerKind      String // вид объекта для assertCanAccess: "request", "inquiry", "mail", …
-  ownerId        String?
-  purpose        String?
-  originalName   String
-  mime           String // определён по сигнатуре файла, а не по заголовку клиента
-  size           Int
-  sha256         String
-  storageKey     String         @unique
-  visibility     FileVisibility @default(PRIVATE)
-  status         FileStatus     @default(READY)
-  uploadedById   String?
-  idempotencyKey String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  uploadedBy     User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  id               String            @id @default(cuid())
+  ownerKind        String // вид объекта для assertCanAccess: "request", "inquiry", "mail", …
+  ownerId          String?
+  purpose          String?
+  originalName     String
+  mime             String // определён по сигнатуре файла, а не по заголовку клиента
+  size             Int
+  sha256           String
+  storageKey       String            @unique
+  visibility       FileVisibility    @default(PRIVATE)
+  status           FileStatus        @default(READY)
+  uploadedById     String?
+  idempotencyKey   String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  uploadedBy       User?             @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  paidWorkDocument PaidWorkDocument? // relation for 3.4: документ платных работ (чат 2)
+
+  // Производные варианты (lib/files/thumbnails.ts): уменьшенная копия «thumb» с тем же владельцем и правами.
+  // Удаление оригинала удаляет варианты; пара (оригинал, вариант) уникальна — повтор генерации не плодит копий.
+  variantOfId String?
+  variant     String?
+  variantOf   StoredFile?  @relation("StoredFileVariants", fields: [variantOfId], references: [id], onDelete: Cascade)
+  variants    StoredFile[] @relation("StoredFileVariants")
 
   @@unique([uploadedById, idempotencyKey])
+  @@unique([variantOfId, variant])
   @@index([ownerKind, ownerId])
   @@index([sha256])
 }
@@ -740,8 +779,8 @@ model MailSource {
 }
 
 model MailMessage {
-  id                    String              @id @default(cuid())
-  dedupKey              String              @unique
+  id                    String                  @id @default(cuid())
+  dedupKey              String                  @unique
   messageId             String?
   inReplyTo             String?
   references            String[]
@@ -752,17 +791,55 @@ model MailMessage {
   direction             MailDirection
   text                  String
   htmlSanitized         String?
-  externalImagesBlocked Boolean             @default(false)
-  messageIdConflict     Boolean             @default(false)
-  state                 MailMessageState    @default(RECEIVING)
-  receivedAt            DateTime            @default(now())
+  externalImagesBlocked Boolean                 @default(false)
+  messageIdConflict     Boolean                 @default(false)
+  state                 MailMessageState        @default(RECEIVING)
+  receivedAt            DateTime                @default(now())
   completedAt           DateTime?
   participants          MailParticipant[]
   origins               MailMessageOrigin[]
   attachments           MailAttachment[]
+  // Сопоставление с контрагентом (ТЗ 3.6.3–3.6.4): PENDING — ещё не разбирали; AMBIGUOUS/UNMATCHED — очередь ручного разбора.
+  triageStatus          MailTriageStatus        @default(PENDING)
+  links                 MailLink[]
+  tenantPublications    MailTenantPublication[]
 
   @@index([messageId])
   @@index([sentAt])
+  @@index([triageStatus])
+}
+
+enum MailTriageStatus {
+  PENDING
+  MATCHED
+  AMBIGUOUS
+  UNMATCHED
+  DISMISSED
+}
+
+enum MailLinkMethod {
+  AUTO // по подтверждённому контакту или цепочке (In-Reply-To / References)
+  MANUAL // ручное связывание, пишется в AuditLog
+}
+
+// Связь письма с контрагентом или заявкой. Привязка к арендатору не публикует письмо в его кабинете (ТЗ 3.6.5).
+model MailLink {
+  id             String         @id @default(cuid())
+  messageId      String
+  counterpartyId String?
+  requestId      String?
+  method         MailLinkMethod
+  createdById    String?
+  createdAt      DateTime       @default(now())
+  message        MailMessage    @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  counterparty   Counterparty?  @relation(fields: [counterpartyId], references: [id], onDelete: Cascade)
+  request        Request?       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  createdBy      User?          @relation("MailLinkAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([messageId, counterpartyId])
+  @@unique([messageId, requestId])
+  @@index([counterpartyId])
+  @@index([requestId])
 }
 
 model MailParticipant {
@@ -821,6 +898,28 @@ model MailAttachment {
   @@index([sha256, state])
 }
 
+// Явная публикация фрагмента письма в кабинет арендатора (Сценарий 9 ТЗ): по умолчанию письма арендатору не видны.
+// Арендатор видит только отмеченное здесь; revokedAt — отзыв. comment — внутренняя заметка, наружу не отдаётся.
+model MailTenantPublication {
+  id             String       @id @default(cuid())
+  messageId      String
+  counterpartyId String
+  requestId      String?
+  includeBody    Boolean      @default(false)
+  excerpt        String?
+  comment        String?
+  attachmentIds  String[]
+  publishedById  String?
+  publishedAt    DateTime     @default(now())
+  revokedAt      DateTime?
+  revokedById    String?
+  message        MailMessage  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  counterparty   Counterparty @relation(fields: [counterpartyId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([counterpartyId, revokedAt])
+}
+
 model MailBlob {
   sha256       String   @id
   size         Int
@@ -842,6 +941,16 @@ model ConnectorHeartbeat {
   queueQuarantined Int
   sources          Json
   receivedAt       DateTime
+}
+
+// Одноразовые nonce подписанных запросов LAN-шлюза (lib/api/machine-auth.ts): повтор в окне ±5 мин отклоняется.
+model MachineNonce {
+  nonce       String   @id
+  connectorId String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([expiresAt])
 }
 
 model ConnectorError {
@@ -881,6 +990,32 @@ model WorkType {
   requests             Request[]
 
   @@index([category])
+}
+
+// Фото «до» и «после» работ и подпись принимающего (ТЗ 3.2.4, 3.2.5). Сам файл — в общем хранилище
+// (StoredFile, ownerKind "request", ownerId = заявка): скачивание через /api/files/<id> по правам на заявку.
+// Запись появляется только после того, как файл сохранён целиком: незавершённая загрузка видна лишь
+// мастеру на телефоне и в фотоотчёт не попадает. Подпись привязывается к завершению в транзакции перехода.
+enum RequestPhotoStage {
+  BEFORE
+  AFTER
+  SIGNATURE
+}
+
+model RequestPhoto {
+  id            String            @id @default(cuid())
+  requestId     String
+  stage         RequestPhotoStage
+  fileId        String            @unique
+  uploadedById  String?
+  // Только у подписи: ключ идемпотентности события complete, к которому она относится
+  completionKey String?
+  // Только у подписи: за кого расписались; завершение принимает её лишь с тем же acceptedByName
+  signerName    String?
+  createdAt     DateTime          @default(now())
+  request       Request           @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, stage, createdAt])
 }
 
 // ===== 3.3 Уведомления и планировщик (владелец: чат 4) =====
@@ -1090,29 +1225,31 @@ enum MeterEventKind {
 // общий (isShared) обслуживает группу помещений и делится по долям MeterShare.
 // coefficient — текущий; прежние значения хранятся в событиях замены.
 model Meter {
-  id            String         @id @default(cuid())
-  serialNumber  String
-  resource      MeterType
-  unit          String
-  buildingId    String
-  premiseId     String?
-  isShared      Boolean        @default(false)
-  groupName     String         @default("")
-  responsibleId String?
-  installedAt   DateTime       @db.Date
-  initialValue  Decimal        @db.Decimal(18, 4)
-  coefficient   Decimal        @default(1) @db.Decimal(12, 4)
-  note          String         @default("")
-  isArchived    Boolean        @default(false)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  building      Building       @relation(fields: [buildingId], references: [id], onDelete: Restrict)
-  premise       Premise?       @relation(fields: [premiseId], references: [id], onDelete: Restrict)
-  responsible   User?          @relation("MeterResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
-  readings      MeterReading[]
-  events        MeterEvent[]
-  shares        MeterShare[]
-  chargeLines   ChargeLine[]
+  id             String         @id @default(cuid())
+  serialNumber   String
+  resource       MeterType
+  unit           String
+  buildingId     String
+  premiseId      String?
+  isShared       Boolean        @default(false)
+  groupName      String         @default("")
+  responsibleId  String?
+  installedAt    DateTime       @db.Date
+  initialValue   Decimal        @db.Decimal(18, 4)
+  coefficient    Decimal        @default(1) @db.Decimal(12, 4)
+  // День начала расчётного периода (1 — календарный месяц; тепло — 26, вода — 22: период «2026-10» = [26.09, 26.10)).
+  periodStartDay Int            @default(1)
+  note           String         @default("")
+  isArchived     Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  building       Building       @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  premise        Premise?       @relation(fields: [premiseId], references: [id], onDelete: Restrict)
+  responsible    User?          @relation("MeterResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  readings       MeterReading[]
+  events         MeterEvent[]
+  shares         MeterShare[]
+  chargeLines    ChargeLine[]
 
   @@unique([resource, serialNumber])
   @@index([buildingId])
@@ -1197,24 +1334,29 @@ model MeterShare {
 // null — без срока). Исправление создаёт новую версию, прежняя остаётся для
 // выполненных расчётов. buildingId = null — тариф для всех зданий.
 model Tariff {
-  id          String    @id @default(cuid())
-  name        String
-  resource    MeterType
-  unit        String
-  price       Decimal   @db.Decimal(14, 4)
-  validFrom   DateTime  @db.Date
-  validTo     DateTime? @db.Date
-  buildingId  String?
-  version     Int       @default(1)
-  previousId  String?   @unique
-  isCurrent   Boolean   @default(true)
-  note        String    @default("")
-  createdById String
-  createdAt   DateTime  @default(now())
-  building    Building? @relation(fields: [buildingId], references: [id], onDelete: Restrict)
-  previous    Tariff?   @relation("TariffVersions", fields: [previousId], references: [id], onDelete: Restrict)
-  next        Tariff?   @relation("TariffVersions")
-  createdBy   User      @relation("TariffAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  id           String    @id @default(cuid())
+  name         String
+  resource     MeterType
+  unit         String
+  price        Decimal   @db.Decimal(14, 4)
+  // Составляющая тарифа по одному прибору («water», «wastewater»): строки начислений по каждой; "" — единственная.
+  component    String    @default("")
+  // НДС, %; цена с НДС за единицу округляется до копеек (как в уведомлении о ценах).
+  vatRate      Decimal   @default(0) @db.Decimal(5, 2)
+  priceWithVat Decimal?  @db.Decimal(14, 2)
+  validFrom    DateTime  @db.Date
+  validTo      DateTime? @db.Date
+  buildingId   String?
+  version      Int       @default(1)
+  previousId   String?   @unique
+  isCurrent    Boolean   @default(true)
+  note         String    @default("")
+  createdById  String
+  createdAt    DateTime  @default(now())
+  building     Building? @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  previous     Tariff?   @relation("TariffVersions", fields: [previousId], references: [id], onDelete: Restrict)
+  next         Tariff?   @relation("TariffVersions")
+  createdBy    User      @relation("TariffAuthor", fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([resource, isCurrent])
 }
@@ -1264,6 +1406,7 @@ model ChargeLine {
   meterId      String
   premiseId    String?
   status       ChargeLineStatus
+  component    String           @default("")
   sharePercent Decimal?         @db.Decimal(7, 4)
   consumption  Decimal?         @db.Decimal(18, 6)
   amount       Decimal?         @db.Decimal(14, 2)
@@ -1302,6 +1445,7 @@ enum PaidWorkEventType {
   DECLINED
   DOCUMENT_ADDED
   COMMENT
+  INCLUDED // работы входят в обслуживание по договору (ТЗ 3.4.1)
 }
 
 enum PaidWorkDocumentKind {
@@ -1361,10 +1505,244 @@ model PaidWorkDocument {
   id           String               @id @default(cuid())
   approvalId   String
   kind         PaidWorkDocumentKind
-  fileId       String
+  // Файл в общем хранилище (контракт платформы, раздел 6): скачивание через /api/files/<id>,
+  // права — вид объекта "paidWork" в lib/access/resources/requests.ts. Удалить файл с документом нельзя.
+  fileId       String               @unique
   uploadedById String?
   createdAt    DateTime             @default(now())
   approval     PaidWorkApproval     @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+  file         StoredFile           @relation(fields: [fileId], references: [id], onDelete: Restrict)
 
   @@index([approvalId])
+}
+
+// ===== 3.7 Помещения и доступность (владелец: чат 5) =====
+
+// Публичная видимость помещения (ТЗ 3.7.1–3.7.2). Скрытое помещение остаётся в учёте и
+// внутренних сводках, наружу не показывается.
+enum PremiseVisibility {
+  AUTO // по правилу показа сайта
+  SHOWN // выбрано для показа вручную
+  HIDDEN // скрыто из публичной выдачи
+}
+
+// Настройки сайта ключ — значение, которые меняет администратор: правило показа
+// помещений (ТЗ 3.7.2) и т. п. Изменения пишутся в журнал.
+model SiteSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+  updatedBy   User?    @relation("SiteSettingAuthor", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+// ===== 3.8 Перенос данных 1С и задел под ЭДО (Этап 3, СБИС) =====
+// Реестр контрагентов и договоров из учётных систем. Отдельно от кабинетов Этапа 1 (User/Contract):
+// импорт не создаёт учётных записей и не открывает доступ (ТЗ 3.1.2); связь с кабинетом арендатора —
+// Counterparty.portalUserId и LeaseContract.portalContractId, их ставит уполномоченный сотрудник.
+// externalSystem/externalId — ключ записи в источнике (повторный импорт обновляет, а не дублирует);
+// edoProvider/edoDocumentId/signingStatus — для подключения СБИС в Этапе 3 без ломающих миграций.
+
+enum ExternalSystem {
+  PORTAL
+  ONE_C_BUH // 1С: бухгалтерия УК (buh_uk_etro_83)
+  ONE_C_DOC // 1С: Документооборот (ukdoc83)
+  EXCHANGE
+  SBIS
+}
+
+enum SigningStatus {
+  NONE
+  DRAFT
+  SENT
+  SIGNED
+  REJECTED
+}
+
+enum CounterpartyKind {
+  LEGAL
+  IP
+  PERSON
+}
+
+model Counterparty {
+  id               String                  @id @default(cuid())
+  name             String
+  fullName         String                  @default("")
+  kind             CounterpartyKind?
+  inn              String?
+  kpp              String?
+  ogrn             String?
+  legalAddress     String                  @default("")
+  postalAddress    String                  @default("")
+  phones           String[]
+  emails           String[]
+  comment          String                  @default("")
+  isArchived       Boolean                 @default(false)
+  externalSystem   ExternalSystem          @default(PORTAL)
+  externalId       String?
+  sourceHash       String?
+  portalUserId     String?
+  edoProvider      String?
+  edoId            String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  portalUser       User?                   @relation("CounterpartyPortalUser", fields: [portalUserId], references: [id], onDelete: SetNull)
+  contacts         CounterpartyContact[]
+  leaseContracts   LeaseContract[]
+  documents        ExternalDocument[]
+  mailLinks        MailLink[]
+  mailPublications MailTenantPublication[]
+
+  @@unique([externalSystem, externalId])
+  @@index([inn])
+  @@index([portalUserId])
+}
+
+model CounterpartyContact {
+  id             String         @id @default(cuid())
+  counterpartyId String
+  fullName       String
+  position       String         @default("")
+  phones         String[]
+  emails         String[]
+  isArchived     Boolean        @default(false)
+  externalSystem ExternalSystem @default(PORTAL)
+  externalId     String?
+  sourceHash     String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  counterparty   Counterparty   @relation(fields: [counterpartyId], references: [id], onDelete: Cascade)
+
+  @@unique([externalSystem, externalId])
+  @@index([counterpartyId])
+}
+
+model LeaseContract {
+  id               String                 @id @default(cuid())
+  number           String
+  date             DateTime               @db.Date
+  counterpartyId   String
+  kind             String                 @default("")
+  title            String                 @default("")
+  startDate        DateTime?              @db.Date
+  endDate          DateTime?              @db.Date
+  terminationDate  DateTime?              @db.Date
+  status           ContractStatus
+  monthlyAmount    Decimal?               @db.Decimal(14, 2)
+  currency         String                 @default("RUB")
+  isArchived       Boolean                @default(false)
+  externalSystem   ExternalSystem         @default(PORTAL)
+  externalId       String?
+  sourceHash       String?
+  portalContractId String?                @unique
+  edoProvider      String?
+  edoDocumentId    String?
+  signingStatus    SigningStatus          @default(NONE)
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  counterparty     Counterparty           @relation(fields: [counterpartyId], references: [id], onDelete: Restrict)
+  portalContract   Contract?              @relation("LeaseContractPortal", fields: [portalContractId], references: [id], onDelete: SetNull)
+  premises         LeaseContractPremise[]
+  amendments       LeaseAmendment[]
+  documents        ExternalDocument[]
+
+  @@unique([externalSystem, externalId])
+  @@index([counterpartyId])
+  @@index([status, endDate])
+}
+
+model LeaseContractPremise {
+  id              String        @id @default(cuid())
+  leaseContractId String
+  premiseId       String
+  area            Float?
+  monthlyRate     Decimal?      @db.Decimal(14, 2)
+  startDate       DateTime?     @db.Date
+  endDate         DateTime?     @db.Date
+  leaseContract   LeaseContract @relation(fields: [leaseContractId], references: [id], onDelete: Cascade)
+  premise         Premise       @relation(fields: [premiseId], references: [id], onDelete: Restrict)
+
+  @@unique([leaseContractId, premiseId])
+  @@index([premiseId])
+}
+
+model LeaseAmendment {
+  id               String             @id @default(cuid())
+  leaseContractId  String
+  number           String
+  date             DateTime           @db.Date
+  summary          String             @default("")
+  startDate        DateTime?          @db.Date
+  newEndDate       DateTime?          @db.Date
+  newMonthlyAmount Decimal?           @db.Decimal(14, 2)
+  isArchived       Boolean            @default(false)
+  externalSystem   ExternalSystem     @default(PORTAL)
+  externalId       String?
+  sourceHash       String?
+  edoProvider      String?
+  edoDocumentId    String?
+  signingStatus    SigningStatus      @default(NONE)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  leaseContract    LeaseContract      @relation(fields: [leaseContractId], references: [id], onDelete: Cascade)
+  documents        ExternalDocument[]
+
+  @@unique([externalSystem, externalId])
+  @@index([leaseContractId])
+}
+
+// Скан или файл документа из учётной системы (договор, допсоглашение, акт). Файл — приватный StoredFile
+// (ownerKind "leaseContract" или "counterparty"): выдача только по правам на договор.
+model ExternalDocument {
+  id              String          @id @default(cuid())
+  kind            String // contract | amendment | act | invoice | other
+  number          String          @default("")
+  date            DateTime?       @db.Date
+  title           String          @default("")
+  fileId          String          @unique
+  sha256          String
+  leaseContractId String?
+  amendmentId     String?
+  counterpartyId  String?
+  externalSystem  ExternalSystem  @default(PORTAL)
+  externalId      String?
+  edoProvider     String?
+  edoDocumentId   String?
+  signingStatus   SigningStatus   @default(NONE)
+  createdAt       DateTime        @default(now())
+  leaseContract   LeaseContract?  @relation(fields: [leaseContractId], references: [id], onDelete: SetNull)
+  amendment       LeaseAmendment? @relation(fields: [amendmentId], references: [id], onDelete: SetNull)
+  counterparty    Counterparty?   @relation(fields: [counterpartyId], references: [id], onDelete: SetNull)
+
+  @@unique([externalSystem, externalId])
+  @@index([leaseContractId])
+  @@index([sha256])
+}
+
+// Журнал импорта (ТЗ 3.8.3–3.8.4): прочитано/создано/обновлено/пропущено/с ошибкой, отпечаток входа.
+model ImportRun {
+  id          String    @id @default(cuid())
+  kind        String // 1c | photobank
+  mode        String // trial | final
+  fingerprint String
+  status      String // RUNNING | SUCCEEDED | FAILED
+  summary     Json
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  actorLabel  String    @default("")
+}
+
+// Соответствие записей источника моделям платформы (Building, Premise, PremisePhoto).
+model ImportEntityMap {
+  id          String   @id @default(cuid())
+  entity      String // building | premise | premisePhoto
+  sourceCode  String
+  externalKey String
+  targetId    String
+  sourceHash  String
+  updatedAt   DateTime @updatedAt
+
+  @@unique([entity, sourceCode, externalKey])
+  @@index([entity, targetId])
 }

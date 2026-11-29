@@ -118,12 +118,14 @@ test("body limit defaults to 50 MB and follows INGEST_MAX_BODY_MB", () => {
   assert.equal(getMachineMaxBodyBytes({ INGEST_MAX_BODY_MB: "oops" }), 50 * 1024 * 1024)
 })
 
-test("proxy matcher leaves /api/ingest/ to withMachine and keeps the rest of /api", () => {
+test("proxy matcher leaves /api/ingest/ and /api/connector/ to withMachine and keeps the rest of /api", () => {
   const source = readFileSync(new URL("../proxy.ts", import.meta.url), "utf8")
-  assert.match(source, /"\/api\/\(\(\?!ingest\/\)\.\*\)"/)
+  assert.match(source, /"\/api\/\(\(\?!ingest\/\|connector\/\)\.\*\)"/)
   assert.doesNotMatch(source, /"\/api\/:path\*"/)
-  const pattern = new RegExp("^/api/((?!ingest/).*)$")
+  const pattern = new RegExp("^/api/((?!ingest/|connector/).*)$")
   assert.equal(pattern.test("/api/requests"), true)
   assert.equal(pattern.test("/api/ingest"), true)
   assert.equal(pattern.test("/api/ingest/messages"), false)
+  assert.equal(pattern.test("/api/connector/v1/email-outbox/claim"), false)
+  assert.equal(pattern.test("/api/connectors"), true)
 })

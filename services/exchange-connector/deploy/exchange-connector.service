@@ -19,6 +19,8 @@ TimeoutStopSec=60
 # Секреты передаются через учётные данные systemd, в конфигурации — ${CREDENTIALS_DIRECTORY}/<имя>.
 LoadCredential=platform-token:/etc/exchange-connector/credentials/platform-token
 LoadCredential=ews-password:/etc/exchange-connector/credentials/ews-password
+LoadCredential=platform-hmac-key:/etc/exchange-connector/credentials/platform-hmac-key
+LoadCredential=smtp-password:/etc/exchange-connector/credentials/smtp-password
 
 StateDirectory=exchange-connector
 StateDirectoryMode=0750

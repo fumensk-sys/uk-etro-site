@@ -10,13 +10,14 @@ import {
   type BillingRules,
   type CalcEvent,
   type CalcReading,
+  type CalcTariff,
   type ChargeIssue,
   type MeterChargeSuccess,
   type ShareInput,
 } from "./calc"
 import { Rational } from "./decimal"
-import { periodEnd, type IsoDate, type Period } from "./period"
-import { selectTariffs, type CurrentTariff } from "./tariffs"
+import { cycleEnd, type IsoDate, type Period } from "./period"
+import { selectTariffGroups, type CurrentTariff } from "./tariffs"
 
 export type RunMeter = {
   id: string
@@ -26,6 +27,8 @@ export type RunMeter = {
   coefficient: string
   installedAt: IsoDate
   initialValue: string
+  /** День начала расчётного периода прибора (1 — календарный месяц). */
+  periodStartDay?: number
   premiseId: string | null
   isShared: boolean
   shares: ShareInput[]
@@ -35,11 +38,19 @@ export type RunMeter = {
 
 export type ChargeLineDetails = {
   serialNumber: string
+  /** Составляющая тарифа («water», «wastewater»; "" — единственная). */
+  component?: string
+  /** Цена в расчёте: с НДС (GROSS) или без (NET). */
+  priceBasis?: "GROSS" | "NET"
   /** Расход и сумма по прибору целиком (для общего — до деления по долям). */
   meterConsumption?: string
   meterAmount?: string
+  /** Коэффициент трансформации, действовавший в расчёте (при замене — значения через « / »). */
+  coefficient?: string
   opening?: MeterChargeSuccess["opening"]
   closing?: MeterChargeSuccess["closing"]
+  /** Отрезки между показаниями и заменами: даты, показания на границе, расход по каждому. */
+  segments?: MeterChargeSuccess["segments"]
   readingIds?: string[]
   eventIds?: string[]
   carriedOverPeriods?: string[]
@@ -49,6 +60,7 @@ export type ChargeLineDetails = {
 
 export type ChargeLineDraft = {
   meterId: string
+  component?: string
   premiseId: string | null
   status: "OK" | "ISSUE" | "UNASSIGNED"
   sharePercent: string | null
@@ -83,28 +95,57 @@ export function buildChargeLines(input: {
   rules: BillingRules
 }): ChargeLineDraft[] {
   const lines: ChargeLineDraft[] = []
-  const end = periodEnd(input.period)
   for (const meter of input.meters) {
-    if (meter.installedAt >= end) continue
-    const base: ChargeLineDetails = { serialNumber: meter.serialNumber }
+    const startDay = meter.periodStartDay ?? 1
+    if (meter.installedAt >= cycleEnd(input.period, startDay)) continue
+    const groups = selectTariffGroups(input.tariffs, meter.resource, input.buildingId, input.rules.priceBasis ?? "GROSS")
+    // Нет тарифов — одна строка с причиной (расчёт сам вернёт NO_TARIFF), а не молчаливый ноль.
+    const components = groups.size > 0 ? [...groups.keys()].sort() : [""]
+    for (const component of components) {
+      lines.push(...meterComponentLines(input, meter, component, groups.get(component) ?? [], startDay))
+    }
+  }
+  return lines
+}
+
+function meterComponentLines(
+  input: { period: Period; rules: BillingRules },
+  meter: RunMeter,
+  component: string,
+  tariffs: CalcTariff[],
+  startDay: number,
+): ChargeLineDraft[] {
+  const lines: ChargeLineDraft[] = []
+  {
+    const base: ChargeLineDetails = { serialNumber: meter.serialNumber, component, priceBasis: input.rules.priceBasis ?? "GROSS" }
     const charge = calculateMeterCharge({
-      meter: { id: meter.id, unit: meter.unit, coefficient: meter.coefficient, installedAt: meter.installedAt, initialValue: meter.initialValue },
+      meter: {
+        id: meter.id,
+        unit: meter.unit,
+        coefficient: meter.coefficient,
+        installedAt: meter.installedAt,
+        initialValue: meter.initialValue,
+        periodStartDay: startDay,
+      },
       period: input.period,
       readings: meter.readings,
       events: meter.events,
-      tariffs: selectTariffs(input.tariffs, meter.resource, input.buildingId),
+      tariffs,
       rules: input.rules,
     })
     if (!charge.ok) {
-      lines.push(issueLine(meter, charge.issue, base))
-      continue
+      lines.push({ ...issueLine(meter, charge.issue, base), component })
+      return lines
     }
+    const coefficients = [...new Set(charge.segments.map((segment) => segment.coefficient))]
     const details: ChargeLineDetails = {
       ...base,
       meterConsumption: charge.consumption,
       meterAmount: charge.amount,
+      coefficient: coefficients.join(" / "),
       opening: charge.opening,
       closing: charge.closing,
+      segments: charge.segments,
       readingIds: charge.readingIds,
       eventIds: charge.eventIds,
       carriedOverPeriods: charge.carriedOverPeriods,
@@ -114,6 +155,7 @@ export function buildChargeLines(input: {
     if (!meter.isShared && !meter.premiseId) {
       lines.push({
         meterId: meter.id,
+        component,
         premiseId: null,
         status: "UNASSIGNED",
         sharePercent: null,
@@ -124,16 +166,17 @@ export function buildChargeLines(input: {
         issueMessage: null,
         details,
       })
-      continue
+      return lines
     }
     const distributed = distributeToPremises(charge, { premiseId: meter.premiseId, isShared: meter.isShared, shares: meter.shares })
     if (!distributed.ok) {
-      lines.push(issueLine(meter, distributed.issue, details))
-      continue
+      lines.push({ ...issueLine(meter, distributed.issue, details), component })
+      return lines
     }
     for (const part of distributed.lines) {
       lines.push({
         meterId: meter.id,
+        component,
         premiseId: part.premiseId,
         status: "OK",
         sharePercent: meter.isShared ? part.percent : null,

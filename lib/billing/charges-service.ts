@@ -15,8 +15,9 @@ import { DEFAULT_BILLING_RULES, type BillingRules } from "./calc"
 import { buildChargeLines, summarizeLines, type ChargeLineDetails, type RunMeter } from "./charge-run"
 import { Rational } from "./decimal"
 import { numberCell, type ExportTable } from "./export"
-import { formatDateRu, formatPeriodRu, isoDateToDate, periodEnd, toIsoDate, type Period } from "./period"
+import { addDays, formatDateRu, formatPeriodRu, isIsoDate, isoDateToDate, periodEnd, toIsoDate, type Period } from "./period"
 import { READING_STATUS_LABELS } from "./readings"
+import { readBillingRules } from "./settings"
 import { checkTariff, type CurrentTariff } from "./tariffs"
 
 type Db = PrismaClient | Prisma.TransactionClient
@@ -59,6 +60,9 @@ function tariffDto(row: TariffRow) {
     resourceLabel: getMeterTypeLabel(row.resource),
     unit: row.unit,
     price: dec(row.price),
+    component: row.component,
+    vatRate: dec(row.vatRate),
+    priceWithVat: row.priceWithVat === null ? null : Rational.parse(row.priceWithVat).toFixed(2),
     validFrom: toIsoDate(row.validFrom),
     validTo: row.validTo ? toIsoDate(row.validTo) : null,
     building: row.building,
@@ -80,6 +84,9 @@ function currentTariff(row: TariffRow | Prisma.TariffGetPayload<object>): Curren
     buildingId: row.buildingId,
     unit: row.unit,
     price: dec(row.price) as string,
+    component: row.component,
+    vatRate: dec(row.vatRate) as string,
+    priceWithVat: row.priceWithVat === null ? null : Rational.parse(row.priceWithVat).toFixed(2),
     validFrom: toIsoDate(row.validFrom),
     validTo: row.validTo ? toIsoDate(row.validTo) : null,
   }
@@ -90,10 +97,16 @@ export type TariffInput = {
   resource: Prisma.TariffCreateInput["resource"]
   unit?: string
   price: string
+  /** Составляющая по одному прибору («water», «wastewater»); по умолчанию "". */
+  component?: string
+  /** НДС, %: цена с НДС за единицу считается и хранится до копеек. */
+  vatRate?: string
   validFrom: string
   validTo?: string | null
   buildingId?: string | null
   note?: string
+  /** Смена тарифа: этот действующий тариф той же области закрывается днём раньше validFrom. */
+  replaceTariffId?: string
 }
 
 export async function listTariffs(
@@ -132,8 +145,39 @@ export async function createTariff(actor: Actor, input: TariffInput, meta: Meta 
   if (!unit) fail(400, "UNIT_REQUIRED", "Укажите единицу измерения тарифа.")
   return client.$transaction(async (tx) => {
     await lockKey(tx, tariffKey(input.resource, buildingId))
+    if (input.replaceTariffId) {
+      // Закрытие прежнего и новый тариф — одна транзакция: при ошибке не меняется ничего.
+      const previous = await tx.tariff.findUnique({
+        where: { id: input.replaceTariffId },
+        select: { resource: true, buildingId: true, component: true, validFrom: true, validTo: true, isCurrent: true },
+      })
+      if (!previous) fail(404, "TARIFF_NOT_FOUND", "Тариф не найден.")
+      if (previous.resource !== input.resource || previous.buildingId !== buildingId || previous.component !== (input.component ?? "").trim().toLowerCase()) {
+        fail(409, "TARIFF_SCOPE_MISMATCH", "Закрыть можно только тариф того же ресурса и здания.")
+      }
+      if (!previous.isCurrent) fail(409, "TARIFF_SUPERSEDED", "Тариф уже исправлен: откройте действующую версию.")
+      if (!isIsoDate(input.validFrom)) fail(400, "INVALID_DATE", "Дата начала действия в формате ГГГГ-ММ-ДД.")
+      if (toIsoDate(previous.validFrom) >= input.validFrom) {
+        fail(409, "TARIFF_REPLACE_DATE", "Новый тариф должен начинаться позже прежнего: прежний закрывается днём раньше.")
+      }
+      // Заменить можно только тариф, который действует на дату нового: закрытый раньше замена продлила бы.
+      if (previous.validTo && toIsoDate(previous.validTo) < input.validFrom) {
+        fail(
+          409,
+          "TARIFF_REPLACE_CLOSED",
+          `Прежний тариф действует только по ${formatDateRu(toIsoDate(previous.validTo))}: закрывать нечего, добавьте новый тариф без замены.`,
+        )
+      }
+      await correctTariffIn(
+        tx,
+        actor,
+        input.replaceTariffId,
+        { reason: `Смена тарифа с ${formatDateRu(input.validFrom)}`, validTo: addDays(input.validFrom, -1) },
+        meta,
+      )
+    }
     const check = checkTariff(
-      { price: input.price, validFrom: input.validFrom, validTo: input.validTo ?? null },
+      { price: input.price, validFrom: input.validFrom, validTo: input.validTo ?? null, vatRate: input.vatRate, component: input.component },
       { resource: input.resource, buildingId },
       await scopeTariffs(tx, input.resource, buildingId),
     )
@@ -144,6 +188,9 @@ export async function createTariff(actor: Actor, input: TariffInput, meta: Meta 
         resource: input.resource,
         unit,
         price: check.price.toString(),
+        component: check.component,
+        vatRate: check.vatRate.toString(),
+        priceWithVat: check.vatRate.isZero() ? null : check.priceWithVat.toFixed(2),
         validFrom: isoDateToDate(check.validFrom),
         validTo: check.validTo ? isoDateToDate(check.validTo) : null,
         buildingId,
@@ -164,6 +211,7 @@ export type TariffCorrection = {
   reason: string
   name?: string
   price?: string
+  vatRate?: string
   validFrom?: string
   validTo?: string | null
   note?: string
@@ -181,54 +229,64 @@ export async function correctTariff(
   if (!existing) fail(404, "TARIFF_NOT_FOUND", "Тариф не найден.")
   return client.$transaction(async (tx) => {
     await lockKey(tx, tariffKey(existing.resource, existing.buildingId))
-    const current = await tx.tariff.findUnique({ where: { id: tariffId }, include: tariffInclude })
-    if (!current) fail(404, "TARIFF_NOT_FOUND", "Тариф не найден.")
-    if (!current.isCurrent) fail(409, "TARIFF_SUPERSEDED", "Тариф уже исправлен: откройте действующую версию.")
-    const before = currentTariff(current)
-    const draft = {
-      price: input.price ?? before.price,
-      validFrom: input.validFrom ?? before.validFrom,
-      validTo: input.validTo !== undefined ? input.validTo : before.validTo,
-    }
-    const check = checkTariff(
-      draft,
-      { resource: current.resource, buildingId: current.buildingId },
-      await scopeTariffs(tx, current.resource, current.buildingId),
-      current.id,
-    )
-    if (!check.ok) fail(check.code === "TARIFF_OVERLAP" ? 409 : 400, check.code, check.message, check.details)
-    await tx.tariff.update({ where: { id: current.id }, data: { isCurrent: false } })
-    const row = await tx.tariff.create({
-      data: {
-        name: input.name ?? current.name,
-        resource: current.resource,
-        unit: current.unit,
-        price: check.price.toString(),
-        validFrom: isoDateToDate(check.validFrom),
-        validTo: check.validTo ? isoDateToDate(check.validTo) : null,
-        buildingId: current.buildingId,
-        version: current.version + 1,
-        previousId: current.id,
-        note: input.note ?? current.note,
-        createdById: actor.id,
-      },
-      include: tariffInclude,
-    })
-    await audit(
-      {
-        actorId: actor.id,
-        action: "tariff.correct",
-        entity: "Tariff",
-        entityId: row.id,
-        before,
-        after: currentTariff(row),
-        reason: input.reason,
-        meta,
-      },
-      tx,
-    )
-    return tariffDto(row)
+    return tariffDto(await correctTariffIn(tx, actor, tariffId, input, meta))
   })
+}
+
+/** Новая версия тарифа внутри транзакции; блокировку области берёт вызывающий. */
+async function correctTariffIn(tx: Prisma.TransactionClient, actor: Actor, tariffId: string, input: TariffCorrection, meta: Meta) {
+  const current = await tx.tariff.findUnique({ where: { id: tariffId }, include: tariffInclude })
+  if (!current) fail(404, "TARIFF_NOT_FOUND", "Тариф не найден.")
+  if (!current.isCurrent) fail(409, "TARIFF_SUPERSEDED", "Тариф уже исправлен: откройте действующую версию.")
+  const before = currentTariff(current)
+  const draft = {
+    price: input.price ?? before.price,
+    vatRate: input.vatRate ?? before.vatRate,
+    component: before.component,
+    validFrom: input.validFrom ?? before.validFrom,
+    validTo: input.validTo !== undefined ? input.validTo : before.validTo,
+  }
+  const check = checkTariff(
+    draft,
+    { resource: current.resource, buildingId: current.buildingId },
+    await scopeTariffs(tx, current.resource, current.buildingId),
+    current.id,
+  )
+  if (!check.ok) fail(check.code === "TARIFF_OVERLAP" ? 409 : 400, check.code, check.message, check.details)
+  await tx.tariff.update({ where: { id: current.id }, data: { isCurrent: false } })
+  const row = await tx.tariff.create({
+    data: {
+      name: input.name ?? current.name,
+      resource: current.resource,
+      unit: current.unit,
+      price: check.price.toString(),
+      component: check.component,
+      vatRate: check.vatRate.toString(),
+      priceWithVat: check.vatRate.isZero() ? null : check.priceWithVat.toFixed(2),
+      validFrom: isoDateToDate(check.validFrom),
+      validTo: check.validTo ? isoDateToDate(check.validTo) : null,
+      buildingId: current.buildingId,
+      version: current.version + 1,
+      previousId: current.id,
+      note: input.note ?? current.note,
+      createdById: actor.id,
+    },
+    include: tariffInclude,
+  })
+  await audit(
+    {
+      actorId: actor.id,
+      action: "tariff.correct",
+      entity: "Tariff",
+      entityId: row.id,
+      before,
+      after: currentTariff(row),
+      reason: input.reason,
+      meta,
+    },
+    tx,
+  )
+  return row
 }
 
 // ---------- Расчёты ----------
@@ -276,6 +334,7 @@ function lineDto(row: LineRow) {
     premise: row.premise,
     status: row.status,
     statusLabel: LINE_STATUS_LABELS[row.status],
+    component: row.component,
     sharePercent: dec(row.sharePercent),
     consumption: dec(row.consumption),
     amount: row.amount === null ? null : Rational.parse(row.amount).toFixed(2),
@@ -315,6 +374,7 @@ async function loadRunInput(tx: Prisma.TransactionClient, buildingId: string, pe
       coefficient: dec(meter.coefficient) as string,
       installedAt: toIsoDate(meter.installedAt),
       initialValue: dec(meter.initialValue) as string,
+      periodStartDay: meter.periodStartDay,
       premiseId: meter.premiseId,
       isShared: meter.isShared,
       shares: meter.shares.map((share) => ({ premiseId: share.premiseId, percent: dec(share.percent) as string })),
@@ -348,7 +408,8 @@ export async function createChargeRun(
   if (!(await client.building.findUnique({ where: { id: input.buildingId }, select: { id: true } }))) {
     fail(400, "BUILDING_NOT_FOUND", "Здание не найдено.")
   }
-  const rules: BillingRules = { ...DEFAULT_BILLING_RULES, ...input.rules }
+  // Правила: значения по умолчанию → протокол настройки (SiteSetting «billing.rules») → явные в запросе.
+  const rules: BillingRules = { ...DEFAULT_BILLING_RULES, ...(await readBillingRules(client)), ...input.rules }
   return client.$transaction(
     async (tx) => {
       await lockKey(tx, runKey(input.buildingId, input.period))
@@ -379,6 +440,7 @@ export async function createChargeRun(
           lines: {
             create: lines.map((line) => ({
               meterId: line.meterId,
+              component: line.component ?? "",
               premiseId: line.premiseId,
               status: line.status,
               sharePercent: line.sharePercent,

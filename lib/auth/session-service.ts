@@ -143,6 +143,12 @@ function getPrisma() {
       update(args: { where: { id: string }; data: { revokedAt: Date } }): Promise<unknown>
       updateMany(args: { where: { userId: string; revokedAt: null }; data: { revokedAt: Date } }): Promise<unknown>
     }
+    pushSubscription: {
+      updateMany(args: {
+        where: { sessionId?: string; userId?: string; revokedAt: null }
+        data: { revokedAt: Date; revokeReason: string }
+      }): Promise<unknown>
+    }
     user: {
       findUnique(args: {
         where: { id: string }
@@ -171,16 +177,20 @@ export function createPrismaSessionRepository(): SessionRepository {
         select: { id: true, role: true, isActive: true, sessionVersion: true },
       })
     },
+    // Вместе с сессией отзываются её web-push подписки (ТЗ 3.3: выход и блокировка — без push на устройство).
+    // Отправитель дополнительно проверяет сессию перед каждой доставкой.
     async revokeSession(sessionId, revokedAt) {
-      await getPrisma().authSession.update({
-        where: { id: sessionId },
-        data: { revokedAt },
+      await getPrisma().authSession.update({ where: { id: sessionId }, data: { revokedAt } })
+      await getPrisma().pushSubscription.updateMany({
+        where: { sessionId, revokedAt: null },
+        data: { revokedAt, revokeReason: "SESSION_ENDED" },
       })
     },
     async revokeAllUserSessions(userId, revokedAt) {
-      await getPrisma().authSession.updateMany({
+      await getPrisma().authSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt } })
+      await getPrisma().pushSubscription.updateMany({
         where: { userId, revokedAt: null },
-        data: { revokedAt },
+        data: { revokedAt, revokeReason: "SESSION_ENDED" },
       })
     },
     async incrementSessionVersion(userId) {

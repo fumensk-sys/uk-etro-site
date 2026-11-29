@@ -1,17 +1,27 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { ArrowLeft, Clock, AlertTriangle, Paperclip, Star, User } from 'lucide-react'
+import { ArrowLeft, Clock, RotateCw, TriangleAlert, User } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 import { getRequestCategoryLabel } from '@/lib/labels'
+import { PAID_WORK_STATUS_LABELS, type PaidWorkStatusValue } from '@/lib/paid-works/status'
 import { requestStatusView } from '@/lib/requests/status-view'
 import { RequestCommentFeed } from '@/components/dashboard/request-comment-feed'
+import { AttachmentUpload } from '@/components/requests/attachment-upload'
+import { CancelRequest } from '@/components/requests/cancel-request'
+import { RequestAttachments, type RequestAttachmentItem } from '@/components/requests/request-attachments'
+import { RequestHistory, type RequestHistoryEntry } from '@/components/requests/request-history'
+import { RequestResult, type RequestResultView } from '@/components/requests/request-result'
+import { Reveal } from '@/components/ui/motion'
+import { StickyHeader } from '@/components/tenant/sticky-header'
+import { requestNumber } from '@/components/tenant/request-number'
 
 type RequestCommentItem = {
   id: string
@@ -22,13 +32,14 @@ type RequestCommentItem = {
   userRole?: string | null
 }
 
+// Карточка заявки арендатора (ТЗ 3.1.4, сценарий приёмки 2): статус, история, результат,
+// оценка, вложения, комментарии и отмена. Данные и доступные действия — из GET /api/requests/[id].
 type RequestDetail = {
   id: string
   subject: string
   description: string
   category: string
   priority: 'high' | 'medium' | 'low'
-  // Статус в нижнем регистре, включая статусы машины состояний Этапа 2 (lib/requests/status-view.ts)
   status: string
   createdAt: string
   slaDeadline: string
@@ -45,7 +56,26 @@ type RequestDetail = {
   ratingComment: string | null
   ratedAt: string | null
   comments: RequestCommentItem[]
-  attachments: { id: string; fileUrl: string; fileName: string }[]
+  attachments: RequestAttachmentItem[]
+  history?: RequestHistoryEntry[]
+  result?: RequestResultView | null
+  permissions?: { canCancel: boolean; canRate: boolean }
+  /** Решение по платным работам без сумм и файлов (п. 5.7 handoff). */
+  paidWorkSummary?: {
+    status: PaidWorkStatusValue
+    decisionNote: string | null
+    terms: string
+    decidedAt: string | null
+  } | null
+}
+
+const PAID_WORK_TONE: Record<PaidWorkStatusValue, string> = {
+  NOT_REQUIRED: 'border-border bg-muted text-muted-foreground',
+  PENDING: 'border-info/30 bg-info/10 text-info',
+  AWAITING_PAYMENT: 'border-info/30 bg-info/10 text-info',
+  APPROVED_PAID: 'border-success/30 bg-success/10 text-success',
+  APPROVED_BEFORE_PAYMENT: 'border-success/30 bg-success/10 text-success',
+  DECLINED: 'border-destructive/30 bg-destructive/10 text-destructive',
 }
 
 const priorityConfig = {
@@ -54,41 +84,59 @@ const priorityConfig = {
   low: { label: 'Низкий', color: 'bg-muted text-muted-foreground' },
 }
 
+const formatDate = (value: string) => new Date(value).toLocaleDateString('ru-RU')
+
+function CardSkeleton() {
+  return (
+    <div className="space-y-6" role="status" aria-busy="true" aria-label="Загрузка заявки">
+      <Skeleton variant="shimmer" className="h-24 w-full rounded-xl" />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          <Skeleton variant="shimmer" className="h-64 rounded-xl" />
+          <Skeleton variant="shimmer" className="h-56 rounded-xl" />
+        </div>
+        <Skeleton variant="shimmer" className="h-72 rounded-xl" />
+      </div>
+    </div>
+  )
+}
+
 export default function RequestDetailPage() {
   const params = useParams<{ id: string }>()
   const requestId = params.id
   const [request, setRequest] = useState<RequestDetail | null>(null)
   const [comment, setComment] = useState('')
   const [isSending, setIsSending] = useState(false)
-  const [lightbox, setLightbox] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
+  const [notFound, setNotFound] = useState(false)
 
-  useEffect(() => {
-    const loadRequest = async () => {
-      try {
-        setIsLoading(true)
-        setError('')
-        const response = await fetch(`/api/requests/${requestId}`, { cache: 'no-store' })
-        const data = await response.json()
+  const loadRequest = useCallback(async () => {
+    try {
+      setIsLoading(true)
+      setError('')
+      setNotFound(false)
+      const response = await fetch(`/api/requests/${requestId}`, { cache: 'no-store' })
+      const data = await response.json().catch(() => ({}))
 
-        if (!response.ok) {
-          setError(data.error || 'Не удалось загрузить заявку')
-          return
-        }
-
-        setRequest(data.request)
-      } catch {
-        setError('Не удалось загрузить заявку')
-      } finally {
-        setIsLoading(false)
+      if (!response.ok) {
+        setNotFound(response.status === 404 || response.status === 403)
+        setError(data.error || 'Не удалось загрузить заявку')
+        return
       }
-    }
 
-    if (requestId) {
-      loadRequest()
+      setRequest(data.request)
+    } catch {
+      setError('Не удалось загрузить заявку. Проверьте соединение.')
+    } finally {
+      setIsLoading(false)
     }
   }, [requestId])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- заявка загружается при открытии страницы
+    if (requestId) void loadRequest()
+  }, [requestId, loadRequest])
 
   const handleSendComment = async () => {
     if (!comment.trim()) return
@@ -127,128 +175,106 @@ export default function RequestDetailPage() {
   }
 
   if (isLoading) {
-    return <div className="py-16 text-center text-muted-foreground">Загрузка...</div>
+    return <CardSkeleton />
   }
 
   if (!request) {
     return (
-      <div className="flex flex-col items-center justify-center py-16">
+      <div className="flex flex-col items-center justify-center gap-4 py-16 text-center" role="alert">
         <p className="text-muted-foreground">{error || 'Заявка не найдена'}</p>
-        <Button variant="outline" className="mt-4" asChild>
-          <Link href="/dashboard/requests">Вернуться к заявкам</Link>
-        </Button>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          {!notFound ? (
+            <Button variant="outline" size="lg" onClick={() => void loadRequest()}>
+              <RotateCw /> Повторить
+            </Button>
+          ) : null}
+          <Button variant="outline" size="lg" asChild>
+            <Link href="/dashboard/requests">Вернуться к заявкам</Link>
+          </Button>
+        </div>
       </div>
     )
   }
 
   const status = requestStatusView(request.status)
   const isOverdue = new Date(request.slaDeadline) < new Date() && !status.closed
+  const permissions = request.permissions ?? { canCancel: false, canRate: false }
 
   return (
     <div className="space-y-6">
-      <div>
-        <Link
-          href="/dashboard/requests"
-          className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Вернуться к заявкам
-        </Link>
-      </div>
+      <StickyHeader>
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            href="/dashboard/requests"
+            className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Вернуться к заявкам
+          </Link>
+          <Badge
+            className={`${status.className} shrink-0 gap-2 border px-3 py-1 text-sm before:h-2 before:w-2 before:rounded-full before:bg-current`}
+            data-testid="request-status"
+          >
+            {status.label}
+          </Badge>
+        </div>
+        <h1 className="line-clamp-2 break-words text-xl font-semibold leading-tight tracking-tight sm:text-2xl" title={request.subject}>
+          {request.subject}
+        </h1>
+      </StickyHeader>
+
+      <p className="-mt-3 text-sm text-muted-foreground">
+        <span data-testid="request-number">Заявка № <span className="font-mono tabular-nums">{requestNumber(request.id)}</span></span>
+        {' · '}
+        {[request.premise?.title || request.externalAddress, getRequestCategoryLabel(request.category)]
+          .filter(Boolean)
+          .join(' • ')}
+      </p>
 
       {error && (
-        <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">
           {error}
         </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
-          <Card>
-            <CardHeader>
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <CardTitle className="text-xl">{request.subject}</CardTitle>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {[request.premise?.title || request.externalAddress, getRequestCategoryLabel(request.category)]
-                      .filter(Boolean)
-                      .join(' • ')}
-                  </p>
-                </div>
-                <Badge className={`${status.className} border`}>
-                  {status.label}
-                </Badge>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <p className="whitespace-pre-line text-muted-foreground leading-relaxed">
-                {request.description}
-              </p>
-
-              {request.attachments.length > 0 && (
-                <div className="mt-6">
-                  <p className="mb-3 flex items-center gap-2 text-sm font-medium">
-                    <Paperclip className="h-4 w-4 text-muted-foreground" />
-                    Фотографии ({request.attachments.length})
-                  </p>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                    {request.attachments.map((attachment) => (
-                      <button
-                        type="button"
-                        key={attachment.id}
-                        className="group relative block aspect-square overflow-hidden rounded-xl border bg-muted"
-                        title={attachment.fileName}
-                        onClick={() => setLightbox(attachment.fileUrl)}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={attachment.fileUrl}
-                          alt={attachment.fileName}
-                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                          loading="lazy"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {request.status === 'done' && (
+          <Reveal trigger="mount">
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Результат</CardTitle>
+                <CardTitle className="text-lg">Описание</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                <p>
-                  Заявка выполнена
-                  {request.completedAt ? ` ${new Date(request.completedAt).toLocaleString('ru-RU')}` : ''}.
+              <CardContent>
+                <p className="whitespace-pre-line break-words leading-relaxed text-muted-foreground">
+                  {request.description}
                 </p>
-                {request.rating ? (
-                  <div className="space-y-1">
-                    <p className="flex items-center gap-1" aria-label={`Ваша оценка: ${request.rating} из 5`}>
-                      <span className="mr-1 text-muted-foreground">Ваша оценка:</span>
-                      {[1, 2, 3, 4, 5].map((value) => (
-                        <Star
-                          key={value}
-                          aria-hidden="true"
-                          className={`h-4 w-4 ${value <= (request.rating ?? 0) ? 'fill-primary text-primary' : 'text-muted-foreground'}`}
-                        />
-                      ))}
-                    </p>
-                    {request.ratingComment ? (
-                      <p className="whitespace-pre-line text-muted-foreground">{request.ratingComment}</p>
-                    ) : null}
-                  </div>
-                ) : (
-                  <p className="text-muted-foreground">
-                    Оценить выполнение можно по ссылке из письма о завершении заявки.
-                  </p>
-                )}
+
+                <RequestAttachments attachments={request.attachments} />
+                {!status.closed ? (
+                  <AttachmentUpload
+                    requestId={request.id}
+                    existingCount={request.attachments.length}
+                    onUploaded={(attachment) =>
+                      setRequest((prev) => (prev ? { ...prev, attachments: [...prev.attachments, attachment] } : prev))
+                    }
+                  />
+                ) : null}
               </CardContent>
             </Card>
-          )}
+          </Reveal>
+
+          {request.result ? (
+            <RequestResult<RequestDetail>
+              requestId={request.id}
+              result={request.result}
+              rating={request.rating}
+              ratingComment={request.ratingComment}
+              canRate={permissions.canRate}
+              onRated={(updated) => setRequest(updated)}
+            />
+          ) : null}
+
+          <RequestHistory createdAt={request.createdAt} items={request.history ?? []} />
 
           <RequestCommentFeed
             comments={request.comments}
@@ -265,30 +291,33 @@ export default function RequestDetailPage() {
               <CardTitle className="text-lg">Информация</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Статус</span>
-                <Badge className={status.className}>
-                  {status.label}
-                </Badge>
-              </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-sm text-muted-foreground">Приоритет</span>
                 <Badge className={priorityConfig[request.priority].color}>
                   {priorityConfig[request.priority].label}
                 </Badge>
               </div>
               <Separator />
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-sm text-muted-foreground">Создана</span>
-                <span className="text-sm">{new Date(request.createdAt).toLocaleDateString('ru-RU')}</span>
+                <span className="text-sm tabular-nums">{formatDate(request.createdAt)}</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Срок выполнения</span>
-                <div className={`flex items-center gap-1 text-sm ${isOverdue ? 'text-red-600' : ''}`}>
-                  {isOverdue ? <AlertTriangle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
-                  {new Date(request.slaDeadline).toLocaleDateString('ru-RU')}
+              {!status.closed ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm text-muted-foreground">Срок выполнения</span>
+                  <div className={`flex items-center gap-1 text-sm tabular-nums ${isOverdue ? 'font-medium text-destructive' : ''}`}>
+                    {isOverdue ? <TriangleAlert className="h-4 w-4" aria-hidden="true" /> : <Clock className="h-4 w-4" aria-hidden="true" />}
+                    {formatDate(request.slaDeadline)}
+                    {isOverdue ? <span className="font-sans"> · просрочено</span> : null}
+                  </div>
                 </div>
-              </div>
+              ) : null}
+              {request.completedAt ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm text-muted-foreground">Выполнена</span>
+                  <span className="text-sm tabular-nums">{formatDate(request.completedAt)}</span>
+                </div>
+              ) : null}
               {request.assignedToId && (
                 <>
                   <Separator />
@@ -307,6 +336,35 @@ export default function RequestDetailPage() {
               )}
             </CardContent>
           </Card>
+
+          {request.paidWorkSummary ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Дополнительные работы</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <Badge className={`${PAID_WORK_TONE[request.paidWorkSummary.status]} border px-3 py-1 text-sm`}>
+                  {PAID_WORK_STATUS_LABELS[request.paidWorkSummary.status]}
+                </Badge>
+                {request.paidWorkSummary.terms ? (
+                  <p className="whitespace-pre-line break-words text-sm text-muted-foreground">{request.paidWorkSummary.terms}</p>
+                ) : null}
+                {request.paidWorkSummary.decisionNote ? (
+                  <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
+                    Решение договорного отдела: {request.paidWorkSummary.decisionNote}
+                  </p>
+                ) : null}
+                {request.paidWorkSummary.decidedAt ? (
+                  <p className="text-sm text-muted-foreground tabular-nums">
+                    Решение от {formatDate(request.paidWorkSummary.decidedAt)}
+                  </p>
+                ) : null}
+                <p className="text-xs text-muted-foreground">
+                  Суммы и документы по работам арендатору в карточке не показываются.
+                </p>
+              </CardContent>
+            </Card>
+          ) : null}
 
           {!request.premise && request.externalAddress ? (
             <Card>
@@ -334,26 +392,18 @@ export default function RequestDetailPage() {
             </Card>
           )}
 
-          {!status.closed && (
+          {permissions.canCancel ? (
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Действия</CardTitle>
               </CardHeader>
               <CardContent>
-                <Button variant="outline" className="w-full">
-                  Отменить заявку
-                </Button>
+                <CancelRequest<RequestDetail> requestId={request.id} onCancelled={(updated) => setRequest(updated)} />
               </CardContent>
             </Card>
-          )}
+          ) : null}
         </div>
       </div>
-      {lightbox ? (
-        <button type="button" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setLightbox(null)}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={lightbox} alt="Фото заявки" className="max-h-full max-w-full object-contain" />
-        </button>
-      ) : null}
     </div>
   )
 }

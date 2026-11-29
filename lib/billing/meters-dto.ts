@@ -17,7 +17,7 @@ const EVENT_KIND_LABELS = { REPLACEMENT: "замена прибора", RESET: "
 const READING_KIND_LABELS = { REGULAR: "за период", BOUNDARY: "на дату смены тарифа" } as const
 
 export function meterDto(meter: MeterRecord, view: MeterView) {
-  const tenant = view.kind === "tenant"
+  const tenantView = view.kind === "tenant"
   return {
     id: meter.id,
     serialNumber: meter.serialNumber,
@@ -26,21 +26,57 @@ export function meterDto(meter: MeterRecord, view: MeterView) {
     unit: meter.unit,
     building: meter.building,
     premise: meter.premise,
+    // Арендатор помещения: чужой арендатор не раскрывается другому арендатору.
+    tenant: tenantView && meter.tenant?.id !== view.actorId ? null : meter.tenant,
     isShared: meter.isShared,
     groupName: meter.groupName,
-    responsible: tenant ? null : meter.responsible,
+    responsible: tenantView ? null : meter.responsible,
     installedAt: meter.installedAt,
     initialValue: meter.initialValue,
     coefficient: meter.coefficient,
-    note: tenant ? "" : meter.note,
+    periodStartDay: meter.periodStartDay ?? 1,
+    note: tenantView ? "" : meter.note,
     isArchived: meter.isArchived,
-    shares: tenant ? meter.shares.filter((share) => view.premiseIds.includes(share.premiseId)) : meter.shares,
+    shares: tenantView ? meter.shares.filter((share) => view.premiseIds.includes(share.premiseId)) : meter.shares,
     createdAt: meter.createdAt.toISOString(),
     updatedAt: meter.updatedAt.toISOString(),
   }
 }
 
-export type MeterDto = ReturnType<typeof meterDto>
+/** Краткое последнее показание для строки реестра (без фото и служебных полей). */
+export type LastReadingBrief = {
+  id: string
+  value: string
+  /** Дата снятия, ГГГГ-ММ-ДД. */
+  readingDate: string
+  status: ReadingRecord["status"]
+  statusLabel: string
+  kind: ReadingRecord["kind"]
+  period: string
+}
+
+export function lastReadingBrief(reading: ReadingRecord | null | undefined): LastReadingBrief | null {
+  if (!reading) return null
+  return {
+    id: reading.id,
+    value: reading.value,
+    readingDate: reading.readAt,
+    status: reading.status,
+    statusLabel: READING_STATUS_LABELS[reading.status],
+    kind: reading.kind,
+    period: reading.period,
+  }
+}
+
+/** Элемент реестра: поля прибора и последнее показание из одного пакетного запроса. */
+export function meterListDto(meter: MeterRecord, view: MeterView, lastReading: ReadingRecord | null | undefined) {
+  return { ...meterDto(meter, view), lastReading: lastReadingBrief(lastReading) }
+}
+
+export type MeterDto = ReturnType<typeof meterDto> & {
+  /** Заполняется только в списке реестра (GET /api/meters). */
+  lastReading?: LastReadingBrief | null
+}
 
 function person(ref: PersonRef | null, view: MeterView): PersonRef | null {
   if (!ref) return null
@@ -90,6 +126,8 @@ export function queueReadingDto(reading: QueueReadingRecord) {
     },
   }
 }
+
+export type QueueReadingDto = ReturnType<typeof queueReadingDto>
 
 export function eventDto(event: EventRecord) {
   return {

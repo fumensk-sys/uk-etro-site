@@ -20,6 +20,28 @@ test("http разрешён только для 127.0.0.1, неизвестны�
   assert.equal(configSchema.safeParse({ ...base, token: "secret-in-config" }).success, false)
 })
 
+test("шаблон отражает обследование 20.11.2026: EWS NTLM на srv-mail.uk.local, закрепление SHA-256, relay 587 → PMG 26", () => {
+  const config = loadConfig(example, {})
+  assert.equal(config.ews.url, "https://srv-mail.uk.local/EWS/Exchange.asmx")
+  assert.equal(config.ews.authMode, "ntlm")
+  assert.deepEqual(config.ews.tlsPinSha256, ["52E28E0D7A98EDC3219659C9E927BB4AD12E391D697F7AF2A0AF5BA6A0EE198A"])
+  assert.deepEqual(config.relay?.routes.map((route) => `${route.name}:${route.host}:${route.port}:${route.starttls}:${route.auth.mode}`), [
+    "exchange-587:srv-mail.uk.local:587:required:ntlm",
+    "pmg-26:192.168.10.5:26:none:none",
+  ])
+  assert.ok(config.platform.hmacKeyFile)
+})
+
+test("EXCHANGE_TLS_PIN_SHA256 переопределяет закрепление EWS и SMTP с STARTTLS; SHA-1 вместо SHA-256 не принимается", () => {
+  const rotated = "AA".repeat(32)
+  const config = loadConfig(example, { EXCHANGE_TLS_PIN_SHA256: `${rotated},${"52E28E0D7A98EDC3219659C9E927BB4AD12E391D697F7AF2A0AF5BA6A0EE198A"}` })
+  assert.equal(config.ews.tlsPinSha256.length, 2)
+  assert.throws(() => loadConfig(example, { EXCHANGE_TLS_PIN_SHA256: "F82C5F03834273BD54089C85A2D26F64DECB3AA3" }))
+  const base = JSON.parse(JSON.stringify(loadConfig(example, {})))
+  base.relay.routes[0].mystery = "x"
+  assert.equal(configSchema.safeParse(base).success, false, "лишние поля маршрута отклоняются")
+})
+
 test("секрет читается из каталога учётных данных systemd", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "cred-"))
   writeFileSync(path.join(dir, "platform-token"), "token-value\n")

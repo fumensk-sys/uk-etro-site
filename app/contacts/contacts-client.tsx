@@ -92,7 +92,7 @@ export function ContactsClient() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
       <Header />
       <main className="flex-1">
         <div className="border-b border-border/70 bg-background-secondary">

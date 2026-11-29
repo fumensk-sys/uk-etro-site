@@ -1,5 +1,6 @@
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
+import { PublishedMailPanel } from "@/components/mail/published-mail-panel"
 import { prisma } from "@/lib/prisma"
 import { CLOSED_REQUEST_STATUSES } from "@/lib/requests/status-view"
 import { TenantDashboardView, buildTenantDashboardModel } from "@/lib/tenant-dashboard"
@@ -44,6 +45,22 @@ export default async function TenantDashboard() {
           },
         })
       : 0
+  const recentRequests =
+    helpdeskEnabled && currentUser
+      ? (
+          await prisma.request.findMany({
+            where: { authorId: currentUser.id, isPlanned: false },
+            orderBy: { createdAt: "desc" },
+            take: 3,
+            select: { id: true, subject: true, status: true, createdAt: true },
+          })
+        ).map((request) => ({
+          id: request.id,
+          subject: request.subject,
+          status: request.status.toLowerCase(),
+          createdAt: request.createdAt.toLocaleDateString("ru-RU"),
+        }))
+      : []
   const boundPremise = currentUser
     ? await prisma.premise.findFirst({ where: { tenantId: currentUser.id }, select: { id: true } })
     : null
@@ -51,7 +68,10 @@ export default async function TenantDashboard() {
     ? `Помещение не привязано — обратитесь к администратору: ${siteConfig.phone}`
     : null
 
+  const mailEnabled = getCapability("mail").enabled
+
   return (
+    <>
     <TenantDashboardView
       model={buildTenantDashboardModel({
         activeContracts,
@@ -61,6 +81,7 @@ export default async function TenantDashboard() {
         helpdeskEnabled,
         newDocumentsCount,
         unboundMessage,
+        recentRequests,
         contractNumber: contractRow?.contractNumber ?? null,
         contractDates: contractRow
           ? `${contractRow.startDate.toLocaleDateString("ru-RU")}${contractRow.endDate ? `–${contractRow.endDate.toLocaleDateString("ru-RU")}` : ""}`
@@ -68,5 +89,7 @@ export default async function TenantDashboard() {
       })}
       firstName={currentUser?.firstName}
     />
+    {mailEnabled && currentUser ? <PublishedMailPanel /> : null}
+    </>
   )
 }

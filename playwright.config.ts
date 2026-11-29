@@ -1,5 +1,5 @@
 import { defineConfig, devices, type PlaywrightTestConfig } from "@playwright/test"
-import { clientIp, E2E_BASE_URL, E2E_PORT, flagsMode, serverEnv, USES_EXTERNAL_SERVER } from "./tests/fixtures/env"
+import { clientIp, E2E_BASE_URL, E2E_PORT, E2E_SERVER, flagsMode, serverEnv, USES_EXTERNAL_SERVER } from "./tests/fixtures/env"
 
 /**
  * Playwright для приёмочных сценариев ТЗ №2 (владелец: чат 7 QA), см. docs/TEST-PLAN.md.
@@ -7,10 +7,13 @@ import { clientIp, E2E_BASE_URL, E2E_PORT, flagsMode, serverEnv, USES_EXTERNAL_S
  *   npm run test:e2e             — все проекты: setup → api, desktop-chromium, mobile-chrome, mobile-safari
  *   npm run test:e2e:smoke       — регресс Этапа 1 (тег @smoke)
  *   npm run test:e2e:production  — флаги как в production (E2E_FLAGS=production)
+ *   npm run test:e2e:build       — на production-сборке (E2E_SERVER=build), так идёт CI
  *   E2E_BROWSERS=all             — плюс Firefox и WebKit (нужен `npx playwright install`, только в CI)
  *
  * Без E2E_BASE_URL поднимается dev-сервер на 127.0.0.1:3100 (3101 для production-флагов)
- * с базой из E2E_DATABASE_URL. Тесты — только *.spec.ts: *.test.ts остаются за `npm test`.
+ * с базой из E2E_DATABASE_URL. С E2E_SERVER=build вместо него собирается и стартует пакет
+ * standalone (scripts/e2e-standalone.mjs) на localhost:3110 (3111): страницы не компилируются
+ * во время тестов. Тесты — только *.spec.ts: *.test.ts остаются за `npm test`.
  */
 
 const CI = Boolean(process.env.CI)
@@ -63,12 +66,17 @@ export default defineConfig({
     USES_EXTERNAL_SERVER || !databaseUrl
       ? undefined
       : {
-          command: `node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p ${E2E_PORT}`,
+          ...(E2E_SERVER === "build"
+            ? // Сборка идёт минуты, её вывод виден в консоли.
+              { command: "node scripts/e2e-standalone.mjs", timeout: 15 * 60_000, stdout: "pipe" as const }
+            : {
+                command: `node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p ${E2E_PORT}`,
+                timeout: 180_000,
+                stdout: "ignore" as const,
+              }),
           url: `${E2E_BASE_URL}/api/health/live`,
           reuseExistingServer: !CI,
-          timeout: 180_000,
           env: serverEnv(databaseUrl),
-          stdout: "ignore",
           stderr: "pipe",
         },
 })

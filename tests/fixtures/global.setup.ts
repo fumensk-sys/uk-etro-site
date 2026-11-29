@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises"
 import { request as playwrightRequest, test as setup, expect } from "@playwright/test"
 import { authFile, loginViaApi, SAME_ORIGIN } from "./auth"
 import { ACCOUNTS, IDS, SESSION_ACCOUNTS, TEXT } from "./data"
-import { AUTH_DIR, clientIp, E2E_BASE_URL, REPO_ROOT, requireE2EDatabaseUrl, USES_EXTERNAL_SERVER } from "./env"
+import { AUTH_DIR, clientIp, E2E_BASE_URL, E2E_SERVER, REPO_ROOT, requireE2EDatabaseUrl, USES_EXTERNAL_SERVER } from "./env"
 import { createE2EPrisma, resetDatabase, resetRuntimeDirs, seedDatabase } from "./seed"
 
 /**
@@ -78,6 +78,7 @@ setup("сессии учётных записей", async () => {
 
 setup("прогрев маршрутов dev-сервера", async () => {
   setup.skip(USES_EXTERNAL_SERVER, "внешний сервер уже собран")
+  setup.skip(E2E_SERVER === "build", "production-сборка не компилирует страницы при первом запросе")
   setup.setTimeout(10 * 60_000)
 
   const warm = async (paths: string[], storageState?: string) => {

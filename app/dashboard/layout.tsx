@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation"
 import { DashboardSidebar } from "@/components/dashboard/sidebar"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
+import { getCapability } from "@/lib/capabilities"
 
 export default async function DashboardLayout({
   children,
@@ -14,9 +15,10 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="min-h-screen bg-muted/30">
+    <div className="min-h-dvh bg-muted/30">
       <DashboardSidebar
         role="tenant"
+        navOptions={{ meters: getCapability("meters").enabled, notifications: getCapability("notifications").enabled }}
         userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}
         userEmail={currentUser.email}
       />

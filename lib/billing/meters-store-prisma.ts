@@ -31,7 +31,13 @@ const personSelect = { select: { id: true, firstName: true, lastName: true } } a
 
 const meterInclude = {
   building: { select: { id: true, name: true, address: true } },
-  premise: { select: { id: true, number: true } },
+  premise: {
+    select: {
+      id: true,
+      number: true,
+      tenant: { select: { id: true, firstName: true, lastName: true, companyName: true } },
+    },
+  },
   responsible: personSelect,
   shares: { select: { premiseId: true, percent: true, premise: { select: { number: true } } } },
 } satisfies Prisma.MeterInclude
@@ -60,13 +66,22 @@ function toMeter(row: MeterRow): MeterRecord {
     resource: row.resource,
     unit: row.unit,
     building: row.building,
-    premise: row.premise,
+    premise: row.premise ? { id: row.premise.id, number: row.premise.number } : null,
+    tenant: row.premise?.tenant
+      ? {
+          id: row.premise.tenant.id,
+          name:
+            row.premise.tenant.companyName ||
+            `${row.premise.tenant.firstName} ${row.premise.tenant.lastName}`.trim(),
+        }
+      : null,
     isShared: row.isShared,
     groupName: row.groupName,
     responsible: person(row.responsible),
     installedAt: toIsoDate(row.installedAt),
     initialValue: decimal(row.initialValue) as string,
     coefficient: decimal(row.coefficient) as string,
+    periodStartDay: row.periodStartDay,
     note: row.note,
     isArchived: row.isArchived,
     shares: row.shares
@@ -178,6 +193,20 @@ function createReader(db: Db): MeterReader {
         db.meter.count({ where }),
       ])
       return { items: rows.map(toMeter), total }
+    },
+    async lastReadings(meterIds) {
+      const ids = [...new Set(meterIds)]
+      const result: Record<string, ReadingRecord | null> = Object.fromEntries(ids.map((id) => [id, null]))
+      if (ids.length === 0) return result
+      const rows = await db.meterReading.findMany({
+        where: { meterId: { in: ids }, activeKey: { not: null } },
+        include: readingInclude,
+        orderBy: [{ readAt: "desc" }, { version: "desc" }],
+      })
+      for (const row of rows) {
+        if (result[row.meterId] == null) result[row.meterId] = toReading(row)
+      }
+      return result
     },
     async listReadings(meterId, options) {
       const rows = await db.meterReading.findMany({

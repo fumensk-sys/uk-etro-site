@@ -53,7 +53,6 @@ const ADMIN_PLACEHOLDERS: Array<{
   { prefix: "/admin/requests", capability: "helpdesk", requiredRoles: STAFF },
   { prefix: "/admin/reports", exact: true, capability: "reports", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN"] },
-  { prefix: "/admin/settings", exact: true, capability: "adminSettings", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: STAFF },
 ]
 
@@ -94,7 +93,11 @@ function placeholder(
   return { kind: "placeholder", requiredRoles, capability }
 }
 
-function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
+function classifyApi(
+  pathname: string,
+  method: string,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined>,
+): Stage1SurfaceDecision {
   if (pathname === "/api/auth/login" && method === "POST") return allow()
   if (pathname === "/api/auth/logout" && (method === "POST" || method === "GET")) return allow()
   if (pathname === "/api/auth/password-reset/request" && method === "POST") return allow()
@@ -147,6 +150,12 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
   if (/^\/api\/requests\/[^/]+$/.test(pathname) && (method === "GET" || method === "PUT" || method === "PATCH")) {
     return allow(ALL_ROLES)
   }
+  // Оценка по ссылке из письма открывается без входа: доступ даёт одноразовый токен, его
+  // проверяет обработчик. Тело без токена (оценка из кабинета) обработчик сам пускает только
+  // с сессией автора. Гостю лимит изменений из proxy.ts считается по IP.
+  if (/^\/api\/requests\/[^/]+\/rating$/.test(pathname) && method === "POST") {
+    return getCapability("ratings", env).enabled ? allow() : { kind: "notFound", feature: "ratings" }
+  }
   if (/^\/api\/requests\/[^/]+\/(comments|attachments|status|rating)$/.test(pathname)) {
     return allow(ALL_ROLES)
   }
@@ -163,7 +172,8 @@ function classifyApi(pathname: string, method: string): Stage1SurfaceDecision {
     return allow(["ADMIN"])
   }
   if (pathname === "/api/admin/overview" && method === "GET") {
-    return allow(STAFF)
+    // Сводные показатели по всей УК — руководству и договорному отделу, не мастеру (аудит 3.7, ТЗ 2.4).
+    return allow(["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"])
   }
   if (pathname === "/api/admin/contracts" && (method === "GET" || method === "POST")) {
     return allow(["ADMIN"])
@@ -232,6 +242,7 @@ export const PLATFORM_RESERVED_PREFIXES = [
   "/api/audit",
   "/api/files",
   "/api/ingest",
+  "/api/connector",
   "/admin/users",
   "/admin/departments",
   "/admin/audit",
@@ -269,7 +280,7 @@ export function getStage1Surface(
   const normalizedMethod = normalizeMethod(method)
 
   const stage1 = normalizedPath.startsWith("/api/")
-    ? classifyApi(normalizedPath, normalizedMethod)
+    ? classifyApi(normalizedPath, normalizedMethod, options.env ?? process.env)
     : classifyPage(normalizedPath, normalizedMethod)
   if (stage1.kind !== "notFound") return stage1
 
@@ -290,4 +301,13 @@ export function canRenderStage1Surface(
   if (roles.length === 0) return true
   if (sessionRole === null) return false
   return roles.includes(sessionRole)
+}
+
+/** Может ли роль открыть страницу. Ссылки в кабинете и возврат после входа ведут только туда. */
+export function canOpenPage(
+  pathname: string,
+  role: Stage1Role | null,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): boolean {
+  return canRenderStage1Surface(getStage1Surface(pathname, "GET", { env }), role)
 }

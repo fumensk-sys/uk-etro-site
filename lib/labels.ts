@@ -125,6 +125,7 @@ const meterTypeLabels: Record<string, string> = {
   ELECTRICITY: "Электроэнергия",
   HEATING: "Отопление",
   GAS: "Газ",
+  MAKEUP_WATER: "Хим. очищенная вода (подпитка теплосети)",
 }
 
 const meterUnits: Record<string, string> = {
@@ -133,9 +134,10 @@ const meterUnits: Record<string, string> = {
   ELECTRICITY: "кВт·ч",
   HEATING: "Гкал",
   GAS: "м³",
+  MAKEUP_WATER: "м³",
 }
 
-export const meterTypes = ["COLD_WATER", "HOT_WATER", "ELECTRICITY", "HEATING", "GAS"] as const
+export const meterTypes = ["COLD_WATER", "HOT_WATER", "ELECTRICITY", "HEATING", "GAS", "MAKEUP_WATER"] as const
 
 export const getMeterTypeLabel = (v?: string | null) => fromMap(meterTypeLabels, v)
 export const getMeterUnit = (v?: string | null) => meterUnits[norm(v)] ?? ""

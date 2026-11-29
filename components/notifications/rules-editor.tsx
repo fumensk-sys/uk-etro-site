@@ -6,6 +6,7 @@
  * «Сбросить» возвращает их.
  */
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -69,7 +70,8 @@ async function readError(response: Response, fallback: string) {
   return typeof data.error === "string" && data.error !== "FEATURE_DISABLED" ? data.error : fallback
 }
 
-export function NotificationRulesEditor() {
+/** `settingsHref` — переход к протоколу настройки (сроки, пороги); страница передаёт его при включённом флаге. */
+export function NotificationRulesEditor({ settingsHref }: { settingsHref?: string } = {}) {
   const [data, setData] = useState<RulesResponse | null>(null)
   const [errorMessage, setErrorMessage] = useState("")
   const [openType, setOpenType] = useState<string | null>(null)
@@ -163,6 +165,11 @@ export function NotificationRulesEditor() {
         <p className="text-sm text-muted-foreground">
           Кому, по каким каналам и с каким текстом приходит уведомление о событии. Лента в кабинете включена всегда.
         </p>
+        {settingsHref && (
+          <Button asChild variant="outline" className="mt-3 h-auto min-h-11 whitespace-normal py-2">
+            <Link href={settingsHref}>Настройки протокола: сроки и пороги</Link>
+          </Button>
+        )}
       </div>
 
       {errorMessage && (

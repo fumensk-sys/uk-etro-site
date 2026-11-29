@@ -9,7 +9,9 @@ import { isStaffRole } from "@/lib/role-policy"
 import { writeSecurityAudit } from "@/lib/security/audit-log"
 import { createPrismaRateLimitRepository } from "@/lib/security/rate-limit-repository"
 import { getClientAddress, requireSameOrigin } from "@/lib/security/request-security"
+import { FILE_POLICIES, saveFile } from "@/lib/files"
 import { claimFormToken, consumeWindowLimit } from "./antispam"
+import type { InquiryUpload } from "./attachments"
 import { createInquiry, type InquiryCreateStore } from "./create"
 import { inquiryCreatedEvent } from "./events"
 import { createFormTokens, resolveFormTokenSecret } from "./form-token"
@@ -65,6 +67,46 @@ export const inquiryStore: InquiryCreateStore = {
   },
 }
 
+/** Вложения обращения: приватные StoredFile, видимые только по праву на обращение (lib/access/resources/inquiries.ts). */
+export const INQUIRY_FILE_OWNER = "inquiry"
+
+async function storeAttachments(inquiryId: string, uploads: InquiryUpload[]): Promise<number> {
+  let saved = 0
+  for (const upload of uploads) {
+    try {
+      const file = await saveFile({
+        data: upload.bytes,
+        originalName: upload.name,
+        ownerKind: INQUIRY_FILE_OWNER,
+        ownerId: inquiryId,
+        purpose: "attachment",
+        uploadedById: null,
+        policy: FILE_POLICIES.imagesAndDocuments,
+      })
+      await prisma.leadEvent.create({
+        data: {
+          leadId: inquiryId,
+          type: "ATTACHMENT_ADDED",
+          comment: file.originalName,
+          metadata: { fileId: file.id, size: file.size, mime: file.mime },
+        },
+      })
+      saved += 1
+    } catch (error) {
+      log.error("inquiry.attachment_failed", { inquiryId, error: String(error) })
+    }
+  }
+  return saved
+}
+
+function loadAttachments(inquiryId: string) {
+  return prisma.storedFile.findMany({
+    where: { ownerKind: INQUIRY_FILE_OWNER, ownerId: inquiryId, variantOfId: null, status: "READY" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, originalName: true, mime: true, size: true, createdAt: true },
+  })
+}
+
 /** Бизнес-журнал платформы (lib/audit/log.ts). */
 async function auditEntry(entry: AuditEntry) {
   await audit(entry)
@@ -94,6 +136,7 @@ export const inquiryHandlers = createInquiryHandlers({
       select: { id: true, title: true, category: true, scope: true },
     }),
   createInquiry: (input) => createInquiry(inquiryStore, input),
+  storeAttachments,
   writeAudit: (event) => writeSecurityAudit(event),
   afterResponse: (task) => after(task),
   async publishCreated(inquiry) {
@@ -128,8 +171,8 @@ export const inquiryHandlers = createInquiryHandlers({
     ])
     return { items, total }
   },
-  findInquiry: (where) =>
-    prisma.lead.findFirst({
+  async findInquiry(where) {
+    const row = await prisma.lead.findFirst({
       where,
       include: {
         assignee: { select: personSelect },
@@ -138,7 +181,9 @@ export const inquiryHandlers = createInquiryHandlers({
           include: { actor: { select: personSelect } },
         },
       },
-    }),
+    })
+    return row ? { ...row, attachments: await loadAttachments(row.id) } : null
+  },
 })
 
 const ruleInclude = {
@@ -211,8 +256,8 @@ export const inquiryUpdateHandler = createInquiryUpdateHandler({
   async requestExists(requestId) {
     return (await prisma.request.count({ where: { id: requestId } })) > 0
   },
-  findInquiry: (id) =>
-    prisma.lead.findUnique({
+  async findInquiry(id) {
+    const row = await prisma.lead.findUnique({
       where: { id },
       include: {
         assignee: { select: personSelect },
@@ -221,7 +266,9 @@ export const inquiryUpdateHandler = createInquiryUpdateHandler({
           include: { actor: { select: personSelect } },
         },
       },
-    }),
+    })
+    return row ? { ...row, attachments: await loadAttachments(row.id) } : null
+  },
   audit: auditEntry,
 })
 

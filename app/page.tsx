@@ -19,6 +19,7 @@ import { Reveal } from "@/components/marketing/reveal"
 import { HomeHeroImage, HomeHeroIntro } from "@/components/marketing/home-hero-brand"
 import { HomeServices } from "@/components/marketing/home-services"
 import { getCapability } from "@/lib/capabilities"
+import { documentsText, feedbackText, getCabinetFeatures, moveInStepText, type CabinetFeatures } from "@/lib/public-cabinet-copy"
 import { getCatalogStats, getFeaturedPremises } from "@/lib/catalog"
 import { siteConfig } from "@/lib/site-config"
 import { pluralRu } from "@/lib/plural"
@@ -26,7 +27,8 @@ import { pluralRu } from "@/lib/plural"
 // Каталог наполняется администратором через ЛК — страница перерендеривается раз в 2 минуты
 export const revalidate = 120
 
-const services = [
+// Тексты о кабинете зависят от включённых модулей (lib/public-cabinet-copy.ts).
+const servicesFor = (cabinet: CabinetFeatures) => [
   {
     icon: Wrench,
     title: "Эксплуатация под ключ",
@@ -36,14 +38,12 @@ const services = [
   {
     icon: MessageSquare,
     title: "Обратная связь",
-    description:
-      "Вопросы по аренде принимаем по телефону и через форму на сайте.",
+    description: feedbackText(cabinet, "home"),
   },
   {
     icon: FileSignature,
     title: "Договор при заезде",
-    description:
-      "Документы оформляются при заключении договора. Онлайн-архив запланирован на следующий этап.",
+    description: documentsText(cabinet),
   },
   {
     icon: BarChart3,
@@ -53,7 +53,7 @@ const services = [
   },
 ]
 
-const steps = [
+const stepsFor = (cabinet: CabinetFeatures) => [
   {
     number: "01",
     title: "Заявка или звонок",
@@ -67,7 +67,7 @@ const steps = [
   {
     number: "03",
     title: "Договор и заезд",
-    description: "Подписываем договор и передаём ключи. Дальнейший сервис — по телефону и на следующем этапе в кабинете.",
+    description: moveInStepText(cabinet),
   },
 ]
 
@@ -83,6 +83,9 @@ const marqueeItems = [
 ]
 
 export default async function HomePage() {
+  const cabinet = getCabinetFeatures()
+  const services = servicesFor(cabinet)
+  const steps = stepsFor(cabinet)
   const [stats, featuredProperties] = await Promise.all([
     getCatalogStats(),
     getFeaturedPremises(3),
@@ -105,7 +108,7 @@ export default async function HomePage() {
   ]
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
       <Header />
 
       <main className="flex-1">
@@ -277,7 +280,7 @@ export default async function HomePage() {
                 </Button>
               </Reveal>
             </div>
-            <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {featuredProperties.map((property, index) => (
                 <Reveal key={property.id} delay={index * 110}>
                   <PropertyCard property={property} />
@@ -299,7 +302,7 @@ export default async function HomePage() {
             <div className="mt-14 grid gap-10 md:grid-cols-3">
               {steps.map((step, index) => (
                 <Reveal key={step.number} delay={index * 120} className="relative">
-                  <p className="font-display text-7xl text-brass/30">{step.number}</p>
+                  <p className="font-display text-7xl text-brass/80" aria-hidden="true">{step.number}</p>
                   <h3 className="mt-4 text-xl font-semibold">{step.title}</h3>
                   <p className="mt-3 leading-relaxed text-muted-foreground">{step.description}</p>
                 </Reveal>
@@ -340,7 +343,7 @@ export default async function HomePage() {
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="grid items-center gap-12 lg:grid-cols-[1.2fr_1fr]">
               <Reveal>
-                <p className="eyebrow-rule text-brass-light">Наш подход</p>
+                <p className="eyebrow-rule text-primary-foreground/85">Наш подход</p>
                 <p className="mt-6 font-display text-3xl leading-snug text-balance sm:text-4xl xl:text-5xl">
                   Мы управляем помещениями так, как будто наша команда работает в них сама.
                 </p>

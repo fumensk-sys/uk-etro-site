@@ -1,5 +1,7 @@
+import { createHmac, randomBytes } from "node:crypto"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
+import { fileTime, ntowfv2, splitUser } from "../ntlm.js"
 
 // Мок EWS для тестов и демонстрации: тот же SOAP, что у Exchange, для SyncFolderItems и GetItem.
 // Реальный Exchange в разработке не используется (TEAM.md, раздел 2).
@@ -27,7 +29,42 @@ function errorMessage(response: string, message: string, code: string, text: str
   return soap(`<m:${response}><m:ResponseMessages><m:${message} ResponseClass="Error"><m:MessageText>${text}</m:MessageText><m:ResponseCode>${code}</m:ResponseCode>${xml}</m:${message}></m:ResponseMessages></m:${response}>`)
 }
 
+// Серверная сторона NTLM для мока: CHALLENGE с меткой времени (как у Exchange) и проверка NTProofStr.
+function mockType2(challenge: Buffer): Buffer {
+  const av = (id: number, value: Buffer) => {
+    const head = Buffer.alloc(4)
+    head.writeUInt16LE(id, 0)
+    head.writeUInt16LE(value.length, 2)
+    return Buffer.concat([head, value])
+  }
+  const timestamp = fileTime(Date.now())
+  const targetInfo = Buffer.concat([av(2, Buffer.from("UK", "utf16le")), av(1, Buffer.from("SRV-MAIL", "utf16le")), av(7, timestamp), Buffer.alloc(4)])
+  const message = Buffer.alloc(48 + targetInfo.length)
+  Buffer.from("NTLMSSP\0", "ascii").copy(message, 0)
+  message.writeUInt32LE(2, 8)
+  message.writeUInt32LE(0xe28a8215, 20)
+  challenge.copy(message, 24)
+  message.writeUInt16LE(targetInfo.length, 40)
+  message.writeUInt16LE(targetInfo.length, 42)
+  message.writeUInt32LE(48, 44)
+  targetInfo.copy(message, 48)
+  return message
+}
+
+function verifyType3(message: Buffer, challenge: Buffer, options: { username: string; password: string }): boolean {
+  const field = (pos: number) => message.subarray(message.readUInt32LE(pos + 4), message.readUInt32LE(pos + 4) + message.readUInt16LE(pos))
+  const nt = field(20)
+  const domain = field(28).toString("utf16le")
+  const user = field(36).toString("utf16le")
+  const expected = splitUser(options.username)
+  if (user.toLowerCase() !== expected.username.toLowerCase() || nt.length < 48) return false
+  const key = ntowfv2(options.password, user, domain)
+  const proof = createHmac("md5", key).update(Buffer.concat([challenge, nt.subarray(16)])).digest()
+  return proof.equals(nt.subarray(0, 16))
+}
+
 export async function startMockEws(options: { username: string; password: string; pageSize?: number; port?: number }): Promise<MockEws> {
+  const ntlmChallenges = new WeakMap<object, Buffer>()
   const items: MockItem[] = []
   const faults: Array<{ fault: MockFault; operation?: string }> = []
   const requests: MockEws["requests"] = []
@@ -42,8 +79,25 @@ export async function startMockEws(options: { username: string; password: string
         res.writeHead(404).end()
         return
       }
-      if (req.headers.authorization !== expectedAuth) {
-        res.writeHead(401, { "WWW-Authenticate": "Basic" }).end()
+      const authorization = req.headers.authorization ?? ""
+      const ntlm = /^NTLM\s+(\S+)$/i.exec(authorization)
+      if (ntlm) {
+        const message = Buffer.from(ntlm[1] ?? "", "base64")
+        const type = message.length >= 12 ? message.readUInt32LE(8) : 0
+        if (type === 1) {
+          const challenge = randomBytes(8)
+          ntlmChallenges.set(req.socket, challenge)
+          res.writeHead(401, { "WWW-Authenticate": `NTLM ${mockType2(challenge).toString("base64")}` }).end()
+          return
+        }
+        const challenge = ntlmChallenges.get(req.socket)
+        ntlmChallenges.delete(req.socket)
+        if (type !== 3 || !challenge || !verifyType3(message, challenge, options)) {
+          res.writeHead(401, { "WWW-Authenticate": "NTLM" }).end()
+          return
+        }
+      } else if (authorization !== expectedAuth) {
+        res.writeHead(401, { "WWW-Authenticate": ["Negotiate", "NTLM", "Basic"] }).end()
         return
       }
       const body = Buffer.concat(chunks).toString("utf8")

@@ -8,21 +8,68 @@ import { readLimited, type StoredFileRecord } from "../lib/files/store"
 
 const bytes = (...parts: Array<number[] | string>) =>
   Buffer.concat(parts.map((part) => (typeof part === "string" ? Buffer.from(part, "latin1") : Buffer.from(part))))
-const zip = (...names: string[]) => bytes([0x50, 0x4b, 0x03, 0x04], ...names.map((name) => `\0\0${name}\0`))
+// Настоящий ZIP без сжатия: локальные заголовки, центральный каталог и его конец (EOCD).
+function zip(entries: Record<string, string>, comment = ""): Buffer {
+  const parts: Buffer[] = []
+  const directory: Buffer[] = []
+  let offset = 0
+  for (const [name, content] of Object.entries(entries)) {
+    const fileName = Buffer.from(name, "latin1")
+    const data = Buffer.from(content, "latin1")
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt32LE(data.length, 18)
+    local.writeUInt32LE(data.length, 22)
+    local.writeUInt16LE(fileName.length, 26)
+    const entry = Buffer.alloc(46)
+    entry.writeUInt32LE(0x02014b50, 0)
+    entry.writeUInt32LE(data.length, 20)
+    entry.writeUInt32LE(data.length, 24)
+    entry.writeUInt16LE(fileName.length, 28)
+    entry.writeUInt32LE(offset, 42)
+    parts.push(local, fileName, data)
+    directory.push(entry, fileName)
+    offset += local.length + fileName.length + data.length
+  }
+  const size = directory.reduce((total, part) => total + part.length, 0)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(directory.length / 2, 8)
+  end.writeUInt16LE(directory.length / 2, 10)
+  end.writeUInt32LE(size, 12)
+  end.writeUInt32LE(offset, 16)
+  end.writeUInt16LE(comment.length, 20)
+  return Buffer.concat([...parts, ...directory, end, Buffer.from(comment, "latin1")])
+}
+const TYPES = { "[Content_Types].xml": "<Types/>" }
 
 test("type is detected by signature, not by name or header", () => {
   assert.equal(detectMime(bytes([0xff, 0xd8, 0xff, 0xe0], "JFIF")), MIME.jpeg)
   assert.equal(detectMime(bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), MIME.png)
   assert.equal(detectMime(bytes("RIFF", [0, 0, 0, 0], "WEBPVP8 ")), MIME.webp)
   assert.equal(detectMime(bytes("%PDF-1.7\n")), MIME.pdf)
-  assert.equal(detectMime(zip("[Content_Types].xml", "word/document.xml")), MIME.docx)
-  assert.equal(detectMime(zip("[Content_Types].xml", "xl/workbook.xml")), MIME.xlsx)
-  assert.equal(detectMime(zip("evil.exe")), null)
+  assert.equal(detectMime(zip({ ...TYPES, "word/document.xml": "<w:document/>" })), MIME.docx)
+  assert.equal(detectMime(zip({ ...TYPES, "xl/workbook.xml": "<workbook/>" })), MIME.xlsx)
+  assert.equal(detectMime(zip({ ...TYPES, "word/document.xml": "<w:document/>" }, "PK\x05\x06 в комментарии")), MIME.docx)
+  assert.equal(detectMime(zip({ "evil.exe": "MZ" })), null)
+  assert.equal(detectMime(bytes([0x50, 0x4b, 0x03, 0x04])), null)
   assert.equal(detectMime(bytes("<html><script>")), null)
   assert.equal(detectMime(bytes("GIF89a")), null)
   assert.equal(detectMime(bytes([0x4d, 0x5a])), null)
   assert.ok(FILE_POLICIES.images.mimes.every((mime) => mime.startsWith("image/")))
   assert.ok(FILE_POLICIES.imagesAndDocuments.maxBytes <= 30 * 1024 * 1024)
+})
+
+// Тип OOXML решают имена записей каталога ZIP, а не текст где-то в файле (замечание чата 7 к #18).
+test("a ZIP is DOCX or XLSX only by its entry names", () => {
+  assert.equal(detectMime(zip({ ...TYPES, "backup/password/list.txt": "x" })), null, "password/ is not word/")
+  assert.equal(detectMime(zip({ "notes.txt": "[Content_Types].xml word/document.xml xl/workbook.xml" })), null, "names in the data")
+  assert.equal(detectMime(zip({ "word/document.xml": "<w:document/>" })), null, "no [Content_Types].xml")
+  assert.equal(detectMime(zip({ ...TYPES, "word/document.xml": "x", "xl/workbook.xml": "x" })), null, "both at once")
+  const docx = zip({ ...TYPES, "word/document.xml": "<w:document/>" })
+  assert.equal(detectMime(docx.subarray(0, docx.length - 1)), null, "cut archive")
+  assert.equal(detectMime(Buffer.concat([docx, Buffer.from("tail")])), MIME.docx, "bytes after the archive end are tolerated")
+  assert.equal(detectMime(Buffer.concat([docx, Buffer.from([0x50, 0x4b, 0x05, 0x06]), Buffer.alloc(18)])), MIME.docx, "stray end signature")
 })
 
 test("size is limited while reading, streams are cut at the limit", async () => {
@@ -78,7 +125,7 @@ test("GET /api/files/:id: public for all, private by owner access, invisible is 
   }
   const run = async (record: StoredFileRecord | null, who: string | null, decision: "allow" | "forbidden" | "not_found" = "allow") => {
     const seen: Array<{ kind: string; id: string; action: string }> = []
-    const handlers = createFileHandlers({
+    const handlers = createFileHandlers({ consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
       findFile: async () => record,
       loadActor: async () => (who ? actors[who] : null),
       decideAccess: async (_actor, target) => {

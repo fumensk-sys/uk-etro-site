@@ -4,6 +4,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { FeaturePlaceholder } from "../components/stage1/feature-placeholder"
 import {
+  canOpenPage,
   canRenderStage1Surface,
   getStage1Surface,
 } from "../lib/stage1-surface"
@@ -40,7 +41,6 @@ const FEATURE_FLAGS = [
   "UKETRO_FEATURE_METERS",
   "UKETRO_FEATURE_TENANT_NOTIFICATIONS",
   "UKETRO_FEATURE_TENANT_SETTINGS",
-  "UKETRO_FEATURE_ADMIN_SETTINGS",
 ] as const
 
 function decision(pathname: string, method = "GET") {
@@ -159,11 +159,12 @@ test("known next-stage UI pages are placeholders with required roles", () => {
     requiredRoles: ["ADMIN"],
     capability: "reports",
   })
-  assert.deepEqual(decision("/admin/settings"), {
-    kind: "placeholder",
-    requiredRoles: ["ADMIN"],
-    capability: "adminSettings",
-  })
+  // /admin/settings — не заглушка: правило платформы, включается вместе с notifications.
+  assert.deepEqual(decision("/admin/settings"), { kind: "notFound", feature: "notifications" })
+  assert.deepEqual(
+    getStage1Surface("/admin/settings", "GET", { env: { UKETRO_FEATURE_NOTIFICATIONS: "true" } }),
+    { kind: "allow", requiredRoles: ["ADMIN"] },
+  )
   assert.deepEqual(decision("/admin/leads"), {
     kind: "placeholder",
     requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"],
@@ -284,4 +285,35 @@ test("contract and document-replace APIs are allow", () => {
   assert.equal(decision("/api/admin/contracts/c1", "PATCH").kind, "allow")
   assert.equal(decision("/api/tenant-contracts", "GET").kind, "allow")
   assert.equal(decision("/api/admin/documents/d1/replace", "POST").kind, "allow")
+})
+
+test("rating POST opens without login only while ratings is on; other request actions need a session", () => {
+  const on = { UKETRO_FEATURE_RATINGS: "true" }
+  assert.deepEqual(getStage1Surface("/api/requests/r1/rating", "POST", { env: on }), { kind: "allow" })
+  assert.deepEqual(getStage1Surface("/api/requests/r1/rating", "POST", { env: { UKETRO_FEATURE_RATINGS: "false" } }), {
+    kind: "notFound",
+    feature: "ratings",
+  })
+  for (const action of ["comments", "attachments", "status"]) {
+    const decision = getStage1Surface(`/api/requests/r1/${action}`, "POST", { env: on })
+    assert.equal(decision.kind, "allow")
+    assert.ok((decision.requiredRoles ?? []).length > 0, action)
+  }
+})
+
+test("summary tiles link only to sections the role can open", () => {
+  const env = {
+    UKETRO_FEATURE_HELPDESK: "true",
+    UKETRO_FEATURE_ADMIN_PROPERTIES: "true",
+    UKETRO_FEATURE_ADMIN_DOCUMENTS: "true",
+    UKETRO_FEATURE_REPORTS: "true",
+  }
+  const sections = ["/admin/requests", "/admin/reports", "/admin/contracts", "/admin/properties"]
+  const open = (role: Parameters<typeof canOpenPage>[1]) => sections.filter((path) => canOpenPage(path, role, env))
+  assert.deepEqual(open("ADMIN"), sections)
+  for (const role of ["DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"] as const) {
+    assert.deepEqual(open(role), ["/admin/requests"], role)
+  }
+  assert.deepEqual(open("TENANT"), [])
+  assert.deepEqual(open(null), [])
 })

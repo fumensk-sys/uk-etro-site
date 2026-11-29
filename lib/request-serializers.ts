@@ -30,6 +30,14 @@ function toUiStatus(status: RequestStatus) {
   return status.toLowerCase()
 }
 
+// Вложение Этапа 1 хранит путь с расширением, которое сервер выбрал по типу файла
+// (lib/file-storage.ts): по нему отличаем фото от документа, не читая файл.
+const DOCUMENT_EXTENSIONS = /\.(pdf|docx)$/i
+
+export function attachmentKind(fileUrl: string): "image" | "document" {
+  return DOCUMENT_EXTENSIONS.test(fileUrl) ? "document" : "image"
+}
+
 function getUserName(user?: Pick<User, "firstName" | "lastName"> | null) {
   if (!user) return null
   return `${user.firstName} ${user.lastName}`.trim()
@@ -68,7 +76,7 @@ export function serializeRequest(request: RequestWithRelations) {
           floor: request.premise.floor,
           area: request.premise.area,
           status: request.premise.status.toLowerCase(),
-          monthlyRent: request.premise.monthlyRent,
+          // Арендная ставка в карточку заявки не попадает: её видят мастер и арендатор (аудит 3.7, ТЗ 2.4).
           buildingId: request.premise.buildingId,
           title: request.premise.building
             ? `${request.premise.building.name}, помещение ${request.premise.number}`
@@ -88,6 +96,7 @@ export function serializeRequest(request: RequestWithRelations) {
         id: attachment.id,
         fileUrl: getRequestAttachmentUrl(request.id, attachment.id),
         fileName: attachment.fileName,
+        kind: attachmentKind(attachment.fileUrl),
         createdAt: attachment.createdAt.toISOString(),
       })) ?? [],
     comments:
@@ -103,7 +112,7 @@ export function serializeRequest(request: RequestWithRelations) {
               id: comment.user.id,
               firstName: comment.user.firstName,
               lastName: comment.user.lastName,
-              email: comment.user.email,
+              // E-mail автора комментария не раскрывается другим участникам заявки (аудит 3.7).
               role: comment.user.role,
             }
           : null,

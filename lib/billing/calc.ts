@@ -28,9 +28,9 @@ import {
   formatPeriodRu,
   fromDayNumber,
   isIsoDate,
+  cycleEnd,
+  cyclePeriodOf,
   isPeriod,
-  periodEnd,
-  periodOf,
   periodsBetween,
   previousPeriod,
   type IsoDate,
@@ -49,17 +49,26 @@ export type MeterEventKind = "REPLACEMENT" | "RESET"
 export type TariffSplitRule = "PROPORTIONAL_DAYS" | "BOUNDARY_ONLY"
 export type MissingPeriodRule = "CARRY_OVER" | "REQUIRE_PREVIOUS"
 
+export type PriceBasis = "GROSS" | "NET"
+
 export type BillingRules = {
-  /** Смена тарифа внутри отрезка без показания на границе. */
+  /**
+   * Смена тарифа внутри отрезка. Основной способ (ТЗ 3.5.3) — подтверждённое показание на дату смены:
+   * BOUNDARY_ONLY без него останавливает расчёт с причиной; PROPORTIONAL_DAYS (включается настройкой)
+   * делит расход пропорционально дням, если показания на границе нет.
+   */
   tariffSplit: TariffSplitRule
   /** Нет подтверждённого показания за предыдущий период. */
   missingPeriod: MissingPeriodRule
+  /** Цена тарифа в расчёте: GROSS — с НДС за единицу (как в уведомлении о ценах), NET — без НДС. */
+  priceBasis: PriceBasis
 }
 
 /** Правила по умолчанию до утверждения Заказчиком (ТЗ 3.5.3, протокол настройки). */
 export const DEFAULT_BILLING_RULES: BillingRules = {
-  tariffSplit: "PROPORTIONAL_DAYS",
+  tariffSplit: "BOUNDARY_ONLY",
   missingPeriod: "CARRY_OVER",
+  priceBasis: "GROSS",
 }
 
 export type CalcMeter = {
@@ -69,6 +78,8 @@ export type CalcMeter = {
   coefficient: DecimalInput
   installedAt: IsoDate
   initialValue: DecimalInput
+  /** День начала расчётного периода (1 — календарный месяц; тепло 26, вода 22). */
+  periodStartDay?: number
 }
 
 /** Действующая версия показания; заменённые исправлением версии не передаются. */
@@ -416,6 +427,9 @@ function resolveRules(rules: Partial<BillingRules> | undefined): BillingRules {
   if (resolved.tariffSplit !== "PROPORTIONAL_DAYS" && resolved.tariffSplit !== "BOUNDARY_ONLY") {
     fail("INVALID_INPUT", "Неизвестное правило смены тарифа.", { field: "tariffSplit" })
   }
+  if (resolved.priceBasis !== "GROSS" && resolved.priceBasis !== "NET") {
+    fail("INVALID_INPUT", "Неизвестная база цены тарифа.", { field: "priceBasis" })
+  }
   if (resolved.missingPeriod !== "CARRY_OVER" && resolved.missingPeriod !== "REQUIRE_PREVIOUS") {
     fail("INVALID_INPUT", "Неизвестное правило пропуска периода.", { field: "missingPeriod" })
   }
@@ -442,7 +456,8 @@ function computeConsumption(input: MeterConsumptionInput): ComputedConsumption {
   const installedAt = parseDate(meter.installedAt, "installedAt")
   const initialValue = parseNonNegative(meter.initialValue, "initialValue")
   const currentCoefficient = parsePositive(meter.coefficient, "coefficient")
-  if (installedAt >= periodEnd(period)) {
+  const startDay = meter.periodStartDay ?? 1
+  if (installedAt >= cycleEnd(period, startDay)) {
     fail("METER_NOT_INSTALLED", `Прибор установлен ${formatDateRu(installedAt)}, после окончания периода.`)
   }
 
@@ -520,8 +535,8 @@ function computeConsumption(input: MeterConsumptionInput): ComputedConsumption {
   const carriedOverPeriods =
     startPeriod !== null
       ? periodsBetween(startPeriod, period)
-      : periodOf(installedAt) < period
-        ? [periodOf(installedAt), ...periodsBetween(periodOf(installedAt), period)]
+      : cyclePeriodOf(installedAt, startDay) < period
+        ? [cyclePeriodOf(installedAt, startDay), ...periodsBetween(cyclePeriodOf(installedAt, startDay), period)]
         : []
   if (rules.missingPeriod === "REQUIRE_PREVIOUS" && carriedOverPeriods.length > 0) {
     fail(

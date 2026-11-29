@@ -9,7 +9,7 @@ import type { MeterEventKind, ReadingKind, ReadingStatus } from "./calc"
 import type { AuditEntry } from "@/lib/audit/log"
 import type { IsoDate, Period } from "./period"
 
-export const METER_RESOURCES = ["COLD_WATER", "HOT_WATER", "ELECTRICITY", "HEATING", "GAS"] as const
+export const METER_RESOURCES = ["COLD_WATER", "HOT_WATER", "ELECTRICITY", "HEATING", "GAS", "MAKEUP_WATER"] as const
 export type MeterResource = (typeof METER_RESOURCES)[number]
 
 export type ReadingSource = "STAFF" | "TENANT" | "IMPORT"
@@ -23,12 +23,16 @@ export type MeterRecord = {
   unit: string
   building: { id: string; name: string; address: string }
   premise: { id: string; number: string } | null
+  /** Арендатор помещения прибора (кратко, для реестра); у общего прибора — null. */
+  tenant: PersonRef | null
   isShared: boolean
   groupName: string
   responsible: PersonRef | null
   installedAt: IsoDate
   initialValue: string
   coefficient: string
+  /** День начала расчётного периода (1 — календарный месяц). */
+  periodStartDay?: number
   note: string
   isArchived: boolean
   shares: ShareRecord[]
@@ -118,6 +122,7 @@ export type MeterCreateData = {
   installedAt: IsoDate
   initialValue: string
   coefficient: string
+  periodStartDay?: number
   note: string
 }
 
@@ -173,6 +178,8 @@ export class UniqueConflictError extends Error {
 export interface MeterReader {
   getMeter(id: string): Promise<MeterRecord | null>
   listMeters(filter: MeterFilter, page: PageRequest): Promise<{ items: MeterRecord[]; total: number }>
+  /** Последнее действующее показание по каждому прибору — одним запросом (без N+1). */
+  lastReadings(meterIds: readonly string[]): Promise<Record<string, ReadingRecord | null>>
   /** Действующие версии показаний; с history — все версии. */
   listReadings(meterId: string, options?: { history?: boolean }): Promise<ReadingRecord[]>
   getReading(id: string): Promise<ReadingRecord | null>

@@ -7,7 +7,7 @@ const STAGE_CLASSES: Record<TaskStage, string> = {
   accepted: "bg-[#e1e9dd] text-[#2c4a33]",
   progress: "bg-[#f6e6dc] text-[#9a431c]",
   paused: "bg-[#e9e6dc] text-[#4d5348]",
-  approval: "bg-[#efe7f0] text-[#67486f]",
+  approval: "bg-[#e6eef3] text-[#2f5a75]",
   returned: "bg-[#f8e3e0] text-[#a8231b]",
   done: "bg-[#e0ede3] text-[#2a6439]",
   closed: "bg-muted text-muted-foreground",

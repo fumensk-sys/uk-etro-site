@@ -13,7 +13,7 @@ import { getMeterUnit } from "@/lib/labels"
 import { canCorrectReading, isStaff, meterAccess, photoRequiredFor, type MeterAction } from "./access"
 import { calculateMeterConsumption, validateShares } from "./calc"
 import { Rational } from "./decimal"
-import { eventDto, meterDto, queueReadingDto, readingDto, STAFF_VIEW, type MeterView } from "./meters-dto"
+import { eventDto, meterDto, meterListDto, queueReadingDto, readingDto, STAFF_VIEW, type MeterView } from "./meters-dto"
 import type {
   MeterEventCreateInput,
   MeterCreateInput,
@@ -36,7 +36,7 @@ import {
   type ReadingCreateData,
   type ReadingRecord,
 } from "./meters-store"
-import { formatDateRu, type IsoDate, type Period } from "./period"
+import { defaultPeriodStartDay, formatDateRu, type IsoDate, type Period } from "./period"
 import {
   canReviewReading,
   checkMeterEvent,
@@ -142,6 +142,7 @@ function meterSnapshot(meter: MeterRecord): Record<string, unknown> {
     installedAt: meter.installedAt,
     initialValue: meter.initialValue,
     coefficient: meter.coefficient,
+    periodStartDay: meter.periodStartDay ?? 1,
     note: meter.note,
     isArchived: meter.isArchived,
     shares: meter.shares.map((share) => `${share.premiseNumber}: ${share.percent}%`).join("; "),
@@ -193,7 +194,12 @@ function existingEvent(event: EventRecord): ExistingEvent {
 }
 
 function meterState(meter: MeterRecord) {
-  return { installedAt: meter.installedAt, initialValue: meter.initialValue, isArchived: meter.isArchived }
+  return {
+    installedAt: meter.installedAt,
+    initialValue: meter.initialValue,
+    isArchived: meter.isArchived,
+    periodStartDay: meter.periodStartDay ?? 1,
+  }
 }
 
 async function uniqueOr<T>(work: () => Promise<T>, code: string, message: string): Promise<T> {
@@ -258,7 +264,9 @@ export async function listMeters(
   if (ctx.actor.role === "TENANT") filter.premiseScope = premiseIds
   const { items, total } = await ctx.store.listMeters(filter, page)
   const view = viewFor(ctx, premiseIds)
-  return { items: items.map((meter) => meterDto(meter, view)), total }
+  // Последние показания — одним пакетным запросом: строки реестра больше не ходят за ними по одной.
+  const lastReadings = await ctx.store.lastReadings(items.map((meter) => meter.id))
+  return { items: items.map((meter) => meterListDto(meter, view, lastReadings[meter.id] ?? null)), total }
 }
 
 export async function getMeterCard(ctx: MetersContext, meterId: string) {
@@ -297,6 +305,7 @@ export async function createMeter(ctx: MetersContext, input: MeterCreateInput) {
           installedAt: input.installedAt,
           initialValue: measurement(input.initialValue, "initialValue"),
           coefficient: coefficient(input.coefficient ?? "1"),
+          periodStartDay: input.periodStartDay ?? defaultPeriodStartDay(input.resource),
           note: input.note ?? "",
         }),
       "SERIAL_TAKEN",
@@ -308,7 +317,16 @@ export async function createMeter(ctx: MetersContext, input: MeterCreateInput) {
 }
 
 /** Поля, задающие измерение: после первого показания или замены меняются только событием. */
-const MEASUREMENT_FIELDS = ["serialNumber", "resource", "unit", "buildingId", "installedAt", "initialValue", "coefficient"] as const
+const MEASUREMENT_FIELDS = [
+  "serialNumber",
+  "resource",
+  "unit",
+  "buildingId",
+  "installedAt",
+  "initialValue",
+  "coefficient",
+  "periodStartDay",
+] as const
 
 export async function updateMeter(ctx: MetersContext, meterId: string, patch: MeterUpdateInput) {
   requireManager(ctx)
@@ -322,6 +340,7 @@ export async function updateMeter(ctx: MetersContext, meterId: string, patch: Me
       installedAt: meter.installedAt,
       initialValue: meter.initialValue,
       coefficient: meter.coefficient,
+      periodStartDay: meter.periodStartDay ?? 1,
     }
     const next = {
       serialNumber: patch.serialNumber ?? current.serialNumber,
@@ -331,6 +350,7 @@ export async function updateMeter(ctx: MetersContext, meterId: string, patch: Me
       installedAt: patch.installedAt ?? current.installedAt,
       initialValue: patch.initialValue !== undefined ? measurement(patch.initialValue, "initialValue") : current.initialValue,
       coefficient: patch.coefficient !== undefined ? coefficient(patch.coefficient) : current.coefficient,
+      periodStartDay: patch.periodStartDay ?? current.periodStartDay,
     }
     const changed = MEASUREMENT_FIELDS.filter((field) => next[field] !== current[field])
     if (changed.length > 0) {
@@ -640,6 +660,7 @@ export async function meterConsumption(ctx: MetersContext, meterId: string, peri
       coefficient: meter.coefficient,
       installedAt: meter.installedAt,
       initialValue: meter.initialValue,
+      periodStartDay: meter.periodStartDay ?? 1,
     },
     period,
     readings: readings.map(existingReading),

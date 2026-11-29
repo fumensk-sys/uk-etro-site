@@ -1,0 +1,183 @@
+/** Типы ответов /api/mail/* и подписи переписки (ТЗ 3.6.4–3.6.8). Права и данные — только с сервера. */
+
+export type MailDirection = "INBOUND" | "OUTBOUND" | "INTERNAL" | "UNKNOWN"
+export type MailTriage = "PENDING" | "MATCHED" | "AMBIGUOUS" | "UNMATCHED" | "DISMISSED"
+
+export type MailLinkView = {
+  id: string
+  method: "AUTO" | "MANUAL"
+  createdAt: string
+  counterparty: { id: string; name: string; inn: string | null } | null
+  request: { id: string; subject: string; status: string } | null
+}
+
+export type MailListItem = {
+  id: string
+  /** Ключ цепочки, вычисленный сервером (п. 5.4 handoff). */
+  threadKey?: string
+  subject: string
+  fromAddress: string
+  fromName: string | null
+  sentAt: string | null
+  receivedAt: string
+  direction: MailDirection
+  triageStatus: MailTriage
+  snippet: string
+  attachmentsCount: number
+  links: MailLinkView[]
+}
+
+export type MailParticipant = { role: "FROM" | "TO" | "CC" | "REPLY_TO"; address: string; name: string | null }
+
+export type MailAttachment = {
+  id: string
+  fileName: string
+  size: number
+  detectedType: string | null
+  declaredType: string
+  inline: boolean
+  state: "AWAITING_UPLOAD" | "STORED" | "QUARANTINED" | "REJECTED"
+  scanStatus: "CLEAN" | "INFECTED" | "ERROR" | "NOT_SCANNED"
+  reason: string | null
+  downloadable: boolean
+  downloadUrl: string | null
+}
+
+export type MailDetail = {
+  id: string
+  messageId: string | null
+  subject: string
+  fromAddress: string
+  fromName: string | null
+  sentAt: string | null
+  receivedAt: string
+  direction: MailDirection
+  text: string
+  html: string | null
+  externalImagesBlocked: boolean
+  triageStatus: MailTriage
+  participants: MailParticipant[]
+  attachments: MailAttachment[]
+  links: MailLinkView[]
+  thread: Array<{ id: string; subject: string; fromAddress: string; sentAt: string | null; direction: MailDirection }>
+}
+
+export const DIRECTION_LABELS: Record<MailDirection, string> = {
+  INBOUND: "Входящее",
+  OUTBOUND: "Исходящее",
+  INTERNAL: "Внутреннее",
+  UNKNOWN: "Направление не определено",
+}
+
+export const TRIAGE_LABELS: Record<MailTriage, string> = {
+  PENDING: "Ещё не разобрано",
+  MATCHED: "Связано с контрагентом",
+  AMBIGUOUS: "Неоднозначное совпадение",
+  UNMATCHED: "Контрагент не найден",
+  DISMISSED: "Отклонено",
+}
+
+export const TRIAGE_PILL: Record<MailTriage, string> = {
+  PENDING: "bg-[#e6eef3] text-[#2f5a75]",
+  MATCHED: "bg-[#e0ede3] text-[#2a6439]",
+  AMBIGUOUS: "bg-[#f6e6dc] text-[#9a431c]",
+  UNMATCHED: "bg-[#e9e6dc] text-[#4d5348]",
+  DISMISSED: "bg-muted text-muted-foreground",
+}
+
+export const PARTICIPANT_LABELS: Record<MailParticipant["role"], string> = {
+  FROM: "От",
+  TO: "Кому",
+  CC: "Копия",
+  REPLY_TO: "Ответить на",
+}
+
+export const ATTACHMENT_REASONS: Record<string, string> = {
+  INFECTED: "обнаружена угроза",
+  SCAN_FAILED: "проверка не удалась",
+  NOT_SCANNED: "не проверен антивирусом",
+  ARCHIVE: "архивы не принимаются",
+  ENCRYPTED: "файл зашифрован",
+  TOO_LARGE: "файл слишком большой",
+  TYPE_NOT_ALLOWED: "тип файла не разрешён",
+  EMPTY: "пустой файл",
+  TYPE_MISMATCH: "тип не совпадает с расширением",
+  SIZE_MISMATCH: "размер не совпал с заявленным",
+  REJECTED_BY_CONNECTOR: "отклонён коннектором",
+}
+
+export function reasonText(code: string | null): string {
+  if (!code) return ""
+  return ATTACHMENT_REASONS[code] ?? "причина не указана"
+}
+
+/** Почему вложение нельзя скачать (null — можно). Скачивание только STORED + CLEAN. */
+export function attachmentUnavailable(item: Pick<MailAttachment, "state" | "scanStatus" | "reason" | "downloadable">): string | null {
+  if (item.downloadable) return null
+  if (item.state === "AWAITING_UPLOAD") return "Недоступно: файл на проверке, ещё не загружен"
+  if (item.state === "QUARANTINED" || item.scanStatus === "INFECTED") return "Недоступно: карантин, обнаружена угроза"
+  if (item.state === "REJECTED") {
+    const reason = reasonText(item.reason)
+    return `Недоступно: отклонён${reason ? `, ${reason}` : ""}`
+  }
+  if (item.scanStatus === "ERROR") return "Недоступно: проверка не удалась"
+  return "Недоступно: на проверке"
+}
+
+export function isImageType(type: string | null) {
+  return type === "image/jpeg" || type === "image/png" || type === "image/webp" || type === "image/gif"
+}
+
+export function isPdfType(type: string | null) {
+  return type === "application/pdf"
+}
+
+const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Asia/Novosibirsk",
+})
+
+const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Novosibirsk" })
+
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—"
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? "—" : dateTimeFormat.format(date)
+}
+
+export function formatDateOnly(iso: string | null | undefined): string {
+  if (!iso) return "—"
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? "—" : dateFormat.format(date)
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} КБ`
+  return `${(bytes / 1024 / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} МБ`
+}
+
+export function senderName(item: Pick<MailListItem, "fromName" | "fromAddress">): string {
+  return item.fromName?.trim() || item.fromAddress
+}
+
+/** Цепочки в списке: ключ приходит с сервера (inReplyTo/references или нормализованная тема). */
+export type MailThreadGroup = { key: string; subject: string; items: MailListItem[]; attachments: number; senders: string[] }
+
+export function groupThreads(items: MailListItem[]): MailThreadGroup[] {
+  const groups = new Map<string, MailThreadGroup>()
+  for (const item of items) {
+    const key = item.threadKey?.trim() || item.subject.trim().toLowerCase() || item.id
+    const group = groups.get(key) ?? { key, subject: item.subject || "Без темы", items: [], attachments: 0, senders: [] }
+    group.items.push(item)
+    group.attachments += item.attachmentsCount
+    const sender = senderName(item)
+    if (!group.senders.includes(sender)) group.senders.push(sender)
+    groups.set(key, group)
+  }
+  return [...groups.values()]
+}

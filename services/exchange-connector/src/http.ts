@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs"
 import http from "node:http"
 import https from "node:https"
+import type { TLSSocket } from "node:tls"
+import { tlsOptions, type TlsPolicy } from "./tls.js"
 
 // Исходящие запросы службы. Перенаправления не выполняются, ответ ограничен по размеру,
-// сертификат сервера проверяется (системные корни или указанный файл цепочки).
+// сертификат сервера проверяется всегда (tls.ts: цепочка + имя + закрепление SHA-256).
 
 export type HttpRequest = {
   url: string
@@ -11,11 +12,21 @@ export type HttpRequest = {
   headers?: Record<string, string>
   body?: Buffer | string
   timeoutMs: number
+  /** Устаревшее: то же, что tls.caFile. */
   caFile?: string
+  tls?: TlsPolicy
+  /** keep-alive агент: NTLM аутентифицирует TCP-соединение, рукопожатие идёт по одному сокету. */
+  agent?: http.Agent | https.Agent
   maxResponseBytes?: number
 }
 
-export type HttpResponse = { status: number; headers: http.IncomingHttpHeaders; body: Buffer }
+export type HttpResponse = {
+  status: number
+  headers: http.IncomingHttpHeaders
+  body: Buffer
+  /** DER сертификата сервера (для привязки канала NTLM/EPA). */
+  peerCertificate: Buffer | null
+}
 
 // Сеть или таймаут: результат запроса неизвестен.
 export class TransportError extends Error {
@@ -24,17 +35,12 @@ export class TransportError extends Error {
   }
 }
 
-const caCache = new Map<string, Buffer>()
-
 export function httpRequest(request: HttpRequest): Promise<HttpResponse> {
   const url = new URL(request.url)
-  const transport = url.protocol === "https:" ? https : http
+  const secure = url.protocol === "https:"
+  const transport = secure ? https : http
   const maxBytes = request.maxResponseBytes ?? 1024 * 1024
-  let ca: Buffer | undefined
-  if (request.caFile) {
-    ca = caCache.get(request.caFile) ?? readFileSync(request.caFile)
-    caCache.set(request.caFile, ca)
-  }
+  const policy: TlsPolicy = { ...request.tls, caFile: request.tls?.caFile ?? request.caFile }
   return new Promise((resolve, reject) => {
     const req = transport.request(
       url,
@@ -42,11 +48,15 @@ export function httpRequest(request: HttpRequest): Promise<HttpResponse> {
         method: request.method,
         headers: request.headers,
         timeout: request.timeoutMs,
-        ...(url.protocol === "https:" ? { ca, rejectUnauthorized: true, minVersion: "TLSv1.2" as const } : {}),
+        agent: request.agent,
+        ...(secure ? tlsOptions(policy, url.hostname) : {}),
       },
       (res) => {
         const chunks: Buffer[] = []
         let size = 0
+        const socket = res.socket as TLSSocket
+        const peer = secure && typeof socket.getPeerCertificate === "function" ? socket.getPeerCertificate() : null
+        const peerCertificate = peer && peer.raw ? Buffer.from(peer.raw) : null
         res.on("data", (chunk: Buffer) => {
           size += chunk.length
           if (size > maxBytes) {
@@ -55,7 +65,7 @@ export function httpRequest(request: HttpRequest): Promise<HttpResponse> {
           }
           chunks.push(chunk)
         })
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }))
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks), peerCertificate }))
         res.on("error", (error) => reject(new TransportError("Обрыв при чтении ответа", error)))
       },
     )

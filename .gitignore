@@ -30,6 +30,33 @@ prisma/dev.db-journal
 uploads/*
 !uploads/.gitkeep
 
+# Выгрузки 1С, реестр и отчёты сверки: персональные и коммерческие данные (docs/MIGRATION-TRIAL.md).
+# Загрузчик сам отказывается работать внутри репозитория; это вторая линия защиты. Бланки и образцы
+# с вымышленными значениями в docs/ и tests/ не исключаются.
+_reports/
+Отчёт-сверки*
+Сводка-без-ПДн*
+Реестр-выгрузок*.xlsx
+# Скрипты LAN (scripts/lan-tools): выгрузки 1С, сканы, отчёты обследования почты — только вне репозитория.
+UketroExport/
+exchange-audit-*/
+**/P-[0-9][0-9][0-9]_S[0-9]_*
+Отчёт-сверки*
+Сводка-без-ПДн*
+Помещения-требуют-решения*.csv
+Сопоставление-ДО-БП*.csv
+План-файлов-ДО*.csv
+# Локальные конфиги коннектора с секретами (шаблон — services/exchange-connector/deploy/config.example.json)
+services/exchange-connector/config.json
+services/exchange-connector/*.local.json
+*.pfx
+*.p12
+*.key
+P-[0-9][0-9][0-9]_S[0-9]*
+!/docs/**/Реестр-выгрузок-v*.xlsx
+!/docs/**/P-[0-9][0-9][0-9]_S[0-9]*
+!/tests/**/P-[0-9][0-9][0-9]_S[0-9]*
+
 # Лиды формы обратной связи (ТЗ: точка интеграции с CRM/SMTP)
 /data
 
@@ -41,3 +68,6 @@ uploads/*
 test-results/
 playwright-report/
 blob-report/
+
+# Design Harness: скриншоты для design-critic (не коммитим PNG)
+design/shots/

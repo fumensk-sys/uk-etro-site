@@ -140,6 +140,7 @@ export class Connector {
         scanner: this.deps.scanner,
         quarantineDir: config.quarantineDir,
         onQuarantine: (entry) => queue.addQuarantine({ ...entry, sourceKey: item.sourceKey, itemKey: item.itemKey }),
+        allowCidImages: config.html.allowCidImages,
       })
     } catch {
       this.fail(item, "PARSE", "MIME_PARSE_FAILED", "Не удалось разобрать письмо")

@@ -1,14 +1,12 @@
-import { FeaturePlaceholder } from "@/components/stage1/feature-placeholder"
+import { ProtocolSettings } from "@/components/settings/protocol-settings-form"
+
+export const dynamic = "force-dynamic"
 
 export const metadata = {
   robots: { index: false, follow: false },
 }
 
-export default function DisabledStage1Page() {
-  return (
-    <FeaturePlaceholder
-      title="Настройки"
-      description="Раздел следующего этапа. Настройки недоступны."
-    />
-  )
+/** Протокол настройки (ТЗ 1.3): доступ только ADMIN, правило поверхности — lib/surface/modules/platform.ts. */
+export default function AdminSettingsPage() {
+  return <ProtocolSettings />
 }

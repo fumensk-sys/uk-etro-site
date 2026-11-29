@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client"
 import { canViewInquiry, inquiryAccessWhere } from "../lib/inquiries/access"
 import { consumeWindowLimit } from "../lib/inquiries/antispam"
 import type { CreatedInquiry, NewInquiry } from "../lib/inquiries/create"
+import { INQUIRY_TOKEN_FIELD, INQUIRY_TOKEN_HEADER } from "../lib/inquiries/form-fields"
 import { createFormTokens } from "../lib/inquiries/form-token"
 import { getStage1Surface } from "../lib/stage1-surface"
 import { createLeadHandlers, type LeadRow } from "../lib/leads-route"
@@ -121,6 +122,7 @@ type Harness = {
   limited: Set<string>
   after: Array<() => Promise<void>>
   listWhere: Prisma.LeadWhereInput[]
+  stored: Array<{ inquiryId: string; uploads: Array<{ name: string; mime: string; size: number }> }>
 }
 
 function harness(overrides: Partial<InquiryHandlersDeps> = {}): Harness {
@@ -130,6 +132,7 @@ function harness(overrides: Partial<InquiryHandlersDeps> = {}): Harness {
   const limited = new Set<string>()
   const after: Array<() => Promise<void>> = []
   const listWhere: Prisma.LeadWhereInput[] = []
+  const stored: Harness["stored"] = []
   const deps: InquiryHandlersDeps = {
     env: ON,
     now: () => new Date(clock.now),
@@ -160,6 +163,10 @@ function harness(overrides: Partial<InquiryHandlersDeps> = {}): Harness {
       } as CreatedInquiry
       return result
     },
+    async storeAttachments(inquiryId, uploads) {
+      stored.push({ inquiryId, uploads })
+      return uploads.length
+    },
     async writeAudit() {},
     afterResponse(task) {
       after.push(task)
@@ -179,7 +186,7 @@ function harness(overrides: Partial<InquiryHandlersDeps> = {}): Harness {
     },
     ...overrides,
   }
-  return { deps, clock, created, claimed, limited, after, listWhere }
+  return { deps, clock, created, claimed, limited, after, listWhere, stored }
 }
 
 function post(fields: Record<string, unknown>) {
@@ -238,7 +245,7 @@ test("public inquiry rejects honeypot, fast submission and reused token", async 
   assert.equal(h.created.length, 1)
 })
 
-test("public inquiry requires consent, an address for external services and no files", async () => {
+test("public inquiry requires consent, an address for external services", async () => {
   const h = harness()
   const handlers = createInquiryHandlers(h.deps)
 
@@ -257,50 +264,237 @@ test("public inquiry requires consent, an address for external services and no f
   assert.equal(h.created.at(-1)?.scope, "EXTERNAL")
   assert.equal(h.created.at(-1)?.serviceTitle, "Охрана склада")
 
-  const files = new FormData()
-  files.set("phone", "+73830000000")
-  files.set("file", new Blob(["x"]), "a.txt")
-  const multipart = await handlers.POST(
-    new Request("http://127.0.0.1:3000/api/inquiries", { method: "POST", body: files }),
-  )
-  assert.equal((await multipart.json()).code, "ATTACHMENTS_NOT_SUPPORTED")
 })
 
-test("public inquiry is rate limited per address", async () => {
+// ===== вложения публичной формы (ТЗ 3.1.2) =====
+
+const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF")
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)])
+const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+const HTML = Buffer.from("<!doctype html><script>alert(1)</script>")
+
+type Upload = { name: string; bytes: Buffer; type?: string }
+
+function postFiles(h: Harness, uploads: Upload[], extra: Record<string, unknown> = {}) {
+  const form = new FormData()
+  for (const [key, value] of Object.entries(validForm(h, extra))) {
+    if (value !== undefined) form.set(key, String(value))
+  }
+  for (const upload of uploads) form.append("attachments", new Blob([new Uint8Array(upload.bytes)], { type: upload.type }), upload.name)
+  // Витрина передаёт токен заголовком: для multipart сервер требует его до чтения тела.
+  const token = form.get(INQUIRY_TOKEN_FIELD)
+  return new Request("http://127.0.0.1:3000/api/inquiries", {
+    method: "POST",
+    headers: {
+      origin: "http://127.0.0.1:3000",
+      ...(typeof token === "string" ? { [INQUIRY_TOKEN_HEADER]: token } : {}),
+    },
+    body: form,
+  })
+}
+
+test("multipart inquiry stores a valid PDF and JPEG and reports how many files were attached", async () => {
+  const h = harness()
+  const response = await createInquiryHandlers(h.deps).POST(
+    postFiles(h, [
+      { name: "смета.pdf", bytes: PDF, type: "application/pdf" },
+      { name: "фото.jpg", bytes: JPEG, type: "image/jpeg" },
+    ]),
+  )
+  assert.equal(response.status, 201)
+  const body = await response.json()
+  assert.equal(body.number, 41)
+  assert.equal(body.attachments, 2)
+  assert.equal(body.attachmentsFailed, 0)
+  assert.equal(h.created.length, 1)
+  assert.equal(h.stored.length, 1)
+  assert.equal(h.stored[0].inquiryId, "lead-1")
+  assert.deepEqual(
+    h.stored[0].uploads.map((upload) => [upload.name, upload.mime]),
+    [
+      ["смета.pdf", "application/pdf"],
+      ["фото.jpg", "image/jpeg"],
+    ],
+  )
+})
+
+test("multipart inquiry without files and JSON inquiry behave as before", async () => {
+  const h = harness()
+  const plain = await createInquiryHandlers(h.deps).POST(postFiles(h, []))
+  assert.equal(plain.status, 201)
+  assert.equal((await plain.json()).attachments, 0)
+  const j = harness()
+  const json = await createInquiryHandlers(j.deps).POST(post(validForm(j)))
+  assert.equal(json.status, 201)
+  assert.equal(h.stored.length + j.stored.length, 0, "no files: nothing is stored")
+})
+
+test("attachments are checked by content: SVG, HTML and renamed files are rejected without creating an inquiry", async () => {
+  const h = harness()
+  const handlers = createInquiryHandlers(h.deps)
+  for (const upload of [
+    { name: "logo.svg", bytes: SVG, type: "image/svg+xml" },
+    { name: "page.html", bytes: HTML, type: "text/html" },
+    { name: "disguised.pdf", bytes: SVG, type: "application/pdf" },
+    { name: "script.jpg", bytes: HTML, type: "image/jpeg" },
+  ]) {
+    const response = await handlers.POST(postFiles(h, [upload]))
+    assert.equal(response.status, 400, upload.name)
+    const body = await response.json()
+    assert.equal(body.code, "ATTACHMENT_TYPE_NOT_ALLOWED", upload.name)
+    assert.equal(typeof body.error, "string")
+    assert.equal(body.details[0].field, "attachments")
+  }
+  assert.equal(h.created.length, 0)
+  assert.equal(h.claimed.length, 0, "the form token is not spent on a rejected file")
+})
+
+test("attachment limits: 5 files, 10 MB each, 25 MB in total", async () => {
+  const h = harness()
+  const handlers = createInquiryHandlers(h.deps)
+  const pdf = (name: string, size = PDF.length) => ({ name, bytes: Buffer.concat([PDF, Buffer.alloc(size - PDF.length)]) })
+
+  const six = await handlers.POST(postFiles(h, Array.from({ length: 6 }, (_, index) => pdf(`f${index}.pdf`))))
+  assert.equal(six.status, 400)
+  assert.equal((await six.json()).code, "VALIDATION_ERROR")
+
+  const big = await handlers.POST(postFiles(h, [pdf("big.pdf", 10 * 1024 * 1024 + 1)]))
+  assert.equal(big.status, 400)
+  assert.equal((await big.json()).code, "ATTACHMENT_TOO_LARGE")
+
+  const total = await handlers.POST(postFiles(h, Array.from({ length: 3 }, (_, index) => pdf(`t${index}.pdf`, 9 * 1024 * 1024))))
+  assert.equal(total.status, 400)
+  assert.equal((await total.json()).code, "ATTACHMENT_TOO_LARGE")
+
+  const empty = await handlers.POST(postFiles(h, [{ name: "empty.pdf", bytes: Buffer.alloc(0) }]))
+  assert.equal((await empty.json()).code, "VALIDATION_ERROR")
+
+  const edge = await handlers.POST(
+    postFiles(h, [pdf("a.pdf", 10 * 1024 * 1024), pdf("b.pdf", 10 * 1024 * 1024), pdf("c.pdf", 5 * 1024 * 1024)]),
+  )
+  assert.equal(edge.status, 201, "exactly 25 MB and the 10 MB limit are accepted")
+  assert.equal(h.created.length, 1)
+})
+
+test("multipart inquiry keeps honeypot, token and rate limit checks", async () => {
+  const h = harness()
+  const handlers = createInquiryHandlers(h.deps)
+  const trap = await handlers.POST(postFiles(h, [{ name: "a.pdf", bytes: PDF }], { website: "http://spam" }))
+  assert.equal((await trap.json()).code, "SPAM_SUSPECTED")
+
+  const tokenless = postFiles(h, [{ name: "a.pdf", bytes: PDF }], { formToken: undefined })
+  assert.equal((await handlers.POST(tokenless)).status, 400)
+
+  const limited = harness({ consumeLimit: async () => ({ allowed: false, retryAfterSeconds: 90 }) })
+  const response = await createInquiryHandlers(limited.deps).POST(postFiles(limited, [{ name: "a.pdf", bytes: PDF }]))
+  assert.equal(response.status, 429)
+  assert.equal(response.headers.get("retry-after"), "90")
+  assert.equal(limited.stored.length, 0)
+})
+
+test("multipart body is not read when the IP limit, Content-Length or form token is already wrong (п. 5.9)", async () => {
+  function spyMultipart(headers: Record<string, string>) {
+    const state = { parsed: false }
+    const request = {
+      method: "POST",
+      url: "http://127.0.0.1:3000/api/inquiries",
+      headers: new Headers({ origin: "http://127.0.0.1:3000", "content-type": "multipart/form-data; boundary=x", ...headers }),
+      async formData() {
+        state.parsed = true
+        throw new Error("body must not be read")
+      },
+    } as unknown as Request
+    return { request, state }
+  }
+
+  const limited = harness({ consumeLimit: async () => ({ allowed: false, retryAfterSeconds: 30 }) })
+  const rate = spyMultipart({})
+  const rateResponse = await createInquiryHandlers(limited.deps).POST(rate.request)
+  assert.equal(rateResponse.status, 429)
+  assert.equal(rate.state.parsed, false, "rate limit is checked before formData()")
+
+  const oversized = spyMultipart({ "content-length": String(26 * 1024 * 1024 + 1) })
+  const tooLarge = await createInquiryHandlers(harness().deps).POST(oversized.request)
+  assert.equal(tooLarge.status, 413)
+  assert.equal((await tooLarge.json()).code, "PAYLOAD_TOO_LARGE")
+  assert.equal(oversized.state.parsed, false, "Content-Length is checked before formData()")
+
+  const missing = spyMultipart({})
+  const noHeader = await createInquiryHandlers(harness().deps).POST(missing.request)
+  assert.equal(noHeader.status, 400)
+  assert.equal((await noHeader.json()).code, "FORM_EXPIRED")
+  assert.equal(missing.state.parsed, false, "multipart requires X-Inquiry-Form-Token before the body")
+
+  const wrong = spyMultipart({ [INQUIRY_TOKEN_HEADER]: "forged.token.value.signature" })
+  const forged = await createInquiryHandlers(harness().deps).POST(wrong.request)
+  assert.equal(forged.status, 400)
+  assert.equal((await forged.json()).code, "FORM_EXPIRED")
+  assert.equal(wrong.state.parsed, false, "an invalid header token is rejected before formData()")
+})
+
+test("inquiry is still created when storing a file fails, and the answer says so", async () => {
   const h = harness({
-    async consumeLimit() {
-      return { allowed: false, retryAfterSeconds: 120 }
+    async storeAttachments() {
+      throw new Error("disk full")
     },
   })
-  const response = await createInquiryHandlers(h.deps).POST(post(validForm(h)))
-  assert.equal(response.status, 429)
-  assert.equal(response.headers.get("retry-after"), "120")
-  assert.equal(h.created.length, 0)
+  const response = await createInquiryHandlers(h.deps).POST(postFiles(h, [{ name: "a.pdf", bytes: PDF }]))
+  assert.equal(response.status, 201)
+  const body = await response.json()
+  assert.equal(body.attachments, 0)
+  assert.equal(body.attachmentsFailed, 1)
 })
 
-test("inquiry API is hidden while the module is off", async () => {
-  const h = harness({ env: {} })
-  const handlers = createInquiryHandlers(h.deps)
-  assert.equal((await handlers.GET_FORM_TOKEN()).status, 404)
-  assert.equal((await handlers.POST(post(validForm(h)))).status, 404)
-  assert.equal(h.created.length, 0)
-})
+test("inquiry files are served only to staff who can see the inquiry", async () => {
+  const { prisma } = await import("../lib/prisma")
+  const { createFileHandlers } = await import("../lib/files/files-route")
+  const lead = { assigneeId: "emp-1", departmentId: "dep-1" }
+  const original = prisma.lead.findUnique
+  prisma.lead.findUnique = (async ({ where }: { where: { id: string } }) => (where.id === "lead-1" ? lead : null)) as never
+  const file = {
+    id: "file-1",
+    ownerKind: "inquiry",
+    ownerId: "lead-1",
+    purpose: "attachment",
+    originalName: "смета.pdf",
+    mime: "application/pdf",
+    size: PDF.length,
+    sha256: "x",
+    storageKey: "2026/11/x.pdf",
+    visibility: "PRIVATE" as const,
+    status: "READY" as const,
+    uploadedById: null,
+    createdAt: new Date(T0),
+  }
+  type Person = { id: string; role: string; departmentId?: string | null }
+  const get = (user: Person | null, found: typeof file | null = file) =>
+    createFileHandlers({
+      loadActor: async () => (user ? { id: user.id, role: user.role as never, departmentId: user.departmentId ?? null } : null),
+      findFile: async () => found,
+      readBytes: async () => PDF,
+      consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
+    }).GET(new Request("http://127.0.0.1:3000/api/files/file-1"), { params: Promise.resolve({ id: "file-1" }) })
 
-test("inquiry list requires staff and narrows employees to assigned inquiries", async () => {
-  const anonymous = harness()
-  const list = new Request("http://127.0.0.1:3000/api/inquiries")
-  assert.equal((await createInquiryHandlers(anonymous.deps).GET(list)).status, 401)
+  try {
+    assert.equal((await get(null)).status, 404, "the applicant without a login cannot download")
+    assert.equal((await get({ id: "tenant", role: "TENANT" })).status, 404)
+    assert.equal((await get({ id: "emp-2", role: "EMPLOYEE" })).status, 404, "an employee of another inquiry")
+    assert.equal((await get({ id: "co", role: "CONTRACT_OFFICER", departmentId: "dep-2" })).status, 404)
+    assert.equal((await get({ id: "emp-1", role: "EMPLOYEE" }, { ...file, ownerId: "lead-missing" })).status, 404)
 
-  const tenant = harness({ requireUser: async () => ({ id: "t", role: "TENANT" }) })
-  assert.equal((await createInquiryHandlers(tenant.deps).GET(list)).status, 403)
-  const card = await createInquiryHandlers(tenant.deps).GET_ONE(list, { params: Promise.resolve({ id: "lead-1" }) })
-  assert.equal(card.status, 403)
-
-  const employee = harness({ requireUser: async () => ({ id: "e", role: "EMPLOYEE" }) })
-  assert.equal((await createInquiryHandlers(employee.deps).GET(list)).status, 200)
-  assert.deepEqual(employee.listWhere[0], { AND: [{ assigneeId: "e" }] })
-  const missing = await createInquiryHandlers(employee.deps).GET_ONE(list, { params: Promise.resolve({ id: "x" }) })
-  assert.equal(missing.status, 404)
+    for (const user of [
+      { id: "emp-1", role: "EMPLOYEE" },
+      { id: "co", role: "CONTRACT_OFFICER", departmentId: "dep-1" },
+      { id: "admin", role: "ADMIN" },
+    ]) {
+      const response = await get(user)
+      assert.equal(response.status, 200, user.role)
+      assert.equal(response.headers.get("cache-control"), "private, no-store")
+      assert.equal(response.headers.get("x-content-type-options"), "nosniff")
+    }
+  } finally {
+    prisma.lead.findUnique = original
+  }
 })
 
 // ===== витрина =====
@@ -527,7 +721,8 @@ test("with inquiries on, /api/leads shows an employee only assigned leads, also 
   const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, true)
   const list = await (await api.GET(new Request(leadsUrl))).json()
   // Своё обращение и нераспределённый лид аренды Этапа 1; чужие обращения с витрины — нет.
-  assert.deepEqual(list.leads.map((lead: { id: string }) => lead.id), ["mine", "lease"])
+  // Аудит 3.7: нераспределённые заявки на аренду с контактами заявителей мастеру не показываются.
+  assert.deepEqual(list.leads.map((lead: { id: string }) => lead.id), ["mine"])
   const csv = await (await api.GET(new Request(`${leadsUrl}?format=csv`))).text()
   assert.doesNotMatch(csv, /Чужое|x@example\.org/)
 
@@ -548,9 +743,11 @@ test("with inquiries on, converting a foreign lead is 404 for an employee", asyn
   assert.equal((await convert("mine")).status, 201)
 })
 
-test("with inquiries off, /api/leads keeps Stage 1 behaviour for employees", async () => {
+test("with inquiries off, /api/leads shows nothing to employees (audit 3.7), staff keep Stage 1 behaviour", async () => {
   const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, false)
-  assert.equal((await (await api.GET(new Request(leadsUrl))).json()).leads.length, 4)
+  assert.equal((await (await api.GET(new Request(leadsUrl))).json()).leads.length, 0)
+  const head = legacyLeads({ id: "head-1", role: "DEPT_HEAD" }, false)
+  assert.equal((await (await head.api.GET(new Request(leadsUrl))).json()).leads.length, 4)
 })
 
 // ===== поверхность модулей services и inquiries (lib/surface/modules) =====

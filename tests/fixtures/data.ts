@@ -44,6 +44,9 @@ export const ACCOUNTS: Record<AccountKey, Account> = {
     isActive: true,
     canLogin: true,
   },
+  // Мастер эксплуатации «Альфа»: его видит руководитель подразделения в «Команде», и ему система
+  // назначает следующую итерацию плановой задачи подразделения (решение PM 06.11). Заявки
+  // подразделения это мастеру не открывает: он видит только назначенные ему (lib/access/requests.ts).
   employee: {
     id: "e2e-user-employee",
     email: "e2e.master@uketro.test",
@@ -51,6 +54,7 @@ export const ACCOUNTS: Record<AccountKey, Account> = {
     lastName: "Мастеров",
     phone: "+7 900 000-00-02",
     role: "EMPLOYEE",
+    departmentId: "e2e-dep-alfa",
     isActive: true,
     canLogin: true,
   },

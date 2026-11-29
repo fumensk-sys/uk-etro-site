@@ -53,9 +53,34 @@ export function extractAddress(value: string): string | null {
   return isValidEmailAddress(address) ? address.toLowerCase() : null
 }
 
-/** Совместимо с Этапом 1: SMTP считается настроенным при `SMTP_HOST` и `SMTP_FROM`. */
+/**
+ * Транспорт очереди писем (ТЗ 3.3.6):
+ *  - `direct_smtp` (по умолчанию) — сервер платформы сам отправляет по SMTP_HOST/SMTP_PORT;
+ *  - `connector_relay` — письма забирает LAN-шлюз (/api/connector/v1/email-outbox/*) и отправляет через
+ *    Exchange/PMG внутри сети: платформа не хранит паролей AD, письма уходят с IP из SPF. SMTP_HOST не нужен,
+ *    SMTP_FROM обязателен (разрешённый отправитель сверяется и на шлюзе).
+ */
+export type EmailTransportMode = "direct_smtp" | "connector_relay"
+
+export function readEmailTransport(env: Env = process.env): EmailTransportMode {
+  return env.EMAIL_TRANSPORT?.trim() === "connector_relay" ? "connector_relay" : "direct_smtp"
+}
+
+/** Совместимо с Этапом 1: SMTP считается настроенным при `SMTP_HOST` и `SMTP_FROM`; для relay — при `SMTP_FROM`. */
 export function isSmtpConfigured(env: Env = process.env): boolean {
+  if (readEmailTransport(env) === "connector_relay") return Boolean(env.SMTP_FROM?.trim())
   return Boolean(env.SMTP_HOST?.trim() && env.SMTP_FROM?.trim())
+}
+
+/** Отправитель для relay (без хоста): null — SMTP_FROM не задан. */
+export function readRelaySender(env: Env = process.env): { from: string; fromAddress: string; fromName: string | null; replyTo: string | null } | null {
+  const from = env.SMTP_FROM?.trim()
+  if (!from) return null
+  const fromAddress = extractAddress(from)
+  if (!fromAddress) throw new SmtpConfigError("SMTP_FROM_INVALID")
+  const name = /^\s*"?([^"<]+?)"?\s*<[^<>]+>\s*$/.exec(from)?.[1]?.trim() ?? null
+  const replyTo = env.SMTP_REPLY_TO?.trim() ? extractAddress(env.SMTP_REPLY_TO) : null
+  return { from, fromAddress, fromName: name && !/[\r\n<>"]/.test(name) ? name : null, replyTo }
 }
 
 function positiveInt(value: string | undefined, fallback: number, max: number): number {
@@ -74,7 +99,7 @@ export class SmtpConfigError extends Error {
 
 /** null — SMTP не настроен (письма помечаются «пропущено»). */
 export function readSmtpConfig(env: Env = process.env): SmtpConfig | null {
-  if (!isSmtpConfigured(env)) return null
+  if (readEmailTransport(env) === "connector_relay" || !isSmtpConfigured(env)) return null
   const from = env.SMTP_FROM!.trim()
   const fromAddress = extractAddress(from)
   if (!fromAddress) throw new SmtpConfigError("SMTP_FROM_INVALID")

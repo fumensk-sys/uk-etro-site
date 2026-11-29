@@ -9,6 +9,7 @@ import { isSmtpConfigured, sendMailBackground } from "@/lib/mailer"
 import { createLeadHandlers } from "@/lib/leads-route"
 import { LEASE_LEAD_TEMPLATE, buildLeadTaskDescription } from "@/lib/lead-task"
 import { RequestPriority, RequestStatus } from "@prisma/client"
+import { isStaffRole } from "@/lib/role-policy"
 
 const limiter = makeRateLimiter({ repository: createPrismaRateLimitRepository() })
 
@@ -63,6 +64,10 @@ export const leadHandlers = createLeadHandlers({
     if (!lead || lead.status !== "NEW" || lead.requestId) return null
     const premiseId = input.premiseId || lead.premiseId
     if (!premiseId) throw new Error("PREMISE_REQUIRED")
+    // Исполнитель — активный сотрудник УК, помещение — существующее (аудит 3.7: значения из тела не принимаются на веру).
+    const assignee = await prisma.user.findUnique({ where: { id: input.assignedToId }, select: { isActive: true, role: true } })
+    if (!assignee || !assignee.isActive || !isStaffRole(assignee.role)) throw new Error("ASSIGNEE_INVALID")
+    if (!(await prisma.premise.findUnique({ where: { id: premiseId }, select: { id: true } }))) throw new Error("PREMISE_REQUIRED")
     let template = input.templateId
       ? await prisma.requestTemplate.findUnique({ where: { id: input.templateId } })
       : await prisma.requestTemplate.findFirst({ where: { name: LEASE_LEAD_TEMPLATE } })

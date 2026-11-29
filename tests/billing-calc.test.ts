@@ -72,6 +72,18 @@ function issue(result: MeterChargeResult): ChargeIssue {
 }
 
 const AUG = reading("aug", "2026-08", "2026-08-31", "100")
+/** Альтернатива из протокола настройки: без показания на границе — пропорционально дням. */
+const BY_DAYS = { tariffSplit: "PROPORTIONAL_DAYS" } as const
+
+test("default rule: tariff change needs a boundary reading (ТЗ 3.5.3, main method)", () => {
+  const result = issue(
+    calc({
+      tariffs: [tariff("old", "45.67", "2026-01-01", "2026-09-10"), tariff("new", "48.10", "2026-09-11")],
+      readings: [AUG, reading("sep", "2026-09", "2026-09-30", "150")],
+    }),
+  )
+  assert.equal(result.code, "NO_BOUNDARY_READING")
+})
 
 test("consumption is the difference between confirmed readings, money is rounded to kopecks", () => {
   const result = ok(calc({ readings: [AUG, reading("sep", "2026-09", "2026-09-30", "150")] }))
@@ -210,8 +222,10 @@ test("tariff change inside the period uses the confirmed reading at the boundary
   assert.equal(result.amount, "2356.40")
 })
 
-test("without a boundary reading the default rule splits consumption by days", () => {
-  const result = ok(calc({ tariffs: SPLIT_TARIFFS, readings: [AUG, reading("sep", "2026-09", "2026-09-30", "150")] }))
+test("without a boundary reading the PROPORTIONAL_DAYS rule splits consumption by days", () => {
+  const result = ok(
+    calc({ tariffs: SPLIT_TARIFFS, rules: BY_DAYS, readings: [AUG, reading("sep", "2026-09", "2026-09-30", "150")] }),
+  )
   assert.equal(result.splitByDays, true)
   // 50 м³ × (11 × 45,67 + 19 × 48,10) / 30 = 2360,45 ровно; строки — наибольшими остатками
   assert.equal(result.amount, "2360.45")
@@ -230,6 +244,7 @@ test("an unconfirmed boundary reading is ignored", () => {
   const result = ok(
     calc({
       tariffs: SPLIT_TARIFFS,
+      rules: BY_DAYS,
       readings: [
         AUG,
         boundary("edge", "2026-09-11", "120", { status: "SUBMITTED" }),
@@ -586,6 +601,7 @@ test("control example: three meters, tariff change, replacement and a shared met
       readings: [reading("A-aug", "2026-08", "2026-08-31", "1250.50"), reading("A-sep", "2026-09", "2026-09-30", "1263.25")],
       events: [],
       tariffs: power,
+      rules: BY_DAYS,
     }),
   )
   assert.deepEqual(

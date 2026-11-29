@@ -45,12 +45,45 @@
   --sidebar-border: #e3decf;
   --sidebar-ring: #2c4a33;
 
-  /* Многослойные тени тёплого тона — глубина без «грязного» серого */
+  /* Многослойные тени тёплого тона — глубина без «грязного» серого.
+     Верхний внутренний блик читается как «лист бумаги на бумаге», а не как приклеенная карточка. */
+  --shadow-tint: 52 44 30;
+  --shadow-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+
   --shadow-xs: 0 1px 2px rgba(44, 40, 28, 0.04);
-  --shadow-sm: 0 1px 2px rgba(44, 40, 28, 0.05), 0 2px 6px rgba(44, 40, 28, 0.04);
-  --shadow-md: 0 4px 12px rgba(44, 40, 28, 0.07), 0 2px 4px rgba(44, 40, 28, 0.04);
-  --shadow-lg: 0 18px 40px -12px rgba(36, 52, 38, 0.18), 0 6px 14px -8px rgba(44, 40, 28, 0.1);
+  --shadow-sm:
+    var(--shadow-highlight),
+    0 1px 2px rgb(var(--shadow-tint) / 0.05),
+    0 2px 6px -1px rgb(var(--shadow-tint) / 0.06);
+  --shadow-md:
+    var(--shadow-highlight),
+    0 0 0 1px rgb(var(--shadow-tint) / 0.04),
+    0 3px 8px rgb(var(--shadow-tint) / 0.05),
+    0 10px 24px -8px rgb(var(--shadow-tint) / 0.11);
+  --shadow-lg:
+    var(--shadow-highlight),
+    0 0 0 1px rgb(var(--shadow-tint) / 0.05),
+    0 8px 18px -6px rgb(var(--shadow-tint) / 0.1),
+    0 28px 56px -20px rgb(var(--shadow-tint) / 0.2);
   --shadow-xl: 0 40px 80px -24px rgba(28, 44, 32, 0.28), 0 12px 28px -16px rgba(44, 40, 28, 0.14);
+  --shadow-card-hover:
+    var(--shadow-highlight),
+    0 14px 28px -14px rgba(36, 52, 38, 0.2),
+    0 4px 10px -4px rgba(44, 40, 28, 0.1),
+    0 1px 2px rgba(44, 40, 28, 0.06);
+
+  /* Алиасы для Tailwind v4: он инлайнит тени в утилиты, поэтому связываем shadow-* с токенами выше */
+  --elevation-xs: var(--shadow-xs);
+  --elevation-sm: var(--shadow-sm);
+  --elevation-md: var(--shadow-md);
+  --elevation-lg: var(--shadow-lg);
+  --elevation-xl: var(--shadow-xl);
+  --elevation-card-hover: var(--shadow-card-hover);
+
+  /* Движение: одна кривая и три длительности на весь сайт (см. DESIGN.md, «Движение и глубина») */
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-fast: 160ms;
+  --motion-base: 240ms;
 }
 
 @theme inline {
@@ -101,6 +134,13 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --shadow-soft-lg: var(--shadow-lg);
   --shadow-soft-xl: var(--shadow-xl);
+  /* Утилиты shadow-xs/sm/md/lg/xl берут тёплую шкалу из :root, имена токенов не меняются */
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-xl: var(--elevation-xl);
+  --shadow-card-hover: var(--elevation-card-hover);
 }
 
 @layer base {
@@ -109,12 +149,23 @@
   }
   html {
     scroll-behavior: smooth;
+    font-synthesis-weight: none;
+    -webkit-text-size-adjust: 100%;
   }
   body {
     @apply bg-background text-foreground;
     font-feature-settings: 'ss01' on, 'cv01' on;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+  /* Заголовки без висячего слова, абзацы без висячих предлогов (Safari < 17.5 просто игнорирует) */
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
   }
   ::selection {
     background: var(--primary);
@@ -137,7 +188,9 @@
     background: color-mix(in oklab, var(--primary) 45%, var(--background-secondary));
   }
   .font-display {
-    letter-spacing: -0.012em;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    font-optical-sizing: auto;
   }
 }
 
@@ -257,17 +310,180 @@
       opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1),
       transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
     transition-delay: var(--reveal-delay, 0ms);
-    will-change: opacity, transform;
   }
   [data-reveal].is-visible {
     opacity: 1;
     transform: none;
   }
+  /* Композитный слой нужен только пока блок скрыт: после появления отпускаем память (важно для iPhone) */
+  [data-reveal='soft']:not(.is-visible),
+  [data-stagger='armed'] > * {
+    will-change: opacity, transform;
+  }
+}
+
+/*
+ * Слой движения (components/ui/motion.tsx). Прогрессивное улучшение: без JS и до гидратации контент виден;
+ * data-reveal="soft" и data-stagger="armed" ставит клиентский код только блокам ниже первого экрана.
+ */
+@layer base {
+  [data-reveal='soft'] {
+    transform: translateY(12px);
+    transition:
+      opacity var(--motion-base) var(--ease-soft),
+      transform var(--motion-base) var(--ease-soft);
+    transition-delay: var(--reveal-delay, 0ms);
+  }
+
+  [data-stagger='armed'] > * {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  /* Анимация, а не transition, и fill «backwards»: после конца дети свободны для собственных hover/active */
+  @keyframes reveal-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  [data-stagger='visible'] > *,
+  [data-stagger='mount'] > * {
+    animation: reveal-in var(--motion-base) var(--ease-soft) backwards;
+    /* 28 мс на шаг: последняя карточка списка ждёт максимум 196 мс, укладывается в лимит 280 мс */
+    animation-delay: calc(var(--i, 0) * 28ms);
+  }
+  /* Появление при загрузке для первого экрана: чистый CSS, работает и без JS */
+  [data-enter] {
+    animation: reveal-in var(--motion-base) var(--ease-soft) backwards;
+    animation-delay: var(--reveal-delay, 0ms);
+  }
+
+  [data-stagger] > :nth-child(1) { --i: 0; }
+  [data-stagger] > :nth-child(2) { --i: 1; }
+  [data-stagger] > :nth-child(3) { --i: 2; }
+  [data-stagger] > :nth-child(4) { --i: 3; }
+  [data-stagger] > :nth-child(5) { --i: 4; }
+  [data-stagger] > :nth-child(6) { --i: 5; }
+  [data-stagger] > :nth-child(7) { --i: 6; }
+  [data-stagger] > :nth-child(n + 8) { --i: 7; }
+}
+
+/* Карточка-вход: мягкий подъём только на устройствах с наведением, нажатие — лёгкое «вдавливание» */
+@utility interactive-card {
+  transition:
+    transform var(--motion-base) var(--ease-soft),
+    box-shadow var(--motion-base) var(--ease-soft),
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
+  @media (hover: hover) {
+    &:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-card-hover);
+    }
+  }
+  &:active {
+    transform: scale(0.99);
+  }
+}
+
+/* Плавное раскрытие: grid-template-rows 0fr → 1fr. Внутри — ровно один потомок без padding */
+@utility collapsible {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--motion-base) var(--ease-soft),
+    visibility 0s linear var(--motion-base);
+  & > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+  &[data-state='open'] {
+    grid-template-rows: 1fr;
+    visibility: visible;
+    transition:
+      grid-template-rows var(--motion-base) var(--ease-soft),
+      visibility 0s;
+    /* после раскрытия снимаем обрезку, чтобы не резалось кольцо фокуса */
+    & > * {
+      animation: collapsible-settle 0s linear var(--motion-base) both;
+    }
+  }
+}
+
+@keyframes collapsible-settle {
+  from {
+    overflow: hidden;
+  }
+  to {
+    overflow: visible;
+  }
+}
+
+/* Тёмно-зелёная поверхность: тонкая архитектурная сетка и мягкий тёплый свет (без жёлтого и золота) */
+@utility surface-forest {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  background-image:
+    radial-gradient(60% 90% at 88% 0%, color-mix(in oklab, #f3f1e9 12%, transparent), transparent 70%),
+    radial-gradient(45% 70% at 0% 100%, color-mix(in oklab, #6e8b74 28%, transparent), transparent 75%);
+  /* Верхний блик и нижняя подрезка: панель читается объёмной, а не залитым прямоугольником */
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 24px 48px -24px rgba(28, 44, 32, 0.45);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      repeating-linear-gradient(0deg, rgba(243, 241, 233, 0.07) 0 1px, transparent 1px 64px),
+      repeating-linear-gradient(90deg, rgba(243, 241, 233, 0.07) 0 1px, transparent 1px 64px);
+    mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.35) 70%, transparent 100%);
+  }
+}
+
+/* Шиммер для Skeleton: полоса света по базовому цвету, без цветных градиентов */
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+
+@utility animate-shimmer {
+  background-image: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--card) 65%, transparent) 50%, transparent 100%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 1.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  [data-stagger] > *,
+  [data-enter] {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+  .animate-shimmer {
+    animation: none !important;
+  }
+  .interactive-card:hover,
+  .interactive-card:active {
+    transform: none !important;
   }
   *,
   *::before,
@@ -288,4 +504,21 @@
 img {
   max-width: 100%;
   height: auto;
+}
+
+/* Анти-автозум iOS: Safari увеличивает страницу, если шрифт поля меньше 16px.
+   Только тач-устройства, десктоп не затронут. !important нужен, чтобы перебить утилиту text-sm. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1rem) !important;
+  }
+}
+
+/* Диалог и шторка не должны тянуть страницу за собой (pull-to-refresh) на телефоне */
+@media (max-width: 640px) {
+  [role='dialog'] {
+    overscroll-behavior: contain;
+  }
 }

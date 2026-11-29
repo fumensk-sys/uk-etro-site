@@ -68,7 +68,65 @@ export function isCreatableRole(role: string): role is ProductionRole {
   return isProductionRole(role)
 }
 
-export type NavOptions = { departments?: boolean; audit?: boolean; employeeCabinet?: boolean }
+export type NavOptions = {
+  departments?: boolean
+  audit?: boolean
+  employeeCabinet?: boolean
+  inquiries?: boolean
+  services?: boolean
+  paidWorks?: boolean
+  /** Флаг 3.7 и доступ к разделу «Доступность» (lib/premises/access.ts) — решает layout. */
+  premiseAvailability?: boolean
+  meters?: boolean
+  notifications?: boolean
+  /** Переписка (флаг mail, ТЗ 3.6): очередь разбора — ADMIN и договорному отделу. */
+  mail?: boolean
+  /** Реестр контрагентов (ТЗ 3.8) — ADMIN и договорному отделу; layout включает при mail или migration. */
+  counterparties?: boolean
+  /** Панель Exchange-коннектора (флаг ingest) — только ADMIN. */
+  connector?: boolean
+}
+
+type NavItem = { name: string; href: string }
+
+function insertAfter(items: NavItem[], href: string, item: NavItem) {
+  const index = items.findIndex((entry) => entry.href === href)
+  items.splice(index === -1 ? items.length : index + 1, 0, item)
+}
+
+// Модули чата 2 (ТЗ 3.1, 3.4): обращения — после «Входящие», платные работы — после «Заявки»,
+// управление витриной услуг — администратору после «Шаблоны». Только при включённом флаге модуля.
+function addRequestModuleItems(items: NavItem[], role: ProductionRole, options: NavOptions) {
+  if (options.inquiries) insertAfter(items, "/admin/leads", { name: "Обращения", href: "/admin/inquiries" })
+  if (options.paidWorks && (role === "ADMIN" || role === "CONTRACT_OFFICER")) {
+    insertAfter(items, "/admin/requests", { name: "Платные работы", href: "/admin/paid-works" })
+  }
+  if (options.services && role === "ADMIN") insertAfter(items, "/admin/templates", { name: "Услуги", href: "/admin/services" })
+}
+
+// Реестр контрагентов и переписка (чат 6, ТЗ 3.6–3.8): только ADMIN и договорной отдел; панель коннектора — только ADMIN.
+function addMailModuleItems(items: NavItem[], role: ProductionRole, options: NavOptions) {
+  if (role !== "ADMIN" && role !== "CONTRACT_OFFICER") return
+  const found = items.findIndex((entry) => entry.href === "/admin/contracts")
+  let at = found === -1 ? items.length : found + 1
+  if (options.counterparties) items.splice(at++, 0, { name: "Контрагенты", href: "/admin/counterparties" })
+  if (options.mail) items.splice(at++, 0, { name: "Разбор почты", href: "/admin/mail/queue" })
+  if (options.connector && role === "ADMIN") items.push({ name: "Коннектор", href: "/admin/connector" })
+}
+
+/**
+ * Какой пункт меню подсвечен: тот, чей адрес совпадает с путём или самый длинный из
+ * тех, с которых путь начинается. Иначе «Кабинет» (/admin, /dashboard) горел бы на
+ * всех вложенных страницах вместе с их собственным пунктом.
+ */
+export function activeNavHref(hrefs: readonly string[], pathname: string): string | null {
+  let best: string | null = null
+  for (const href of hrefs) {
+    const matches = pathname === href || pathname.startsWith(`${href}/`)
+    if (matches && (best === null || href.length > best.length)) best = href
+  }
+  return best
+}
 
 export function getStage1NavItems(
   role: ProductionRole,
@@ -87,17 +145,43 @@ export function getStage1NavItems(
     ]
     // Пункты Этапа 2 видны только при включённом флаге модуля.
     if (options.departments) items.splice(2, 0, { name: "Подразделения", href: "/admin/departments" })
+    // Доступность помещений (чат 5, ТЗ 3.7) — сразу после «Объектов».
+    if (options.premiseAvailability) {
+      items.splice(items.findIndex((item) => item.href === "/admin/properties") + 1, 0, { name: "Доступность", href: "/admin/availability" })
+    }
+    // Учёт ресурсов (чат 5, ТЗ 3.5) — сразу после «Заявок»; тарифы открываются из этих разделов.
+    if (options.meters) {
+      const at = items.findIndex((item) => item.href === "/admin/requests") + 1
+      items.splice(at, 0, { name: "Приборы учёта", href: "/admin/meters" }, { name: "Начисления", href: "/admin/charges" })
+    }
+    addRequestModuleItems(items, role, options)
+    addMailModuleItems(items, role, options)
     if (options.employeeCabinet) items.push({ name: "Виды работ", href: "/admin/work-types" })
     if (options.audit) items.push({ name: "Журнал", href: "/admin/audit" })
+    if (options.notifications) items.push({ name: "Настройки протокола", href: "/admin/settings" })
+    if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
     return items
   }
   if (role === "EMPLOYEE" || role === "DEPT_HEAD" || role === "CONTRACT_OFFICER") {
     const items = [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
+    addRequestModuleItems(items, role, options)
+    addMailModuleItems(items, role, options)
     // Кабинет сотрудника (чат 3) — мастеру и руководителю подразделения.
     if (options.employeeCabinet && role !== "CONTRACT_OFFICER") items.push({ name: "Мои задания", href: "/employee" })
+    // Доступность помещений (чат 5, ТЗ 3.7.2) — договорному отделу и руководителю или замещающему договорного подразделения.
+    if (options.premiseAvailability) items.push({ name: "Доступность", href: "/admin/availability" })
+    // Показания вносят сотрудники и руководители; денежные данные — без исполнителя (lib/billing/access.ts).
+    if (options.meters) {
+      items.push({ name: "Приборы учёта", href: "/admin/meters" })
+      if (role !== "EMPLOYEE") items.push({ name: "Начисления", href: "/admin/charges" })
+    }
+    if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
     return items
   }
-  return [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
+  const items = [{ name: "Кабинет", href: "/dashboard" }, { name: "Документы", href: "/dashboard/contracts" }, { name: "Заявки", href: "/dashboard/requests" }]
+  if (options.meters) items.push({ name: "Счётчики", href: "/dashboard/meters" })
+  if (options.notifications) items.push({ name: "Уведомления", href: "/dashboard/notifications" })
+  return items
 }
 
 export function normalizeUiRole(role: string): ProductionRole | null {

@@ -49,7 +49,7 @@ test.describe("сценарий 3: мобильная работа", () => {
     await expect(card.getByText(/^1 этаж · пом\. .*102/)).toBeVisible()
     await expect(card.getByText(ACCOUNTS.tenantA.companyName ?? "", { exact: true })).toBeVisible()
     // Контакт на объекте — арендатор-заявитель с телефоном для звонка, не исполнитель.
-    await expect(card.getByRole("link", { name: ACCOUNTS.tenantA.phone })).toHaveAttribute("href", "tel:+79000000003")
+    await expect(card.getByRole("link", { name: /Позвонить/ })).toHaveAttribute("href", "tel:+79000000003")
     await expect(card.getByText(`${ACCOUNTS.employee.firstName} ${ACCOUNTS.employee.lastName}`)).toHaveCount(0)
     await expect(page.getByTestId("task-action-accept")).toBeVisible()
 
@@ -72,12 +72,11 @@ test.describe("сценарий 3: мобильная работа", () => {
     const card = page.getByTestId("task-card")
     await expect(card.getByText("Обязательные фото: до начала работ и после выполнения.", { exact: false })).toBeVisible()
 
-    await page.getByTestId("task-action-complete").click()
-    const complete = page.getByRole("dialog", { name: "Завершить" })
-    await complete.getByLabel("Имя принимающего").fill("Ольга")
-    await complete.getByLabel("Фамилия").fill("Приёмкина")
-    await complete.getByTestId("task-action-submit").click()
-    await expect(page.getByRole("alert").filter({ hasText: "Чтобы завершить, нужно" })).toBeVisible()
+    // Пока фото не хватает, главная кнопка закреплённой панели — «Добавить фото», «Завершить» нет вообще;
+    // причина — одной строкой над кнопкой. Серверную проверку завершения покрывают интеграционные тесты.
+    await expect(page.getByTestId("task-action-add-photo")).toBeVisible()
+    await expect(page.getByTestId("task-action-complete")).toHaveCount(0)
+    await expect(page.getByTestId("task-complete-blockers")).toContainText("Чтобы завершить, нужно")
     expect((await db.request.findUniqueOrThrow({ where: { id: task.id } })).status).toBe("IN_PROGRESS")
   })
 

@@ -14,10 +14,10 @@ import {
   formatDateRu,
   formatPeriodRu,
   isIsoDate,
+  cycleEnd,
+  cyclePeriodOf,
+  cycleStart,
   isPeriod,
-  periodEnd,
-  periodOf,
-  periodStart,
   type IsoDate,
   type Period,
 } from "./period"
@@ -72,6 +72,8 @@ export type MeterState = {
   installedAt: IsoDate
   initialValue: DecimalInput
   isArchived: boolean
+  /** День начала расчётного периода (1 — календарный месяц). */
+  periodStartDay?: number
 }
 
 /** Действующая версия показания прибора. */
@@ -198,7 +200,8 @@ export function checkReading(input: {
   if (draft.kind !== "REGULAR" && draft.kind !== "BOUNDARY") {
     return failure("INVALID_PERIOD", "Неизвестный вид показания.")
   }
-  const period = draft.kind === "REGULAR" ? draft.period : periodOf(readAt)
+  const startDay = meter.periodStartDay ?? 1
+  const period = draft.kind === "REGULAR" ? draft.period : cyclePeriodOf(readAt, startDay)
   if (!isPeriod(period)) return failure("INVALID_PERIOD", "Укажите период показания в формате ГГГГ-ММ.")
 
   if (meter.isArchived) return failure("METER_ARCHIVED", "Прибор выведен из учёта, показания не принимаются.")
@@ -210,11 +213,12 @@ export function checkReading(input: {
     )
   }
   if (draft.kind === "REGULAR") {
-    const lastDay = addDays(periodEnd(period), READING_GRACE_DAYS - 1)
-    if (readAt < periodStart(period) || readAt > lastDay) {
+    const firstDay = cycleStart(period, startDay)
+    const lastDay = addDays(cycleEnd(period, startDay), READING_GRACE_DAYS - 1)
+    if (readAt < firstDay || readAt > lastDay) {
       return failure(
         "DATE_OUTSIDE_PERIOD",
-        `Показание за ${formatPeriodRu(period)} снимается с ${formatDateRu(periodStart(period))} по ${formatDateRu(lastDay)}.`,
+        `Показание за ${formatPeriodRu(period)} снимается с ${formatDateRu(firstDay)} по ${formatDateRu(lastDay)}.`,
       )
     }
   }

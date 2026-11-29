@@ -1,18 +1,26 @@
+import http from "node:http"
+import https from "node:https"
 import { XMLParser } from "fast-xml-parser"
-import { httpRequest, type HttpResponse } from "../http.js"
+import { httpRequest, type HttpRequest, type HttpResponse } from "../http.js"
+import { createNtlmHandshake, ntlmChallengeFromHeader } from "../ntlm.js"
+import type { TlsPolicy } from "../tls.js"
 
 // Прямой SOAP-клиент EWS: только SyncFolderItems и GetItem, только чтение (п. 3.6.2).
-// Аутентификация пока Basic; NTLMv2 с привязкой канала — следующим шагом после обследования (п. 2.6).
+// Аутентификация: NTLMv2 с привязкой канала (по умолчанию; Exchange УК объявляет только Negotiate/NTLM)
+// или Basic. Сертификат — по политике tls.ts (самоподписанный CN=mail.uketro.ru: caFile + закрепление SHA-256).
 
 export type EwsOptions = {
   url: string
   username: string
   password: string
+  authMode?: "ntlm" | "basic"
+  domain?: string
   mailbox?: string
   folder: string
   pageSize: number
   timeoutMs: number
   caFile?: string
+  tls?: TlsPolicy
 }
 
 export type SyncChange = { itemKey: string; changeKey: string | null }
@@ -30,6 +38,7 @@ function escapeXml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 }
 
+// RequestServerVersion Exchange2013_SP1 — проверено на Exchange 2019 (SRV-MAIL, 15.2.221.12).
 // Служебный ящик открывается делегированным доступом FullAccess через Mailbox в DistinguishedFolderId,
 // без олицетворения (ApplicationImpersonation не нужна).
 function envelope(body: string): string {
@@ -50,18 +59,46 @@ function folderXml(folder: string, mailbox?: string): string {
 const asArray = <T>(value: T | T[] | undefined): T[] => (value === undefined ? [] : Array.isArray(value) ? value : [value])
 
 export function createEwsClient(options: EwsOptions) {
-  const authorization = `Basic ${Buffer.from(`${options.username}:${options.password}`, "utf8").toString("base64")}`
+  const tls: TlsPolicy = { ...options.tls, caFile: options.tls?.caFile ?? options.caFile }
+  const mode = options.authMode ?? "ntlm"
 
-  async function call(body: string, maxResponseBytes: number): Promise<Record<string, unknown>> {
-    const response: HttpResponse = await httpRequest({
+  async function post(xml: string, maxResponseBytes: number): Promise<HttpResponse> {
+    const base: HttpRequest = {
       url: options.url,
       method: "POST",
-      headers: { "Content-Type": "text/xml; charset=utf-8", Authorization: authorization },
-      body: envelope(body),
+      headers: { "Content-Type": "text/xml; charset=utf-8" },
+      body: xml,
       timeoutMs: options.timeoutMs,
-      caFile: options.caFile,
+      tls,
       maxResponseBytes,
-    })
+    }
+    if (mode === "basic") {
+      const authorization = `Basic ${Buffer.from(`${options.username}:${options.password}`, "utf8").toString("base64")}`
+      return httpRequest({ ...base, headers: { ...base.headers, Authorization: authorization } })
+    }
+    // NTLM аутентифицирует соединение: оба шага рукопожатия — по одному сокету (maxSockets 1, keep-alive).
+    const agent = options.url.startsWith("https:") ? new https.Agent({ keepAlive: true, maxSockets: 1 }) : new http.Agent({ keepAlive: true, maxSockets: 1 })
+    try {
+      const handshake = createNtlmHandshake({ username: options.username, domain: options.domain ?? "", password: options.password })
+      const first = await httpRequest({
+        ...base,
+        agent,
+        body: "",
+        headers: { ...base.headers, "Content-Length": "0", Authorization: `NTLM ${handshake.negotiate()}` },
+        maxResponseBytes: 64 * 1024,
+      })
+      if (first.status !== 401) return first
+      const challenge = ntlmChallengeFromHeader(first.headers["www-authenticate"])
+      if (!challenge) throw new EwsError("UNAUTHORIZED", "EWS не предложил NTLM-вызов (проверьте схемы аутентификации EWS)")
+      const authenticate = handshake.authenticate(challenge, first.peerCertificate ?? undefined)
+      return await httpRequest({ ...base, agent, headers: { ...base.headers, Authorization: `NTLM ${authenticate}` } })
+    } finally {
+      agent.destroy()
+    }
+  }
+
+  async function call(body: string, maxResponseBytes: number): Promise<Record<string, unknown>> {
+    const response: HttpResponse = await post(envelope(body), maxResponseBytes)
     if (response.status === 401) throw new EwsError("UNAUTHORIZED", "EWS отклонил учётную запись")
     if (response.status >= 300 && response.status < 400) throw new EwsError("REDIRECT", "EWS ответил перенаправлением, перенаправления не выполняются")
     const parsed = parser.parse(response.body.toString("utf8")) as Record<string, unknown>

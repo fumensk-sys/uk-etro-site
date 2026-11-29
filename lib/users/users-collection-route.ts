@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
-import { UserRole } from "@prisma/client"
+import { UserRole, type Prisma } from "@prisma/client"
+import { pageResult } from "@/lib/api/pagination"
 import { prisma } from "@/lib/prisma"
 import { hashPassword } from "@/lib/auth"
 import { requireCurrentUser } from "@/lib/auth-server"
@@ -9,8 +10,11 @@ import {
   assertAdminAccountManager,
   isCreatableRole,
 } from "@/lib/role-policy"
-import { serializeUser, splitFullName, userRequisiteSelect } from "@/lib/user-serializers"
+import { serializeUser, splitFullName, userRequisiteSelect, type SerializedUser } from "@/lib/user-serializers"
 import { parseUserCreate } from "@/lib/users/user-create"
+import { parseUserListRequest, userListOrderBy, userListWhere } from "@/lib/users/user-list-query"
+import { setPremiseTenant } from "@/lib/premises/tenancy"
+import { revalidateCatalog } from "@/lib/premises/revalidate"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -30,13 +34,19 @@ export function activeUsersWhere() {
 
 type Actor = { id: string; role: string; isActive: boolean; email: string; firstName: string; lastName: string }
 
+type UserListArgs = { where: Prisma.UserWhereInput; skip?: number; take?: number }
+
 export function createUsersCollectionHandlers(deps: {
   requireCurrentUser: (request: Request) => Promise<Actor | null>
+  /** Без skip и take — весь список (выпадающие списки на других экранах). */
+  listUsers: (args: UserListArgs) => Promise<SerializedUser[]>
+  countUsers: (where: Prisma.UserWhereInput) => Promise<number>
   findUserByEmail: (email: string) => Promise<{ id: string } | null>
   bindTenant?: (input: {
     userId: string
     premiseId: string
     contract?: { number: string; dateStart: string; dateEnd?: string | null }
+    actorId?: string
   }) => Promise<{ premiseId: string; contractCreated: boolean }>
   createUser: (input: {
     email: string
@@ -72,7 +82,17 @@ export function createUsersCollectionHandlers(deps: {
       if (error instanceof ForbiddenAccountManagementError) return forbidden()
       throw error
     }
-    return NextResponse.json({ users: [] })
+    const list = parseUserListRequest(request)
+    if (list.kind === "invalid") return NextResponse.json({ error: list.error }, { status: 400 })
+    if (list.kind === "all") {
+      return NextResponse.json({ users: await deps.listUsers({ where: activeUsersWhere() }) })
+    }
+    const where = userListWhere(list.filters)
+    const [items, total] = await Promise.all([
+      deps.listUsers({ where, skip: list.pagination.skip, take: list.pagination.take }),
+      deps.countUsers(where),
+    ])
+    return NextResponse.json(pageResult(items, total, list.pagination))
   }
 
   async function POST(request: Request) {
@@ -140,6 +160,7 @@ export function createUsersCollectionHandlers(deps: {
           userId: created.id,
           premiseId: parsed.value.premiseId,
           contract: parsed.value.contract,
+          actorId: currentUser.id,
         })
         premiseId = bound.premiseId
         if (bound.contractCreated) {
@@ -170,6 +191,20 @@ export function createUsersCollectionHandlers(deps: {
 
 const production = createUsersCollectionHandlers({
   requireCurrentUser,
+  async listUsers({ where, skip, take }) {
+    const users = await prisma.user.findMany({ where, orderBy: userListOrderBy, skip, take, select: userRequisiteSelect })
+    const bound = users.length
+      ? await prisma.premise.findMany({
+          where: { tenantId: { in: users.map((user) => user.id) } },
+          select: { id: true, tenantId: true },
+        })
+      : []
+    const premiseByTenant = new Map(
+      bound.flatMap((row) => (row.tenantId ? [[row.tenantId, row.id] as const] : [])),
+    )
+    return users.map((user) => serializeUser({ ...user, premiseId: premiseByTenant.get(user.id) ?? null }))
+  },
+  countUsers: (where) => prisma.user.count({ where }),
   findUserByEmail: (email) => prisma.user.findUnique({ where: { email }, select: { id: true } }),
   async createUser(input) {
     return prisma.user.create({
@@ -189,10 +224,8 @@ const production = createUsersCollectionHandlers({
     const exists = await prisma.premise.findFirst({ where: { id: input.premiseId, isArchived: false }, select: { id: true } })
     if (!exists) throw new Error("PREMISE_NOT_FOUND")
     await prisma.$transaction(async (tx) => {
-      await tx.premise.update({
-        where: { id: input.premiseId },
-        data: { tenantId: input.userId, status: "OCCUPIED" },
-      })
+      // Новый арендатор закрывает цикл готовности помещения (чат 5, ТЗ 3.7).
+      await setPremiseTenant(tx, input.premiseId, input.userId, input.actorId ?? null)
       if (input.contract) {
         const premise = await tx.premise.findUnique({ where: { id: input.premiseId }, select: { monthlyRent: true } })
         await tx.contract.create({
@@ -208,38 +241,13 @@ const production = createUsersCollectionHandlers({
         })
       }
     })
+    // Помещение стало занятым: сброс кеша каталога после фиксации (ТЗ 3.7).
+    revalidateCatalog()
     return { premiseId: input.premiseId, contractCreated: Boolean(input.contract) }
   },
   writeSecurityAudit,
   hashPassword,
 })
 
-export const GET = async (request: Request) => {
-  const currentUser = await requireCurrentUser(request)
-  if (!currentUser) return unauthorized()
-  try {
-    assertAdminAccountManager(currentUser)
-  } catch (error) {
-    if (error instanceof ForbiddenAccountManagementError) return forbidden()
-    throw error
-  }
-  const users = await prisma.user.findMany({
-    where: activeUsersWhere(),
-    orderBy: { createdAt: "desc" },
-    select: userRequisiteSelect,
-  })
-  const bound = users.length
-    ? await prisma.premise.findMany({
-        where: { tenantId: { in: users.map((user) => user.id) } },
-        select: { id: true, tenantId: true },
-      })
-    : []
-  const premiseByTenant = new Map(
-    bound.flatMap((row) => (row.tenantId ? [[row.tenantId, row.id] as const] : [])),
-  )
-  return NextResponse.json({
-    users: users.map((user) => serializeUser({ ...user, premiseId: premiseByTenant.get(user.id) ?? null })),
-  })
-}
-
+export const GET = production.GET
 export const POST = production.POST

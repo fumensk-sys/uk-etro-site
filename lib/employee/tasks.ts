@@ -75,7 +75,7 @@ export const STATE_FILTERS = [
 export type StateFilter = (typeof STATE_FILTERS)[number]["key"]
 
 export const DUE_FILTERS = [
-  { key: "any", label: "Любой срок" },
+  { key: "any", label: "Все" },
   { key: "overdue", label: "Просрочено" },
   { key: "today", label: "Сегодня" },
   { key: "tomorrow", label: "Завтра" },

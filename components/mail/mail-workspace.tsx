@@ -1,0 +1,403 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { ChevronLeft, ChevronRight, Inbox, Paperclip, RefreshCw, Search, X } from "lucide-react"
+import { requestJson } from "@/components/meters/http"
+import { Button } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { SlidingTabs, StaggerList } from "@/components/ui/motion"
+import { Skeleton } from "@/components/ui/skeleton"
+import { cn } from "@/lib/utils"
+import { MessageCard } from "./message-card"
+import { DirectionBadge, TriagePill } from "./mail-parts"
+import { formatDateTime, groupThreads, senderName, type MailDirection, type MailListItem } from "./mail-shared"
+import { notifyMailQueueChanged } from "./use-mail-queue-count"
+
+const PAGE_SIZE = 20
+
+type ListState =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; items: MailListItem[]; total: number }
+
+export type MailScope = { kind: "counterparty"; counterpartyId: string } | { kind: "queue" }
+
+const DIRECTION_FILTERS: Array<{ id: "" | MailDirection; label: string }> = [
+  { id: "", label: "Все" },
+  { id: "INBOUND", label: "Входящие" },
+  { id: "OUTBOUND", label: "Исходящие" },
+]
+
+const QUEUE_FILTERS = [
+  { id: "queue", label: "Вся очередь" },
+  { id: "AMBIGUOUS", label: "Неоднозначные" },
+  { id: "UNMATCHED", label: "Без контрагента" },
+]
+
+/** Список писем и карточка письма: общий для вкладки «Переписка» контрагента и очереди ручного разбора. */
+export function MailWorkspace({ scope, initialMessageId = null }: { scope: MailScope; initialMessageId?: string | null }) {
+  const queue = scope.kind === "queue"
+  const [draftQ, setDraftQ] = useState("")
+  const [q, setQ] = useState("")
+  const [from, setFrom] = useState("")
+  const [to, setTo] = useState("")
+  const [direction, setDirection] = useState<"" | MailDirection>("")
+  const [triage, setTriage] = useState("queue")
+  const [page, setPage] = useState(1)
+  const [nonce, setNonce] = useState(0)
+  const [state, setState] = useState<ListState>({ status: "loading" })
+  const [refreshing, setRefreshing] = useState(false)
+  const [selectedId, setSelectedId] = useState<string | null>(initialMessageId)
+
+  const query = useMemo(() => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) })
+    if (scope.kind === "counterparty") params.set("counterpartyId", scope.counterpartyId)
+    else params.set("triage", triage)
+    if (q) params.set("q", q)
+    if (from) params.set("from", from)
+    if (to) params.set("to", to)
+    if (direction) params.set("direction", direction)
+    return params.toString()
+  }, [scope, page, q, from, to, direction, triage])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const result = await requestJson<{ items?: MailListItem[]; total?: number }>(`/api/mail/messages?${query}`)
+      if (cancelled) return
+      setRefreshing(false)
+      setState(
+        result.ok
+          ? { status: "ready", items: result.data.items ?? [], total: result.data.total ?? 0 }
+          : { status: "error", message: result.error },
+      )
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [query, nonce])
+
+  useEffect(() => {
+    // На телефоне карточка заменяет список: показываем её с начала, а не с места, где нажали строку.
+    if (selectedId && window.matchMedia("(max-width: 1023px)").matches) {
+      document.getElementById("mail-detail")?.scrollIntoView({ block: "start" })
+    }
+  }, [selectedId])
+
+  const reload = useCallback(() => {
+    setRefreshing(true)
+    setNonce((value) => value + 1)
+  }, [])
+
+  const filtersActive = Boolean(q || from || to || direction)
+  const totalPages = state.status === "ready" ? Math.max(1, Math.ceil(state.total / PAGE_SIZE)) : 1
+
+  function resetFilters() {
+    setDraftQ("")
+    setQ("")
+    setFrom("")
+    setTo("")
+    setDirection("")
+    setPage(1)
+  }
+
+  const groups = useMemo(() => (state.status === "ready" && !queue ? groupThreads(state.items) : []), [state, queue])
+
+  return (
+    <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-6">
+      <section aria-label={queue ? "Очередь разбора" : "Список писем"} className={cn("min-w-0 space-y-4", selectedId && "hidden lg:block")}>
+        {queue ? (
+          <SlidingTabs
+            ariaCurrent="true"
+            activeId={triage}
+            items={QUEUE_FILTERS}
+            onSelect={(id) => {
+              setTriage(id)
+              setPage(1)
+            }}
+          />
+        ) : (
+          <SlidingTabs
+            ariaCurrent="true"
+            activeId={direction}
+            items={DIRECTION_FILTERS}
+            onSelect={(id) => {
+              setDirection(id as "" | MailDirection)
+              setPage(1)
+            }}
+          />
+        )}
+
+        <form
+          className="space-y-3 rounded-xl border border-border bg-card p-3"
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault()
+            setQ(draftQ.trim())
+            setPage(1)
+          }}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="mail-search">Поиск по теме, тексту, адресам и именам вложений</Label>
+            <div className="flex gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input id="mail-search" className="min-h-11 pl-9" value={draftQ} maxLength={200} onChange={(event) => setDraftQ(event.target.value)} />
+              </div>
+              <Button type="submit" className="min-h-11">
+                Найти
+              </Button>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="mail-from">Письма с</Label>
+              <Input
+                id="mail-from"
+                type="date"
+                className="min-h-11 w-full min-w-0 tabular-nums"
+                value={from}
+                max={to || undefined}
+                onChange={(event) => {
+                  setFrom(event.target.value)
+                  setPage(1)
+                }}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="mail-to">Письма по</Label>
+              <Input
+                id="mail-to"
+                type="date"
+                className="min-h-11 w-full min-w-0 tabular-nums"
+                value={to}
+                min={from || undefined}
+                onChange={(event) => {
+                  setTo(event.target.value)
+                  setPage(1)
+                }}
+              />
+            </div>
+          </div>
+          {filtersActive ? (
+            <Button type="button" variant="ghost" className="min-h-11" onClick={resetFilters}>
+              <X aria-hidden="true" />
+              Сбросить фильтры
+            </Button>
+          ) : null}
+        </form>
+
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+            {state.status === "ready" ? `Найдено писем: ${state.total}` : "\u00a0"}
+          </p>
+          <Button type="button" variant="ghost" className="min-h-11" onClick={reload} disabled={refreshing}>
+            <RefreshCw className={cn(refreshing && "animate-spin")} aria-hidden="true" />
+            Обновить
+          </Button>
+        </div>
+
+        {state.status === "loading" ? <ListSkeleton /> : null}
+        {state.status === "error" ? (
+          <div className="space-y-3 rounded-xl border border-destructive/30 bg-card p-4" role="alert">
+            <p className="text-sm text-destructive">{state.message}</p>
+            <Button type="button" variant="outline" className="min-h-11" onClick={reload}>
+              <RefreshCw aria-hidden="true" />
+              Повторить
+            </Button>
+          </div>
+        ) : null}
+        {state.status === "ready" && state.items.length === 0 ? (
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Inbox aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>{queue && !filtersActive ? "Очередь разбора пуста" : "Писем не найдено"}</EmptyTitle>
+              <EmptyDescription>
+                {filtersActive
+                  ? "По этим условиям писем нет. Измените запрос или сбросьте фильтры."
+                  : queue
+                    ? "Все письма сопоставлены с контрагентами: переписка открывается в карточке контрагента. Новые письма появятся здесь после очередной проверки почты."
+                    : "С этим контрагентом пока не связано ни одного письма."}
+              </EmptyDescription>
+            </EmptyHeader>
+            {filtersActive ? (
+              <Button type="button" variant="outline" className="min-h-11" onClick={resetFilters}>
+                Сбросить фильтры
+              </Button>
+            ) : null}
+          </Empty>
+        ) : null}
+
+        {state.status === "ready" && state.items.length > 0 ? (
+          <div className={cn("space-y-4 transition-opacity", refreshing && "opacity-70")}>
+            {queue ? (
+              <StaggerList as="ul" trigger="mount" className="space-y-2">
+                {state.items.map((item) => (
+                  <li key={item.id}>
+                    <MessageRow item={item} selected={selectedId === item.id} onSelect={() => setSelectedId(item.id)} showSubject showTriage />
+                  </li>
+                ))}
+              </StaggerList>
+            ) : (
+              <StaggerList as="ul" trigger="mount" className="space-y-3">
+                {groups.map((group) => (
+                  <li key={group.key} className="overflow-hidden rounded-xl border border-border bg-card">
+                    {group.items.length > 1 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-secondary/50 px-4 py-2.5">
+                        <p className="min-w-0 break-words text-sm font-semibold">{group.subject}</p>
+                        <p className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground tabular-nums">
+                          <span>{group.items.length} писем</span>
+                          {group.attachments > 0 ? (
+                            <span className="inline-flex items-center gap-1">
+                              <Paperclip className="size-3.5" aria-hidden="true" />
+                              <span className="sr-only">Вложений: </span>
+                              {group.attachments}
+                            </span>
+                          ) : null}
+                        </p>
+                      </div>
+                    ) : null}
+                    <ul className="divide-y divide-border/70">
+                      {group.items.map((item) => (
+                        <li key={item.id}>
+                          <MessageRow item={item} selected={selectedId === item.id} onSelect={() => setSelectedId(item.id)} showSubject={group.items.length === 1} bare />
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </StaggerList>
+            )}
+
+            {totalPages > 1 ? (
+              <nav className="flex items-center justify-between gap-2" aria-label="Страницы писем">
+                <Button type="button" variant="outline" className="min-h-11" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+                  <ChevronLeft aria-hidden="true" />
+                  Назад
+                </Button>
+                <span className="text-sm text-muted-foreground tabular-nums">
+                  Страница {page} из {totalPages}
+                </span>
+                <Button type="button" variant="outline" className="min-h-11" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
+                  Далее
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+              </nav>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      <section
+        id="mail-detail"
+        aria-label="Выбранное письмо"
+        className={cn(
+          "min-w-0 scroll-mt-20 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:rounded-2xl lg:border lg:border-border lg:bg-background lg:p-5",
+          !selectedId && "hidden lg:block",
+        )}
+      >
+        {selectedId ? (
+          <MessageCard
+            key={selectedId}
+            messageId={selectedId}
+            onBack={() => setSelectedId(null)}
+            onOpenMessage={setSelectedId}
+            onChanged={() => {
+              reload()
+              notifyMailQueueChanged()
+            }}
+          />
+        ) : (
+          <div className="flex min-h-[16rem] flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
+            <Inbox className="size-8" aria-hidden="true" />
+            <p className="font-medium text-foreground">Выберите письмо</p>
+            <p className="max-w-xs">Здесь появятся участники, текст, вложения и связи выбранного письма.</p>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function ListSkeleton() {
+  return (
+    <div className="space-y-2" aria-hidden="true">
+      {Array.from({ length: 4 }, (_, index) => (
+        <Skeleton key={index} variant="shimmer" className="h-24 w-full rounded-xl" />
+      ))}
+    </div>
+  )
+}
+
+function MessageRow({
+  item,
+  selected,
+  onSelect,
+  showSubject,
+  showTriage,
+  bare,
+}: {
+  item: MailListItem
+  selected: boolean
+  onSelect: () => void
+  showSubject?: boolean
+  showTriage?: boolean
+  bare?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-current={selected ? "true" : undefined}
+      className={cn(
+        "relative flex min-h-11 w-full gap-3 py-3 pl-5 pr-3 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50",
+        "before:absolute before:inset-y-0 before:left-0 before:w-1.5",
+        selected && "bg-accent/70",
+        !bare && "rounded-xl border border-border bg-card before:rounded-l-xl",
+        !bare && selected && "border-primary",
+        TRIAGE_STRIPE_CLASS[item.triageStatus],
+      )}
+    >
+      <DirectionBadge direction={item.direction} className="mt-0.5" />
+      <span className="min-w-0 flex-1 space-y-1">
+        {showSubject ? <span className="block break-words text-sm font-semibold leading-snug">{item.subject || "Без темы"}</span> : null}
+        <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+          <span className="min-w-0 truncate">{senderName(item)}</span>
+          <span className="shrink-0 tabular-nums">{formatDateTime(item.sentAt ?? item.receivedAt)}</span>
+        </span>
+        {item.snippet ? <span className="line-clamp-2 block break-words text-sm text-muted-foreground">{item.snippet}</span> : null}
+        <span className="flex flex-wrap items-center gap-2">
+          {showTriage ? <TriagePill status={item.triageStatus} /> : null}
+          {item.attachmentsCount > 0 ? (
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+              <Paperclip className="size-3.5" aria-hidden="true" />
+              <span className="sr-only">Вложений: </span>
+              {item.attachmentsCount}
+            </span>
+          ) : null}
+          {(showTriage ? item.links : [])
+            .filter((link) => link.counterparty)
+            .slice(0, 2)
+            .map((link) => (
+              <span key={link.id} className="max-w-[12rem] truncate rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
+                {link.counterparty?.name}
+              </span>
+            ))}
+        </span>
+      </span>
+    </button>
+  )
+}
+
+/** Цвет полосы слева — по статусу разбора (before: у кнопки строки). */
+const TRIAGE_STRIPE_CLASS: Record<MailListItem["triageStatus"], string> = {
+  PENDING: "before:bg-info",
+  MATCHED: "before:bg-success",
+  AMBIGUOUS: "before:bg-warning",
+  UNMATCHED: "before:bg-[#4d5348]",
+  DISMISSED: "before:bg-border",
+}

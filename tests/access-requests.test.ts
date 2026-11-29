@@ -57,13 +57,37 @@ test("scope loads managed departments only for staff and reads the departments f
     calls += 1
     return ["d1"]
   }
-  assert.deepEqual(await loadRequestScope(actor("ADMIN"), { managedDepartmentIds: managed, env: {} }), lineOne)
-  assert.deepEqual(await loadRequestScope(actor("TENANT"), { managedDepartmentIds: managed, env: {} }), lineOne)
+  assert.deepEqual(await loadRequestScope(actor("ADMIN"), { managedDepartmentIds: managed, env: {} }), { ...lineOne, paidWorkQueue: false })
+  assert.deepEqual(await loadRequestScope(actor("TENANT"), { managedDepartmentIds: managed, env: {} }), { ...lineOne, paidWorkQueue: false })
   assert.equal(calls, 0)
   assert.deepEqual(
     await loadRequestScope(actor("DEPT_HEAD"), { managedDepartmentIds: managed, env: { UKETRO_FEATURE_DEPARTMENTS: "true" } }),
-    narrowed(["d1"]),
+    { ...narrowed(["d1"]), paidWorkQueue: false },
   )
+  assert.equal((await loadRequestScope(actor("CONTRACT_OFFICER"), { managedDepartmentIds: managed, env: { UKETRO_FEATURE_PAID_WORKS: "true" } })).paidWorkQueue, true)
+})
+
+test("CONTRACT_OFFICER sees the whole paid works queue only while the module is on (ТЗ 3.4.2, контракт 1.5)", () => {
+  const officer = actor("CONTRACT_OFFICER", "u1", "dc")
+  const queue: RequestScope = { ...lineOne, paidWorkQueue: true }
+  assert.deepEqual(requestWhereForScope(officer, queue), {
+    OR: [
+      { assignedToId: "u1" },
+      { authorId: "u1" },
+      { status: "ON_APPROVAL" },
+      { paidWorkStatus: { in: ["PENDING", "AWAITING_PAYMENT", "APPROVED_BEFORE_PAYMENT"] } },
+      { departmentId: { in: ["dc"] } },
+    ],
+  })
+  for (const paidWorkStatus of ["PENDING", "AWAITING_PAYMENT", "APPROVED_BEFORE_PAYMENT"]) {
+    const foreign = { ...req({ departmentId: "d2" }), status: "ACCEPTED", paidWorkStatus }
+    assert.equal(canSeeRequest(officer, foreign, queue), true, paidWorkStatus)
+    assert.equal(canSeeRequest(officer, foreign, lineOne), false, `${paidWorkStatus} with the module off`)
+    assert.equal(canSeeRequest(actor("DEPT_HEAD", "u1", "dc"), foreign, { ...narrowed(["dc"]), paidWorkQueue: true }), false, "only the contract department")
+  }
+  for (const paidWorkStatus of ["NOT_REQUIRED", "APPROVED_PAID", "DECLINED"]) {
+    assert.equal(canSeeRequest(officer, { ...req({ departmentId: "d2" }), status: "ACCEPTED", paidWorkStatus }, queue), false, paidWorkStatus)
+  }
 })
 
 test("policy: invisible → 404, visible but not allowed → 403, unknown kind only for ADMIN", async () => {

@@ -22,7 +22,7 @@ export function EmployeeBottomNav({ showTeam = false }: { showTeam?: boolean }) 
   return (
     <nav
       aria-label="Разделы кабинета"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
     >
       <ul className="mx-auto flex max-w-2xl">
         {items.map((item) => {
@@ -34,7 +34,7 @@ export function EmployeeBottomNav({ showTeam = false }: { showTeam?: boolean }) 
               <span>{item.label}</span>
             </>
           )
-          const base = "flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium"
+          const base = "flex min-h-14 flex-col items-center justify-center gap-0.5 px-0.5 text-[13px] font-medium tracking-tight"
           return (
             <li key={item.label} className="min-w-0 flex-1">
               {item.href ? (
@@ -46,7 +46,7 @@ export function EmployeeBottomNav({ showTeam = false }: { showTeam?: boolean }) 
                   {body}
                 </Link>
               ) : (
-                <span aria-disabled="true" title="Раздел скоро появится" className={cn(base, "text-muted-foreground/60")}>
+                <span aria-disabled="true" title="Раздел скоро появится" className={cn(base, "text-muted-foreground")}>
                   {body}
                 </span>
               )}

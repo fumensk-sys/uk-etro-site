@@ -34,7 +34,7 @@ const MAX_PAGE_SIZE = 100
 const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
-  filter: z.enum(["all", "unread"]).default("all"),
+  filter: z.enum(["all", "unread", "read"]).default("all"),
 })
 
 const markReadSchema = z.union([
@@ -85,7 +85,12 @@ export function createFeedHandlers(deps: FeedHandlerDeps) {
     const { page, pageSize, filter } = query.data
     const store = deps.store()
     const [{ items, total }, unreadCount] = await Promise.all([
-      store.list(user.id, { unreadOnly: filter === "unread", skip: (page - 1) * pageSize, take: pageSize }),
+      store.list(user.id, {
+        unreadOnly: filter === "unread",
+        readOnly: filter === "read",
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
       store.countUnread(user.id),
     ])
     return json({ items: items.map(serializeFeedItem), total, page, pageSize, unreadCount })

@@ -22,6 +22,14 @@ import {
   History,
   Smartphone,
   Wrench,
+  Inbox,
+  Receipt,
+  BriefcaseBusiness,
+  CalendarClock,
+  ReceiptText,
+  Contact,
+  Mail,
+  RadioTower,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -36,7 +44,9 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { useState } from "react"
 import type { UserRole } from "@/lib/types"
-import { getStage1NavItems, normalizeUiRole, ROLE_LABELS, type NavOptions } from "@/lib/role-policy"
+import { activeNavHref, getStage1NavItems, normalizeUiRole, ROLE_LABELS, type NavOptions } from "@/lib/role-policy"
+import { useUnreadCount } from "@/components/notifications/use-unread-count"
+import { useMailQueueCount } from "@/components/mail/use-mail-queue-count"
 
 interface NavItem {
   name: string
@@ -53,15 +63,31 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/employee": Smartphone,
   "/admin/work-types": Wrench,
   "/admin/properties": Building,
+  "/admin/availability": CalendarClock,
+  "/admin/meters": Gauge,
+  "/admin/charges": ReceiptText,
+  "/dashboard/meters": Gauge,
   "/admin/contracts": FileText,
+  "/admin/counterparties": Contact,
+  "/admin/mail/queue": Mail,
+  "/admin/connector": RadioTower,
   "/dashboard/contracts": FileText,
   "/admin/leads": MessageSquare,
+  "/admin/inquiries": Inbox,
+  "/admin/paid-works": Receipt,
+  "/admin/services": BriefcaseBusiness,
   "/admin/requests": Kanban,
   "/admin/reports": BarChart3,
   "/admin/templates": ClipboardList,
   "/dashboard": LayoutDashboard,
   "/dashboard/requests": MessageSquare,
+  "/admin/notifications": Bell,
+  "/admin/settings": Settings,
+  "/dashboard/notifications": Bell,
 }
+
+const NOTIFICATION_HREFS = new Set(["/admin/notifications", "/dashboard/notifications"])
+const MAIL_QUEUE_HREF = "/admin/mail/queue"
 
 function navItemsForRole(role: UserRole, navOptions: NavOptions): NavItem[] {
   const productionRole = normalizeUiRole(role)
@@ -78,6 +104,8 @@ interface DashboardSidebarProps {
   userEmail?: string
   leadCount?: number
   navOptions?: NavOptions
+  /** Размер очереди ручного разбора переписки на момент отрисовки layout. */
+  mailQueueCount?: number
 }
 
 interface SidebarContentProps {
@@ -99,6 +127,7 @@ function SidebarContent({
   roleLabel,
   onNavigate,
 }: SidebarContentProps) {
+  const activeHref = activeNavHref(navItems.map((item) => item.href), pathname)
   return (
     <>
       <div className="flex h-16 items-center border-b border-sidebar-border px-4">
@@ -112,14 +141,14 @@ function SidebarContent({
 
       <nav className="flex-1 space-y-1 p-3">
         {navItems.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
+          const isActive = item.href === activeHref
           return (
             <Link
               key={item.href}
               href={item.href}
               onClick={onNavigate}
               className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                 isActive
                   ? "bg-sidebar-primary text-sidebar-primary-foreground"
                   : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -180,21 +209,28 @@ export function DashboardSidebar({
   userEmail = "ivan@company.ru",
   leadCount = 0,
   navOptions = {},
+  mailQueueCount = 0,
 }: DashboardSidebarProps) {
   const pathname = usePathname()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
-  const navItems = navItemsForRole(role, navOptions)
+  const unreadCount = useUnreadCount(Boolean(navOptions.notifications))
+  const queueCount = useMailQueueCount(mailQueueCount, Boolean(navOptions.mail))
+  const navItems = navItemsForRole(role, navOptions).map((item) => {
+    if (NOTIFICATION_HREFS.has(item.href) && unreadCount) return { ...item, badge: unreadCount }
+    if (item.href === MAIL_QUEUE_HREF && queueCount) return { ...item, badge: queueCount }
+    return item
+  })
   const productionRole = normalizeUiRole(role)
   const roleLabel = productionRole ? ROLE_LABELS[productionRole] : "Арендатор"
 
   return (
     <>
-      <div className="sticky top-0 z-40 flex h-16 items-center gap-4 border-b bg-background px-4 lg:hidden">
-        <Button variant="ghost" size="icon" onClick={() => setIsMobileOpen(true)}>
+      <div className="sticky top-0 z-40 flex h-16 items-center gap-4 border-b bg-background/90 px-4 backdrop-blur-md lg:hidden">
+        <Button variant="ghost" size="icon" className="size-11" aria-label="Открыть меню" onClick={() => setIsMobileOpen(true)}>
           <Menu className="h-6 w-6" />
         </Button>
-        <Link href="/" className="flex items-center gap-2">
+        <Link href="/" className="flex min-h-11 items-center gap-2">
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary font-display text-sm leading-none text-primary-foreground">
             Э
           </span>
@@ -207,7 +243,7 @@ export function DashboardSidebar({
           <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={() => setIsMobileOpen(false)} />
           <div className="fixed inset-y-0 left-0 z-50 flex w-72 flex-col bg-sidebar shadow-lg">
             <div className="absolute right-4 top-4">
-              <Button variant="ghost" size="icon" onClick={() => setIsMobileOpen(false)}>
+              <Button variant="ghost" size="icon" className="size-11" aria-label="Закрыть меню" onClick={() => setIsMobileOpen(false)}>
                 <X className="h-5 w-5" />
               </Button>
             </div>

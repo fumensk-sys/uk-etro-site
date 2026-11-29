@@ -1,29 +1,10 @@
 import { NextResponse } from "next/server"
-import { readStoredFile } from "@/lib/file-storage"
-import { requireCapability } from "@/lib/route-guards"
 
 export const runtime = "nodejs"
 
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ filename: string }> }
-) {
-  const disabled = requireCapability("documents")
-  if (disabled) return disabled
-
-  try {
-    const { filename } = await params
-    const file = await readStoredFile(filename)
-
-    return new NextResponse(file.buffer, {
-      status: 200,
-      headers: {
-        "Content-Type": file.contentType,
-        "Content-Length": String(file.size),
-        "Cache-Control": "private, no-store",
-      },
-    })
-  } catch {
-    return NextResponse.json({ error: "Файл не найден." }, { status: 404 })
-  }
+// Маршрут Этапа 1 выведен из эксплуатации: файлы выдаются только через /api/files/<id> с проверкой прав
+// по объекту-владельцу. Раньше обработчик отдавал любой файл UPLOAD_DIR по имени без сессии, и защищал его
+// только proxy (аудит 3.7). Ответ — тот же 404, что и при выключенном флаге.
+export async function GET(_request: Request, _context: { params: Promise<{ filename: string }> }) {
+  return NextResponse.json({ error: "FEATURE_DISABLED", feature: "documents" }, { status: 404, headers: { "Cache-Control": "no-store" } })
 }

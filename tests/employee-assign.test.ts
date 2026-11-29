@@ -76,7 +76,7 @@ test("tasks outside the managed departments are 404 — nobody assigns them via 
   const self = harness({ id: "morozov", role: "EMPLOYEE" }, [])
   assert.equal((await self.POST(post("free", { assigneeId: "morozov", idempotencyKey: KEY }), ctx("free"))).status, 404)
   assert.equal(calls.length + self.calls.length, 0)
-  assert.equal((await harness({ id: "t", role: "TENANT" }).POST(post("free", { assigneeId: "ivanov", idempotencyKey: KEY }), ctx("free"))).status, 403)
+  assert.equal((await harness({ id: "t", role: "TENANT" }).POST(post("free", { assigneeId: "ivanov", idempotencyKey: KEY }), ctx("free"))).status, 404)
 })
 
 test("assignee must be an active employee of the task's department", async () => {

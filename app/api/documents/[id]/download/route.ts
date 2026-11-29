@@ -23,7 +23,8 @@ export async function GET(
   const document = await prisma.document.findFirst({
     where: {
       id,
-      ...(user.role === "ADMIN" || user.role === "EMPLOYEE"
+      // Договорные документы — ADMIN и договорной отдел; мастер их не видит (ТЗ 2.4, аудит 3.7).
+      ...(user.role === "ADMIN" || user.role === "CONTRACT_OFFICER"
         ? {}
         : user.role === "LANDLORD"
           ? {
