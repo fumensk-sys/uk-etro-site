@@ -148,7 +148,7 @@ export function createMeterRoutes(deps: MeterRouteDeps = {}) {
     uploadPhoto: withAuth(async ({ request, actor }) => {
       const form = await request.formData().catch(() => null)
       const file = form?.get("file")
-      if (!(file instanceof File)) throw new ApiError(400, "FILE_REQUIRED", "Приложите фото показания в поле file.")
+      if (!(file instanceof File)) throw new ApiError(400, "FILE_REQUIRED", "Приложите фото показания в поле файла.")
       const key = form?.get("idempotencyKey")
       const saved = await (deps.savePhoto ?? savePhotoToStorage)({
         file,

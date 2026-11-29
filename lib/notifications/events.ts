@@ -388,7 +388,7 @@ export const EVENT_DEFINITIONS: Record<NotificationEventType, EventDefinition> =
     audiences: ["ROLE_ADMIN"],
     channels: FEED_AND_EMAIL,
     title: "Обмен с почтовым сервером остановлен",
-    body: "{{#lastSuccessAt}}Последняя успешная обработка: {{lastSuccessAt}}. {{/lastSuccessAt}}Проверьте состояние коннектора.",
+    body: "{{#lastSuccessAt}}Последняя успешная обработка: {{lastSuccessAt}}. {{/lastSuccessAt}}Проверьте состояние почтового шлюза.",
   }, ["lastSuccessAt"]),
   "premise.availabilityReminder": def("Решение по доступности помещения", "3.7.3", "premises", "Требуется решение по помещению", {
     audiences: ["ROLE_ADMIN"],

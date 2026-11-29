@@ -65,7 +65,7 @@ function PaginationLink({
   )
 }
 
-function PaginationPrevious({
+function PaginationНазад({
   className,
   ...props
 }: React.ComponentProps<typeof PaginationLink>) {
@@ -77,12 +77,12 @@ function PaginationPrevious({
       {...props}
     >
       <ChevronLeftIcon />
-      <span className="hidden sm:block">Previous</span>
+      <span className="hidden sm:block">Назад</span>
     </PaginationLink>
   )
 }
 
-function PaginationNext({
+function PaginationДалее({
   className,
   ...props
 }: React.ComponentProps<typeof PaginationLink>) {
@@ -93,7 +93,7 @@ function PaginationNext({
       className={cn('gap-1 px-2.5 sm:pr-2.5', className)}
       {...props}
     >
-      <span className="hidden sm:block">Next</span>
+      <span className="hidden sm:block">Далее</span>
       <ChevronRightIcon />
     </PaginationLink>
   )
@@ -111,7 +111,7 @@ function PaginationEllipsis({
       {...props}
     >
       <MoreHorizontalIcon className="size-4" />
-      <span className="sr-only">More pages</span>
+      <span className="sr-only">Ещё страницы</span>
     </span>
   )
 }
@@ -121,7 +121,7 @@ export {
   PaginationContent,
   PaginationLink,
   PaginationItem,
-  PaginationPrevious,
-  PaginationNext,
+  PaginationНазад,
+  PaginationДалее,
   PaginationEllipsis,
 }

@@ -301,7 +301,7 @@ export default function AdminUsersPage() {
           <Input id="lastName" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} required />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="email">Email</Label>
+          <Label htmlFor="email">Электронная почта</Label>
           <Input id="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
         </div>
         <div className="grid gap-2">
@@ -444,7 +444,7 @@ export default function AdminUsersPage() {
                     <Input id={`edit-last-${user.id}`} value={editForm.lastName} onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })} required />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor={`edit-email-${user.id}`}>E-mail</Label>
+                    <Label htmlFor={`edit-email-${user.id}`}>Электронная почта</Label>
                     <Input id={`edit-email-${user.id}`} type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} required />
                   </div>
                   <div className="grid gap-2">

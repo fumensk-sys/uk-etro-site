@@ -40,7 +40,7 @@ export function parseUserListRequest(request: Request): UserListRequest {
     role = roleParam
   }
   const status = params.get("status")?.trim() || "active"
-  if (!isStatusFilter(status)) return { kind: "invalid", error: "Недопустимый статус: active, inactive или all." }
+  if (!isStatusFilter(status)) return { kind: "invalid", error: "Недопустимый фильтр статуса." }
 
   return {
     kind: "page",

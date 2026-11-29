@@ -30,7 +30,7 @@ type LoginUser = AuthLookupUser & {
   lastName: string
 }
 
-const UNAUTHORIZED_BODY = { error: "Неверный email или пароль." }
+const UNAUTHORIZED_BODY = { error: "Неверная электронная почта или пароль." }
 
 async function recordLoginAudit(
   write: typeof writeSecurityAudit,
@@ -71,14 +71,14 @@ export function createLoginHandler(deps: {
     try {
       body = (await request.json()) as LoginBody
     } catch {
-      return NextResponse.json({ error: "Требуются email и пароль." }, { status: 400 })
+      return NextResponse.json({ error: "Требуются электронная почта и пароль." }, { status: 400 })
     }
 
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : ""
     const password = typeof body.password === "string" ? body.password : ""
 
     if (!email || password.length === 0) {
-      return NextResponse.json({ error: "Требуются email и пароль." }, { status: 400 })
+      return NextResponse.json({ error: "Требуются электронная почта и пароль." }, { status: 400 })
     }
 
     const ipAddress = getClientAddress(request, env) ?? "unknown"

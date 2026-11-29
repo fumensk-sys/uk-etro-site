@@ -55,7 +55,7 @@ export function validateUploadFile(file: File) {
   }
 
   if (!allowedMimeTypes.has(file.type)) {
-    return "Неподдерживаемый тип файла. Разрешены: pdf, docx, jpeg, png."
+    return "Неподдерживаемый тип файла. Разрешены: документы PDF и Word, изображения JPG и PNG."
   }
 
   return null

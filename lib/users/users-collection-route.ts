@@ -120,7 +120,7 @@ export function createUsersCollectionHandlers(deps: {
     const lastName = parsed.value.lastName?.trim() || derived.lastName
 
     if (!isValidEmail(email) || !phone || firstName.length < 1 || lastName.length < 1) {
-      return NextResponse.json({ error: "Требуются корректные email, имя, фамилия и телефон." }, { status: 400 })
+      return NextResponse.json({ error: "Требуются корректные электронная почта, имя, фамилия и телефон." }, { status: 400 })
     }
     if (!isCreatableRole(role)) {
       return NextResponse.json({ error: "Недопустимая роль." }, { status: 400 })
@@ -129,7 +129,7 @@ export function createUsersCollectionHandlers(deps: {
       return NextResponse.json({ error: "Пароль должен содержать не менее 12 символов." }, { status: 400 })
     }
     if (await deps.findUserByEmail(email)) {
-      return NextResponse.json({ error: "Пользователь с таким email уже существует." }, { status: 409 })
+      return NextResponse.json({ error: "Пользователь с такой электронной почтой уже существует." }, { status: 409 })
     }
 
     const passwordHash = await deps.hashPassword(password)

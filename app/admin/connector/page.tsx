@@ -17,7 +17,7 @@ export default async function ConnectorPage() {
   try {
     snapshot = await readConnectorSnapshot()
   } catch {
-    failure = "Не удалось прочитать состояние коннектора из базы данных."
+    failure = "Не удалось прочитать состояние почтового шлюза из базы данных."
   }
   return <ConnectorPanel snapshot={snapshot} failure={failure} />
 }

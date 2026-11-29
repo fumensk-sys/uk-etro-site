@@ -195,11 +195,11 @@ export default function AdminPaidWorksPage() {
               if (requestIdInput.trim()) void open(requestIdInput.trim())
             }}
           >
-            <Label htmlFor="paid-open-id" className="text-sm">Открыть заявку по ID</Label>
+            <Label htmlFor="paid-open-id" className="text-sm">Открыть заявку по коду</Label>
             <div className="flex gap-2">
               <Input
                 id="paid-open-id"
-                placeholder="ID заявки, чтобы поставить признак"
+                placeholder="Код заявки, чтобы поставить признак"
                 className="h-12 min-w-0 flex-1 text-base md:text-base"
                 value={requestIdInput}
                 onChange={(event) => setRequestIdInput(event.target.value)}
@@ -298,7 +298,7 @@ export default function AdminPaidWorksPage() {
                   <Search />
                 </EmptyMedia>
                 <EmptyTitle>Выберите заявку</EmptyTitle>
-                <EmptyDescription>Откройте заявку из очереди или найдите её по ID: здесь появятся КП, счёт и решение.</EmptyDescription>
+                <EmptyDescription>Откройте заявку из очереди или найдите её по коду: здесь появятся КП, счёт и решение.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           )

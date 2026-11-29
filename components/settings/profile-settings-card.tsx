@@ -141,7 +141,7 @@ export function ProfileSettingsCard({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="profile-email">Email</Label>
+          <Label htmlFor="profile-email">Электронная почта</Label>
           <Input
             id="profile-email"
             type="email"

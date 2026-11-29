@@ -53,7 +53,7 @@ const createSchema = z
   .object({
     name: z.string().trim().min(2, "Название не короче 2 символов").max(120),
     kind: z.enum(DEPARTMENT_KINDS),
-    email: z.string().trim().email("Неверный e-mail").max(200).nullable().optional(),
+    email: z.string().trim().email("Неверный адрес электронной почты").max(200).nullable().optional(),
     headId: optionalUserId,
     deputyId: optionalUserId,
   })

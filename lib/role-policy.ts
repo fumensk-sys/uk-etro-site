@@ -111,7 +111,7 @@ function addMailModuleItems(items: NavItem[], role: ProductionRole, options: Nav
   let at = found === -1 ? items.length : found + 1
   if (options.counterparties) items.splice(at++, 0, { name: "Контрагенты", href: "/admin/counterparties" })
   if (options.mail) items.splice(at++, 0, { name: "Разбор почты", href: "/admin/mail/queue" })
-  if (options.connector && role === "ADMIN") items.push({ name: "Коннектор", href: "/admin/connector" })
+  if (options.connector && role === "ADMIN") items.push({ name: "Почтовый шлюз", href: "/admin/connector" })
 }
 
 /**

@@ -35,7 +35,7 @@ test.describe("вход в кабинет @smoke", () => {
 
   test("неверный пароль: понятная ошибка, вход не выполнен", async ({ page }) => {
     await loginViaUi(page, "tenantA", "wrong-password")
-    await expect(page.getByText("Неверный email или пароль.")).toBeVisible()
+    await expect(page.getByText("Неверная электронная почта или пароль.")).toBeVisible()
     await expect(page).toHaveURL(/\/login/)
   })
 
@@ -43,7 +43,7 @@ test.describe("вход в кабинет @smoke", () => {
     test(`роль без доступа не входит: ${ACCOUNTS[account].role}${ACCOUNTS[account].isActive ? "" : " (заблокирован)"}`, async ({ page }) => {
       test.skip(test.info().project.name !== "desktop-chromium", "права одинаковы на всех устройствах")
       await loginViaUi(page, account)
-      await expect(page.getByText("Неверный email или пароль.")).toBeVisible()
+      await expect(page.getByText("Неверная электронная почта или пароль.")).toBeVisible()
       await expect(page).toHaveURL(/\/login/)
     })
   }

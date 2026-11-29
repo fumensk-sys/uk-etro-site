@@ -22,7 +22,7 @@ test.describe("сотрудник УК @smoke", () => {
 
   test("канбан заявок доступен", async ({ page }) => {
     await page.goto("/admin/requests")
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Заявки CRM")
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Заявки")
     await expect(page.getByRole("link", { name: TEXT.requestB })).toBeVisible()
   })
 

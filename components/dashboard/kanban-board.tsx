@@ -148,7 +148,7 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
                               <DropdownMenuSeparator />
                               <DropdownMenuItem onSelect={() => onAssign(request.id)}>
                                 <UserPlus className="mr-2 h-4 w-4" />
-                                Назначить / дедлайн
+                                Назначить / срок
                               </DropdownMenuItem>
                             </>
                           )}

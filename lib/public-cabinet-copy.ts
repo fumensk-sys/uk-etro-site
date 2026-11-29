@@ -31,7 +31,7 @@ export function feedbackText({ requests }: CabinetFeatures, page: "home" | "abou
 export function documentsText({ documents }: CabinetFeatures): string {
   return documents
     ? "Документы оформляются при заключении договора и хранятся в личном кабинете арендатора."
-    : "Документы оформляются при заключении договора. Онлайн-архив запланирован на следующий этап."
+    : "Документы оформляются при заключении договора. Электронный архив запланирован на следующий этап."
 }
 
 /** «О компании», принцип 01 «Прозрачность». */
@@ -40,7 +40,7 @@ export function transparencyText({ requests, documents }: CabinetFeatures): stri
   if (requests && documents) return `${start} Заявки, их статусы и документы арендатор видит в личном кабинете.`
   if (requests) return `${start} Заявки и их статусы арендатор видит в личном кабинете.`
   if (documents) return `${start} Документы арендатор видит в личном кабинете.`
-  return `${start} Онлайн-заявки и документы кабинета появятся позже.`
+  return `${start} Заявки через сайт и документы кабинета появятся позже.`
 }
 
 /** «О компании», принцип 02 «Скорость». */

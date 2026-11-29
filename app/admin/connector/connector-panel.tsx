@@ -31,7 +31,7 @@ const STAGE_LABELS: Record<string, string> = {
 }
 
 const SOURCE_KINDS: Record<string, string> = {
-  EXCHANGE_MAILBOX: "Почтовый ящик Exchange",
+  EXCHANGE_MAILBOX: "Корпоративный почтовый ящик",
   JOURNAL_DIRECTORY: "Каталог журнала",
   ARCHIVE_IMPORT: "Импорт архива",
 }
@@ -71,7 +71,7 @@ function verdictOf(heartbeat: Heartbeat, nowMs: number, staleMinutes: number): V
   }
   if (heartbeat.status === "STOPPING") return { label: "Останавливается", hint: "Служба останавливается штатно", tone: "warn", icon: Clock }
   if (heartbeat.status === "DEGRADED") return { label: "Работает с ошибками", hint: "Обмен идёт, но есть ошибки", tone: "warn", icon: TriangleAlert }
-  return { label: "Онлайн", hint: "Служба отвечает", tone: "ok", icon: Wifi }
+  return { label: "В сети", hint: "Служба отвечает", tone: "ok", icon: Wifi }
 }
 
 const clockFormat = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Novosibirsk" })
@@ -92,7 +92,7 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
         cache: "no-store",
       })
       if (!response.ok) {
-        setFailure(response.status === 404 ? "Панель коннектора недоступна для вашей учётной записи." : "Не удалось обновить состояние коннектора.")
+        setFailure(response.status === 404 ? "Панель почтового шлюза недоступна для вашей учётной записи." : "Не удалось обновить состояние почтового шлюза.")
         return
       }
       const body = (await response.json()) as ConnectorStatus
@@ -101,7 +101,7 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
       setFailure("")
       setTick(Date.now())
     } catch {
-      setFailure("Нет связи с сервером: состояние коннектора не обновлено.")
+      setFailure("Нет связи с сервером: состояние почтового шлюза не обновлено.")
     } finally {
       setPending(false)
     }
@@ -125,7 +125,7 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
   const overall: Verdict =
     verdicts.find((item) => item.tone === "bad") ??
     verdicts.find((item) => item.tone === "warn") ??
-    verdicts[0] ?? { label: "Данных нет", hint: "Коннектор ещё не присылал состояние", tone: "idle", icon: WifiOff }
+    verdicts[0] ?? { label: "Данных нет", hint: "Почтовый шлюз ещё не присылал состояние", tone: "idle", icon: WifiOff }
   const OverallIcon = overall.icon
   const lost = verdicts.filter((item) => item.tone === "bad").length
   const overallHint =
@@ -158,8 +158,8 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
     <div className="space-y-6">
       <SectionHero
         eyebrow="Переписка · служба"
-        title="Exchange-коннектор"
-        description="Состояние службы, которая забирает письма из Exchange и передаёт их на платформу. Страница обновляется каждые 30 секунд."
+        title="Почтовый шлюз"
+        description="Состояние службы, которая забирает письма из корпоративного почтового ящика и передаёт их на платформу. Страница обновляется каждые 30 секунд."
         actions={actions}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -172,7 +172,7 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
             <p className="mt-0.5 text-xs text-primary-foreground/70">{overallHint}</p>
           </div>
           <dl className="contents">
-            <HeroStat label="Размер очереди" value={queueTotal} hint="писем и файлов у коннектора" />
+            <HeroStat label="Размер очереди" value={queueTotal} hint="писем и файлов у шлюза" />
             <HeroStat label="Открытых ошибок" value={snapshot?.openErrors ?? 0} />
             <HeroStat label="В карантине и отказе" value={snapshot?.quarantine.total ?? 0} hint="вложений на платформе" />
           </dl>
@@ -195,7 +195,7 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
             <EmptyMedia variant="icon">
               <WifiOff aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>Коннектор ещё не выходил на связь</EmptyTitle>
+            <EmptyTitle>Почтовый шлюз ещё не выходил на связь</EmptyTitle>
             <EmptyDescription>
               Состояние появится после первого сигнала службы. Подключение описано в docs/CONNECTOR-CONNECTION.md.
             </EmptyDescription>
@@ -204,7 +204,7 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
       ) : null}
 
       {snapshot && snapshot.heartbeats.length > 0 ? (
-        <StaggerList as="ul" trigger="mount" className="grid grid-cols-1 gap-4 xl:grid-cols-2" aria-label="Коннекторы">
+        <StaggerList as="ul" trigger="mount" className="grid grid-cols-1 gap-4 xl:grid-cols-2" aria-label="Почтовые шлюзы">
           {snapshot.heartbeats.map((heartbeat, index) => (
             <li key={heartbeat.connectorId} className="min-w-0">
               <HeartbeatCard heartbeat={heartbeat} verdict={verdicts[index]} nowMs={nowMs} />
@@ -220,7 +220,7 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
               Последние ошибки <span className="text-sm font-normal text-muted-foreground tabular-nums">(открытых: {snapshot.openErrors})</span>
             </h2>
             {snapshot.errors.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Коннектор ошибок не присылал.</p>
+              <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Почтовый шлюз ошибок не присылал.</p>
             ) : (
               <ul className="space-y-2">
                 {snapshot.errors.map((error) => (
@@ -257,7 +257,7 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
               Карантин файлов <span className="text-sm font-normal text-muted-foreground tabular-nums">(всего: {snapshot.quarantine.total})</span>
             </h2>
             <p className="text-sm text-muted-foreground">
-              Заражённые файлы остаются на ВМ коннектора, на платформе хранятся только сведения о них. Такие вложения скачать нельзя.
+              Заражённые файлы остаются на ВМ почтового шлюза, на платформе хранятся только сведения о них. Такие вложения скачать нельзя.
             </p>
             {snapshot.quarantine.items.length === 0 ? (
               <Empty className="border">
@@ -321,7 +321,7 @@ function HeartbeatCard({ heartbeat, verdict, nowMs }: { heartbeat: Heartbeat; ve
         "relative h-full space-y-4 overflow-hidden rounded-2xl border border-border bg-card py-5 pl-7 pr-5 shadow-sm before:absolute before:inset-y-0 before:left-0 before:w-1.5",
         TONE_STRIPE[verdict.tone],
       )}
-      aria-label={`Коннектор ${heartbeat.connectorId}`}
+      aria-label={`Почтовый шлюз ${heartbeat.connectorId}`}
     >
       <header className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -349,7 +349,7 @@ function HeartbeatCard({ heartbeat, verdict, nowMs }: { heartbeat: Heartbeat; ve
         </div>
       </dl>
 
-      <section aria-label="Очередь коннектора">
+      <section aria-label="Очередь почтового шлюза">
         <h3 className="mb-2 text-sm font-semibold">Очередь</h3>
         <dl className="grid grid-cols-2 gap-2">
           {queue.map(([label, value]) => (

@@ -55,9 +55,9 @@ export default function LandlordSettingsPage() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="space-y-0.5">
-                    <Label>Email-уведомления</Label>
+                    <Label>Уведомления на электронную почту</Label>
                     <p className="text-sm text-muted-foreground">
-                      Получать уведомления на email
+                      Получать уведомления на электронную почту
                     </p>
                   </div>
                   <Switch defaultChecked />

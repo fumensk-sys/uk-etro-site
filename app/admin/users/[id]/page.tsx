@@ -169,7 +169,7 @@ export default function AdminUserCardPage() {
         <Input id="user-last-name" value={profile.lastName} onChange={(e) => setProfile({ ...profile, lastName: e.target.value })} />
         <Label htmlFor="user-phone">Телефон</Label>
         <Input id="user-phone" type="tel" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} />
-        <Label htmlFor="user-email">Email</Label>
+        <Label htmlFor="user-email">Электронная почта</Label>
         <Input id="user-email" type="email" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} />
         <Button type="button" onClick={() => void saveProfile()}>
           Сохранить профиль

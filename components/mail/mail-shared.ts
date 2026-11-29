@@ -103,7 +103,7 @@ export const ATTACHMENT_REASONS: Record<string, string> = {
   EMPTY: "пустой файл",
   TYPE_MISMATCH: "тип не совпадает с расширением",
   SIZE_MISMATCH: "размер не совпал с заявленным",
-  REJECTED_BY_CONNECTOR: "отклонён коннектором",
+  REJECTED_BY_CONNECTOR: "отклонён почтовым шлюзом",
 }
 
 export function reasonText(code: string | null): string {

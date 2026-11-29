@@ -365,7 +365,7 @@ export function buildReportSelectOptions(rows: ReportRow[]): ReportSelectOptions
 
 export function toReportExportRows(rows: ReportRow[]) {
   return rows.map((row) => ({
-    "ID заявки": row.id,
+    "Код заявки": row.id,
     Тема: row.subject,
     Категория: getRequestCategoryLabel(row.category),
     Статус: getRequestStatusLabel(row.status),
@@ -373,7 +373,7 @@ export function toReportExportRows(rows: ReportRow[]) {
     Автор: row.author.name,
     Исполнитель: row.assignee?.name ?? "Не назначен",
     Создана: formatReportDateTime(row.createdAt),
-    "Срок SLA": formatReportDateTime(row.slaDeadline),
+    "Нормативный срок": formatReportDateTime(row.slaDeadline),
     Завершена: formatReportDateTime(row.completedAt),
     Оценка: row.rating ?? "",
   }))

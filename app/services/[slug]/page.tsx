@@ -103,7 +103,7 @@ export default async function ServicePage({ params }: ServicePageProps) {
                   />
                 ) : (
                   <p className="text-muted-foreground">
-                    Онлайн-обращения скоро заработают. Пока позвоните нам: {siteConfig.phone}.
+                    Обращения через сайт скоро заработают. Пока позвоните нам: {siteConfig.phone}.
                   </p>
                 )}
               </div>
