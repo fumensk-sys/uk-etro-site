@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { PhoneInput } from "@/components/forms/phone-input"
 import {
   INQUIRY_ATTACHMENT_EXTENSIONS,
   INQUIRY_ATTACHMENT_HINT,
@@ -45,7 +46,7 @@ function checkFiles(current: File[], incoming: File[]): { accepted: File[]; prob
     if (known.has(fileKey(file))) continue
     const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
     if (!(INQUIRY_ATTACHMENT_EXTENSIONS as readonly string[]).includes(extension)) {
-      problems.push(`«${file.name}»: допустимы JPG, PNG, WebP, PDF, Word (DOCX) и Excel (XLSX).`)
+      problems.push(`«${file.name}»: допустимы изображения JPG, PNG, WebP, документы PDF, Word и Excel.`)
     } else if (file.size === 0) {
       problems.push(`«${file.name}»: файл пустой.`)
     } else if (file.size > maxFileBytes) {
@@ -231,7 +232,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
         </h3>
         <p className="mt-2 max-w-sm text-muted-foreground">
           {result.confirmationEmail
-            ? "Подтверждение с номером придёт на указанный e-mail. "
+            ? "Подтверждение с номером придёт на указанную электронную почту. "
             : "Сохраните номер обращения. "}
           Ответственный сотрудник свяжется с вами в рабочее время.
         </p>
@@ -334,20 +335,17 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
         ) : null}
         <div className="space-y-2">
           <Label htmlFor={id("phone")}>Телефон *</Label>
-          <Input
+          <PhoneInput
             id={id("phone")}
-            type="tel"
-            autoComplete="tel"
-            placeholder="+7 (___) ___-__-__"
             required
             value={phone}
-            onChange={(event) => setPhone(event.target.value)}
+            onChange={setPhone}
             {...invalid("phone")}
           />
           {fieldError("phone")}
         </div>
         <div className="space-y-2">
-          <Label htmlFor={id("email")}>E-mail</Label>
+          <Label htmlFor={id("email")}>Электронная почта</Label>
           <Input
             id={id("email")}
             type="email"

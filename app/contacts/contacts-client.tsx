@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
+import { PhoneInput } from "@/components/forms/phone-input"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb } from "@/components/Breadcrumb"
@@ -16,8 +17,8 @@ import { siteConfig } from "@/lib/site-config"
 
 const contactInfo = [
   { icon: Phone, title: "Телефон", value: siteConfig.phone, href: siteConfig.phoneHref },
-  { icon: Mail, title: "Email", value: siteConfig.email, href: siteConfig.emailHref },
-  { icon: Mail, title: "Доп. email", value: siteConfig.emailSecondary, href: siteConfig.emailSecondaryHref },
+  { icon: Mail, title: "Электронная почта", value: siteConfig.email, href: siteConfig.emailHref },
+  { icon: Mail, title: "Дополнительная почта", value: siteConfig.emailSecondary, href: siteConfig.emailSecondaryHref },
   { icon: MapPin, title: "Адрес", value: siteConfig.address, href: "#map" },
   { icon: Clock, title: "Режим работы", value: siteConfig.workHours, href: null },
 ]
@@ -151,7 +152,7 @@ export function ContactsClient() {
                   </div>
                   <div className="grid gap-5 sm:grid-cols-2">
                     <div className="space-y-2">
-                      <Label htmlFor="email">Email *</Label>
+                      <Label htmlFor="email">Электронная почта *</Label>
                       <Input
                         id="email"
                         type="email"
@@ -163,12 +164,10 @@ export function ContactsClient() {
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="phone">Телефон</Label>
-                      <Input
+                      <PhoneInput
                         id="phone"
-                        type="tel"
-                        placeholder="+7 (___) ___-__-__"
                         value={form.phone}
-                        onChange={setField("phone")}
+                        onChange={(value) => setForm((current) => ({ ...current, phone: value }))}
                       />
                     </div>
                   </div>

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
+import { PhoneInput } from "@/components/forms/phone-input"
 import { siteConfig } from "@/lib/site-config"
 import {
   Dialog,
@@ -133,17 +134,15 @@ export function PropertyRequestDialog({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="request-phone">Телефон *</Label>
-                <Input
+                <PhoneInput
                   id="request-phone"
-                  type="tel"
-                  placeholder="+7 (___) ___-__-__"
                   required
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={setPhone}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="request-email">E-mail</Label>
+                <Label htmlFor="request-email">Электронная почта</Label>
                 <Input
                   id="request-email"
                   type="email"

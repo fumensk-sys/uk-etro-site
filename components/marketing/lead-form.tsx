@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
+import { PhoneInput } from "@/components/forms/phone-input"
 import { siteConfig } from "@/lib/site-config"
 
 interface LeadFormProps {
@@ -102,13 +103,11 @@ export function LeadForm({ source, idPrefix = "lead" }: LeadFormProps) {
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-phone`}>Телефон *</Label>
-          <Input
+          <PhoneInput
             id={`${idPrefix}-phone`}
-            type="tel"
-            placeholder="+7 (___) ___-__-__"
             required
             value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            onChange={setPhone}
           />
         </div>
       </div>
