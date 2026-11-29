@@ -169,7 +169,9 @@ export function TenantMetersClient() {
                   ))}
                 </ul>
               ) : (
-                <p className="border-t pt-3 text-sm text-muted-foreground">Показаний пока нет.</p>
+                <p className="border-t pt-3 text-sm text-muted-foreground">
+                  Показаний пока нет. Передайте первое кнопкой выше — после проверки оно появится здесь.
+                </p>
               )}
             </li>
           )

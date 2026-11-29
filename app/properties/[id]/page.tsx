@@ -55,7 +55,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
   const similarProperties = await getSimilarPremises(property)
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
       <Header />
 
       <main className="flex-1 pb-28 md:pb-0">

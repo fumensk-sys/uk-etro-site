@@ -67,7 +67,7 @@ export function LoginClient() {
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
+    <div className="grid min-h-dvh lg:grid-cols-2">
       <div className="relative hidden flex-col justify-between overflow-hidden bg-primary p-10 text-primary-foreground lg:flex xl:p-14">
         <div
           className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brass/25 blur-3xl"
@@ -120,7 +120,7 @@ export function LoginClient() {
         </div>
       </div>
 
-      <div className="flex min-h-screen flex-col items-center justify-center px-4 py-10">
+      <div className="flex min-h-dvh flex-col items-center justify-center px-4 py-10">
         <div className="mb-8 lg:hidden">
           <Logo />
         </div>

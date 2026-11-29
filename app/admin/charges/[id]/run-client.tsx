@@ -58,7 +58,17 @@ function formula(slice: BreakdownSlice, hasValues: boolean, unit: string) {
 }
 
 function rub(value: string | null) {
-  return value === null ? "-" : formatAmount(value)
+  // Пропуск расчёта — прочерк, а не 0,00: ноль в счёте означает настоящий нулевой расход
+  return value === null ? "—" : formatAmount(value)
+}
+
+/** «1 строка», «2 строки», «5 строк» — без канцелярского «шт.» в итоге. */
+function linesWord(count: number) {
+  const mod10 = count % 10
+  const mod100 = count % 100
+  if (mod10 === 1 && mod100 !== 11) return `${count} строка`
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} строки`
+  return `${count} строк`
 }
 
 const COMPONENT_ORDER: Record<string, number> = { "": 0, water: 1, wastewater: 2 }
@@ -81,6 +91,7 @@ function IssueBlock({ line, canSubmit, onReading }: { line: ChargeLine; canSubmi
   const action = issueAction(line, canSubmit)
   return (
     <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm" role="note">
+      <p className="text-xs font-semibold tracking-wide text-warning uppercase">Не рассчитано</p>
       <p className="flex items-start gap-2 font-medium text-warning">
         <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>{issueTitle(line.issueCode, line.issueMessage)}</span>
@@ -89,6 +100,7 @@ function IssueBlock({ line, canSubmit, onReading }: { line: ChargeLine; canSubmi
       {line.issueMessage && line.issueMessage !== issueInfo(line.issueCode).title ? (
         <p className="text-xs text-muted-foreground">Сообщение расчёта: {line.issueMessage}</p>
       ) : null}
+      <p className="text-foreground/80">Сумма не рассчитана и в итог не входит — ноль вместо неё не подставляется.</p>
       {action ? (
         action.kind === "reading" ? (
           <Button type="button" size="lg" onClick={() => onReading({ line, boundaryDate: action.boundaryDate })}>
@@ -331,7 +343,7 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
                             </TableCell>
                             <TableCell className={NUM}>{formula(slice, breakdown.hasValues, line.unit)}</TableCell>
                             <TableCell className={NUM}>{formatPrice(slice.priceNet)}</TableCell>
-                            <TableCell className={NUM}>{slice.vatRate !== null ? `${Number(slice.vatRate)}%` : "-"}</TableCell>
+                            <TableCell className={NUM}>{slice.vatRate !== null ? `${Number(slice.vatRate)}%` : "—"}</TableCell>
                             <TableCell className={NUM}>{formatPrice(slice.priceGross)}</TableCell>
                             <TableCell className={NUM}>{rub(slice.amountNet)}</TableCell>
                             <TableCell className={cn(NUM, "font-medium")}>{rub(slice.amountGross)}</TableCell>
@@ -343,7 +355,7 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
                           <TableCell colSpan={5} className="text-muted-foreground">
                             Расшифровка по тарифам не сохранена в расчёте
                           </TableCell>
-                          <TableCell className={NUM}>-</TableCell>
+                          <TableCell className={NUM}>—</TableCell>
                           <TableCell className={cn(NUM, "font-medium")}>{rub(line.amount)}</TableCell>
                         </TableRow>
                       ) : null}
@@ -389,6 +401,23 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
                 <TableCell className={cn(NUM, "font-semibold")}>{rub(totals.net)}</TableCell>
                 <TableCell className={cn(NUM, "text-base font-semibold")}>{formatAmount(totals.gross)}</TableCell>
               </TableRow>
+              {run.issuesCount > 0 ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={7} className="whitespace-normal border-t-0 pt-0">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                      <span className="font-medium text-warning">Не вошли в итог: {linesWord(run.issuesCount)}</span>
+                      <span className="text-muted-foreground">— нет данных для расчёта, ноль вместо них не подставляется.</span>
+                      <button
+                        type="button"
+                        className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 hover:no-underline"
+                        onClick={() => setIssuesOnly(true)}
+                      >
+                        Показать эти строки
+                      </button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ) : null}
             </TableFooter>
           </Table>
         </div>
@@ -484,12 +513,25 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
               без НДС {formatAmount(totals.net)} ₽, НДС {formatAmount(totals.vat)} ₽
             </p>
           ) : null}
+          {run.issuesCount > 0 ? (
+            <p className="text-sm text-warning">
+              Не вошли в итог: {linesWord(run.issuesCount)} — нет данных для расчёта.
+            </p>
+          ) : null}
         </li>
       </StaggerList>
 
       {visible.length === 0 ? (
-        <Reveal className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-          Строк по выбранному условию нет.
+        <Reveal className="rounded-xl border border-dashed p-6 text-center text-sm">
+          <p className="font-medium">По этому условию строк нет</p>
+          <p className="mt-1 text-muted-foreground">
+            {issuesOnly ? "Пропусков расчёта нет: все строки посчитаны." : "В расчёте нет ни одной строки."}
+          </p>
+          {issuesOnly ? (
+            <Button type="button" variant="outline" size="lg" className="mt-3" onClick={() => setIssuesOnly(false)}>
+              Показать все строки
+            </Button>
+          ) : null}
         </Reveal>
       ) : null}
 

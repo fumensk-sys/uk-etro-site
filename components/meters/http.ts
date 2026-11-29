@@ -61,7 +61,7 @@ export function formatAmount(value: string | null | undefined) {
 
 /** Цена за единицу: от 2 до 4 знаков после запятой (тарифы хранятся до 4 знаков). */
 export function formatPrice(value: string | null | undefined) {
-  if (value === null || value === undefined || value === "") return "-"
+  if (value === null || value === undefined || value === "") return "—"
   const number = Number(value)
   return Number.isFinite(number) ? number.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : value
 }

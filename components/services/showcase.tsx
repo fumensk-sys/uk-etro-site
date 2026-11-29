@@ -81,7 +81,7 @@ export function ServicesShowcase({
   const entryKeys = ["TERRITORY", "EXTERNAL"] as const
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
       <Header />
 
       <main className={cn("flex-1", inquiriesEnabled && "pb-24 md:pb-0")}>
