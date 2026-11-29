@@ -1,36 +1,47 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Logo } from "@/components/marketing/header"
+import { readResetTokenFromHash } from "@/lib/auth/reset-token"
 
 type View = "form" | "invalid" | "success" | "validation"
 
-let consumedHash: string | undefined
-
 function consumeResetToken() {
-  if (consumedHash !== undefined) return consumedHash
   if (typeof window === "undefined") return ""
   const hash = window.location.hash
-  consumedHash = hash.startsWith("#token=") ? decodeURIComponent(hash.slice("#token=".length)) : ""
-  if (hash) window.history.replaceState(null, "", window.location.pathname)
-  return consumedHash
+  const token = readResetTokenFromHash(hash)
+  if (hash) {
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`)
+  }
+  return token
 }
 
 export function ResetPasswordClient() {
-  if (typeof window !== "undefined") {
-    consumeResetToken()
-  }
+  const tokenRef = useRef("")
   const [view, setView] = useState<View>("form")
   const [password, setPassword] = useState("")
   const [isLoading, setIsLoading] = useState(false)
 
+  // Ссылка из письма открывается с фрагментом #token=…: забираем ключ в память и
+  // сразу убираем его из адресной строки. Форма показывается до отправки, поэтому
+  // «Ссылка недействительна» не появляется до реальной проверки на сервере.
+  useEffect(() => {
+    const remember = () => {
+      const token = consumeResetToken()
+      if (token) tokenRef.current = token
+    }
+    remember()
+    window.addEventListener("hashchange", remember)
+    return () => window.removeEventListener("hashchange", remember)
+  }, [])
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const token = consumeResetToken()
+    const token = tokenRef.current || consumeResetToken()
     if (password.length < 12) {
       setView("validation")
       return
@@ -48,10 +59,12 @@ export function ResetPasswordClient() {
         body: JSON.stringify({ token, password }),
       })
       if (!response.ok) {
+        // 400 — ключ уже использован или истёк; повторять его бессмысленно.
+        if (response.status === 400) tokenRef.current = ""
         setView("invalid")
         return
       }
-      consumedHash = ""
+      tokenRef.current = ""
       setView("success")
     } catch {
       setView("invalid")

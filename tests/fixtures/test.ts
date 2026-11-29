@@ -66,7 +66,7 @@ export async function waitForHydration(target: Page | Locator) {
 
 /**
  * page.goto ждёт гидратации, чтобы тесты не теряли первый клик или ввод. Только для HTML:
- * закрытые маршруты proxy.ts отвечает JSON 404 FEATURE_DISABLED, там React нет.
+ * закрытые HTML-маршруты proxy.ts отдаёт русскую 404-страницу, API — JSON FEATURE_DISABLED.
  */
 function hydratingGoto(page: Page) {
   const goto = page.goto.bind(page)

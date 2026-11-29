@@ -48,6 +48,24 @@ function withResetHeaders(pathname: string, response: NextResponse) {
   return response
 }
 
+/**
+ * Закрытая поверхность: API получает контрактный JSON, браузерная навигация —
+ * штатную русскую страницу 404. Сырой английский JSON в адресной строке
+ * телефона выглядел как сломанный сайт.
+ */
+function denySurface(request: NextRequest, pathname: string, feature: string) {
+  if (!pathname.startsWith("/api/")) {
+    return withResetHeaders(
+      pathname,
+      NextResponse.rewrite(new URL("/404", request.url), {
+        status: 404,
+        headers: { "Cache-Control": "no-store" },
+      }),
+    )
+  }
+  return withResetHeaders(pathname, featureDisabled(feature))
+}
+
 function isApiMutation(method: string, pathname: string) {
   return pathname.startsWith("/api/") && ["POST", "PUT", "PATCH", "DELETE"].includes(method)
 }
@@ -79,7 +97,7 @@ export function createProxy(deps: {
     const decision = getStage1Surface(pathname, method, { env })
 
     if (decision.kind === "notFound") {
-      return withResetHeaders(pathname, featureDisabled(decision.feature ?? "unknown"))
+      return denySurface(request, pathname, decision.feature ?? "unknown")
     }
 
     if (isApiMutation(method, pathname)) {
@@ -159,7 +177,9 @@ export function createProxy(deps: {
           )
         }
       }
-      return featureDisabled(
+      return denySurface(
+        request,
+        pathname,
         decision.kind === "placeholder" ? decision.capability ?? "unknown" : "unknown",
       )
     }

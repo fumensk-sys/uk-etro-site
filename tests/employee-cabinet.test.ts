@@ -65,15 +65,25 @@ test("proxy: login for anonymous, 404 for other roles and when the flag is off",
   assert.equal(new URL(location).pathname, "/login")
   assert.equal(new URL(location).searchParams.get("next"), "/employee/tasks/abc")
 
+  // Чужая роль — не сырой JSON: браузер получает штатную русскую 404-страницу.
   for (const role of ["TENANT", "ADMIN", "CONTRACT_OFFICER"]) {
-    assert.equal((await as(role)(new NextRequest("http://localhost/employee"))).status, 404, role)
+    const response = await as(role)(new NextRequest("http://localhost/employee"))
+    assert.equal(response.status, 404, role)
+    const rewrite = response.headers.get("x-middleware-rewrite")
+    assert.ok(rewrite, `${role}: rewrite`)
+    assert.equal(new URL(rewrite).pathname, "/404", role)
+    assert.equal(response.headers.get("content-type"), null, role)
+    assert.equal(await response.text(), "", role)
   }
   for (const role of ["EMPLOYEE", "DEPT_HEAD"]) {
     assert.equal((await as(role)(new NextRequest("http://localhost/employee"))).status, 200, role)
   }
   const off = await as("EMPLOYEE", { APP_BASE_URL: "https://uketro.ru" } as unknown as NodeJS.ProcessEnv)(new NextRequest("http://localhost/employee"))
   assert.equal(off.status, 404)
-  assert.equal((await off.json()).feature, "employeeCabinet")
+  const offRewrite = off.headers.get("x-middleware-rewrite")
+  assert.ok(offRewrite)
+  assert.equal(new URL(offRewrite).pathname, "/404")
+  assert.equal(await off.text(), "")
 })
 
 test("proxy matcher covers the employee cabinet", () => {

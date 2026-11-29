@@ -52,7 +52,7 @@ test("public landlord placeholder continues without a session", async () => {
   assert.equal(response.status, 200)
 })
 
-test("wrong role cannot continue to an admin placeholder", async () => {
+test("wrong role gets the Russian 404 page, not raw JSON, for an admin placeholder", async () => {
   const proxy = createProxy({
     async readSession() {
       return { userId: "tenant-1", role: "TENANT", sessionId: "s1" }
@@ -60,9 +60,24 @@ test("wrong role cannot continue to an admin placeholder", async () => {
   })
   const response = await proxy(new NextRequest("http://localhost/admin/properties"))
   assert.equal(response.status, 404)
+  const rewrite = response.headers.get("x-middleware-rewrite")
+  assert.ok(rewrite)
+  assert.equal(new URL(rewrite).pathname, "/404")
+  assert.equal(response.headers.get("content-type"), null)
+  assert.equal(await response.text(), "")
+})
+
+test("API keeps the JSON error contract when a role is not allowed", async () => {
+  const proxy = createProxy({
+    async readSession() {
+      return { userId: "tenant-1", role: "TENANT", sessionId: "s1" }
+    },
+  })
+  const response = await proxy(new NextRequest("http://localhost/api/admin/properties"))
+  assert.equal(response.status, 404)
   assert.deepEqual(await response.json(), {
     error: "FEATURE_DISABLED",
-    feature: "adminProperties",
+    feature: "unknown",
   })
 })
 
