@@ -4,7 +4,8 @@ import { requireCurrentUser } from "@/lib/auth-server"
 import { loadRequestCard } from "@/lib/requests/card-loader"
 import { requireCapability } from "@/lib/route-guards"
 import { canManageRequest, loadRequestScope, requestWhereForScope } from "@/lib/access/requests"
-import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
+import { isStaffRole } from "@/lib/role-policy"
+import { canAssignTo } from "@/lib/requests/assignees"
 import { getCapability } from "@/lib/capabilities"
 import { ApiError, apiErrorResponse } from "@/lib/api/errors"
 import { transition } from "@/lib/requests/state-machine"
@@ -74,23 +75,7 @@ export async function PATCH(
     if (body.assignedToId === null || body.assignedToId === "") {
       data.assignedToId = null
     } else {
-      const assignee = await prisma.user.findFirst({
-        where: {
-          id: body.assignedToId,
-          isActive: true,
-          role: { in: [...STAFF_ROLES] },
-        },
-        select: { id: true },
-      })
-
-      if (!assignee) {
-        return NextResponse.json(
-          { error: "Исполнитель не найден среди сотрудников." },
-          { status: 400 }
-        )
-      }
-
-      data.assignedToId = assignee.id
+      data.assignedToId = body.assignedToId
     }
   }
 
@@ -114,9 +99,26 @@ export async function PATCH(
   if (!existing) {
     return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
   }
-  if (!canManageRequest(user, existing, scope)) {
+  // Заявка без подразделения, которую руководитель видит по категории или как автор, переходит
+  // в его подразделение при первом назначении.
+  const adoptedDepartmentId =
+    user.role === "DEPT_HEAD" && !existing.departmentId ? (scope.managedDepartmentIds[0] ?? null) : null
+  const manageable = adoptedDepartmentId
+    ? canManageRequest(user, { departmentId: adoptedDepartmentId }, scope)
+    : canManageRequest(user, existing, scope)
+  if (!manageable) {
     return NextResponse.json({ error: "Назначать исполнителя может руководитель подразделения заявки." }, { status: 403 })
   }
+
+  if (typeof data.assignedToId === "string") {
+    const actor = { id: user.id, role: user.role, departmentId: user.departmentId ?? null }
+    if (!(await canAssignTo(actor, scope.managedDepartmentIds, data.assignedToId))) {
+      return NextResponse.json({ error: "Исполнитель не найден среди сотрудников подразделения." }, { status: 400 })
+    }
+  }
+
+  // До перехода: машина состояний проверяет права по подразделению заявки.
+  if (adoptedDepartmentId) await prisma.request.update({ where: { id }, data: { departmentId: adoptedDepartmentId } })
 
   // С кабинетом сотрудника назначение идёт через машину состояний (решение PM 06.11): заявка «Назначена»,
   // событие assign в истории, уведомление исполнителю. Снять исполнителя можно только у «Новой» заявки.

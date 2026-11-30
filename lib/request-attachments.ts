@@ -20,6 +20,8 @@ export type RequestMeta = {
   authorId: string
   assignedToId?: string | null
   departmentId?: string | null
+  type?: string
+  assignedTo?: { departmentId: string | null } | null
   status?: string
   paidWorkStatus?: string
   isPlanned: boolean
@@ -65,6 +67,8 @@ export function canActorAccessRequest(
       authorId: request.authorId,
       assignedToId: request.assignedToId ?? null,
       departmentId: request.departmentId ?? null,
+      type: request.type,
+      assignedTo: request.assignedTo,
       isPlanned: request.isPlanned,
       status: request.status,
       paidWorkStatus: request.paidWorkStatus,
@@ -87,6 +91,8 @@ export function createRequestAttachmentHandlers(deps?: RequestAttachmentDeps) {
           authorId: true,
           assignedToId: true,
           departmentId: true,
+          type: true,
+          assignedTo: { select: { departmentId: true } },
           status: true,
           paidWorkStatus: true,
           isPlanned: true,

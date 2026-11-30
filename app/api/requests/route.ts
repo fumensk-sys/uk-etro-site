@@ -5,10 +5,14 @@ import { canAuthorCreateRequestOnPremise, requireCurrentUser } from "@/lib/auth-
 import { serializeRequest } from "@/lib/request-serializers"
 import { sendMailSafe, getAdminEmails } from "@/lib/mailer"
 import { requireCapability } from "@/lib/route-guards"
-import { requestAccessWhere } from "@/lib/access/requests"
+import { loadRequestScope, requestAccessWhere } from "@/lib/access/requests"
+import { canAssignRequests, canAssignTo } from "@/lib/requests/assignees"
+import { resolveRequestDepartment } from "@/lib/requests/department-routing"
 import { pageResult } from "@/lib/api/pagination"
 import { parseRequestListRequest, requestListOrderBy, requestListWhere } from "@/lib/requests/request-list-query"
-import { isStaffRole, STAFF_ROLES } from "@/lib/role-policy"
+import { isStaffRole } from "@/lib/role-policy"
+
+const UK_PHONE = "+7 (383) 278-72-51"
 
 const recurrenceValues = new Set<string>(Object.values(RequestRecurrence))
 
@@ -166,7 +170,11 @@ export async function POST(request: Request) {
     })
 
     if (!canCreate) {
-      return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })
+      const error =
+        user.role === "TENANT"
+          ? `По выбранному помещению нет действующего договора. Обратитесь в УК: ${UK_PHONE}`
+          : "Доступ запрещен."
+      return NextResponse.json({ error }, { status: 403 })
     }
 
     const isStaff = isStaffRole(user.role)
@@ -178,21 +186,26 @@ export async function POST(request: Request) {
       if (!Number.isNaN(parsed.getTime())) slaDeadline = parsed
     }
 
-    // Назначение исполнителя — только сотрудник из штата
+    // Назначение исполнителя: сотрудник или руководитель подразделения; руководитель — только своего подразделения.
     let assignedToId: string | undefined
     if (isStaff && body.assignedToId) {
-      const assignee = await prisma.user.findFirst({
-        where: { id: body.assignedToId, isActive: true, role: { in: [...STAFF_ROLES] } },
-        select: { id: true },
-      })
-      if (!assignee) {
-        return NextResponse.json(
-          { error: "Исполнитель не найден среди сотрудников." },
-          { status: 400 },
-        )
+      const actor = { id: user.id, role: user.role, departmentId: user.departmentId ?? null }
+      if (!canAssignRequests(user.role)) {
+        return NextResponse.json({ error: "Назначать исполнителя может руководитель подразделения." }, { status: 403 })
       }
-      assignedToId = assignee.id
+      const scope = await loadRequestScope(actor)
+      if (!(await canAssignTo(actor, scope.managedDepartmentIds, body.assignedToId))) {
+        return NextResponse.json({ error: "Исполнитель не найден среди сотрудников подразделения." }, { status: 400 })
+      }
+      assignedToId = body.assignedToId
     }
+
+    const type = body.type?.trim() || body.category?.trim() || "GENERAL"
+    const departmentId = await resolveRequestDepartment({
+      type,
+      author: { id: user.id, role: user.role, departmentId: user.departmentId ?? null },
+      assignedToId,
+    })
 
     const recurrence =
       isStaff && body.recurrence && recurrenceValues.has(body.recurrence.toUpperCase())
@@ -204,7 +217,8 @@ export async function POST(request: Request) {
         premiseId: premise.id,
         authorId: user.id,
         assignedToId,
-        type: body.type?.trim() || body.category?.trim() || "GENERAL",
+        departmentId,
+        type,
         priority: mapPriority(body.priority),
         subject: body.subject.trim(),
         description: body.description.trim(),
