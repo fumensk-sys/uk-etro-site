@@ -124,7 +124,8 @@ test("a key replay on a request the actor cannot see is 404, not the previous re
   const first = await transition(id, "assign", actor("admin", "ADMIN"), { assigneeId: ids.master }, { idempotencyKey: "k-vis" }, deps)
   assert.equal(first.replayed, false)
   await assert.rejects(
-    transition(id, "assign", actor("head", "DEPT_HEAD", ids.dept), { assigneeId: ids.other }, { idempotencyKey: "k-vis" }, deps),
+    // Договорной отдел чужую (без его подразделения) заявку не видит; руководитель видел бы её через исполнителя из своего подразделения.
+    transition(id, "assign", actor("officer", "CONTRACT_OFFICER", ids.dept), { assigneeId: ids.other }, { idempotencyKey: "k-vis" }, deps),
     (error: { status: number }) => error.status === 404,
   )
   const again = await transition(id, "assign", actor("admin", "ADMIN"), { assigneeId: ids.other }, { idempotencyKey: "k-vis" }, deps)
