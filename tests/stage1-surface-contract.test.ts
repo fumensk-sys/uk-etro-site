@@ -167,7 +167,7 @@ test("known next-stage UI pages are placeholders with required roles", () => {
   )
   assert.deepEqual(decision("/admin/leads"), {
     kind: "placeholder",
-    requiredRoles: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"],
+    requiredRoles: ["ADMIN", "CONTRACT_OFFICER"],
     capability: "leads",
   })
   assert.deepEqual(decision("/rate-request"), {

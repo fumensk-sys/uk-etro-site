@@ -20,7 +20,12 @@ test("filter and in-memory check agree for every role", () => {
   assert.deepEqual(requestWhereForScope(actor("EMPLOYEE"), lineOne), {})
   assert.deepEqual(requestWhereForScope(actor("EMPLOYEE"), narrowed()), { OR: [{ assignedToId: "u1" }] })
   assert.deepEqual(requestWhereForScope(actor("DEPT_HEAD"), narrowed(["d1"])), {
-    OR: [{ assignedToId: "u1" }, { departmentId: { in: ["d1"] } }],
+    OR: [
+      { assignedToId: "u1" },
+      { departmentId: { in: ["d1"] } },
+      { authorId: "u1" },
+      { assignedTo: { is: { departmentId: { in: ["d1"] } } } },
+    ],
   })
   assert.deepEqual(requestWhereForScope(actor("CONTRACT_OFFICER", "u1", "dc"), lineOne), {
     OR: [{ assignedToId: "u1" }, { authorId: "u1" }, { status: "ON_APPROVAL" }, { departmentId: { in: ["dc"] } }],

@@ -63,10 +63,15 @@ test.describe("кабинет администратора @smoke", () => {
   test("заявки: канбан, таблица и карточка", async ({ page }) => {
     await page.goto("/admin/requests")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Заявки")
+    // На телефоне виден один статус за раз: колонки переключаются вкладками.
+    const phone = (page.viewportSize()?.width ?? 1280) < 768
     for (const column of ["Новые", "В работе", "Уточнение", "Завершенные", "Отклоненные"]) {
+      if (phone) await page.getByRole("tab", { name: new RegExp(`^${column}`) }).click()
       await expect(page.getByText(column, { exact: true }).first()).toBeVisible()
     }
+    if (phone) await page.getByRole("tab", { name: /^Новые/ }).click()
     await expect(page.getByRole("link", { name: TEXT.requestA })).toBeVisible()
+    if (phone) await page.getByRole("tab", { name: /^В работе/ }).click()
     await expect(page.getByRole("link", { name: TEXT.requestB })).toBeVisible()
 
     await page.getByRole("button", { name: "Таблица" }).click()

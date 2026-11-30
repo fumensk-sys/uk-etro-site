@@ -333,17 +333,20 @@ test.describe("Сценарий 12: переписка, реестр 1С, нас
     }
   })
 
-  test("мастер не видит обращения-лиды с контактами заявителей и их выгрузку", async ({ apiAs }) => {
-    const employee = await apiAs("employee")
-    const response = await employee.get("/api/leads")
-    if (response.status() === 404) return // модуль лидов выключен флагами
+  test("входящие заявки с контактами заявителей закрыты мастеру и руководителю подразделения (152-ФЗ), открыты договорному отделу", async ({ apiAs }) => {
+    for (const account of ["employee", "deptHead"] as const) {
+      const client = await apiAs(account)
+      for (const path of ["/api/leads", "/api/leads?format=csv"]) {
+        const response = await client.get(path)
+        // Закрыт прокси (404) либо модуль выключен флагом: контакты заявителей не отдаются ни в каком случае.
+        expect([403, 404], `${account}: ${path}`).toContain(response.status())
+      }
+    }
+    const officer = await apiAs("contractOfficer")
+    const response = await officer.get("/api/leads")
+    if (response.status() === 404) return // модуль заявок выключен флагом
     expect(response.status()).toBe(200)
-    const body = (await response.json()) as { leads: unknown[] }
-    expect(body.leads).toEqual([])
-    const csv = await employee.get("/api/leads?format=csv")
-    expect((await csv.text()).trim().split("\n")).toHaveLength(1)
   })
-
   test("администратор читает и меняет протокол настройки", async ({ apiAs }) => {
     const admin = await apiAs("admin")
     const list = await admin.get("/api/admin/settings")

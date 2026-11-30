@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { UnsupportedProductionRoleError } from "../lib/role-policy"
 import { getAuthenticatedLoginRedirect, safeNextPath } from "../lib/auth/login-redirect"
+import { getDefaultRouteForRole } from "../lib/auth"
 
 test("authenticated ADMIN is sent to /admin", () => {
   assert.equal(getAuthenticatedLoginRedirect("ADMIN"), "/admin")
@@ -11,8 +12,23 @@ test("authenticated TENANT is sent to /dashboard", () => {
   assert.equal(getAuthenticatedLoginRedirect("TENANT"), "/dashboard")
 })
 
-test("authenticated EMPLOYEE is sent to /admin", () => {
-  assert.equal(getAuthenticatedLoginRedirect("EMPLOYEE"), "/admin")
+test("authenticated EMPLOYEE is sent to /admin while the employee cabinet is off", () => {
+  assert.equal(getAuthenticatedLoginRedirect("EMPLOYEE", {}), "/admin")
+})
+
+test("authenticated EMPLOYEE is always sent to /employee when the cabinet is on", () => {
+  const on = { UKETRO_FEATURE_EMPLOYEE_CABINET: "true" }
+  assert.equal(getAuthenticatedLoginRedirect("EMPLOYEE", on), "/employee")
+  assert.equal(getDefaultRouteForRole("EMPLOYEE", on), "/employee")
+  // Другие роли кабинет мастера не затрагивает.
+  assert.equal(getAuthenticatedLoginRedirect("DEPT_HEAD", on), "/admin")
+  assert.equal(getDefaultRouteForRole("ADMIN", on), "/admin")
+  assert.equal(getDefaultRouteForRole("TENANT", on), "/dashboard")
+  // Возврат на /admin после входа мастеру не подставляется; задание из ссылки остаётся.
+  assert.equal(safeNextPath("/admin/requests", "EMPLOYEE", on), null)
+  assert.equal(safeNextPath("/admin", "EMPLOYEE", on), null)
+  assert.equal(safeNextPath("/employee/tasks/t1", "EMPLOYEE", on), "/employee/tasks/t1")
+  assert.equal(safeNextPath("/admin/requests", "DEPT_HEAD", on), "/admin/requests")
 })
 
 test("LANDLORD and LEAD cannot resolve a login redirect", () => {

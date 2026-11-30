@@ -144,3 +144,23 @@ test("surface and menu: departments are ADMIN-only and hidden behind the flag", 
   assert.equal(getStage1NavItems("ADMIN", { departments: true })[2].href, "/admin/departments")
   assert.ok(!getStage1NavItems("DEPT_HEAD", { departments: true }).some((item) => item.href === "/admin/departments"))
 })
+
+test("деактивация подразделения не упирается в бывшего руководителя, который уже деактивирован", async () => {
+  const api = memory()
+  const created = await api.handlers.POST(post({ name: "Эксплуатация-2", kind: "MAINTENANCE", headId: "head", deputyId: "emp" }))
+  assert.equal(created.status, 201)
+  // Руководителя потом деактивировали: подразделение всё равно можно закрыть.
+  users.head.isActive = false
+  try {
+    const off = await api.handlers.PATCH(patchReq({ isActive: false }), params)
+    assert.equal(off.status, 200)
+    assert.equal((await off.json()).department.isActive, false)
+    assert.equal(api.audits.at(-1)?.action, "department.deactivate")
+    // Новым руководителем деактивированный человек назначен быть не может.
+    assert.equal((await api.handlers.PATCH(patchReq({ headId: "gone" }), params)).status, 422)
+    // Руководитель и замещающий — разные люди и при замене одного из них.
+    assert.equal((await api.handlers.PATCH(patchReq({ headId: "emp" }), params)).status, 422)
+  } finally {
+    users.head.isActive = true
+  }
+})

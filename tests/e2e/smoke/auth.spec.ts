@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 import { loginViaUi } from "../../fixtures/auth"
 import { ACCOUNTS, E2E_PASSWORD, type AccountKey } from "../../fixtures/data"
-import { E2E_BASE_URL } from "../../fixtures/env"
+import { E2E_BASE_URL, isFeatureOn } from "../../fixtures/env"
 import { expect, test } from "../../fixtures/test"
 
 /** Заполнить уже открытую форму входа (страница /login с адресом возврата). */
@@ -30,7 +30,8 @@ test.describe("вход в кабинет @smoke", () => {
 
     const employee = await pageAs(null)
     await loginViaUi(employee, "employee")
-    await expect(employee).toHaveURL(/\/admin$/)
+    // С кабинетом сотрудника мастер после входа всегда попадает в /employee, без него — в /admin.
+    await expect(employee).toHaveURL(isFeatureOn("EMPLOYEE_CABINET") ? /\/employee$/ : /\/admin$/)
   })
 
   test("неверный пароль: понятная ошибка, вход не выполнен", async ({ page }) => {
@@ -83,8 +84,8 @@ test.describe("вход в кабинет @smoke", () => {
       // Мобильное меню: у кнопки нет подписи (дефект доступности), ищем по иконке.
       await page.getByRole("button").filter({ has: page.locator("svg.lucide-menu") }).click()
     }
-    await page.getByRole("button", { name: new RegExp(ACCOUNTS.tenantB.lastName) }).filter({ visible: true }).click()
-    await page.getByRole("button", { name: "Выйти" }).click()
+    // Кнопка «Выйти» всегда видна внизу бокового меню.
+    await page.getByRole("button", { name: "Выйти" }).filter({ visible: true }).click()
     await expect(page).toHaveURL(/\/login/)
 
     await page.goto("/dashboard")

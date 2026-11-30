@@ -645,8 +645,8 @@ test("меню: «Обращения», «Платные работы» и «У�
     "/admin/requests", "/admin/paid-works", "/admin/reports", "/admin/templates", "/admin/services",
   ])
   assert.deepEqual(hrefs("CONTRACT_OFFICER", all), ["/admin", "/admin/leads", "/admin/inquiries", "/admin/requests", "/admin/paid-works"])
-  assert.deepEqual(hrefs("DEPT_HEAD", all), ["/admin", "/admin/leads", "/admin/inquiries", "/admin/requests"])
-  assert.deepEqual(hrefs("EMPLOYEE", { ...all, employeeCabinet: true }), ["/admin", "/admin/leads", "/admin/inquiries", "/admin/requests", "/employee"])
+  assert.deepEqual(hrefs("DEPT_HEAD", all), ["/admin", "/admin/inquiries", "/admin/requests"])
+  assert.deepEqual(hrefs("EMPLOYEE", { ...all, employeeCabinet: true }), ["/admin", "/admin/inquiries", "/admin/requests", "/employee"])
   assert.deepEqual(hrefs("TENANT", all), ["/dashboard", "/dashboard/contracts", "/dashboard/requests"])
   // Флаги выключены — меню Этапа 1 без изменений.
   for (const role of ["ADMIN", "CONTRACT_OFFICER", "EMPLOYEE"] as const) {
