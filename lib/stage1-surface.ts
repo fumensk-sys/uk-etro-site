@@ -1,5 +1,5 @@
 import { getCapability, type Capability } from "./capabilities"
-import { STAFF_ROLES, type ProductionRole } from "./role-policy"
+import { LEAD_DESK_ROLES, STAFF_ROLES, type ProductionRole } from "./role-policy"
 import { MODULE_ROUTES, allModuleRoutes } from "./surface/registry"
 import { findRouteRule, type RouteRule } from "./surface/types"
 
@@ -8,6 +8,7 @@ export type Stage1Role = ProductionRole
 // Персонал УК: ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE (контракт платформы, раздел 1).
 const STAFF: Stage1Role[] = [...STAFF_ROLES]
 const ALL_ROLES: Stage1Role[] = ["TENANT", ...STAFF_ROLES]
+const LEAD_DESK: Stage1Role[] = [...LEAD_DESK_ROLES]
 
 export type Stage1SurfaceDecision =
   | {
@@ -53,7 +54,7 @@ const ADMIN_PLACEHOLDERS: Array<{
   { prefix: "/admin/requests", capability: "helpdesk", requiredRoles: STAFF },
   { prefix: "/admin/reports", exact: true, capability: "reports", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN"] },
-  { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: STAFF },
+  { prefix: "/admin/leads", exact: true, capability: "leads", requiredRoles: LEAD_DESK },
 ]
 
 function normalizePathname(pathname: string): string {
@@ -104,9 +105,9 @@ function classifyApi(
   if (pathname === "/api/auth/password-reset/confirm" && method === "POST") return allow()
   if (pathname === "/api/feedback" && method === "POST") return allow()
   if (pathname === "/api/leads" && method === "POST") return allow()
-  if (pathname === "/api/leads" && method === "GET") return allow(STAFF)
-  if (/^\/api\/leads\/[^/]+$/.test(pathname) && method === "PATCH") return allow(STAFF)
-  if (/^\/api\/leads\/[^/]+\/convert$/.test(pathname) && method === "POST") return allow(STAFF)
+  if (pathname === "/api/leads" && method === "GET") return allow(LEAD_DESK)
+  if (/^\/api\/leads\/[^/]+$/.test(pathname) && method === "PATCH") return allow(LEAD_DESK)
+  if (/^\/api\/leads\/[^/]+\/convert$/.test(pathname) && method === "POST") return allow(LEAD_DESK)
   if (/^\/api\/public\/catalog-photos\/[^/]+$/.test(pathname) && method === "GET") return allow()
   if (pathname === "/api/health/live" && method === "GET") return allow()
   if (pathname === "/api/health/ready" && method === "GET") return allow()

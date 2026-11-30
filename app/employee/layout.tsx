@@ -10,7 +10,7 @@ import { canUseEmployeeCabinet } from "@/lib/employee/tasks"
 import { managedDepartmentsFor } from "@/lib/employee/team"
 
 export const metadata: Metadata = {
-  title: "Мои задания — УК ЭТРО",
+  title: "Мои задания",
   manifest: "/manifest.webmanifest",
   robots: { index: false, follow: false },
   appleWebApp: { capable: true, title: "ЭТРО Задания", statusBarStyle: "default" },

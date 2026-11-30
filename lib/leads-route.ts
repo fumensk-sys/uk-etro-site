@@ -4,7 +4,7 @@ import { getCapability } from "@/lib/capabilities"
 import { inquiryAccessWhere } from "@/lib/inquiries/access"
 import { requireCapability } from "@/lib/route-guards"
 import type { LeadStatusValue } from "@/lib/inquiries/labels"
-import { isStaffRole } from "@/lib/role-policy"
+import { canUseLeadDesk } from "@/lib/role-policy"
 
 const noStore = { "Cache-Control": "no-store" }
 
@@ -118,7 +118,7 @@ export function createLeadHandlers(deps: {
     if (disabled) return disabled
     const user = await deps.requireUser(request)
     if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore })
-    if (!isStaffRole(user.role)) {
+    if (!canUseLeadDesk(user.role)) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
     }
     const leads = (await deps.listLeads(leadScope(user))).map(serialize)
@@ -155,7 +155,7 @@ export function createLeadHandlers(deps: {
     if (disabled) return disabled
     const user = await deps.requireUser(request)
     if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore })
-    if (!isStaffRole(user.role)) {
+    if (!canUseLeadDesk(user.role)) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
     }
     if (!deps.convertLead) {

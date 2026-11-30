@@ -19,6 +19,10 @@ export default async function AdminLayout({
     redirect("/login")
   }
 
+  // Мастеру /admin не рабочий экран: серверный редирект в кабинет сотрудника (запасной путь к proxy.ts).
+  if (currentUser.role === "EMPLOYEE" && getCapability("employeeCabinet").enabled) {
+    redirect("/employee")
+  }
   const mailDesk = currentUser.role === "ADMIN" || currentUser.role === "CONTRACT_OFFICER"
   const mailEnabled = mailDesk && getCapability("mail").enabled
   const mailQueueCount = mailEnabled ? await countMailQueue() : 0

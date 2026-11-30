@@ -1,3 +1,5 @@
+import { getCapability } from "./capabilities"
+
 export class UnsupportedProductionRoleError extends Error {
   constructor(role: string) {
     super(`Unsupported production role: ${role}`)
@@ -47,8 +49,30 @@ export function isProductionRole(role: string): role is ProductionRole {
   return (PRODUCTION_ROLES as readonly string[]).includes(role)
 }
 
+// «Входящие» (лиды аренды) содержат ФИО, телефоны и почту заявителей (152-ФЗ): их видят только
+// администратор и договорной отдел. Руководителям подразделений, мастерам и арендаторам — закрыто.
+export const LEAD_DESK_ROLES = ["ADMIN", "CONTRACT_OFFICER"] as const
+
+export function canUseLeadDesk(role: string | null | undefined): boolean {
+  return typeof role === "string" && (LEAD_DESK_ROLES as readonly string[]).includes(role)
+}
+
 export function isStaffRole(role: string | null | undefined): role is StaffRole {
   return typeof role === "string" && (STAFF_ROLES as readonly string[]).includes(role)
+}
+
+/**
+ * Куда вести роль после входа. Мастер (EMPLOYEE) при включённом кабинете сотрудника всегда
+ * попадает в /employee: /admin для него не рабочий экран, а манифест приложения ограничен /employee.
+ */
+export function homeRouteForRole(
+  role: string,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): "/admin" | "/dashboard" | "/employee" | "/login" {
+  if (role === "EMPLOYEE" && getCapability("employeeCabinet", env).enabled) return "/employee"
+  if (isStaffRole(role)) return "/admin"
+  if (role === "TENANT") return "/dashboard"
+  return "/login"
 }
 
 export function getRoleAccess(role: string): RoleAccess {
@@ -97,7 +121,10 @@ function insertAfter(items: NavItem[], href: string, item: NavItem) {
 // Модули чата 2 (ТЗ 3.1, 3.4): обращения — после «Входящие», платные работы — после «Заявки»,
 // управление витриной услуг — администратору после «Шаблоны». Только при включённом флаге модуля.
 function addRequestModuleItems(items: NavItem[], role: ProductionRole, options: NavOptions) {
-  if (options.inquiries) insertAfter(items, "/admin/leads", { name: "Обращения", href: "/admin/inquiries" })
+  // «Обращения» идут за «Входящими»; у роли без «Входящих» — сразу после кабинета.
+  if (options.inquiries) {
+    insertAfter(items, items.some((item) => item.href === "/admin/leads") ? "/admin/leads" : "/admin", { name: "Обращения", href: "/admin/inquiries" })
+  }
   if (options.paidWorks && (role === "ADMIN" || role === "CONTRACT_OFFICER")) {
     insertAfter(items, "/admin/requests", { name: "Платные работы", href: "/admin/paid-works" })
   }
@@ -163,7 +190,8 @@ export function getStage1NavItems(
     return items
   }
   if (role === "EMPLOYEE" || role === "DEPT_HEAD" || role === "CONTRACT_OFFICER") {
-    const items = [{ name: "Кабинет", href: "/admin" }, { name: "Входящие", href: "/admin/leads" }, { name: "Заявки", href: "/admin/requests" }]
+    const items = [{ name: "Кабинет", href: "/admin" }, { name: "Заявки", href: "/admin/requests" }]
+    if (canUseLeadDesk(role)) items.splice(1, 0, { name: "Входящие", href: "/admin/leads" })
     addRequestModuleItems(items, role, options)
     addMailModuleItems(items, role, options)
     // Кабинет сотрудника (чат 3) — мастеру и руководителю подразделения.

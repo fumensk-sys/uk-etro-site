@@ -3,22 +3,28 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import type { AdminOverview } from "@/lib/admin-overview"
+import { apiErrorText } from "@/lib/api-error-text"
 import { ADMIN_TILES } from "./admin-tiles"
+
+// Склад и документы УК видит только администратор: остальным показываются цифры по их заявкам.
+const COMPANY_ONLY = new Set<string>(["documents", "freePremises", "occupiedPremises"])
 
 export function AdminDashboard({ linkHrefs }: { linkHrefs: readonly string[] }) {
   const [overview, setOverview] = useState<AdminOverview | null>(null)
   const [errorMessage, setErrorMessage] = useState("")
+  const [ownScope, setOwnScope] = useState(false)
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
     void (async () => {
       const response = await fetch("/api/admin/overview", { credentials: "include", cache: "no-store" })
-      const data = (await response.json().catch(() => ({}))) as { overview?: AdminOverview; error?: string }
+      const data = (await response.json().catch(() => ({}))) as { overview?: AdminOverview; scope?: string; error?: string }
       if (!response.ok) {
-        setErrorMessage(data.error || "Не удалось загрузить сводку.")
+        setErrorMessage(apiErrorText(data.error, "Не удалось загрузить сводку."))
         return
       }
       setOverview(data.overview ?? null)
+      setOwnScope(data.scope === "own")
     })()
   }, [])
 
@@ -26,11 +32,11 @@ export function AdminDashboard({ linkHrefs }: { linkHrefs: readonly string[] }) 
     <div className="space-y-8">
       <div>
         <h1 className="font-display text-3xl text-foreground">Сводка</h1>
-        <p className="mt-1 text-muted-foreground">Живые агрегаты базы. Ноль — это ноль.</p>
+        <p className="mt-1 text-muted-foreground">{ownScope ? "Показатели по вашим заявкам на сегодня" : "Основные показатели на сегодня"}</p>
       </div>
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {ADMIN_TILES.map((tile) => {
+        {ADMIN_TILES.filter((tile) => !ownScope || !COMPANY_ONLY.has(tile.key)).map((tile) => {
           const body = (
             <>
               <p className="text-sm text-muted-foreground">{tile.label}</p>

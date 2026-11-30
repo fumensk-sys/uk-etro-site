@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { getPublicOrigin } from "@/lib/public-url"
+import { getCapability } from "@/lib/capabilities"
 import { getStage1Surface } from "@/lib/stage1-surface"
 import {
   readSessionFromRequest,
@@ -182,6 +183,19 @@ export function createProxy(deps: {
         pathname,
         decision.kind === "placeholder" ? decision.capability ?? "unknown" : "unknown",
       )
+    }
+
+    // Мастер работает в /employee (манифест приложения ограничен этой областью): страницы /admin
+    // ему не показываем ни с «Недоступно», ни с прочерками, а ведём в кабинет или на его задание.
+    if (
+      session.role === "EMPLOYEE" &&
+      method === "GET" &&
+      (pathname === "/admin" || pathname.startsWith("/admin/")) &&
+      getCapability("employeeCabinet", env).enabled
+    ) {
+      const taskId = /^\/admin\/requests\/([^/]+)$/.exec(pathname)?.[1]
+      const target = taskId ? `/employee/tasks/${taskId}` : "/employee"
+      return withResetHeaders(pathname, NextResponse.redirect(new URL(target, getPublicOrigin(request, env))))
     }
 
     const requestHeaders = new Headers(request.headers)

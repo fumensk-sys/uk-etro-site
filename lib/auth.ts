@@ -1,7 +1,7 @@
 import type { UserRole } from "@prisma/client"
 import bcrypt from "bcrypt"
 
-import { isStaffRole } from "@/lib/role-policy"
+import { homeRouteForRole } from "@/lib/role-policy"
 
 import {
   isSupportedAuthRole,
@@ -62,10 +62,8 @@ export async function authenticate(
   return user
 }
 
-export function getDefaultRouteForRole(role: UserRole | string) {
-  if (isStaffRole(role)) return "/admin"
-  if (role === "TENANT") return "/dashboard"
-  return "/login"
+export function getDefaultRouteForRole(role: UserRole | string, env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env) {
+  return homeRouteForRole(role, env)
 }
 
 export function getSessionCookieValue(cookieHeader?: string | null) {
