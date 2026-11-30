@@ -3,6 +3,7 @@ import { Onest, Prata } from "next/font/google"
 import { siteConfig } from "@/lib/site-config"
 import { getCapability } from "@/lib/capabilities"
 import { PublicFeaturesProvider } from "@/components/marketing/public-features"
+import { RussianApiErrors } from "@/components/system/russian-api-errors"
 import "./globals.css"
 
 export const dynamic = "force-dynamic"
@@ -73,6 +74,7 @@ export default function RootLayout({
   return (
     <html lang="ru" className={`${onest.variable} ${prata.variable}`}>
       <body className="font-sans antialiased">
+        <RussianApiErrors />
         <PublicFeaturesProvider value={{ services: getCapability("services").enabled }}>{children}</PublicFeaturesProvider>
       </body>
     </html>

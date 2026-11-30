@@ -1,5 +1,6 @@
 "use client"
 
+import { floorLabel } from "@/lib/format-ru"
 import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -59,7 +60,7 @@ export function FilterPanel({
     { id: "occupied", label: "Занято" },
     { id: "maintenance", label: "На ремонте" },
   ]
-  const floorItems = [{ id: "all", label: "Любой этаж" }, ...bounds.floors.map((value) => ({ id: String(value), label: `${value} этаж` }))]
+  const floorItems = [{ id: "all", label: "Любой этаж" }, ...bounds.floors.map((value) => ({ id: String(value), label: floorLabel(value) }))]
 
   return (
     <div className="space-y-7">

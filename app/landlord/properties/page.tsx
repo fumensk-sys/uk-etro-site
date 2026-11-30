@@ -1,5 +1,6 @@
 "use client"
 
+import { floorLabel, formatArea } from "@/lib/format-ru"
 import { useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
@@ -181,7 +182,7 @@ export default function LandlordPropertiesPage() {
                             <div>
                               <p className="text-sm font-medium">{premise.title}</p>
                               <p className="text-xs text-muted-foreground">
-                                {premise.area} м² • {premise.floor} этаж
+                                {formatArea(premise.area)} • {floorLabel(premise.floor)}
                               </p>
                             </div>
                             <Badge

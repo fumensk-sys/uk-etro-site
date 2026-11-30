@@ -1,5 +1,6 @@
 "use client"
 
+import { PhoneInput } from "@/components/forms/phone-input"
 import { useEffect, useState } from "react"
 import { Save, CheckCircle2 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -151,11 +152,10 @@ export function ProfileSettingsCard({
         </div>
         <div className="space-y-2">
           <Label htmlFor="profile-phone">Телефон</Label>
-          <Input
+          <PhoneInput
             id="profile-phone"
-            type="tel"
             value={profile.phone}
-            onChange={(event) => setProfile((current) => ({ ...current, phone: event.target.value }))}
+            onChange={(phone) => setProfile((current) => ({ ...current, phone }))}
           />
         </div>
         <Button onClick={() => void handleSave()} disabled={isSaving}>

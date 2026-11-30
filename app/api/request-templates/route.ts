@@ -4,6 +4,12 @@ import { requireCurrentUser } from "@/lib/auth-server"
 import { serializeTemplate, type TemplateField } from "@/lib/request-templates"
 import { requireCapability } from "@/lib/route-guards"
 import { isStaffRole } from "@/lib/role-policy"
+import { LEASE_LEAD_TEMPLATE } from "@/lib/lead-task"
+
+const LEASE_LEAD_CATEGORY = "RENT_LEAD"
+
+// Служебные поля шаблонов («SLA, часов») арендатору не показываются.
+const isServiceField = (label: string) => /\bSLA\b/i.test(label)
 
 /** Список шаблонов заявок: арендатору — только активные, админу — все. */
 export async function GET(request: Request) {
@@ -18,11 +24,16 @@ export async function GET(request: Request) {
 
   const isStaff = isStaffRole(user.role)
   const templates = await prisma.requestTemplate.findMany({
-    where: isStaff ? {} : { isActive: true },
+    // Арендатору — только действующие шаблоны обращений: служебный шаблон обработки заявки на аренду скрыт.
+    where: isStaff ? {} : { isActive: true, category: { not: LEASE_LEAD_CATEGORY }, name: { not: LEASE_LEAD_TEMPLATE } },
     orderBy: { createdAt: "asc" },
   })
 
-  return NextResponse.json({ templates: templates.map(serializeTemplate) })
+  return NextResponse.json({
+    templates: templates.map(serializeTemplate).map((template) =>
+      isStaff ? template : { ...template, fields: template.fields.filter((field) => !isServiceField(field.label)) },
+    ),
+  })
 }
 
 /** ТЗ 4.3: создание шаблона заявки из панели администратора. */

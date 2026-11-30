@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { apiErrorText } from "@/lib/api-error-text"
+import { AUDIT_ENTITY_LABELS, auditActionLabel, auditFieldLabel, formatAuditDate, formatAuditValue } from "@/lib/audit/labels-ru"
 
 type AuditItem = {
   id: string
@@ -26,30 +28,7 @@ const ENTITIES = [
   { value: "Request", label: "Заявка" },
 ]
 
-const ACTION_LABELS: Record<string, string> = {
-  "user.roleChange": "Смена роли",
-  "user.departmentChange": "Перевод в подразделение",
-  "user.activate": "Пользователь активирован",
-  "user.deactivate": "Пользователь заблокирован",
-  "department.create": "Подразделение создано",
-  "department.update": "Подразделение изменено",
-  "department.activate": "Подразделение активировано",
-  "department.deactivate": "Подразделение деактивировано",
-}
-
-const dateFormat = new Intl.DateTimeFormat("ru-RU", {
-  dateStyle: "short",
-  timeStyle: "short",
-  timeZone: "Asia/Novosibirsk",
-})
-
 const selectClass = "h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
-
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined) return "—"
-  if (typeof value === "object") return JSON.stringify(value)
-  return String(value)
-}
 
 function Changes({ before, after }: { before: AuditItem["before"]; after: AuditItem["after"] }) {
   const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])]
@@ -58,7 +37,7 @@ function Changes({ before, after }: { before: AuditItem["before"]; after: AuditI
     <ul className="mt-2 grid gap-1 text-sm">
       {keys.map((key) => (
         <li key={key} className="break-all">
-          <span className="text-muted-foreground">{key}:</span> {formatValue(before?.[key])} → {formatValue(after?.[key])}
+          <span className="text-muted-foreground">{auditFieldLabel(key)}:</span> {formatAuditValue(key, before?.[key])} → {formatAuditValue(key, after?.[key])}
         </li>
       ))}
     </ul>
@@ -77,7 +56,7 @@ export default function AdminAuditPage() {
     const response = await fetch(`/api/audit?${params}`, { credentials: "include", cache: "no-store" })
     const body = (await response.json().catch(() => ({}))) as Page & { error?: string }
     if (!response.ok) {
-      setErrorMessage(body.error || "Не удалось загрузить журнал.")
+      setErrorMessage(apiErrorText(body.error, "Не удалось загрузить журнал."))
       return
     }
     setErrorMessage("")
@@ -122,7 +101,7 @@ export default function AdminAuditPage() {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="audit-action">Действие (начало)</Label>
-          <Input id="audit-action" placeholder="user., request.assign" value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} />
+          <Input id="audit-action" placeholder="например, request.assign" value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="audit-actor">Идентификатор автора</Label>
@@ -139,11 +118,11 @@ export default function AdminAuditPage() {
         {data?.items.map((item) => (
           <li key={item.id} className="min-w-0 rounded-xl border border-border px-4 py-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="font-medium">{ACTION_LABELS[item.action] ?? item.action}</p>
-              <p className="text-sm text-muted-foreground">{dateFormat.format(new Date(item.createdAt))}</p>
+              <p className="font-medium">{auditActionLabel(item.action)}</p>
+              <p className="text-sm text-muted-foreground">{formatAuditDate(item.createdAt)}</p>
             </div>
             <p className="break-all text-sm text-muted-foreground">
-              {item.actor ? item.actor.name : "Система"} · {item.entity} {item.entityId}
+              {item.actor ? item.actor.name : "Система"} · {AUDIT_ENTITY_LABELS[item.entity] ?? "Объект"} · {item.entityId}
             </p>
             <Changes before={item.before} after={item.after} />
             {item.reason ? <p className="mt-1 text-sm">Причина: {item.reason}</p> : null}
