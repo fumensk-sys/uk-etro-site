@@ -4,6 +4,8 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ConfirmActionButton } from "@/components/admin/confirm-action-button"
+import { apiErrorText } from "@/lib/api-error-text"
 import { isStaffRole } from "@/lib/role-policy"
 
 type Department = {
@@ -49,7 +51,7 @@ async function readError(response: Response, fallback: string) {
     details?: Array<{ message: string }>
   }
   const details = data.details?.map((item) => item.message).join(", ")
-  return [data.error, details].filter(Boolean).join(" ") || fallback
+  return [data.error ? apiErrorText(data.error, "") : "", details].filter(Boolean).join(" ") || fallback
 }
 
 export default function AdminDepartmentsPage() {
@@ -59,6 +61,8 @@ export default function AdminDepartmentsPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState(emptyForm)
   const [errorMessage, setErrorMessage] = useState("")
+  // Ошибка действия показывается у самого подразделения, а не только вверху страницы.
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   const [isSaving, setIsSaving] = useState(false)
 
   async function load() {
@@ -109,6 +113,7 @@ export default function AdminDepartmentsPage() {
 
   async function patch(id: string, body: Record<string, unknown>) {
     setErrorMessage("")
+    setRowErrors((current) => ({ ...current, [id]: "" }))
     const response = await fetch(`/api/departments/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -116,7 +121,8 @@ export default function AdminDepartmentsPage() {
       body: JSON.stringify(body),
     })
     if (!response.ok) {
-      setErrorMessage(await readError(response, "Не удалось сохранить подразделение."))
+      const message = await readError(response, "Не удалось сохранить подразделение.")
+      setRowErrors((current) => ({ ...current, [id]: message }))
       return false
     }
     await load()
@@ -221,11 +227,25 @@ export default function AdminDepartmentsPage() {
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" onClick={() => startEdit(department)}>Редактировать</Button>
-                <Button type="button" variant="outline" onClick={() => void patch(department.id, { isActive: !department.isActive })}>
-                  {department.isActive ? "Деактивировать" : "Активировать"}
-                </Button>
+                {department.isActive ? (
+                  <ConfirmActionButton
+                    triggerLabel="Деактивировать"
+                    title={`Деактивировать подразделение «${department.name}»?`}
+                    description="Подразделение перестанет получать новые заявки. Позже его можно снова активировать."
+                    onConfirm={async () => {
+                      await patch(department.id, { isActive: false })
+                    }}
+                  />
+                ) : (
+                  <Button type="button" variant="outline" onClick={() => void patch(department.id, { isActive: true })}>
+                    Активировать
+                  </Button>
+                )}
               </div>
             </div>
+            {rowErrors[department.id] ? (
+              <p className="mt-2 text-sm text-destructive" role="alert">{rowErrors[department.id]}</p>
+            ) : null}
             {editingId === department.id ? (
               <form
                 className="mt-4 grid w-full min-w-0 max-w-xl gap-3"
