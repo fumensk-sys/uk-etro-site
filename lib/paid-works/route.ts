@@ -353,7 +353,10 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
   async function GET(request: Request): Promise<NextResponse> {
     const gate = await officer(request)
     if ("error" in gate) return gate.error
-    const rows = await deps.listQueue({ paidStatuses: QUEUE, requestStatuses: ["ON_APPROVAL"] }, gate.user)
+    // ?include=paid добавляет оплаченные работы: они остаются в разделе вкладкой «Оплаченные».
+    const includePaid = new URL(request.url).searchParams.get("include") === "paid"
+    const paidStatuses: PaidWorkStatusValue[] = includePaid ? [...QUEUE, "APPROVED_PAID"] : QUEUE
+    const rows = await deps.listQueue({ paidStatuses, requestStatuses: ["ON_APPROVAL"] }, gate.user)
     return jsonOk({ items: rows.map(serializePaidWork) })
   }
 
@@ -371,9 +374,10 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
     if ("error" in gate) return gate.error
     const denied = sameOrigin(request)
     if (denied) return denied
-    const { requestId } = await context.params
-    const row = await deps.findPaidWork(requestId, gate.user)
+    const { requestId: requested } = await context.params
+    const row = await deps.findPaidWork(requested, gate.user)
     if (!row) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
+    const requestId = row.requestId
 
     const body = await readJsonObject(request)
     if (!body) return apiError(400, "BAD_REQUEST", "Ожидается JSON-объект.")
@@ -446,9 +450,11 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
     if ("error" in gate) return gate.error
     const denied = sameOrigin(request)
     if (denied) return denied
-    const { requestId } = await context.params
+    const { requestId: requested } = await context.params
     // Документ прикладывают только к заявке, которую видно в разделе (как GET и PATCH): иначе 404.
-    if (!(await deps.findPaidWork(requestId, gate.user))) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
+    const found = await deps.findPaidWork(requested, gate.user)
+    if (!found) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
+    const requestId = found.requestId
 
     const idempotencyKey = request.headers.get("idempotency-key")?.trim() || undefined
     if (idempotencyKey && !IDEMPOTENCY_KEY.test(idempotencyKey)) {

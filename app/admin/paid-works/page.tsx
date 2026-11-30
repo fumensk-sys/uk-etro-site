@@ -18,19 +18,23 @@ import { cn } from "@/lib/utils"
 // карточка согласования (описание от мастера, КП, договор и счёт с предпросмотром, оплата или разрешение до оплаты).
 // Исполнитель видит только решение и условия (lib/paid-works/status.ts), суммы и вложения ему не отдаются.
 
-type Filter = "all" | "decision" | "payment" | "permitted"
+type Filter = "all" | "decision" | "payment" | "permitted" | "paid"
 
 const matches: Record<Exclude<Filter, "all">, (item: PaidWork) => boolean> = {
   decision: (item) => item.status === "PENDING" || (item.status === "NOT_REQUIRED" && item.awaitingDecision),
   payment: (item) => item.status === "AWAITING_PAYMENT",
   permitted: (item) => item.status === "APPROVED_BEFORE_PAYMENT",
+  paid: (item) => item.status === "APPROVED_PAID",
 }
+
+const notPaid = (item: PaidWork) => item.status !== "APPROVED_PAID"
 
 const FILTER_LABELS: Record<Filter, string> = {
   all: "Все",
   decision: "Требуют решения",
   payment: "Ждут оплату",
   permitted: "Разрешено до оплаты",
+  paid: "Оплаченные",
 }
 
 const wide = "(min-width: 1024px)"
@@ -59,7 +63,7 @@ export default function AdminPaidWorksPage() {
   const loadQueue = useCallback(async () => {
     try {
       setLoadError("")
-      const response = await fetch("/api/paid-works", { credentials: "include", cache: "no-store" })
+      const response = await fetch("/api/paid-works?include=paid", { credentials: "include", cache: "no-store" })
       const data = (await response.json().catch(() => ({}))) as { items?: PaidWork[]; error?: string }
       if (!response.ok) {
         setLoadError(data.error || "Не удалось загрузить очередь.")
@@ -130,14 +134,15 @@ export default function AdminPaidWorksPage() {
 
   const counts = useMemo(
     () => ({
-      all: items.length,
+      all: items.filter(notPaid).length,
       decision: items.filter(matches.decision).length,
       payment: items.filter(matches.payment).length,
       permitted: items.filter(matches.permitted).length,
+      paid: items.filter(matches.paid).length,
     }),
     [items],
   )
-  const visible = useMemo(() => (filter === "all" ? items : items.filter(matches[filter])), [items, filter])
+  const visible = useMemo(() => (filter === "all" ? items.filter(notPaid) : items.filter(matches[filter])), [items, filter])
 
   const detail = selected ? (
     <PaidWorkDetail key={selected.requestId} work={selected} onChange={update} onRefreshQueue={loadQueue} />
@@ -199,7 +204,7 @@ export default function AdminPaidWorksPage() {
             <div className="flex gap-2">
               <Input
                 id="paid-open-id"
-                placeholder="Код заявки, чтобы поставить признак"
+                placeholder="Номер заявки, например FG536F"
                 className="h-12 min-w-0 flex-1 text-base md:text-base"
                 value={requestIdInput}
                 onChange={(event) => setRequestIdInput(event.target.value)}
