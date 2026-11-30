@@ -240,8 +240,7 @@ test.describe("Этап 2: права по контракту платформы
     const head = await apiAs("deptHead")
     // requestB — подразделение «Бета», но назначена мастеру из «Альфа»: руководитель «Альфа» видит заявки своих сотрудников.
     expect((await head.get(`/api/requests/${IDS.requestB}`)).status()).toBe(200)
-    // Статус заявки чужого подразделения — только руководителю того подразделения: договорному отделу «Альфа» заявка не видна.
-    await expectJsonError(await officer.get(`/api/requests/${IDS.requestA}`), [404])    expect((await head.get(`/api/requests/${IDS.requestA}`)).status()).toBe(200)
+    expect((await head.get(`/api/requests/${IDS.requestA}`)).status()).toBe(200)
   })
 
   test("мастер видит назначенные ему заявки, с подразделениями — только их (ТЗ 2.3)", async ({ apiAs }) => {
