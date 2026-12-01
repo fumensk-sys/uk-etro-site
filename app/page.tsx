@@ -94,11 +94,11 @@ export default async function HomePage() {
   const statCards = [
     {
       value: String(stats.buildings),
-      label: "объектов под управлением",
+      label: pluralRu(stats.buildings, ["объект под управлением", "объекта под управлением", "объектов под управлением"]),
     },
     {
       value: String(stats.tenants),
-      label: "арендаторов",
+      label: pluralRu(stats.tenants, ["арендатор", "арендатора", "арендаторов"]),
     },
     {
       value: String(siteConfig.marketSince),

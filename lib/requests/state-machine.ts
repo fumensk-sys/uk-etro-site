@@ -301,6 +301,8 @@ const requestSelect = {
   assignedToId: true,
   authorId: true,
   departmentId: true,
+  type: true,
+  assignedTo: { select: { departmentId: true } },
   isPlanned: true,
   recurrence: true,
   paidWorkStatus: true,

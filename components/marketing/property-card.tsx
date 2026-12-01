@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { floorLabel, formatArea } from "@/lib/format-ru"
 import Image from "next/image"
 import { MapPin, Maximize, Building, ArrowUpRight, Hourglass, Wrench } from "lucide-react"
 import { InteractiveCard } from "@/components/ui/motion"
@@ -76,11 +77,11 @@ export function PropertyCard({ property, variant = "grid", priority = false }: P
                 <div className="flex items-center gap-4 text-sm text-muted-foreground tabular-nums">
                   <span className="flex items-center gap-1.5">
                     <Maximize className="h-4 w-4" aria-hidden="true" />
-                    {property.area} м²
+                    {formatArea(property.area)}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <Building className="h-4 w-4" aria-hidden="true" />
-                    {property.floor} этаж
+                    {floorLabel(property.floor)}
                   </span>
                 </div>
                 <p className="font-display text-2xl tabular-nums text-foreground">
@@ -122,11 +123,11 @@ export function PropertyCard({ property, variant = "grid", priority = false }: P
             <div className="mb-5 mt-4 flex items-center gap-4 text-sm text-muted-foreground tabular-nums">
               <span className="flex items-center gap-1.5">
                 <Maximize className="h-4 w-4" aria-hidden="true" />
-                {property.area} м²
+                {formatArea(property.area)}
               </span>
               <span className="flex items-center gap-1.5">
                 <Building className="h-4 w-4" aria-hidden="true" />
-                {property.floor} этаж
+                {floorLabel(property.floor)}
               </span>
             </div>
 

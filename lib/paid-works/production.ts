@@ -7,6 +7,7 @@ import { deleteFile, fileUrl, saveFile } from "@/lib/files"
 import { logger } from "@/lib/logger"
 import { prisma } from "@/lib/prisma"
 import { transition } from "@/lib/requests/state-machine"
+import { parseRequestShortCode } from "@/lib/requests/short-code"
 import type { StaffUser } from "@/lib/inquiries/route"
 import { getClientAddress, requireSameOrigin } from "@/lib/security/request-security"
 import { PAID_WORK_DOCUMENT_LABELS, PAID_WORK_FILE_OWNER, paidWorkDocumentPolicy } from "./documents"
@@ -191,9 +192,19 @@ async function recordPaidWorkHistory(
  * договорной отдел видит все заявки маршрута платных работ и все ON_APPROVAL независимо от
  * подразделения, любую другую заявку — как её карточку (requestAccessWhere). Администратор видит всё.
  */
-function paidWorkVisibleWhere(viewer: StaffUser, access: Prisma.RequestWhereInput): Prisma.RequestWhereInput {
-  if (viewer.role !== "CONTRACT_OFFICER") return access
-  return { OR: [access, { paidWorkStatus: { not: "NOT_REQUIRED" } }, { status: "ON_APPROVAL" }] }
+export function paidWorkVisibleWhere(viewer: StaffUser, access: Prisma.RequestWhereInput): Prisma.RequestWhereInput {
+  // Договорной отдел открывает любую заявку: признак «Требует согласования» ставится на заявке,
+  // которая ещё не в маршруте. Очередь сужают статусы в listQueue.
+  if (viewer.role === "CONTRACT_OFFICER") return {}
+  return access
+}
+
+/** Полный id или короткий номер (последние 6 символов без учёта регистра, с «#» или без). */
+export function requestIdMatch(input: string): Prisma.RequestWhereInput {
+  const raw = input.trim()
+  const code = parseRequestShortCode(raw)
+  if (!code) return { id: raw }
+  return { OR: [{ id: raw }, { id: { endsWith: code, mode: "insensitive" } }] }
 }
 
 const accessOf = (viewer: StaffUser) =>
@@ -241,10 +252,13 @@ export const paidWorkProductionDeps: PaidWorkDeps = {
   },
   async findPaidWork(requestId, viewer, options) {
     const access = await accessOf(viewer)
+    const match = requestIdMatch(requestId)
     const where: Prisma.RequestWhereInput =
-      options?.visibleOnly === false ? { id: requestId } : { AND: [{ id: requestId }, paidWorkVisibleWhere(viewer, access)] }
-    const row = await prisma.request.findFirst({ where, include: rowInclude })
-    if (!row) return null
+      options?.visibleOnly === false ? match : { AND: [match, paidWorkVisibleWhere(viewer, access)] }
+    const rows = await prisma.request.findMany({ where, include: rowInclude, take: 2 })
+    // Короткий номер, подходящий двум заявкам, не открываем: нужен полный id.
+    if (rows.length !== 1) return null
+    const row = rows[0]
     return toRow(row, (await openableIds([row.id], access)).has(row.id))
   },
   async applyChange(requestId, expectedStatus, change, event, commit, expectedVersion = null) {

@@ -65,6 +65,7 @@ before(async () => {
   ids.reqMaintenance = (await prisma.request.create({ data: { ...base, subject: "Эксплуатация", departmentId: maintenance.id, assignedToId: ids.master } })).id
   ids.reqContracts = (await prisma.request.create({ data: { ...base, subject: "Договорной", departmentId: contracts.id } })).id
   ids.reqNoDept = (await prisma.request.create({ data: { ...base, subject: "Без подразделения" } })).id
+  ids.reqCleaning = (await prisma.request.create({ data: { ...base, type: "CLEANING", subject: "Клининг без подразделения" } })).id
   writeFileSync(join(uploadDir, `${tag}.jpg`), Buffer.from("jpeg"))
   ids.attachment = (await prisma.requestAttachment.create({ data: { requestId: ids.reqContracts, fileUrl: `/api/uploads/${tag}.jpg`, fileName: "photo.jpg" } })).id
 
@@ -136,10 +137,19 @@ test("CONTRACT_OFFICER sees a foreign paid work while its route is in the queue,
 
 test("DEPT_HEAD: other department → 404, own department → 200 and can assign", async () => {
   assert.equal((await get("head", ids.reqContracts)).status, 404)
-  assert.equal((await get("head", ids.reqNoDept)).status, 404)
+  // Заявка без подразделения видна руководителю по категории («прочее» — эксплуатация), чужой категории — нет.
+  assert.equal((await get("head", ids.reqNoDept)).status, 200)
+  assert.equal((await get("head", ids.reqCleaning)).status, 404)
   assert.equal((await get("head", ids.reqMaintenance)).status, 200)
   assert.equal((await assign("head", ids.reqMaintenance, ids.other)).status, 200)
-  assert.deepEqual(await listedIds("head"), [ids.reqMaintenance])
+  assert.deepEqual(await listedIds("head"), [ids.reqMaintenance, ids.reqNoDept].sort())
+  // Исполнитель — только сотрудник своего подразделения: договорной отдел и арендатор не подходят.
+  assert.equal((await assign("head", ids.reqMaintenance, ids.officer)).status, 400)
+  assert.equal((await assign("head", ids.reqMaintenance, ids.tenant)).status, 400)
+  // Без подразделения заявка при назначении переходит в подразделение руководителя.
+  assert.equal((await assign("head", ids.reqNoDept, ids.master)).status, 200)
+  assert.equal((await prisma.request.findUniqueOrThrow({ where: { id: ids.reqNoDept } })).departmentId, ids.maintenance)
+  await prisma.request.update({ where: { id: ids.reqNoDept }, data: { departmentId: null, assignedToId: null, status: "NEW" } })
   await prisma.request.update({ where: { id: ids.reqMaintenance }, data: { assignedToId: ids.master } })
 })
 

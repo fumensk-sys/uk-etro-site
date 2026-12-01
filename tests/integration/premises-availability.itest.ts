@@ -408,10 +408,10 @@ test("site display rule: manual selection, change is logged once", async () => {
   const publicIds = (await catalog.getCatalog()).map((property) => property.id).filter((id) => mine.has(id))
   assert.deepEqual(publicIds, [ids.p3])
   // При правиле «только выбранные» в выдаче одно свободное помещение — p3 (выбирать для показа
-  // умеет только этот тест), а невыбранные и скрытые остаются в портфеле.
+  // умеет только этот тест). Публичные цифры совпадают с каталогом: скрытые и невыбранные в них не входят.
   const stats = await catalog.getCatalogStats()
   assert.equal(stats.freeCount, 1)
-  assert.ok(stats.premises > stats.freeCount, "невыбранные и скрытые помещения входят в портфель")
+  assert.equal(stats.premises, (await catalog.getCatalog()).length, "число помещений на сайте равно числу в каталоге")
   delete process.env.UKETRO_FEATURE_PREMISE_AVAILABILITY
 
   await call(routes.putDisplayRule, "admin", { method: "PUT", body: { rule: "ALL" } })

@@ -717,39 +717,42 @@ function legacyLeads(user: { id: string; role: string }, inquiries: boolean) {
 
 const leadsUrl = "http://127.0.0.1:3000/api/leads"
 
-test("with inquiries on, /api/leads shows an employee only assigned leads, also in CSV", async () => {
-  const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, true)
-  const list = await (await api.GET(new Request(leadsUrl))).json()
-  // Своё обращение и нераспределённый лид аренды Этапа 1; чужие обращения с витрины — нет.
-  // Аудит 3.7: нераспределённые заявки на аренду с контактами заявителей мастеру не показываются.
-  assert.deepEqual(list.leads.map((lead: { id: string }) => lead.id), ["mine"])
-  const csv = await (await api.GET(new Request(`${leadsUrl}?format=csv`))).text()
-  assert.doesNotMatch(csv, /Чужое|x@example\.org/)
-
+test("with inquiries on, /api/leads (incoming requests with applicant contacts) is closed to employees and department heads, also in CSV", async () => {
+  for (const role of ["EMPLOYEE", "DEPT_HEAD", "TENANT"]) {
+    const { api } = legacyLeads({ id: `${role}-1`, role }, true)
+    assert.equal((await api.GET(new Request(leadsUrl))).status, 403, role)
+    assert.equal((await api.GET(new Request(`${leadsUrl}?format=csv`))).status, 403, `${role} csv`)
+  }
   const admin = legacyLeads({ id: "admin", role: "ADMIN" }, true)
   assert.equal((await (await admin.api.GET(new Request(leadsUrl))).json()).leads.length, 4)
+  assert.equal((await legacyLeads({ id: "co-1", role: "CONTRACT_OFFICER" }, true).api.GET(new Request(leadsUrl))).status, 200)
 })
 
-test("with inquiries on, converting a foreign lead is 404 for an employee", async () => {
-  const { api, converted } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, true)
-  const convert = (id: string) =>
-    api.POST_CONVERT(
-      new Request(`${leadsUrl}/${id}/convert`, { method: "POST", body: "{}", headers: { "content-type": "application/json" } }),
-      { params: Promise.resolve({ id }) },
+test("converting a lead is closed to employees and department heads; the desk converts", async () => {
+  for (const role of ["EMPLOYEE", "DEPT_HEAD"]) {
+    const { api, converted } = legacyLeads({ id: `${role}-1`, role }, true)
+    const response = await api.POST_CONVERT(
+      new Request(`${leadsUrl}/mine/convert`, { method: "POST", body: "{}", headers: { "content-type": "application/json" } }),
+      { params: Promise.resolve({ id: "mine" }) },
     )
-  assert.equal((await convert("foreign")).status, 404)
-  assert.equal((await convert("service-new")).status, 404)
-  assert.deepEqual(converted, [])
-  assert.equal((await convert("mine")).status, 201)
+    assert.equal(response.status, 403, role)
+    assert.deepEqual(converted, [])
+  }
+  const { api, converted } = legacyLeads({ id: "admin", role: "ADMIN" }, true)
+  const ok = await api.POST_CONVERT(
+    new Request(`${leadsUrl}/mine/convert`, { method: "POST", body: "{}", headers: { "content-type": "application/json" } }),
+    { params: Promise.resolve({ id: "mine" }) },
+  )
+  assert.equal(ok.status, 201)
+  assert.deepEqual(converted, ["mine"])
 })
 
-test("with inquiries off, /api/leads shows nothing to employees (audit 3.7), staff keep Stage 1 behaviour", async () => {
-  const { api } = legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, false)
-  assert.equal((await (await api.GET(new Request(leadsUrl))).json()).leads.length, 0)
-  const head = legacyLeads({ id: "head-1", role: "DEPT_HEAD" }, false)
-  assert.equal((await (await head.api.GET(new Request(leadsUrl))).json()).leads.length, 4)
+test("with inquiries off, /api/leads is closed to employees and heads; the contracts desk keeps the Stage 1 list", async () => {
+  assert.equal((await legacyLeads({ id: "emp-1", role: "EMPLOYEE" }, false).api.GET(new Request(leadsUrl))).status, 403)
+  assert.equal((await legacyLeads({ id: "head-1", role: "DEPT_HEAD" }, false).api.GET(new Request(leadsUrl))).status, 403)
+  const officer = legacyLeads({ id: "co-1", role: "CONTRACT_OFFICER" }, false)
+  assert.equal((await (await officer.api.GET(new Request(leadsUrl))).json()).leads.length, 4)
 })
-
 // ===== поверхность модулей services и inquiries (lib/surface/modules) =====
 
 

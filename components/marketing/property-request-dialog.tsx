@@ -166,7 +166,7 @@ export function PropertyRequestDialog({
                   onCheckedChange={(value) => setConsent(value === true)}
                   className="mt-0.5"
                 />
-                <Label htmlFor="request-consent" className="text-sm font-normal leading-relaxed">
+                <Label htmlFor="request-consent" className="block min-w-0 text-sm font-normal leading-relaxed">
                   Согласен на обработку персональных данных согласно{" "}
                   <Link
                     href="/privacy"

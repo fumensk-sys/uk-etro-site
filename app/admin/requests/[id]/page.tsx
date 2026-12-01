@@ -17,6 +17,7 @@ import { CancelRequest } from '@/components/requests/cancel-request'
 import { RequestAttachments, type RequestAttachmentItem } from '@/components/requests/request-attachments'
 import { RequestHistory, type RequestHistoryEntry } from '@/components/requests/request-history'
 import { RequestResult, type RequestResultView } from '@/components/requests/request-result'
+import { AssignRequestDialog } from '@/components/requests/assign-dialog'
 
 type RequestCommentItem = {
   id: string
@@ -70,6 +71,7 @@ export default function RequestDetailPage() {
   const [isSending, setIsSending] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
+  const [assignOpen, setAssignOpen] = useState(false)
 
   useEffect(() => {
     const loadRequest = async () => {
@@ -264,24 +266,36 @@ export default function RequestDetailPage() {
                   {new Date(request.slaDeadline).toLocaleDateString('ru-RU')}
                 </div>
               </div>
-              {request.assignedToId && (
-                <>
-                  <Separator />
-                  <div className="space-y-2">
-                    <span className="text-sm text-muted-foreground">Исполнитель</span>
-                    <div className="flex items-center gap-2">
-                      <Avatar className="h-8 w-8">
-                        <AvatarFallback>
-                          <User className="h-4 w-4" />
-                        </AvatarFallback>
-                      </Avatar>
-                      <span className="text-sm">{request.assignedToName || 'Назначен'}</span>
-                    </div>
-                  </div>
-                </>
-              )}
+              <Separator />
+              <div className="space-y-2">
+                <span className="text-sm text-muted-foreground">Исполнитель</span>
+                <div className="flex items-center gap-2">
+                  <Avatar className="h-8 w-8">
+                    <AvatarFallback>
+                      <User className="h-4 w-4" />
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="text-sm" data-testid="request-assignee">
+                    {request.assignedToId ? request.assignedToName || 'Назначен' : 'Не назначен'}
+                  </span>
+                </div>
+                {role === 'ADMIN' || role === 'DEPT_HEAD' ? (
+                  <Button variant="outline" className="w-full" onClick={() => setAssignOpen(true)}>
+                    Назначить / срок
+                  </Button>
+                ) : null}
+              </div>
             </CardContent>
           </Card>
+
+          <AssignRequestDialog<RequestDetail>
+            requestId={request.id}
+            assignedToId={request.assignedToId}
+            slaDeadline={request.slaDeadline}
+            open={assignOpen}
+            onOpenChange={setAssignOpen}
+            onSaved={(updated) => setRequest(updated)}
+          />
 
           {request.premise && (
             <Card>

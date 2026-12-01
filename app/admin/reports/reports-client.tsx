@@ -202,7 +202,7 @@ export function ReportsClient() {
     const worksheet = utils.json_to_sheet(toReportExportRows(currentReport.rows))
     const workbook = utils.book_new()
     utils.book_append_sheet(workbook, worksheet, "Заявки")
-    writeFileXLSX(workbook, "uk-etro-helpdesk-report.xlsx")
+    writeFileXLSX(workbook, `УК-ЭТРО_заявки_${new Date().toLocaleDateString("sv-SE")}.xlsx`)
   }
 
   const metricTiles = currentReport

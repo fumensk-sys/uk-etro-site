@@ -1,4 +1,6 @@
-import type { Prisma } from "@prisma/client"
+import type { DepartmentKind, Prisma } from "@prisma/client"
+import { prisma } from "@/lib/prisma"
+import { categoriesForKinds } from "@/lib/requests/department-routing"
 import { getCapability } from "@/lib/capabilities"
 import { managedDepartmentIds, type DepartmentActor } from "./departments"
 
@@ -15,7 +17,14 @@ import { managedDepartmentIds, type DepartmentActor } from "./departments"
 // сужение включается вместе с подразделениями, чтобы не менять работу сотрудников до релиза Этапа 2.
 
 // paidWorkQueue — включён модуль платных работ: договорной отдел видит всю их очередь.
-export type RequestScope = { managedDepartmentIds: string[]; narrowEmployees: boolean; paidWorkQueue?: boolean }
+// managedKinds - типы управляемых подразделений: по ним руководитель видит и заявки без подразделения
+// своей категории (созданные до привязки заявок к подразделениям).
+export type RequestScope = {
+  managedDepartmentIds: string[]
+  narrowEmployees: boolean
+  paidWorkQueue?: boolean
+  managedKinds?: DepartmentKind[]
+}
 
 // Очередь «Платных работ» (чат 2): маршрут открыт или работы разрешены до оплаты, оплату ещё отмечают.
 export const PAID_WORK_QUEUE = ["PENDING", "AWAITING_PAYMENT", "APPROVED_BEFORE_PAYMENT"] as const
@@ -24,6 +33,10 @@ export type RequestVisibilityFields = {
   authorId: string
   assignedToId: string | null
   departmentId: string | null
+  /** Категория заявки: руководитель видит заявки своего типа подразделения без привязки. */
+  type?: string
+  /** Подразделение назначенного исполнителя. */
+  assignedTo?: { departmentId: string | null } | null
   isPlanned: boolean
   status?: string
   paidWorkStatus?: string
@@ -36,6 +49,7 @@ export async function loadRequestScope(
   actor: DepartmentActor,
   deps: {
     managedDepartmentIds?: (actor: DepartmentActor) => Promise<string[]>
+    managedDepartmentKinds?: (departmentIds: string[]) => Promise<DepartmentKind[]>
     env?: NodeJS.ProcessEnv | Record<string, string | undefined>
   } = {},
 ): Promise<RequestScope> {
@@ -45,7 +59,17 @@ export async function loadRequestScope(
   if (actor.role === "ADMIN" || actor.role === "TENANT" || actor.role === "LANDLORD") {
     return { managedDepartmentIds: [], narrowEmployees, paidWorkQueue }
   }
-  return { managedDepartmentIds: await (deps.managedDepartmentIds ?? managedDepartmentIds)(actor), narrowEmployees, paidWorkQueue }
+  const ids = await (deps.managedDepartmentIds ?? managedDepartmentIds)(actor)
+  if (actor.role !== "DEPT_HEAD") return { managedDepartmentIds: ids, narrowEmployees, paidWorkQueue }
+  // Типы подразделений нужны только руководителю; при подмене списка подразделений (тесты) база не читается.
+  const kinds = await (deps.managedDepartmentKinds ?? (deps.managedDepartmentIds ? async () => [] : managedKindsOf))(ids)
+  return { managedDepartmentIds: ids, narrowEmployees, paidWorkQueue, ...(kinds.length ? { managedKinds: kinds } : {}) }
+}
+
+async function managedKindsOf(departmentIds: string[]): Promise<DepartmentKind[]> {
+  if (departmentIds.length === 0) return []
+  const rows = await prisma.department.findMany({ where: { id: { in: departmentIds } }, select: { kind: true } })
+  return [...new Set(rows.map((row) => row.kind))]
 }
 
 export function requestWhereForScope(actor: DepartmentActor, scope: RequestScope): Prisma.RequestWhereInput {
@@ -73,6 +97,15 @@ export function requestWhereForScope(actor: DepartmentActor, scope: RequestScope
     if (actor.departmentId) departments.add(actor.departmentId)
   }
   if (departments.size > 0) or.push({ departmentId: { in: [...departments] } })
+  if (actor.role === "DEPT_HEAD") {
+    // Руководитель видит и задачи, которые создал сам, и заявки сотрудников своего подразделения.
+    or.push({ authorId: actor.id })
+    if (departments.size > 0) {
+      or.push({ assignedTo: { is: { departmentId: { in: [...departments] } } } })
+      const categories = categoriesForKinds(scope.managedKinds ?? [])
+      if (categories.length > 0) or.push({ departmentId: null, type: { in: categories } })
+    }
+  }
   return { OR: or }
 }
 
@@ -95,6 +128,12 @@ export function canSeeRequest(actor: DepartmentActor, request: RequestVisibility
   }
   if (request.assignedToId === actor.id) return true
   if (request.departmentId && scope.managedDepartmentIds.includes(request.departmentId)) return true
+  if (actor.role === "DEPT_HEAD") {
+    if (request.authorId === actor.id) return true
+    const assigneeDepartment = request.assignedTo?.departmentId
+    if (assigneeDepartment && scope.managedDepartmentIds.includes(assigneeDepartment)) return true
+    if (!request.departmentId && request.type !== undefined && categoriesForKinds(scope.managedKinds ?? []).includes(request.type)) return true
+  }
   if (actor.role === "CONTRACT_OFFICER") {
     if (request.authorId === actor.id || request.status === "ON_APPROVAL") return true
     if (scope.paidWorkQueue && PAID_WORK_QUEUE.some((status) => status === request.paidWorkStatus)) return true

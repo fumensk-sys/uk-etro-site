@@ -79,6 +79,7 @@ const contractStatusLabels: Record<string, string> = {
   PENDING: "На подписании",
   EXPIRED: "Истёк",
   TERMINATED: "Расторгнут",
+  ARCHIVED: "В архиве",
 }
 
 const documentStatusLabels: Record<string, string> = {
@@ -151,3 +152,15 @@ const recurrenceLabels: Record<string, string> = {
 }
 
 export const getRecurrenceLabel = (v?: string | null) => fromMap(recurrenceLabels, v)
+
+// Статусы договоров и платных работ: на экране никаких «ACTIVE» и «APPROVED_PAID».
+const paidWorkStatusLabels: Record<string, string> = {
+  NOT_REQUIRED: "По договору",
+  PENDING: "Требует согласования",
+  AWAITING_PAYMENT: "Согласовано, ждём оплату",
+  APPROVED_PAID: "Согласовано и оплачено",
+  APPROVED_BEFORE_PAYMENT: "Разрешено до оплаты",
+  DECLINED: "Отказ",
+}
+
+export const getPaidWorkStatusLabel = (v?: string | null) => fromMap(paidWorkStatusLabels, v)

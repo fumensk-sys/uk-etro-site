@@ -191,11 +191,23 @@ export function createDepartmentHandlers(deps: DepartmentDeps) {
         return errorResponse(409, "NAME_TAKEN", "Подразделение с таким названием уже есть.")
       }
     }
-    const invalid = await checkPeople({
-      headId: data.headId === undefined ? existing.headId : data.headId,
-      deputyId: data.deputyId === undefined ? existing.deputyId : data.deputyId,
-    })
-    if (invalid) return invalid
+    // Проверяются только те люди, которых меняют: деактивация подразделения не должна упираться
+    // в бывшего руководителя, который уже деактивирован.
+    const changed: DepartmentData = {}
+    if (data.headId !== undefined && data.headId !== existing.headId) changed.headId = data.headId
+    if (data.deputyId !== undefined && data.deputyId !== existing.deputyId) changed.deputyId = data.deputyId
+    if (changed.headId !== undefined || changed.deputyId !== undefined) {
+      const invalid = await checkPeople({
+        headId: changed.headId === undefined ? undefined : changed.headId,
+        deputyId: changed.deputyId === undefined ? undefined : changed.deputyId,
+      })
+      if (invalid) return invalid
+      const headId = data.headId === undefined ? existing.headId : data.headId
+      const deputyId = data.deputyId === undefined ? existing.deputyId : data.deputyId
+      if (headId && headId === deputyId) {
+        return errorResponse(422, "INVALID_PERSON", "Руководитель и замещающий — разные люди.")
+      }
+    }
     const action =
       data.isActive === false && existing.isActive
         ? "department.deactivate"

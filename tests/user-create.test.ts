@@ -58,5 +58,7 @@ test("create form shows TENANT binding fields and staff rights hint", () => {
   const source = readFileSync(join(process.cwd(), "app/admin/users/page.tsx"), "utf8")
   assert.match(source, /htmlFor=\"premiseId\"/)
   assert.match(source, /Договор \(необязательно\)/)
-  assert.match(source, /EMPLOYEE: заявки и комментарии/)
+  assert.match(source, /Сотрудник: свои задания/)
+  assert.match(source, /autoComplete="new-password"/)
+  assert.match(source, /name="temporaryPassword"/)
 })

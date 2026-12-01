@@ -119,11 +119,13 @@ test("same idempotency key returns the previous result without a second event", 
 })
 
 test("a key replay on a request the actor cannot see is 404, not the previous result", async () => {
-  const id = await newRequest({ departmentId: null })
+  // Без подразделения и чужой категории (клининг): руководителю эксплуатации заявка не видна.
+  const id = await newRequest({ departmentId: null, type: "CLEANING" })
   const first = await transition(id, "assign", actor("admin", "ADMIN"), { assigneeId: ids.master }, { idempotencyKey: "k-vis" }, deps)
   assert.equal(first.replayed, false)
   await assert.rejects(
-    transition(id, "assign", actor("head", "DEPT_HEAD", ids.dept), { assigneeId: ids.other }, { idempotencyKey: "k-vis" }, deps),
+    // Договорной отдел чужую (без его подразделения) заявку не видит; руководитель видел бы её через исполнителя из своего подразделения.
+    transition(id, "assign", actor("officer", "CONTRACT_OFFICER", ids.dept), { assigneeId: ids.other }, { idempotencyKey: "k-vis" }, deps),
     (error: { status: number }) => error.status === 404,
   )
   const again = await transition(id, "assign", actor("admin", "ADMIN"), { assigneeId: ids.other }, { idempotencyKey: "k-vis" }, deps)
@@ -169,7 +171,7 @@ test("approval: reassigning during ON_APPROVAL keeps it, approval then needs a n
 })
 
 test("invisible request is 404; assignee must be active staff", async () => {
-  const id = await newRequest({ departmentId: null })
+  const id = await newRequest({ departmentId: null, type: "CLEANING" })
   await assert.rejects(transition(id, "assign", actor("head", "DEPT_HEAD", ids.dept), { assigneeId: ids.master }, {}, deps), (error: { status: number }) => error.status === 404)
   await assert.rejects(transition(id, "assign", actor("admin", "ADMIN"), { assigneeId: ids.tenant }, {}, deps), (error: { code: string }) => error.code === "VALIDATION_ERROR")
 })

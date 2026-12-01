@@ -9,7 +9,6 @@ import {
   Bell,
   Settings,
   LogOut,
-  ChevronDown,
   Building,
   Users,
   BarChart3,
@@ -34,13 +33,6 @@ import {
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Badge } from "@/components/ui/badge"
 import { useState } from "react"
 import type { UserRole } from "@/lib/types"
@@ -134,7 +126,7 @@ function SidebarContent({
   const activeHref = activeNavHref(navItems.map((item) => item.href), pathname)
   return (
     <>
-      <div className="flex h-16 items-center border-b border-sidebar-border px-4">
+      <div className="flex h-16 shrink-0 items-center border-b border-sidebar-border px-4">
         <Link href="/" className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary font-display text-base leading-none text-primary-foreground">
             Э
@@ -143,7 +135,7 @@ function SidebarContent({
         </Link>
       </div>
 
-      <nav className="flex-1 space-y-1 p-3">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
         {navItems.map((item) => {
           const isActive = item.href === activeHref
           return (
@@ -170,40 +162,28 @@ function SidebarContent({
         })}
       </nav>
 
-      <div className="border-t border-sidebar-border p-3">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-muted transition-colors">
-              <Avatar className="h-9 w-9">
-                <AvatarFallback className="bg-primary/10 text-primary">
-                  {userName.split(" ").map((n) => n[0]).join("").slice(0, 2)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">{userName}</p>
-                <p className="text-xs text-muted-foreground truncate">{roleLabel}</p>
-              </div>
-              <ChevronDown className="h-4 w-4 text-muted-foreground" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <div className="px-2 py-1.5">
-              <p className="text-sm font-medium">{userName}</p>
-              <p className="text-xs text-muted-foreground">{userEmail}</p>
-            </div>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild className="text-destructive focus:text-destructive">
-              <form action="/logout" method="get">
-                <button type="submit" className="flex w-full items-center">
-                  <LogOut className="mr-2 h-4 w-4" />
-                  Выйти
-                </button>
-              </form>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </>
+      <div className="mt-auto shrink-0 border-t border-sidebar-border p-3">
+        <div className="flex items-center gap-3 p-2">
+          <Avatar className="h-9 w-9">
+            <AvatarFallback className="bg-primary/10 text-primary">
+              {userName.split(" ").map((n) => n[0]).join("").slice(0, 2)}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{userName}</p>
+            <p className="truncate text-xs text-muted-foreground" title={userEmail}>{roleLabel}</p>
+          </div>
+        </div>
+        <form action="/logout" method="get" className="mt-1">
+          <button
+            type="submit"
+            className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            Выйти
+          </button>
+        </form>
+      </div>    </>
   )
 }
 
@@ -248,7 +228,7 @@ export function DashboardSidebar({
       {isMobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={() => setIsMobileOpen(false)} />
-          <div className="fixed inset-y-0 left-0 z-50 flex w-72 flex-col bg-sidebar shadow-lg">
+          <div className="fixed inset-y-0 left-0 z-50 flex h-dvh w-72 flex-col bg-sidebar shadow-lg">
             <div className="absolute right-4 top-4">
               <Button variant="ghost" size="icon" className="size-11" aria-label="Закрыть меню" onClick={() => setIsMobileOpen(false)}>
                 <X className="h-5 w-5" />
@@ -267,7 +247,7 @@ export function DashboardSidebar({
         </div>
       )}
 
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar">
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:h-dvh lg:w-64 lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar">
         <SidebarContent
           navItems={navItems}
           pathname={pathname}

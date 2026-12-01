@@ -11,6 +11,8 @@ registerResource("request", async (actor, id, action) => {
       authorId: true,
       assignedToId: true,
       departmentId: true,
+      type: true,
+      assignedTo: { select: { departmentId: true } },
       isPlanned: true,
       status: true,
       paidWorkStatus: true,

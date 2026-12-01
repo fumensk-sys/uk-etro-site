@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ConfirmActionButton } from "@/components/admin/confirm-action-button"
+import { apiErrorText } from "@/lib/api-error-text"
+import { getContractStatusLabel } from "@/lib/labels"
 import { PRODUCTION_ROLES, ROLE_LABELS, STAFF_ROLES, type ProductionRole } from "@/lib/role-policy"
 
 type UserRecord = {
@@ -21,10 +24,10 @@ type UserRecord = {
 type DepartmentOption = { id: string; name: string; isActive: boolean }
 
 const ROLE_HINTS: Record<ProductionRole, string> = {
-  ADMIN: "ADMIN: полный доступ к кабинету УК.",
-  DEPT_HEAD: "DEPT_HEAD: заявки и входящие; без пользователей, объектов, отчётов.",
-  CONTRACT_OFFICER: "CONTRACT_OFFICER: заявки и входящие; без пользователей, объектов, отчётов.",
-  EMPLOYEE: "EMPLOYEE: заявки и комментарии; без пользователей, объектов, отчётов.",
+  ADMIN: "Администратор: полный доступ к кабинету УК.",
+  DEPT_HEAD: "Руководитель подразделения: заявки своего подразделения и исполнители; без пользователей, объектов, отчётов и входящих обращений.",
+  CONTRACT_OFFICER: "Договорной отдел: заявки, платные работы, входящие обращения и переписка; без пользователей, объектов, отчётов.",
+  EMPLOYEE: "Сотрудник: свои задания в кабинете сотрудника; без пользователей, объектов, отчётов.",
   TENANT: "",
 }
 
@@ -222,7 +225,7 @@ export default function AdminUsersPage() {
     })
     if (!response.ok) {
       const data = (await response.json().catch(() => ({}))) as { error?: string }
-      setErrorMessage(data.error || "Не удалось обновить пользователя.")
+      setErrorMessage(apiErrorText(data.error, "Не удалось обновить пользователя."))
       return
     }
     setEditingId(null)
@@ -277,7 +280,7 @@ export default function AdminUsersPage() {
     })
     if (!response.ok) {
       const data = (await response.json().catch(() => ({}))) as { error?: string }
-      setErrorMessage(data.error || "Не удалось обновить пользователя.")
+      setErrorMessage(apiErrorText(data.error, "Не удалось обновить пользователя."))
       return
     }
     await loadUsers()
@@ -323,7 +326,7 @@ export default function AdminUsersPage() {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="password">Временный пароль</Label>
-          <Input id="password" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} minLength={12} required />
+          <Input id="password" name="temporaryPassword" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} minLength={12} required />
         </div>
         {form.role === "TENANT" ? (
           <div className="grid gap-2">
@@ -422,9 +425,19 @@ export default function AdminUsersPage() {
                     <a href={`/admin/users/${user.id}`}>Карточка</a>
                   </Button>
                   <Button type="button" variant="outline" onClick={() => startEdit(user)}>Редактировать</Button>
-                  <Button type="button" variant="outline" onClick={() => void setActive(user.id, !user.isActive)}>
-                    {user.isActive ? "Деактивировать" : "Активировать"}
-                  </Button>
+                  {user.isActive ? (
+                    <ConfirmActionButton
+                      triggerLabel="Деактивировать"
+                      title={`Деактивировать пользователя ${user.firstName} ${user.lastName}?`}
+                      description="Вход в систему будет закрыт, активные сессии прекратятся. Позже пользователя можно снова активировать."
+                      confirmLabel="Деактивировать"
+                      onConfirm={() => setActive(user.id, false)}
+                    />
+                  ) : (
+                    <Button type="button" variant="outline" onClick={() => void setActive(user.id, true)}>
+                      Активировать
+                    </Button>
+                  )}
                 </div>
               </div>
               {editingId === user.id ? (
@@ -510,9 +523,15 @@ export default function AdminUsersPage() {
                       <ul className="text-sm text-muted-foreground">
                         {contracts.filter((row) => row.tenantId === user.id).map((row) => (
                           <li key={row.id} className="flex justify-between gap-2">
-                            <span>{row.number} · {row.status}</span>
+                            <span>{row.number} · {getContractStatusLabel(row.status)}</span>
                             {row.status !== "ARCHIVED" ? (
-                              <Button type="button" variant="outline" onClick={() => void archiveContract(row.id)}>В архив</Button>
+                              <ConfirmActionButton
+                                triggerLabel="В архив"
+                                title={`Перенести договор ${row.number} в архив?`}
+                                description="Договор перестанет считаться действующим. Арендатор не сможет подавать заявки по помещению, пока не будет действующего договора."
+                                confirmLabel="Перенести в архив"
+                                onConfirm={() => archiveContract(row.id)}
+                              />
                             ) : null}
                           </li>
                         ))}

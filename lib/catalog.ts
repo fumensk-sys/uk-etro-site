@@ -165,17 +165,31 @@ export async function getFeaturedPremises(take = 3): Promise<Property[]> {
 }
 
 /**
- * Цифры портфеля для главной и «О компании». Скрытые помещения входят в объекты, площадь
- * и количество (они остаются в учёте, ТЗ 3.7.1); «свободно» считает только то, что видно
- * в выдаче.
+ * Цифры для главной и «О компании» считаются по публичному каталогу: скрытые (HIDDEN) помещения,
+ * архивные и записи учёта из 1С в них не входят, иначе на сайте было бы «145 помещений», а в каталоге —
+ * несколько десятков. Скрытые остаются в учёте (ТЗ 3.7.1), но публичных цифр не раздувают.
  */
 export async function getCatalogStats() {
   const context = await catalogContext()
   const premises = await prisma.premise.findMany({
     where: { isArchived: false },
-    select: { id: true, buildingId: true, area: true, status: true, visibility: true, plannedVacateAt: true, readyAt: true },
+    select: {
+      id: true,
+      buildingId: true,
+      area: true,
+      status: true,
+      visibility: true,
+      plannedVacateAt: true,
+      readyAt: true,
+      building: { select: { address: true } },
+    },
   })
-  const allowed = premises.filter((premise) => !REJECTED_PROPERTY_IDS.has(premise.id))
+  const allowed = premises.filter(
+    (premise) =>
+      premise.visibility !== "HIDDEN" &&
+      isCatalogListed(premise, context) &&
+      filterPublicCatalog([{ id: premise.id, address: premise.building.address }]).length === 1,
+  )
   const buildings = new Set(allowed.map((premise) => premise.buildingId))
 
   const tenants = await prisma.user.count({ where: { role: "TENANT", isActive: true } })

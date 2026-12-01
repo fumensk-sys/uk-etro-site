@@ -43,7 +43,7 @@ import {
   getRequestStatusLabel,
   plannedTaskCategories,
 } from "@/lib/labels"
-import { isStaffRole } from "@/lib/role-policy"
+import { ROLE_LABELS, type ProductionRole } from "@/lib/role-policy"
 import { filterHelpdeskHistory } from "@/lib/helpdesk-history"
 import { requestStatusGroup } from "@/lib/requests/status-view"
 
@@ -90,6 +90,10 @@ const emptyCreateForm = {
   recurrence: "NONE",
 }
 
+function roleSuffix(role: string) {
+  return role === "DEPT_HEAD" ? ` — ${ROLE_LABELS[role as ProductionRole]}` : ""
+}
+
 function toDatetimeLocal(value?: string) {
   if (!value) return ""
   const date = new Date(value)
@@ -113,7 +117,6 @@ export default function AdminRequestsPage() {
   // Диалог назначения исполнителя и SLA (ТЗ 4.3)
   const [assignRequestId, setAssignRequestId] = useState<string | null>(null)
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
-  const [tenants, setTenants] = useState<Array<{ id: string; name: string }>>([])
   const [premiseOptions, setPremiseOptions] = useState<PremiseOption[]>([])
   const [templates, setTemplates] = useState<Array<{ id: string; name: string; category: string; fields: Array<{ key: string; label: string; type: string; required?: boolean; options?: string[] }> }>>([])
   const [createFieldValues, setCreateFieldValues] = useState<Record<string, string>>({})
@@ -151,25 +154,16 @@ export default function AdminRequestsPage() {
   // Сотрудники (исполнители) и помещения — для диалогов назначения и создания задач
   const loadReferenceData = useCallback(async () => {
     try {
-      const [usersResponse, buildingsResponse, templatesResponse] = await Promise.all([
-        fetch("/api/users", { credentials: "include", cache: "no-store" }),
+      const [assigneesResponse, buildingsResponse, templatesResponse] = await Promise.all([
+        fetch("/api/helpdesk/assignees", { credentials: "include", cache: "no-store" }),
         fetch("/api/helpdesk/premises", { credentials: "include", cache: "no-store" }),
         fetch("/api/request-templates", { credentials: "include", cache: "no-store" }),
       ])
-      const usersData = await usersResponse.json().catch(() => ({}))
+      const assigneesData = await assigneesResponse.json().catch(() => ({}))
       const buildingsData = await buildingsResponse.json().catch(() => ({}))
 
-      if (usersResponse.ok) {
-        const allUsers = (usersData.users ?? []) as { id: string; name?: string; firstName?: string; lastName?: string; role: string; isActive?: boolean }[]
-        const staff = allUsers
-          .filter((item) => isStaffRole(item.role) && item.isActive !== false)
-          .map((item) => ({ id: item.id, name: item.name || `${item.firstName ?? ""} ${item.lastName ?? ""}`.trim(), role: item.role }))
-        setEmployees(staff)
-        setTenants(
-          allUsers
-            .filter((item) => item.role === "TENANT")
-            .map((item) => ({ id: item.id, name: item.name || `${item.firstName ?? ""} ${item.lastName ?? ""}`.trim() })),
-        )
+      if (assigneesResponse.ok) {
+        setEmployees((assigneesData.assignees ?? []) as EmployeeOption[])
       }
 
       if (buildingsResponse.ok) {
@@ -230,6 +224,16 @@ export default function AdminRequestsPage() {
     })
   }, [requests, searchQuery, priorityFilter, categoryFilter, statusFilter, tenantFilter])
 
+  // Арендаторы для фильтра берутся из видимых заявок: полный список пользователей доступен только администратору.
+  const tenants = useMemo(() => {
+    const seen = new Map<string, string>()
+    for (const request of requests) {
+      const id = request.authorId ?? request.tenantId
+      if (id && request.authorName && !seen.has(id)) seen.set(id, request.authorName)
+    }
+    return [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "ru"))
+  }, [requests])
+
   const categories = useMemo(() => [...new Set(requests.map((request) => request.category))], [requests])
 
   const getStatusBadge = (status: string) => (
@@ -257,12 +261,13 @@ export default function AdminRequestsPage() {
 
     if (employees.length === 0) {
       try {
-        const response = await fetch("/api/users", { credentials: "include", cache: "no-store" })
+        const response = await fetch("/api/helpdesk/assignees", { credentials: "include", cache: "no-store" })
         const data = await response.json().catch(() => ({}))
-        const staff = ((data.users ?? []) as { id: string; name: string; role: string; isActive?: boolean }[])
-          .filter((item) => isStaffRole(item.role) && item.isActive !== false)
-          .map((item) => ({ id: item.id, name: item.name, role: item.role }))
-        setEmployees(staff)
+        if (!response.ok) {
+          setAssignError(data.error || "Не удалось загрузить список сотрудников")
+          return
+        }
+        setEmployees((data.assignees ?? []) as EmployeeOption[])
       } catch {
         setAssignError("Не удалось загрузить список сотрудников")
       }
@@ -391,13 +396,13 @@ export default function AdminRequestsPage() {
   }
 
   return (
-    <div className="p-8">
-      <div className="mb-8 flex items-center justify-between">
-        <div>
+    <div className="p-4 sm:p-6 lg:p-8">
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="font-display text-3xl text-foreground">Заявки</h1>
           <p className="mt-1 text-muted-foreground">Управление заявками арендаторов</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button onClick={openCreateDialog}>
             <Plus className="h-4 w-4" />
             Создать задачу
@@ -425,13 +430,13 @@ export default function AdminRequestsPage() {
         </div>
       </div>
 
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row">
-        <div className="relative flex-1">
+      <div className="mb-6 flex flex-wrap gap-3">
+        <div className="relative min-w-[220px] flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
           <Input placeholder="Поиск заявок..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10" />
         </div>
         <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-          <SelectTrigger className="w-full min-w-0 sm:w-[160px]">
+          <SelectTrigger className="w-full min-w-0 sm:w-[190px]">
             <SelectValue placeholder="Приоритет" />
           </SelectTrigger>
           <SelectContent>
@@ -442,7 +447,7 @@ export default function AdminRequestsPage() {
           </SelectContent>
         </Select>
         <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-full min-w-0 sm:w-[180px]" title="Категория">
+          <SelectTrigger className="w-full min-w-0 sm:w-[200px]" title="Категория">
             <SelectValue placeholder="Категория" />
           </SelectTrigger>
           <SelectContent>
@@ -455,7 +460,7 @@ export default function AdminRequestsPage() {
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-full min-w-0 sm:w-[160px]" title="Статус">
+          <SelectTrigger className="w-full min-w-0 sm:w-[180px]" title="Статус">
             <SelectValue placeholder="Статус" />
           </SelectTrigger>
           <SelectContent>
@@ -467,7 +472,7 @@ export default function AdminRequestsPage() {
           </SelectContent>
         </Select>
         <Select value={tenantFilter} onValueChange={setTenantFilter}>
-          <SelectTrigger className="w-full min-w-0 sm:w-[180px]" title="Арендатор">
+          <SelectTrigger className="w-full min-w-0 sm:w-[200px]" title="Арендатор">
             <SelectValue placeholder="Арендатор" />
           </SelectTrigger>
           <SelectContent>
@@ -594,7 +599,7 @@ export default function AdminRequestsPage() {
                   {employees.map((employee) => (
                     <SelectItem key={employee.id} value={employee.id}>
                       {employee.name}
-                      {employee.role === "ADMIN" ? " (админ)" : ""}
+                      {roleSuffix(employee.role)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -760,7 +765,7 @@ export default function AdminRequestsPage() {
                     {employees.map((employee) => (
                       <SelectItem key={employee.id} value={employee.id}>
                         {employee.name}
-                        {employee.role === "ADMIN" ? " (админ)" : ""}
+                        {roleSuffix(employee.role)}
                       </SelectItem>
                     ))}
                   </SelectContent>

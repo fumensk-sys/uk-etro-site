@@ -240,30 +240,29 @@ test("внешняя заявка на открытом маршруте не н
 })
 
 
-test("договорной отдел другого подразделения видит маршрут платных работ и запросы мастера, но не чужие заявки вне них", async () => {
+test("договорной отдел любого подразделения открывает любую заявку и ставит признак; запросы мастера видны всем договорным", async () => {
   const id = await newRequest({ status: "NEW", assignedToId: null })
   const read = async (api: Handlers) => api.GET_ONE(new Request(`${ORIGIN}/api/paid-works/${id}`), params(id))
-
-  // Заявка вне маршрута: по номеру не открывается, признак и документ не ставятся.
-  assert.equal((await read(handlersB)).status, 404)
-  assert.equal((await patch(id, { action: "require", basis: "Договор № 7" }, handlersB)).status, 404)
-  assert.equal((await upload(id, "PROPOSAL", undefined, handlersB)).status, 404)
-  assert.equal(await prisma.paidWorkApproval.count({ where: { requestId: id } }), 0)
-
-  // Договорной отдел своего подразделения ставит признак: заявка входит в маршрут и видна всем договорным.
-  const own = await (await read(handlers)).json()
-  assert.equal(own.paidWork.canOpenRequest, true)
-  assert.equal((await patch(id, { action: "require", basis: "Договор № 7, замена щита" })).status, 200)
-  const seen = await read(handlersB)
-  assert.equal(seen.status, 200)
-  // Ссылка на карточку — только если её откроет этот сотрудник (правило карточки у платформы).
   const { requestAccessWhere } = await import("../../lib/access/requests")
   const officerB = { id: ids.officerB, role: "CONTRACT_OFFICER", departmentId: ids.deptB }
+
+  // Заявка вне маршрута открывается по номеру любому договорному отделу, ссылка на карточку — только если её откроет этот сотрудник.
+  const first = await read(handlersB)
+  assert.equal(first.status, 200)
   const cardVisible = (await prisma.request.count({ where: { AND: [{ id }, await requestAccessWhere(officerB)] } })) === 1
-  assert.equal((await seen.json()).paidWork.canOpenRequest, cardVisible)
+  assert.equal((await first.json()).paidWork.canOpenRequest, cardVisible)
+
+  // Договорной отдел другого подразделения ставит признак: заявка входит в маршрут и видна всем договорным.
+  assert.equal((await patch(id, { action: "require", basis: "Договор № 7, замена щита" }, handlersB)).status, 200)
+  assert.equal(await prisma.paidWorkApproval.count({ where: { requestId: id } }), 1)
+  const own = await (await read(handlers)).json()
+  assert.equal(own.paidWork.canOpenRequest, true)
   const queue = await (await handlersB.GET(new Request(`${ORIGIN}/api/paid-works`))).json()
   assert.ok(queue.items.some((item: { requestId: string }) => item.requestId === id))
 
+  // Оплаченные работы не пропадают: они в отдельной выдаче «Оплаченные».
+  const everything = await (await handlersB.GET(new Request(`${ORIGIN}/api/paid-works?include=paid`))).json()
+  assert.ok(everything.items.some((item: { requestId: string }) => item.requestId === id))
   // Запрос мастера виден договорному отделу любого подразделения, карточка тоже.
   const asked = await newRequest()
   await machine.transition(asked, "submit_for_approval", actor("master", "EMPLOYEE"), { comment: "Нужна замена кабеля" })

@@ -11,21 +11,24 @@ const forbidden = [
   "/rate-request",
 ]
 
-function hrefs(role: "ADMIN" | "EMPLOYEE" | "TENANT") {
+function hrefs(role: Parameters<typeof getStage1NavItems>[0]) {
   return getStage1NavItems(role).map((item) => item.href)
 }
 
 test("each role sees only the approved Stage-1 links", () => {
   assert.deepEqual(hrefs("ADMIN"), ["/admin", "/admin/users", "/admin/properties", "/admin/contracts", "/admin/leads", "/admin/requests", "/admin/reports", "/admin/templates"])
-  assert.deepEqual(hrefs("EMPLOYEE"), ["/admin", "/admin/leads", "/admin/requests"])
+  // «Входящие» с телефонами заявителей (152-ФЗ): только администратору и договорному отделу.
+  assert.deepEqual(hrefs("EMPLOYEE"), ["/admin", "/admin/requests"])
+  assert.deepEqual(hrefs("DEPT_HEAD"), ["/admin", "/admin/requests"])
+  assert.deepEqual(hrefs("CONTRACT_OFFICER"), ["/admin", "/admin/leads", "/admin/requests"])
   assert.deepEqual(hrefs("TENANT"), ["/dashboard", "/dashboard/contracts", "/dashboard/requests"])
 })
 
 test("employee cabinet link appears for EMPLOYEE and DEPT_HEAD only when its flag is on", () => {
   const withCabinet = (role: Parameters<typeof getStage1NavItems>[0]) =>
     getStage1NavItems(role, { employeeCabinet: true }).map((item) => item.href)
-  assert.deepEqual(withCabinet("EMPLOYEE"), ["/admin", "/admin/leads", "/admin/requests", "/employee"])
-  assert.deepEqual(withCabinet("DEPT_HEAD"), ["/admin", "/admin/leads", "/admin/requests", "/employee"])
+  assert.deepEqual(withCabinet("EMPLOYEE"), ["/admin", "/admin/requests", "/employee"])
+  assert.deepEqual(withCabinet("DEPT_HEAD"), ["/admin", "/admin/requests", "/employee"])
   assert.equal(withCabinet("CONTRACT_OFFICER").includes("/employee"), false)
   assert.equal(withCabinet("ADMIN").includes("/employee"), false)
   assert.equal(withCabinet("TENANT").includes("/employee"), false)
@@ -37,9 +40,9 @@ test("premise availability link appears for staff the layout lets into the secti
   const withAvailability = (role: Parameters<typeof getStage1NavItems>[0]) =>
     getStage1NavItems(role, { premiseAvailability: true }).map((item) => item.href)
   assert.deepEqual(withAvailability("ADMIN").slice(0, 4), ["/admin", "/admin/users", "/admin/properties", "/admin/availability"])
-  assert.deepEqual(withAvailability("DEPT_HEAD"), ["/admin", "/admin/leads", "/admin/requests", "/admin/availability"])
+  assert.deepEqual(withAvailability("DEPT_HEAD"), ["/admin", "/admin/requests", "/admin/availability"])
   assert.deepEqual(withAvailability("CONTRACT_OFFICER"), ["/admin", "/admin/leads", "/admin/requests", "/admin/availability"])
-  assert.deepEqual(withAvailability("EMPLOYEE"), ["/admin", "/admin/leads", "/admin/requests", "/admin/availability"])
+  assert.deepEqual(withAvailability("EMPLOYEE"), ["/admin", "/admin/requests", "/admin/availability"])
   assert.equal(withAvailability("TENANT").includes("/admin/availability"), false)
   assert.equal(getStage1NavItems("ADMIN").some((item) => item.href === "/admin/availability"), false)
   assert.equal(getStage1NavItems("DEPT_HEAD", { premiseAvailability: false }).some((item) => item.href === "/admin/availability"), false)

@@ -22,6 +22,8 @@ import {
   getPriorityLabel,
   getRequestCategoryLabel,
   getRecurrenceLabel,
+  getRequestStatusClass,
+  getRequestStatusLabel,
 } from "@/lib/labels"
 import { requestStatusGroup, requestStatusView, type RequestStatusGroup } from "@/lib/requests/status-view"
 
@@ -67,15 +69,38 @@ const columns: { id: RequestStatusGroup; title: string; color: string }[] = [
 ]
 
 export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: KanbanBoardProps) {
+  // На телефоне колонки не выезжают за край экрана: виден один статус, остальные — переключателем.
+  const [mobileColumn, setMobileColumn] = useState<RequestStatusGroup>("new")
+  const countOf = (id: RequestStatusGroup) => requests.filter((request) => requestStatusGroup(request.status) === id).length
+
   return (
-    <div className="flex gap-4 overflow-x-auto pb-4">
+    <div>
+      <div role="tablist" aria-label="Статусы заявок" className="mb-4 flex gap-2 overflow-x-auto pb-1 md:hidden">
+        {columns.map((column) => (
+          <button
+            key={column.id}
+            type="button"
+            role="tab"
+            aria-selected={mobileColumn === column.id}
+            onClick={() => setMobileColumn(column.id)}
+            className={cn(
+              "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium",
+              mobileColumn === column.id ? "border-primary bg-primary text-primary-foreground" : "bg-card text-foreground",
+            )}
+          >
+            {column.title}
+            <span className="tabular-nums opacity-80">{countOf(column.id)}</span>
+          </button>
+        ))}
+      </div>
+    <div className="md:grid md:auto-cols-[minmax(260px,1fr)] md:grid-flow-col md:gap-4 md:overflow-x-auto md:pb-4">
       {columns.map((column) => {
         const columnRequests = requests.filter((request) => requestStatusGroup(request.status) === column.id)
 
         return (
           <div
             key={column.id}
-            className="w-80 flex-shrink-0"
+            className={cn("min-w-0", mobileColumn === column.id ? "block" : "hidden", "md:block")}
           >
             <div className="mb-4 flex items-center gap-2">
               <div className={cn("h-3 w-3 rounded-full", column.color)} />
@@ -171,6 +196,15 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
                       <span>{getRequestCategoryLabel(request.category)}</span>
                     </div>
 
+                    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                      <Badge variant="outline" className={getRequestStatusClass(request.status)}>
+                        {getRequestStatusLabel(request.status)}
+                      </Badge>
+                      <span className="min-w-0 break-words text-muted-foreground" data-testid="kanban-assignee">
+                        {request.assignedToName ? `Исполнитель: ${request.assignedToName}` : "Исполнитель не назначен"}
+                      </span>
+                    </div>
+
                     <div className="flex items-center justify-between border-t border-border/60 pt-3">
                       <div className="flex items-center gap-2">
                         <Avatar className="h-6 w-6">
@@ -214,6 +248,7 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
           </div>
         )
       })}
+    </div>
     </div>
   )
 }

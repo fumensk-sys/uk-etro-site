@@ -132,8 +132,10 @@ export function PaidWorkDetail({
   )
 
   function chooseAction(next: PaidWorkActionName) {
-    setAction(next === action ? "" : next)
-    setText("")
+    const chosen = next === action ? "" : next
+    setAction(chosen)
+    // Условия, уже сохранённые в согласовании, подставляются в поле: открытие формы ничего не стирает.
+    setText(chosen === "terms" || chosen === "approve" ? work.conditions : "")
     setErrors({})
     setNotice("")
     setWarning("")
@@ -185,7 +187,11 @@ export function PaidWorkDetail({
         return { action, comment: text.trim() }
       case "terms":
       case "approve":
-        return { action, amount: amount.trim() || undefined, conditions: text.trim() || undefined }
+        return {
+          action,
+          amount: amount.trim() || undefined,
+          conditions: text.trim() === work.conditions.trim() ? undefined : text.trim(),
+        }
       case "record_payment":
         // Сегодняшняя дата — текущий момент (полдень мог бы оказаться «в будущем»), прошлая — полдень этого дня.
         return { action, paidAmount: amount, paidAt: (paidAt === today ? new Date() : new Date(`${paidAt}T12:00:00`)).toISOString() }

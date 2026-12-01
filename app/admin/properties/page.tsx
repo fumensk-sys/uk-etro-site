@@ -1,5 +1,6 @@
 "use client"
 
+import { ConfirmActionButton } from "@/components/admin/confirm-action-button"
 import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -191,9 +192,17 @@ export default function AdminPropertiesPage() {
               </div>
               <div className="flex gap-2">
                 <Button type="button" variant="outline" onClick={() => void openEditor(property)}>Редактировать</Button>
-                <Button type="button" variant="outline" onClick={() => void archive(property.id, !property.isArchived)}>
-                  {property.isArchived ? "Вернуть" : "В архив"}
-                </Button>
+                {property.isArchived ? (
+                  <Button type="button" variant="outline" onClick={() => void archive(property.id, false)}>Вернуть</Button>
+                ) : (
+                  <ConfirmActionButton
+                    triggerLabel="В архив"
+                    title={`Перенести «${property.title}» в архив?`}
+                    description="Помещение исчезнет из публичного каталога и из списков заявок. Позже его можно вернуть из архива."
+                    confirmLabel="Перенести в архив"
+                    onConfirm={() => archive(property.id, true)}
+                  />
+                )}
               </div>
             </div>
             {editing?.id === property.id ? (

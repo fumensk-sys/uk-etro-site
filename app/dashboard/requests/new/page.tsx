@@ -114,6 +114,9 @@ export default function NewRequestPage() {
     void load()
   }, [load])
 
+  // До формы проверяем, есть ли помещение с действующим договором: иначе заявку не принять.
+  const noContract = !isLoadingContracts && !loadFailed && !hasPremise
+
   const activeTemplate = useMemo(
     () => templates.find((template) => template.id === templateId),
     [templates, templateId],
@@ -296,13 +299,16 @@ export default function NewRequestPage() {
         <p className="text-sm text-muted-foreground">Опишите проблему или запрос: мы передадим его исполнителю.</p>
       </StickyHeader>
 
-      {!hasPremise ? (
-        <p className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">
-          Помещение не привязано — обратитесь к администратору: {siteConfig.phone}
-        </p>
+      {noContract ? (
+        <div role="status" data-testid="new-request-no-contract" className="rounded-xl border border-border bg-card px-4 py-4 text-sm">
+          <p className="font-medium">Подать заявку пока нельзя: нет помещения с действующим договором.</p>
+          <p className="mt-1 text-muted-foreground">
+            Обратитесь в УК: <a className="text-primary underline-offset-4 hover:underline" href="tel:+73832787251">{siteConfig.phone}</a>
+          </p>
+        </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="space-y-6" aria-busy={isLoading}>
+      <form onSubmit={handleSubmit} className={noContract ? 'hidden' : 'space-y-6'} aria-busy={isLoading}>
         <Card>
           <CardHeader>
             <CardTitle>Помещение и вид работ</CardTitle>

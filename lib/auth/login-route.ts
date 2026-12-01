@@ -151,7 +151,7 @@ export function createLoginHandler(deps: {
         lastName: user.lastName,
         role: user.role,
       },
-      redirectTo: safeNextPath(body.next, user.role, env) ?? getDefaultRouteForRole(user.role),
+      redirectTo: safeNextPath(body.next, user.role, env) ?? getDefaultRouteForRole(user.role, env),
     })
 
     response.cookies.set({

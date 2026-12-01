@@ -227,7 +227,7 @@ export function FilePreviewDialog({
       {file ? (
         <DialogContent
           showCloseButton={false}
-          className="flex h-[min(88dvh,820px)] w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"
+          className="flex h-[88dvh] w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"
           data-testid="file-preview"
         >
           <div className="flex items-center gap-2 border-b bg-background/90 p-2 backdrop-blur-md sm:px-4">
