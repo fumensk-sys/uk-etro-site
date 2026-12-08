@@ -16,4 +16,6 @@ export const routes: RouteRule[] = [
   { path: "/api/admin/settings/:key", methods: ["GET", "PATCH"], access: ["ADMIN"] },
   // Файлы модулей: права проверяет обработчик (PUBLIC — всем, PRIVATE — assertCanAccess на владельца).
   { path: "/api/files/:id", methods: ["GET"], access: "public" },
+  // Постраничный предпросмотр PDF в WebP для мобильных: только с сессией + assertCanAccess в обработчике.
+  { path: "/api/files/:id/preview", methods: ["GET"], access: "authenticated" },
 ]

@@ -17,6 +17,7 @@ export const routes: RouteRule[] = [
   { path: "/api/mail/messages/:id", methods: ["DELETE"], access: ["ADMIN"], capability: "mail" },
   { path: "/api/mail/messages/:id", methods: ["GET", "PATCH"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/attachments/:attachmentId", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/mail/messages/:id/attachments/:attachmentId/preview", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/links", methods: ["POST"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/links/:linkId", methods: ["DELETE"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   // Публикация письма арендатору (сценарий 9): только ADMIN и договорной отдел; арендатор читает лишь опубликованное ему.
