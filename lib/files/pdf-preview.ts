@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto"
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { promisify } from "node:util"
-import sharp from "sharp"
 import { getUploadsDirectory } from "@/lib/file-storage"
 
 /**
@@ -57,7 +56,7 @@ export type PdfPreviewPageResult =
   | {
       ok: true
       bytes: Buffer
-      contentType: "image/webp"
+      contentType: "image/webp" | "image/png"
       cached: boolean
     }
   | {
@@ -78,8 +77,23 @@ function defaultExecFile(
   return execFileAsync(file, [...args], { ...options, encoding: "utf8" })
 }
 
-async function defaultToWebp(pngBytes: Buffer): Promise<Buffer> {
-  return sharp(pngBytes).webp({ quality: 82 }).toBuffer()
+async function defaultEncodePreview(pngBytes: Buffer): Promise<{ bytes: Buffer; contentType: "image/webp" | "image/png" }> {
+  try {
+    // Ленивый импорт sharp (как в lib/files/thumbnails.ts): не валит standalone-бандл при загрузке модуля.
+    const { default: sharp } = await import("sharp")
+    const webp = await sharp(pngBytes).webp({ quality: 82 }).toBuffer()
+    return { bytes: webp, contentType: "image/webp" }
+  } catch {
+    // Если нативный sharp/libvips недоступен, отдаём исходный PNG от pdftoppm.
+    return { bytes: pngBytes, contentType: "image/png" }
+  }
+}
+
+function detectPreviewContentType(bytes: Buffer): "image/webp" | "image/png" {
+  if (bytes.byteLength >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP") {
+    return "image/webp"
+  }
+  return "image/png"
 }
 
 export function getPdfPreviewCacheDir(override?: string): string {
@@ -227,7 +241,7 @@ export async function renderPdfPreviewPage(
   // Сначала проверяем кэш (быстрый путь без запуска внешних процессов).
   const cachedBytes = await readFile(cachePath).catch(() => null)
   if (cachedBytes && cachedBytes.byteLength > 0) {
-    return { ok: true, bytes: cachedBytes, contentType: "image/webp", cached: true }
+    return { ok: true, bytes: cachedBytes, contentType: detectPreviewContentType(cachedBytes), cached: true }
   }
 
   if (!(await hasPdfSignature(safePdfPath))) {
@@ -235,7 +249,6 @@ export async function renderPdfPreviewPage(
   }
 
   const execFile = deps.execFile ?? defaultExecFile
-  const toWebp = deps.toWebp ?? defaultToWebp
   const tempDir = path.join(cacheRoot, ".tmp")
   const tempPrefix = path.join(tempDir, `${randomUUID()}-p${input.page}`)
   const tempPngPath = `${tempPrefix}.png`
@@ -268,15 +281,17 @@ export async function renderPdfPreviewPage(
       return { ok: false, reason: "PAGE_OUT_OF_RANGE" }
     }
 
-    const webpBytes = await toWebp(pngBytes)
+    const encoded = deps.toWebp
+      ? { bytes: await deps.toWebp(pngBytes), contentType: "image/webp" as const }
+      : await defaultEncodePreview(pngBytes)
     await mkdir(path.dirname(cachePath), { recursive: true })
     const cacheTmp = `${cachePath}.${randomUUID()}.tmp`
-    await writeFile(cacheTmp, webpBytes, { flag: "wx" })
+    await writeFile(cacheTmp, encoded.bytes, { flag: "wx" })
     await rename(cacheTmp, cachePath).catch(async () => {
       await rm(cacheTmp, { force: true }).catch(() => undefined)
     })
 
-    return { ok: true, bytes: webpBytes, contentType: "image/webp", cached: false }
+    return { ok: true, bytes: encoded.bytes, contentType: encoded.contentType, cached: false }
   } catch (error) {
     if (isBinaryMissing(error)) {
       return { ok: false, reason: "PDF_RENDERER_UNAVAILABLE" }
