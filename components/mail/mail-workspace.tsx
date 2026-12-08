@@ -1,7 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { ChevronLeft, ChevronRight, Inbox, Paperclip, RefreshCw, Search, X } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { ChevronLeft, ChevronRight, Inbox, Keyboard, Paperclip, RefreshCw, Search, X } from "lucide-react"
 import { requestJson } from "@/components/meters/http"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -9,8 +9,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { SlidingTabs, StaggerList } from "@/components/ui/motion"
 import { Skeleton } from "@/components/ui/skeleton"
+import { isEditableEventTarget } from "@/lib/mail/publish-guard"
 import { cn } from "@/lib/utils"
-import { MessageCard } from "./message-card"
+import { ShortcutsHelpDialog } from "./mail-dialogs"
+import { MessageCard, type MailHotkeyCommand } from "./message-card"
 import { DirectionBadge, TriagePill } from "./mail-parts"
 import { formatDateTime, groupThreads, senderName, type MailDirection, type MailListItem } from "./mail-shared"
 import { notifyMailQueueChanged } from "./use-mail-queue-count"
@@ -59,6 +61,10 @@ export function MailWorkspace({
   const [state, setState] = useState<ListState>({ status: "loading" })
   const [refreshing, setRefreshing] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(initialMessageId)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [hotkeyCommand, setHotkeyCommand] = useState<MailHotkeyCommand | null>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const seqRef = useRef(0)
 
   const query = useMemo(() => {
     const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) })
@@ -113,6 +119,74 @@ export function MailWorkspace({
   }
 
   const groups = useMemo(() => (state.status === "ready" && !queue ? groupThreads(state.items) : []), [state, queue])
+  const orderedIds = useMemo(() => {
+    if (state.status !== "ready") return []
+    return queue ? state.items.map((item) => item.id) : groups.flatMap((group) => group.items.map((item) => item.id))
+  }, [state, queue, groups])
+
+  // Горячие клавиши очереди разбора: J/K, 1/2/3, /, D, M, N, P, ? — молчат в полях ввода и открытых диалогах.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (isEditableEventTarget(event.target)) return
+
+      const dialogOpen = Boolean(document.querySelector('[role="dialog"]'))
+      const isHelpKey = event.key === "?" || (event.code === "Slash" && event.shiftKey)
+      if (isHelpKey) {
+        if (dialogOpen && !shortcutsOpen) return
+        event.preventDefault()
+        setShortcutsOpen((value) => !value)
+        return
+      }
+      if (dialogOpen) return
+
+      if (event.code === "Slash" && !event.shiftKey) {
+        event.preventDefault()
+        searchInputRef.current?.focus()
+        searchInputRef.current?.select()
+        return
+      }
+
+      if (event.code === "KeyJ" || event.code === "KeyK") {
+        if (orderedIds.length === 0) return
+        event.preventDefault()
+        const currentIndex = selectedId ? orderedIds.indexOf(selectedId) : -1
+        const nextIndex =
+          event.code === "KeyJ"
+            ? currentIndex < 0
+              ? 0
+              : Math.min(orderedIds.length - 1, currentIndex + 1)
+            : currentIndex <= 0
+              ? 0
+              : currentIndex - 1
+        const nextId = orderedIds[nextIndex]
+        if (nextId) setSelectedId(nextId)
+        return
+      }
+
+      if (!selectedId) return
+      const dispatch = (
+        payload:
+          | { kind: "link-candidate"; candidateIndex: number }
+          | { kind: "dismiss" | "duplicate" | "note" | "publish" },
+      ) => {
+        event.preventDefault()
+        seqRef.current += 1
+        setHotkeyCommand({ ...payload, seq: seqRef.current })
+      }
+
+      if (event.code === "Digit1" && !event.shiftKey) dispatch({ kind: "link-candidate", candidateIndex: 0 })
+      else if (event.code === "Digit2" && !event.shiftKey) dispatch({ kind: "link-candidate", candidateIndex: 1 })
+      else if (event.code === "Digit3" && !event.shiftKey) dispatch({ kind: "link-candidate", candidateIndex: 2 })
+      else if (event.code === "KeyD") dispatch({ kind: "dismiss" })
+      else if (event.code === "KeyM") dispatch({ kind: "duplicate" })
+      else if (event.code === "KeyN") dispatch({ kind: "note" })
+      else if (event.code === "KeyP") dispatch({ kind: "publish" })
+    }
+
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [orderedIds, selectedId, shortcutsOpen])
 
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-6">
@@ -153,7 +227,7 @@ export function MailWorkspace({
             <div className="flex gap-2">
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <Input id="mail-search" className="min-h-11 pl-9" value={draftQ} maxLength={200} onChange={(event) => setDraftQ(event.target.value)} />
+                <Input ref={searchInputRef} id="mail-search" className="min-h-11 pl-9" value={draftQ} maxLength={200} onChange={(event) => setDraftQ(event.target.value)} />
               </div>
               <Button type="submit" className="min-h-11">
                 Найти
@@ -198,14 +272,27 @@ export function MailWorkspace({
           ) : null}
         </form>
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
             {state.status === "ready" ? `Найдено писем: ${state.total}` : "\u00a0"}
           </p>
-          <Button type="button" variant="ghost" className="min-h-11" onClick={reload} disabled={refreshing}>
-            <RefreshCw className={cn(refreshing && "animate-spin")} aria-hidden="true" />
-            Обновить
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              className="hidden min-h-11 gap-1.5 sm:inline-flex"
+              data-testid="mail-shortcuts-trigger"
+              onClick={() => setShortcutsOpen(true)}
+            >
+              <Keyboard className="size-4" aria-hidden="true" />
+              Клавиши
+              <kbd className="rounded border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">?</kbd>
+            </Button>
+            <Button type="button" variant="ghost" className="min-h-11" onClick={reload} disabled={refreshing}>
+              <RefreshCw className={cn(refreshing && "animate-spin")} aria-hidden="true" />
+              Обновить
+            </Button>
+          </div>
         </div>
 
         {state.status === "loading" ? <ListSkeleton /> : null}
@@ -314,6 +401,7 @@ export function MailWorkspace({
             key={selectedId}
             messageId={selectedId}
             canDelete={canDelete}
+            hotkeyCommand={hotkeyCommand}
             onBack={() => setSelectedId(null)}
             onOpenMessage={setSelectedId}
             onChanged={() => {
@@ -330,10 +418,11 @@ export function MailWorkspace({
           <div className="flex min-h-[16rem] flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
             <Inbox className="size-8" aria-hidden="true" />
             <p className="font-medium text-foreground">Выберите письмо</p>
-            <p className="max-w-xs">Здесь появятся участники, текст, вложения и связи выбранного письма.</p>
+            <p className="max-w-xs">Здесь появятся участники, текст, вложения и связи выбранного письма. Нажмите J или K для навигации, ? — для списка клавиш.</p>
           </div>
         )}
       </section>
+      <ShortcutsHelpDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>
   )
 }
