@@ -58,7 +58,7 @@ export function MoneyCell({
           <StatusBadge
             status="reading_missing"
             label={missingReason}
-            className="max-w-[16rem] whitespace-normal text-left leading-snug"
+            className="max-w-[16rem] rounded-lg whitespace-normal text-left leading-snug"
           />
         ) : null}
       </div>

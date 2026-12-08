@@ -586,7 +586,7 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
           <Table aria-label="Компактная таблица начислений">
             <TableHeader className="bg-[var(--surface-sunken)]">
               <TableRow className="hover:bg-transparent">
-                <TableHead className={cn(STICKY_SUNKEN, "min-w-[13rem]")}>Помещение и прибор</TableHead>
+                <TableHead className={cn(STICKY_SUNKEN, "min-w-[11rem]")}>Помещение и прибор</TableHead>
                 <TableHead className="text-right">Расход</TableHead>
                 <TableHead className="text-right">К начислению</TableHead>
                 <TableHead className="text-right">Расчёт</TableHead>
@@ -625,7 +625,7 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
                       </TableCell>
                       <TableCell className={cn(NUM, "align-top")}>
                         {isIssue ? (
-                          <MoneyCell value={null} missingReason={issueTitle(line.issueCode, line.issueMessage)} />
+                          <MoneyCell value={null} missingReason={issueTitle(line.issueCode, line.issueMessage)} showMissingBadge={false} />
                         ) : line.status === "OK" ? (
                           <MoneyCell
                             value={breakdown.total.gross}
@@ -666,7 +666,7 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
                     </TableRow>
                     {expanded ? (
                       <TableRow className="hover:bg-transparent">
-                        <TableCell colSpan={4} className="whitespace-normal bg-[var(--surface-sunken)]/45 py-3">
+                        <TableCell colSpan={4} className="whitespace-normal bg-[var(--surface-sunken)]/45 p-3">
                           {isIssue ? (
                             <IssueBlock line={line} canSubmit={access.canSubmit} onReading={setReading} />
                           ) : (
@@ -681,12 +681,13 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
             </TableBody>
             <TableFooter className="bg-[var(--surface-sunken)] border-t-2 border-border">
               <TableRow className="hover:bg-transparent">
-                <TableCell className={cn(STICKY_SUNKEN, "py-3 font-semibold")}>
+                <TableCell colSpan={2} className={cn(STICKY_SUNKEN, "py-3 font-semibold")}>
                   Итого к начислению
-                  {totalVat ? <span className="block text-xs font-normal text-muted-foreground tabular-nums">НДС 22 %: {totalVat}</span> : null}
-                </TableCell>
-                <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
-                  {totalNet ? `без НДС ${totalNet}` : "—"}
+                  {totalNet && totalVat ? (
+                    <span className="block text-xs font-normal text-muted-foreground tabular-nums">
+                      без НДС {totalNet} · НДС 22 %: {totalVat}
+                    </span>
+                  ) : null}
                 </TableCell>
                 <TableCell className={cn(NUM, "text-base")}>
                   <MoneyCell value={totals.gross} emphasize />
