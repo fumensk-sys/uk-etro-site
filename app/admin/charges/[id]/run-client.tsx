@@ -1,8 +1,9 @@
 "use client"
 
-import { ArrowRightLeft, ChevronDown, Download, TriangleAlert } from "lucide-react"
+import { ArrowRightLeft, Calculator, ChevronDown, Download, TriangleAlert } from "lucide-react"
 import Link from "next/link"
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
+import { IdCell, MoneyCell, PeriodCell, ReadingCell, StatusCell } from "@/components/billing/cells"
 import { BillingTabs } from "@/components/meters/billing-tabs"
 import {
   buildLineBreakdown,
@@ -12,16 +13,24 @@ import {
   type TariffInfo,
 } from "@/components/meters/charge-breakdown"
 import { componentLabel, shortDate } from "@/components/meters/format"
-import { formatAmount, formatPrice, formatQuantity, requestJson } from "@/components/meters/http"
+import { requestJson } from "@/components/meters/http"
 import { issueAction, issueInfo, issueTitle } from "@/components/meters/issues"
 import { MeterModal } from "@/components/meters/modal"
 import { ReadingDialog } from "@/components/meters/reading-dialog"
 import { ListSkeleton, LoadError, MetersHero } from "@/components/meters/summary-hero"
-import { StatusPill, dateTimeRu, statusBar } from "@/components/meters/view"
+import { dateTimeRu, statusBar } from "@/components/meters/view"
 import { Button } from "@/components/ui/button"
 import { Collapsible, Reveal, StaggerList } from "@/components/ui/motion"
 import { Skeleton } from "@/components/ui/skeleton"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import {
+  NBSP,
+  formatCoefficientRu,
+  formatMoneyRu,
+  formatPercentRu,
+  formatReadingRu,
+} from "@/lib/billing/format-cells"
 import type { MeterScreenAccess } from "@/lib/billing/page-access"
 import { cn } from "@/lib/utils"
 import { MISSING_PERIOD_LABELS, TARIFF_SPLIT_LABELS, type ChargeLine, type ChargeRun } from "../types"
@@ -40,40 +49,40 @@ type TariffApi = {
 type ReadingTarget = { line: ChargeLine; boundaryDate: string | null }
 
 const NUM = "text-right tabular-nums whitespace-nowrap"
+const STICKY_CELL = "sticky left-0 z-10 bg-card shadow-[2px_0_6px_-2px_rgb(52_44_30_/_0.08)]"
+const STICKY_SUNKEN = "sticky left-0 z-10 bg-[var(--surface-sunken)] shadow-[2px_0_6px_-2px_rgb(52_44_30_/_0.1)]"
 
 function sliceDates(slice: BreakdownSlice) {
-  if (slice.from && slice.to) return `${shortDate(slice.from)} - ${shortDate(slice.to)}`
-  if (slice.tariffFrom && slice.tariffTo) return `${shortDate(slice.tariffFrom)} - ${shortDate(slice.tariffTo)}`
+  if (slice.from && slice.to) return `${shortDate(slice.from)} – ${shortDate(slice.to)}`
+  if (slice.tariffFrom && slice.tariffTo) return `${shortDate(slice.tariffFrom)} – ${shortDate(slice.tariffTo)}`
   if (slice.tariffFrom) return `с ${shortDate(slice.tariffFrom)}`
   if (slice.tariffTo) return `до ${shortDate(slice.tariffTo)}`
   return `версия тарифа ${slice.tariffVersion}`
 }
 
-function formula(slice: BreakdownSlice, hasValues: boolean, unit: string) {
+function formulaText(slice: BreakdownSlice, hasValues: boolean, unit: string) {
+  const consumption = formatReadingRu(slice.consumption, { unit }) ?? "—"
+  const coeff = formatCoefficientRu(slice.coefficient) ?? "1"
   if (hasValues && slice.current !== null && slice.previous !== null) {
-    return `(${formatQuantity(slice.current)} − ${formatQuantity(slice.previous)}) × ${slice.coefficient ?? "1"} = ${formatQuantity(slice.consumption)} ${unit}`
+    const cur = formatReadingRu(slice.current) ?? "—"
+    const prev = formatReadingRu(slice.previous) ?? "—"
+    return `(${cur} − ${prev}) × ${coeff} = ${consumption}`
   }
-  if (slice.coefficient) return `${formatQuantity(slice.consumption)} ${unit} · коэффициент ${slice.coefficient}`
-  return `${formatQuantity(slice.consumption)} ${unit}`
+  if (slice.coefficient) return `${consumption} · коэфф. ×${coeff}`
+  return consumption
 }
 
-function rub(value: string | null) {
-  // Пропуск расчёта — прочерк, а не 0,00: ноль в счёте означает настоящий нулевой расход
-  return value === null ? "—" : formatAmount(value)
+function formatPriceText(value: string | null) {
+  return formatReadingRu(value, { minFractionDigits: 2, maxFractionDigits: 4 }) ?? "—"
 }
 
-/** «1 строка», «2 строки», «5 строк» — без канцелярского «шт.» в итоге. */
-function linesWord(count: number) {
-  const mod10 = count % 10
-  const mod100 = count % 100
-  if (mod10 === 1 && mod100 !== 11) return `${count} строка`
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} строки`
-  return `${count} строк`
+function excludedBadgeText(count: number) {
+  return `Не вошли в итог: ${count} стр.`
 }
 
 const COMPONENT_ORDER: Record<string, number> = { "": 0, water: 1, wastewater: 2 }
 
-/** Порядок строк: по помещению, ресурсу, прибору; составляющие воды - питьевая, затем водоотведение. */
+/** Порядок строк: по помещению, ресурсу, прибору; составляющие воды — питьевая, затем водоотведение. */
 function lineOrder(line: ChargeLine) {
   return [
     line.premise ? `0-${line.premise.number.padStart(6, "0")}` : "1",
@@ -90,17 +99,16 @@ function premiseText(line: ChargeLine) {
 function IssueBlock({ line, canSubmit, onReading }: { line: ChargeLine; canSubmit: boolean; onReading: (target: ReadingTarget) => void }) {
   const action = issueAction(line, canSubmit)
   return (
-    <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm" role="note">
-      <p className="text-xs font-semibold tracking-wide text-warning uppercase">Не рассчитано</p>
-      <p className="flex items-start gap-2 font-medium text-warning">
-        <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <span>{issueTitle(line.issueCode, line.issueMessage)}</span>
-      </p>
-      <p className="text-foreground/80">{issueInfo(line.issueCode).hint}</p>
+    <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm" role="note" data-testid="charge-line-issue">
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusBadge status="reading_missing" label="Не рассчитано" />
+        <span className="font-medium text-warning">{issueTitle(line.issueCode, line.issueMessage)}</span>
+      </div>
+      <p className="text-foreground/85">{issueInfo(line.issueCode).hint}</p>
       {line.issueMessage && line.issueMessage !== issueInfo(line.issueCode).title ? (
         <p className="text-xs text-muted-foreground">Сообщение расчёта: {line.issueMessage}</p>
       ) : null}
-      <p className="text-foreground/80">Сумма не рассчитана и в итог не входит — ноль вместо неё не подставляется.</p>
+      <p className="text-foreground/85">Сумма не рассчитана и в итог не входит — ноль (0,00{NBSP}₽) вместо неё не подставляется.</p>
       {action ? (
         action.kind === "reading" ? (
           <Button type="button" size="lg" onClick={() => onReading({ line, boundaryDate: action.boundaryDate })}>
@@ -122,6 +130,78 @@ function ChangeNote({ date }: { date: string | null }) {
       <ArrowRightLeft className="size-4 shrink-0" aria-hidden="true" />
       Тариф сменился {date ? <span className="tabular-nums">{shortDate(date)}</span> : "внутри периода"}
     </p>
+  )
+}
+
+function FormulaSegmentsPanel({ line, breakdown }: { line: ChargeLine; breakdown: LineBreakdown }) {
+  const sharePercent = breakdown.share ? formatPercentRu(breakdown.share.percent) : null
+  const meterConsumption = formatReadingRu(line.details.meterConsumption, { unit: line.unit })
+  const lineConsumption = formatReadingRu(line.consumption, { unit: line.unit })
+
+  return (
+    <div className="space-y-3 rounded-lg border border-border/80 bg-[var(--surface-sunken)]/70 p-3 text-sm" data-testid="charge-formula-details">
+      {breakdown.slices.length > 0 ? (
+        <div className="space-y-2.5">
+          {breakdown.slices.map((slice, index) => (
+            <Fragment key={slice.key}>
+              {index > 0 && breakdown.tariffChanges[index - 1] !== null ? <ChangeNote date={breakdown.tariffChanges[index - 1]} /> : null}
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-border/70 bg-card p-3 sm:grid-cols-3">
+                <div className="col-span-2 sm:col-span-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-1.5">
+                  <dt className="text-xs font-medium text-muted-foreground">
+                    {breakdown.slices.length > 1 ? `Тарифный участок ${index + 1}` : "Тарифный участок"}
+                  </dt>
+                  <dd className="font-medium tabular-nums">{sliceDates(slice)}</dd>
+                </div>
+                <div className="col-span-2 sm:col-span-3">
+                  <dt className="text-xs text-muted-foreground">Формула расхода (текущее − предыдущее) × коэфф.</dt>
+                  <dd className="mt-0.5 font-mono text-sm tabular-nums text-foreground">
+                    {formulaText(slice, breakdown.hasValues, line.unit)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Тариф без НДС</dt>
+                  <dd className="tabular-nums">{formatPriceText(slice.priceNet)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Ставка НДС</dt>
+                  <dd className="tabular-nums">{formatPercentRu(slice.vatRate) ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Тариф с НДС</dt>
+                  <dd className="tabular-nums">{formatPriceText(slice.priceGross)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Сумма без НДС</dt>
+                  <dd className="tabular-nums">{formatMoneyRu(slice.amountNet) ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">НДС</dt>
+                  <dd className="tabular-nums">{formatMoneyRu(slice.amountVat) ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Сумма с НДС</dt>
+                  <dd className="font-semibold tabular-nums">{formatMoneyRu(slice.amountGross) ?? "—"}</dd>
+                </div>
+              </dl>
+            </Fragment>
+          ))}
+        </div>
+      ) : (
+        <p className="text-muted-foreground">Расшифровка по тарифным участкам не сохранена в расчёте.</p>
+      )}
+      {breakdown.share ? (
+        <p className="rounded-md bg-card px-3 py-2 text-sm tabular-nums text-foreground">
+          Доля помещения {line.premise?.number ?? ""}: <span className="font-semibold">{sharePercent}</span> от расхода общего прибора{" "}
+          {meterConsumption ?? "—"} = <span className="font-semibold">{lineConsumption ?? "—"}</span>.
+        </p>
+      ) : null}
+      {line.status === "UNASSIGNED" ? (
+        <p className="text-sm text-muted-foreground">Прибор здания: расход учтён, арендатору не начисляется и в итог не входит.</p>
+      ) : null}
+      {breakdown.carriedOver.length > 0 ? (
+        <p className="text-sm text-muted-foreground">Включены периоды без показаний: {breakdown.carriedOver.join(", ")}.</p>
+      ) : null}
+    </div>
   )
 }
 
@@ -174,6 +254,10 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
     [breakdowns],
   )
 
+  const toggleLine = useCallback((id: string) => {
+    setOpen((state) => ({ ...state, [id]: !state[id] }))
+  }, [])
+
   if (error && !run) {
     return (
       <div className="space-y-3">
@@ -197,7 +281,9 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
     .map((line, index) => ({ line, breakdown: breakdowns[index] }))
     .sort((a, b) => lineOrder(a.line).localeCompare(lineOrder(b.line), "ru", { numeric: true }))
   const visible = issuesOnly ? items.filter((item) => item.line.status === "ISSUE") : items
-  const total = formatAmount(run.totalAmount)
+  const totalMoney = formatMoneyRu(run.totalAmount) ?? "—"
+  const totalNet = formatMoneyRu(totals.net)
+  const totalVat = formatMoneyRu(totals.vat)
   const changeText = changeDates.length > 0 ? `Тариф сменился ${changeDates.map(shortDate).join(", ")}` : null
 
   const actions = (
@@ -219,7 +305,7 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
   )
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-20 md:pb-0">
       <BillingTabs active="/admin/charges" showBilling />
       <Link href="/admin/charges" className="inline-flex min-h-11 items-center text-sm text-primary underline">
         ← К расчётам
@@ -227,7 +313,7 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
       <MetersHero
         eyebrow="Расчёт начислений"
         title={
-          <h1 className="text-2xl font-semibold sm:text-3xl">
+          <h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">
             {run.building.name}, {run.periodLabel}
           </h1>
         }
@@ -235,24 +321,24 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
         stats={[
           {
             label: "Итого к начислению",
-            value: `${total} ₽`,
-            hint: totals.net !== null && totals.vat !== null ? `без НДС ${formatAmount(totals.net)}, НДС ${formatAmount(totals.vat)}` : "с НДС",
+            value: totalMoney,
+            hint: totalNet && totalVat ? `без НДС ${totalNet}, НДС ${totalVat}` : "с НДС 22 %",
           },
           {
             label: "Приборов с ошибками данных",
             value: issueMeters,
-            hint: run.issuesCount > 0 ? `строк без начисления: ${run.issuesCount}` : "все строки рассчитаны",
+            hint: run.issuesCount > 0 ? excludedBadgeText(run.issuesCount) : "все строки рассчитаны",
           },
           { label: "Строк в расчёте", value: run.linesCount, hint: `версия ${run.version}` },
         ]}
       />
 
-      <div className="sticky top-[4.5rem] z-30 rounded-xl border bg-background/90 px-3 py-2 shadow-sm backdrop-blur-md xl:top-4">
+      <div className="sticky top-[4.5rem] z-30 rounded-xl border bg-background/95 px-3 py-2 shadow-sm backdrop-blur-md xl:top-4">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-medium tabular-nums">{run.periodLabel}</span>
-            <span className="text-sm tabular-nums text-muted-foreground">версия {run.version}</span>
-            <StatusPill status={run.status} label={run.statusLabel} />
+            <PeriodCell label={run.periodLabel} tariffChanged={changeDates.length > 0} />
+            <span className="font-mono text-sm tabular-nums text-muted-foreground">версия {run.version}</span>
+            <StatusCell status={run.status} label={run.statusLabel} />
             {changeText ? (
               <span className="hidden items-center gap-1.5 text-sm font-medium text-info sm:inline-flex">
                 <ArrowRightLeft className="size-4" aria-hidden="true" />
@@ -261,7 +347,7 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
             ) : null}
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-lg font-semibold tabular-nums">{total} ₽</span>
+            <span className="text-lg font-semibold tabular-nums whitespace-nowrap">{totalMoney}</span>
             <div className="hidden gap-2 md:flex">{actions}</div>
           </div>
         </div>
@@ -293,127 +379,198 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
       {run.issuesCount > 0 ? (
         <label className="flex min-h-11 items-center gap-3 text-sm">
           <input type="checkbox" className="size-5" checked={issuesOnly} onChange={(event) => setIssuesOnly(event.target.checked)} />
-          Только строки без начисления
+          Только строки без начисления ({run.issuesCount})
         </label>
       ) : null}
 
-      <div className="hidden xl:block">
-        <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+      {/* Режим 1 (≥1024px): полная таблица в стиле Stripe с tfoot на surface-sunken и формулами по сегментам тарифа */}
+      <div className="hidden lg:block" data-testid="charge-table-desktop">
+        <div className="overflow-x-auto rounded-xl border bg-card shadow-sm">
           <Table aria-label="Расшифровка начислений по строкам расчёта">
-            <TableHeader>
-              <TableRow>
+            <TableHeader className="bg-[var(--surface-sunken)]">
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="min-w-[14rem]">Помещение и прибор</TableHead>
                 <TableHead>Участок</TableHead>
-                <TableHead className="text-right">(Текущее − предыдущее) × коэфф. = расход</TableHead>
-                <TableHead className="text-right">Тариф без НДС</TableHead>
-                <TableHead className="text-right">НДС</TableHead>
+                <TableHead className="text-right">Расход / формула</TableHead>
                 <TableHead className="text-right">Тариф с НДС</TableHead>
                 <TableHead className="text-right">Сумма без НДС</TableHead>
                 <TableHead className="text-right">Сумма с НДС</TableHead>
+                <TableHead className="text-right">Детали</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {visible.map(({ line, breakdown }) => (
-                <Fragment key={line.id}>
-                  <TableRow className={cn("bg-muted/40 hover:bg-muted/40", statusBar(line.status))}>
-                    <TableCell colSpan={7} className="whitespace-normal">
-                      <LineTitle line={line} breakdown={breakdown} />
-                    </TableCell>
-                  </TableRow>
-                  {line.status === "ISSUE" ? (
-                    <TableRow className="hover:bg-transparent">
-                      <TableCell colSpan={7} className="whitespace-normal">
-                        <IssueBlock line={line} canSubmit={access.canSubmit} onReading={setReading} />
+              {visible.map(({ line, breakdown }) => {
+                const expanded = Boolean(open[line.id])
+                const component = componentLabel(line.component)
+                const isIssue = line.status === "ISSUE"
+                const singleSlice = breakdown.slices.length === 1 ? breakdown.slices[0] : null
+                const hasFormula = !isIssue && breakdown.slices.length > 0
+                const shareLabel = breakdown.share ? `доля ${formatPercentRu(breakdown.share.percent)}` : null
+
+                return (
+                  <Fragment key={line.id}>
+                    <TableRow className={cn(statusBar(line.status), expanded && "bg-[var(--surface-sunken)]/45")}>
+                      <TableCell className="align-top whitespace-normal">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-foreground">{premiseText(line)}</span>
+                            <StatusCell status={line.status} label={line.statusLabel} />
+                          </div>
+                          <IdCell
+                            href={`/admin/meters/${encodeURIComponent(line.meter.id)}`}
+                            title={line.meter.resourceLabel}
+                            prefix="№"
+                            value={line.meter.serialNumber}
+                            subtitle={[component, shareLabel].filter(Boolean).join(" · ") || null}
+                          />
+                        </div>
+                      </TableCell>
+                      <TableCell className="align-top whitespace-normal">
+                        {isIssue ? (
+                          <span className="text-sm text-muted-foreground">—</span>
+                        ) : singleSlice ? (
+                          <PeriodCell range={sliceDates(singleSlice)} tariffChanged={breakdown.tariffChanges.length > 0} />
+                        ) : breakdown.slices.length > 1 ? (
+                          <PeriodCell
+                            range={`${breakdown.slices.length} тарифных участка`}
+                            tariffChanged={breakdown.tariffChanges.length > 0}
+                          />
+                        ) : (
+                          <span className="text-sm text-muted-foreground">{run.periodLabel}</span>
+                        )}
+                      </TableCell>
+                      <TableCell className={cn(NUM, "align-top")}>
+                        {isIssue ? (
+                          <ReadingCell value={null} />
+                        ) : (
+                          <ReadingCell
+                            value={line.consumption}
+                            unit={line.unit}
+                            coefficient={singleSlice?.coefficient}
+                            hint={
+                              singleSlice && breakdown.hasValues && singleSlice.previous !== null && singleSlice.current !== null
+                                ? `${formatReadingRu(singleSlice.previous)} → ${formatReadingRu(singleSlice.current)}`
+                                : breakdown.share
+                                  ? `из ${formatReadingRu(line.details.meterConsumption, { unit: line.unit })}`
+                                  : null
+                            }
+                          />
+                        )}
+                      </TableCell>
+                      <TableCell className={cn(NUM, "align-top")}>
+                        {isIssue ? (
+                          <span className="text-muted-foreground">—</span>
+                        ) : singleSlice ? (
+                          <div className="inline-flex flex-col items-end gap-0.5">
+                            <span className="whitespace-nowrap font-medium tabular-nums">{formatPriceText(singleSlice.priceGross)}</span>
+                            <span className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+                              без НДС {formatPriceText(singleSlice.priceNet)} · НДС {formatPercentRu(singleSlice.vatRate) ?? "—"}
+                            </span>
+                          </div>
+                        ) : breakdown.slices.length > 1 ? (
+                          <span className="text-xs text-muted-foreground">по участкам</span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className={cn(NUM, "align-top")}>
+                        {isIssue ? (
+                          <MoneyCell value={null} showMissingBadge={false} />
+                        ) : (
+                          <MoneyCell value={breakdown.total.net} currency={false} />
+                        )}
+                      </TableCell>
+                      <TableCell className={cn(NUM, "align-top")}>
+                        {isIssue ? (
+                          <MoneyCell value={null} missingReason={issueTitle(line.issueCode, line.issueMessage)} />
+                        ) : line.status === "OK" ? (
+                          <MoneyCell
+                            value={breakdown.total.gross}
+                            emphasize
+                            sublabel={
+                              breakdown.total.vat !== null ? `в т.ч. НДС ${formatMoneyRu(breakdown.total.vat)}` : null
+                            }
+                          />
+                        ) : (
+                          <MoneyCell value={line.amount} sublabel="не входит в итог" />
+                        )}
+                      </TableCell>
+                      <TableCell className="align-top text-right">
+                        {hasFormula ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-10 gap-1.5"
+                            aria-expanded={expanded}
+                            aria-controls={`desktop-formula-${line.id}`}
+                            data-testid={`charge-formula-toggle-${line.id}`}
+                            onClick={() => toggleLine(line.id)}
+                          >
+                            <Calculator className="size-3.5" aria-hidden="true" />
+                            Как посчитано
+                            <ChevronDown className={cn("size-3.5 transition-transform", expanded && "rotate-180")} aria-hidden="true" />
+                          </Button>
+                        ) : isIssue ? (
+                          <span className="text-xs text-warning">Требует данных</span>
+                        ) : null}
                       </TableCell>
                     </TableRow>
-                  ) : (
-                    <>
-                      {breakdown.slices.map((slice, index) => (
-                        <Fragment key={slice.key}>
-                          {index > 0 && breakdown.tariffChanges[index - 1] !== null ? (
-                            <TableRow className="hover:bg-transparent">
-                              <TableCell colSpan={7} className="py-1.5">
-                                <ChangeNote date={breakdown.tariffChanges[index - 1]} />
-                              </TableCell>
-                            </TableRow>
-                          ) : null}
-                          <TableRow>
-                            <TableCell className="tabular-nums">
-                              {sliceDates(slice)}
-                              {breakdown.slices.length > 1 ? <span className="block text-xs text-muted-foreground">участок {index + 1}</span> : null}
-                            </TableCell>
-                            <TableCell className={NUM}>{formula(slice, breakdown.hasValues, line.unit)}</TableCell>
-                            <TableCell className={NUM}>{formatPrice(slice.priceNet)}</TableCell>
-                            <TableCell className={NUM}>{slice.vatRate !== null ? `${Number(slice.vatRate)}%` : "—"}</TableCell>
-                            <TableCell className={NUM}>{formatPrice(slice.priceGross)}</TableCell>
-                            <TableCell className={NUM}>{rub(slice.amountNet)}</TableCell>
-                            <TableCell className={cn(NUM, "font-medium")}>{rub(slice.amountGross)}</TableCell>
-                          </TableRow>
-                        </Fragment>
-                      ))}
-                      {breakdown.slices.length === 0 ? (
-                        <TableRow className="hover:bg-transparent">
-                          <TableCell colSpan={5} className="text-muted-foreground">
-                            Расшифровка по тарифам не сохранена в расчёте
-                          </TableCell>
-                          <TableCell className={NUM}>—</TableCell>
-                          <TableCell className={cn(NUM, "font-medium")}>{rub(line.amount)}</TableCell>
-                        </TableRow>
-                      ) : null}
-                      {breakdown.share || breakdown.slices.length > 1 ? (
-                        <TableRow className="bg-muted/20 hover:bg-muted/20">
-                          <TableCell colSpan={2} className="whitespace-normal text-sm font-medium">
-                            {breakdown.share
-                              ? `Доля помещения ${line.premise?.number ?? ""}: ${Number(breakdown.share.percent)}% от ${formatQuantity(line.details.meterConsumption)} ${line.unit} - расход ${formatQuantity(line.consumption)} ${line.unit}`
-                              : `Итого по строке: расход ${formatQuantity(line.consumption)} ${line.unit}`}
-                          </TableCell>
-                          <TableCell colSpan={3} />
-                          <TableCell className={cn(NUM, "font-medium")}>{rub(breakdown.total.net)}</TableCell>
-                          <TableCell className={cn(NUM, "font-semibold")}>{line.status === "OK" ? rub(breakdown.total.gross) : "не входит в итог"}</TableCell>
-                        </TableRow>
-                      ) : null}
-                      {line.status === "UNASSIGNED" ? (
-                        <TableRow className="hover:bg-transparent">
-                          <TableCell colSpan={7} className="text-sm text-muted-foreground">
-                            Прибор здания: расход учтён, арендатору не начисляется и в итог не входит.
-                          </TableCell>
-                        </TableRow>
-                      ) : null}
-                      {breakdown.carriedOver.length > 0 ? (
-                        <TableRow className="hover:bg-transparent">
-                          <TableCell colSpan={7} className="text-sm text-muted-foreground">
-                            Включены периоды без показаний: {breakdown.carriedOver.join(", ")}.
-                          </TableCell>
-                        </TableRow>
-                      ) : null}
-                    </>
-                  )}
-                </Fragment>
-              ))}
+
+                    {isIssue ? (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell colSpan={7} className="whitespace-normal bg-warning/[0.03]">
+                          <IssueBlock line={line} canSubmit={access.canSubmit} onReading={setReading} />
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+
+                    {hasFormula && expanded ? (
+                      <TableRow id={`desktop-formula-${line.id}`} className="hover:bg-transparent">
+                        <TableCell colSpan={7} className="whitespace-normal bg-[var(--surface-sunken)]/40 py-3">
+                          <FormulaSegmentsPanel line={line} breakdown={breakdown} />
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                  </Fragment>
+                )
+              })}
             </TableBody>
-            <TableFooter>
-              <TableRow>
-                <TableCell colSpan={5} className="text-base font-semibold">
+            <TableFooter className="bg-[var(--surface-sunken)] border-t-2 border-border" data-testid="charge-tfoot-desktop">
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={4} className="py-3.5 text-base font-semibold">
                   Итого к начислению
-                  {totals.vat !== null ? (
-                    <span className="block text-xs font-normal text-muted-foreground tabular-nums">в том числе НДС {formatAmount(totals.vat)} ₽</span>
+                  {totalVat ? (
+                    <span className="block text-xs font-normal text-muted-foreground tabular-nums">
+                      в том числе НДС 22 %: {totalVat}
+                    </span>
                   ) : null}
                 </TableCell>
-                <TableCell className={cn(NUM, "font-semibold")}>{rub(totals.net)}</TableCell>
-                <TableCell className={cn(NUM, "text-base font-semibold")}>{formatAmount(totals.gross)}</TableCell>
+                <TableCell className={cn(NUM, "py-3.5")}>
+                  <MoneyCell value={totals.net} emphasize />
+                </TableCell>
+                <TableCell className={cn(NUM, "py-3.5 text-base")}>
+                  <MoneyCell value={totals.gross} emphasize />
+                </TableCell>
+                <TableCell className="py-3.5 text-right text-xs text-muted-foreground tabular-nums">
+                  {lines.filter((line) => line.status === "OK").length} из {lines.length} стр.
+                </TableCell>
               </TableRow>
               {run.issuesCount > 0 ? (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="whitespace-normal border-t-0 pt-0">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                      <span className="font-medium text-warning">Не вошли в итог: {linesWord(run.issuesCount)}</span>
-                      <span className="text-muted-foreground">— нет данных для расчёта, ноль вместо них не подставляется.</span>
-                      <button
-                        type="button"
-                        className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 hover:no-underline"
-                        onClick={() => setIssuesOnly(true)}
-                      >
-                        Показать эти строки
-                      </button>
+                  <TableCell colSpan={7} className="whitespace-normal border-t border-border/60 py-2.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+                      <StatusBadge status="reading_missing" label={excludedBadgeText(run.issuesCount)} />
+                      <span className="text-muted-foreground">Нет данных для расчёта — ноль (0,00{NBSP}₽) вместо них не подставляется.</span>
+                      {!issuesOnly ? (
+                        <button
+                          type="button"
+                          className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 hover:no-underline"
+                          onClick={() => setIssuesOnly(true)}
+                        >
+                          Показать эти строки
+                        </button>
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -423,28 +580,175 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
         </div>
       </div>
 
-      <StaggerList as="ul" className="space-y-3 xl:hidden">
+      {/* Режим 2 (768–1023px): компактная таблица со sticky первой колонкой и раскрытием формулы «Как посчитано» */}
+      <div className="hidden md:block lg:hidden" data-testid="charge-table-tablet">
+        <div className="overflow-x-auto rounded-xl border bg-card shadow-sm">
+          <Table aria-label="Компактная таблица начислений">
+            <TableHeader className="bg-[var(--surface-sunken)]">
+              <TableRow className="hover:bg-transparent">
+                <TableHead className={cn(STICKY_SUNKEN, "min-w-[13rem]")}>Помещение и прибор</TableHead>
+                <TableHead className="text-right">Расход</TableHead>
+                <TableHead className="text-right">К начислению</TableHead>
+                <TableHead className="text-right">Расчёт</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.map(({ line, breakdown }) => {
+                const expanded = Boolean(open[line.id])
+                const component = componentLabel(line.component)
+                const isIssue = line.status === "ISSUE"
+                const singleSlice = breakdown.slices.length === 1 ? breakdown.slices[0] : null
+                return (
+                  <Fragment key={line.id}>
+                    <TableRow className={cn(statusBar(line.status))}>
+                      <TableCell className={cn(STICKY_CELL, "align-top whitespace-normal")}>
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-foreground">{premiseText(line)}</span>
+                            <StatusCell status={line.status} label={line.statusLabel} />
+                          </div>
+                          <IdCell
+                            href={`/admin/meters/${encodeURIComponent(line.meter.id)}`}
+                            title={line.meter.resourceLabel}
+                            prefix="№"
+                            value={line.meter.serialNumber}
+                            subtitle={component || null}
+                          />
+                        </div>
+                      </TableCell>
+                      <TableCell className={cn(NUM, "align-top")}>
+                        {isIssue ? (
+                          <ReadingCell value={null} />
+                        ) : (
+                          <ReadingCell value={line.consumption} unit={line.unit} coefficient={singleSlice?.coefficient} />
+                        )}
+                      </TableCell>
+                      <TableCell className={cn(NUM, "align-top")}>
+                        {isIssue ? (
+                          <MoneyCell value={null} missingReason={issueTitle(line.issueCode, line.issueMessage)} />
+                        ) : line.status === "OK" ? (
+                          <MoneyCell
+                            value={breakdown.total.gross}
+                            emphasize
+                            sublabel={breakdown.total.vat ? `НДС ${formatMoneyRu(breakdown.total.vat)}` : null}
+                          />
+                        ) : (
+                          <MoneyCell value={line.amount} sublabel="не входит в итог" />
+                        )}
+                      </TableCell>
+                      <TableCell className="align-top text-right">
+                        {isIssue ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-11"
+                            aria-expanded={expanded}
+                            onClick={() => toggleLine(line.id)}
+                          >
+                            Причина
+                            <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} aria-hidden="true" />
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-11 gap-1.5"
+                            aria-expanded={expanded}
+                            onClick={() => toggleLine(line.id)}
+                          >
+                            Как посчитано
+                            <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} aria-hidden="true" />
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                    {expanded ? (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell colSpan={4} className="whitespace-normal bg-[var(--surface-sunken)]/45 py-3">
+                          {isIssue ? (
+                            <IssueBlock line={line} canSubmit={access.canSubmit} onReading={setReading} />
+                          ) : (
+                            <FormulaSegmentsPanel line={line} breakdown={breakdown} />
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                  </Fragment>
+                )
+              })}
+            </TableBody>
+            <TableFooter className="bg-[var(--surface-sunken)] border-t-2 border-border">
+              <TableRow className="hover:bg-transparent">
+                <TableCell className={cn(STICKY_SUNKEN, "py-3 font-semibold")}>
+                  Итого к начислению
+                  {totalVat ? <span className="block text-xs font-normal text-muted-foreground tabular-nums">НДС 22 %: {totalVat}</span> : null}
+                </TableCell>
+                <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
+                  {totalNet ? `без НДС ${totalNet}` : "—"}
+                </TableCell>
+                <TableCell className={cn(NUM, "text-base")}>
+                  <MoneyCell value={totals.gross} emphasize />
+                </TableCell>
+                <TableCell className="text-right">
+                  {run.issuesCount > 0 ? <StatusBadge status="reading_missing" label={excludedBadgeText(run.issuesCount)} /> : null}
+                </TableCell>
+              </TableRow>
+            </TableFooter>
+          </Table>
+        </div>
+      </div>
+
+      {/* Режим 3 (<768px): карточки приборов с Collapsible и липкой итоговой полосой */}
+      <StaggerList as="ul" className="space-y-3 md:hidden" data-testid="charge-cards-mobile">
         {visible.map(({ line, breakdown }) => {
           const expanded = Boolean(open[line.id])
           const changed = breakdown.tariffChanges.find((date) => date !== null)
+          const component = componentLabel(line.component)
+          const isIssue = line.status === "ISSUE"
+          const singleSlice = breakdown.slices.length === 1 ? breakdown.slices[0] : null
           return (
             <li key={line.id} className={cn("space-y-3 rounded-xl border bg-card p-4 shadow-sm", statusBar(line.status))}>
-              <LineTitle line={line} breakdown={breakdown} />
-              {line.status === "ISSUE" ? (
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm font-semibold text-foreground">{premiseText(line)}</p>
+                  <IdCell
+                    href={`/admin/meters/${encodeURIComponent(line.meter.id)}`}
+                    title={line.meter.resourceLabel}
+                    prefix="№"
+                    value={line.meter.serialNumber}
+                    subtitle={[component, breakdown.share ? `доля ${formatPercentRu(breakdown.share.percent)}` : null].filter(Boolean).join(" · ") || null}
+                  />
+                </div>
+                <StatusCell status={line.status} label={line.statusLabel} />
+              </div>
+
+              {isIssue ? (
                 <IssueBlock line={line} canSubmit={access.canSubmit} onReading={setReading} />
               ) : (
                 <>
-                  <div className="flex flex-wrap items-end justify-between gap-2">
-                    <p className="text-sm text-muted-foreground">
-                      Расход
-                      <span className="block text-lg font-semibold tabular-nums text-foreground">
-                        {formatQuantity(line.consumption)} {line.unit}
-                      </span>
-                    </p>
-                    <p className="text-right text-sm text-muted-foreground">
-                      {line.status === "OK" ? "Сумма с НДС" : "Не входит в итог"}
-                      <span className="block text-2xl font-semibold tabular-nums text-foreground">{rub(line.status === "OK" ? breakdown.total.gross : line.amount)} ₽</span>
-                    </p>
+                  <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border/60 pt-3">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Расход</p>
+                      <ReadingCell
+                        value={line.consumption}
+                        unit={line.unit}
+                        coefficient={singleSlice?.coefficient}
+                        align="left"
+                        emphasize
+                        className="mt-0.5 text-base"
+                      />
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs text-muted-foreground">{line.status === "OK" ? "Сумма с НДС" : "Не входит в итог"}</p>
+                      <MoneyCell
+                        value={line.status === "OK" ? breakdown.total.gross : line.amount}
+                        emphasize
+                        sublabel={breakdown.total.vat ? `НДС ${formatMoneyRu(breakdown.total.vat)}` : null}
+                        className="mt-0.5 text-xl"
+                      />
+                    </div>
                   </div>
                   {changed ? <ChangeNote date={changed} /> : null}
                   {breakdown.slices.length > 0 ? (
@@ -456,70 +760,46 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
                         className="w-full justify-between"
                         aria-expanded={expanded}
                         aria-controls={`line-${line.id}`}
-                        onClick={() => setOpen((state) => ({ ...state, [line.id]: !state[line.id] }))}
+                        onClick={() => toggleLine(line.id)}
                       >
-                        {expanded ? "Скрыть расшифровку" : "Показать расшифровку"}
+                        <span className="inline-flex items-center gap-2">
+                          <Calculator className="size-4" aria-hidden="true" />
+                          {expanded ? "Скрыть расчёт" : "Как посчитано"}
+                        </span>
                         <ChevronDown className={cn("transition-transform", expanded && "rotate-180")} aria-hidden="true" />
                       </Button>
                       <Collapsible open={expanded} id={`line-${line.id}`}>
-                        <div className="space-y-3 pt-1">
-                          {breakdown.slices.map((slice, index) => (
-                            <Fragment key={slice.key}>
-                              {index > 0 && breakdown.tariffChanges[index - 1] !== null ? <ChangeNote date={breakdown.tariffChanges[index - 1]} /> : null}
-                              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border bg-background p-3 text-sm">
-                                <div className="col-span-2">
-                                  <dt className="text-xs text-muted-foreground">
-                                    {breakdown.slices.length > 1 ? `Участок ${index + 1}` : "Участок"}
-                                  </dt>
-                                  <dd className="font-medium tabular-nums">{sliceDates(slice)}</dd>
-                                </div>
-                                <div className="col-span-2">
-                                  <dt className="text-xs text-muted-foreground">(Текущее − предыдущее) × коэфф. = расход</dt>
-                                  <dd className="tabular-nums">{formula(slice, breakdown.hasValues, line.unit)}</dd>
-                                </div>
-                                <Money label="Тариф без НДС" value={formatPrice(slice.priceNet)} />
-                                <Money label="НДС" value={slice.vatRate !== null ? `${Number(slice.vatRate)}%` : "-"} />
-                                <Money label="Тариф с НДС" value={formatPrice(slice.priceGross)} />
-                                <Money label="Сумма без НДС" value={rub(slice.amountNet)} />
-                                <Money label="Сумма с НДС" value={rub(slice.amountGross)} strong />
-                              </dl>
-                            </Fragment>
-                          ))}
-                          {breakdown.share ? (
-                            <p className="text-sm text-muted-foreground tabular-nums">
-                              Доля помещения {line.premise?.number}: {Number(breakdown.share.percent)}% от {formatQuantity(line.details.meterConsumption)} {line.unit}.
-                            </p>
-                          ) : null}
+                        <div className="pt-1">
+                          <FormulaSegmentsPanel line={line} breakdown={breakdown} />
                         </div>
                       </Collapsible>
                     </>
-                  ) : null}
-                  {line.status === "UNASSIGNED" ? (
-                    <p className="text-sm text-muted-foreground">Прибор здания: расход учтён, арендатору не начисляется.</p>
-                  ) : null}
-                  {breakdown.carriedOver.length > 0 ? (
-                    <p className="text-sm text-muted-foreground">Включены периоды без показаний: {breakdown.carriedOver.join(", ")}.</p>
                   ) : null}
                 </>
               )}
             </li>
           )
         })}
-        <li className="space-y-1 rounded-xl border-2 border-primary/30 bg-card p-4 shadow-sm">
-          <p className="text-sm text-muted-foreground">Итого к начислению</p>
-          <p className="text-3xl font-semibold tabular-nums">{total} ₽</p>
-          {totals.net !== null && totals.vat !== null ? (
-            <p className="text-sm tabular-nums text-muted-foreground">
-              без НДС {formatAmount(totals.net)} ₽, НДС {formatAmount(totals.vat)} ₽
-            </p>
-          ) : null}
-          {run.issuesCount > 0 ? (
-            <p className="text-sm text-warning">
-              Не вошли в итог: {linesWord(run.issuesCount)} — нет данных для расчёта.
-            </p>
-          ) : null}
-        </li>
       </StaggerList>
+
+      {/* Липкая итоговая полоса на мобильных (<768px) */}
+      <div
+        className="sticky bottom-2 z-20 rounded-xl border-2 border-primary/25 bg-[var(--surface-sunken)]/95 px-4 py-3 shadow-md backdrop-blur-md md:hidden"
+        data-testid="charge-sticky-total-mobile"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Итого к начислению</p>
+            <p className="text-xl font-semibold tabular-nums text-foreground">{totalMoney}</p>
+            {totalNet && totalVat ? (
+              <p className="text-xs tabular-nums text-muted-foreground">
+                без НДС {totalNet} · НДС {totalVat}
+              </p>
+            ) : null}
+          </div>
+          {run.issuesCount > 0 ? <StatusBadge status="reading_missing" label={excludedBadgeText(run.issuesCount)} /> : null}
+        </div>
+      </div>
 
       {visible.length === 0 ? (
         <Reveal className="rounded-xl border border-dashed p-6 text-center text-sm">
@@ -570,32 +850,6 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
   )
 }
 
-function Money({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn("tabular-nums", strong && "font-semibold")}>{value}</dd>
-    </div>
-  )
-}
-
-function LineTitle({ line, breakdown }: { line: ChargeLine; breakdown: LineBreakdown }) {
-  const component = componentLabel(line.component)
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="min-w-0 font-medium">
-        {premiseText(line)} ·{" "}
-        <Link className="text-primary underline underline-offset-4 hover:no-underline" href={`/admin/meters/${encodeURIComponent(line.meter.id)}`}>
-          {line.meter.resourceLabel}, № {line.meter.serialNumber}
-        </Link>
-        {component ? <span className="ml-2 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">{component}</span> : null}
-        {breakdown.share ? <span className="ml-2 text-sm font-normal tabular-nums text-muted-foreground">доля {Number(breakdown.share.percent)}%</span> : null}
-      </p>
-      <StatusPill status={line.status} label={line.statusLabel} />
-    </div>
-  )
-}
-
 function ConfirmDialog({ run, onClose, onSaved }: { run: ChargeRun; onClose: () => void; onSaved: () => Promise<void> }) {
   const [acceptIssues, setAcceptIssues] = useState(false)
   const [error, setError] = useState("")
@@ -619,7 +873,7 @@ function ConfirmDialog({ run, onClose, onSaved }: { run: ChargeRun; onClose: () 
   return (
     <MeterModal
       title="Подтверждение расчёта"
-      subtitle={`${run.building.name}, ${run.periodLabel}, версия ${run.version}: ${formatAmount(run.totalAmount)} ₽`}
+      subtitle={`${run.building.name}, ${run.periodLabel}, версия ${run.version}: ${formatMoneyRu(run.totalAmount) ?? "—"}`}
       error={error}
       saving={saving}
       submitLabel="Подтвердить"
@@ -634,7 +888,7 @@ function ConfirmDialog({ run, onClose, onSaved }: { run: ChargeRun; onClose: () 
           пересчёта
         </label>
       ) : (
-        <p className="text-sm text-muted-foreground">Все строки рассчитаны. После подтверждения расчёт не меняется; правки - новой версией.</p>
+        <p className="text-sm text-muted-foreground">Все строки рассчитаны. После подтверждения расчёт не меняется; правки — новой версией.</p>
       )}
     </MeterModal>
   )
