@@ -69,7 +69,7 @@ export function PropertyCard({ property, variant = "grid", priority = false }: P
                 <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-muted-foreground">{property.description}</p>
               </div>
 
-              <EngineeringSpecs property={property} variant="card" className="sm:grid-cols-3" />
+              <EngineeringSpecs property={property} variant="card" />
 
               <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border/70 pt-4">
                 <p className="font-display text-2xl tabular-nums text-foreground">

@@ -24,7 +24,7 @@ type SvgSlot = {
 
 const SVG_WIDTH = 860
 const PAD_X = 36
-const PAD_TOP = 32
+const PAD_TOP = 48
 const ROW_HEIGHT = 104
 const ROW_GAP = 18
 const COL_GAP = 18
@@ -191,7 +191,7 @@ export function BuildingScheme({ buildings, selectedBuildingId, onSelectBuilding
           />
 
           {/* Роза сторон света (север) */}
-          <g transform={`translate(${SVG_WIDTH - 36}, 28)`} aria-hidden="true">
+          <g transform={`translate(${SVG_WIDTH - 38}, 28)`} aria-hidden="true">
             <circle cx={0} cy={0} r={12} fill="var(--surface-1)" stroke="var(--brass)" strokeWidth={1} />
             <path d="M0 -8 L3.2 2 L0 0 L-3.2 2 Z" fill="var(--brass)" />
             <text x={0} y={10} textAnchor="middle" fontSize={7.5} fontWeight={600} fill="var(--brass)">

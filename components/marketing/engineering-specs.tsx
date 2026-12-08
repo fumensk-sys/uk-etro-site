@@ -52,6 +52,18 @@ export function EngineeringSpecs({ property, variant, className }: EngineeringSp
     )
   }
 
+  const cardTopItems = [
+    { key: "area", label: "Площадь", value: specs.area, icon: Maximize },
+    { key: "floor", label: "Этаж", value: specs.floor, icon: Building },
+    { key: "power", label: "Мощность", value: specs.power, icon: Zap },
+    { key: "ceilingHeight", label: "Потолки", value: specs.ceilingHeight, icon: ArrowUpDown },
+  ] as const
+
+  const cardFullRowItems = [
+    { key: "purpose", label: "Назначение", value: specs.purpose, icon: Tag },
+    { key: "availability", label: "Статус", value: specs.availability, icon: CalendarCheck },
+  ] as const
+
   return (
     <dl
       data-testid="engineering-specs-card"
@@ -60,15 +72,25 @@ export function EngineeringSpecs({ property, variant, className }: EngineeringSp
         className,
       )}
     >
-      {items.map(({ key, label, value, icon: Icon }) => (
+      {cardTopItems.map(({ key, label, value, icon: Icon }) => (
         <div key={key} className="min-w-0">
           <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Icon className="h-3.5 w-3.5 shrink-0 text-brass" aria-hidden="true" />
-            <span className="truncate">{label}</span>
+            <span>{label}</span>
           </dt>
-          <dd className="mt-0.5 truncate font-medium text-foreground tabular-nums" title={value}>
-            {value}
-          </dd>
+          <dd className="mt-0.5 font-medium text-foreground tabular-nums">{value}</dd>
+        </div>
+      ))}
+      {cardFullRowItems.map(({ key, label, value, icon: Icon }) => (
+        <div
+          key={key}
+          className="col-span-2 flex items-baseline justify-between gap-2 border-t border-border/50 pt-1.5"
+        >
+          <dt className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <Icon className="h-3.5 w-3.5 shrink-0 text-brass" aria-hidden="true" />
+            <span>{label}</span>
+          </dt>
+          <dd className="min-w-0 text-right font-medium text-foreground tabular-nums">{value}</dd>
         </div>
       ))}
     </dl>
