@@ -1,8 +1,8 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Camera, Loader2, Lock } from "lucide-react"
+import { Camera, Loader2, Lock, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -18,10 +18,18 @@ import {
   type PhotoRule,
 } from "@/lib/employee/actions"
 import { readErrorResponse } from "@/lib/employee/client-errors"
+import {
+  ACTION_COOLDOWN_MS,
+  hasNonEmptyDraft,
+  parseTaskDraft,
+  taskDraftStorageKey,
+} from "@/lib/employee/pwa-guards"
 import { cn } from "@/lib/utils"
+import { HoldActionButton } from "./hold-action-button"
 import { PHOTO_REPORT_ID } from "./task-parts"
 import { SignaturePad, type SignaturePadHandle } from "./signature-pad"
 import { usePendingUploads } from "./upload-store"
+import { useKeyboardFlag } from "./use-keyboard-flag"
 import { useOnline } from "./use-online"
 
 type Acceptance = "ACCEPTED" | "ABSENT" | "REFUSED"
@@ -103,6 +111,49 @@ function missingFields(action: EmployeeAction, form: FormState): string[] {
   return out
 }
 
+function writeDraft(taskId: string, action: EmployeeAction, form: FormState) {
+  if (typeof window === "undefined") return
+  const key = taskDraftStorageKey(taskId, action)
+  try {
+    if (!hasNonEmptyDraft(form)) {
+      window.localStorage.removeItem(key)
+      return
+    }
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        reason: form.reason,
+        comment: form.comment,
+        acceptance: form.acceptance,
+        firstName: form.firstName,
+        lastName: form.lastName,
+        acceptanceReason: form.acceptanceReason,
+        savedAt: new Date().toISOString(),
+      }),
+    )
+  } catch {
+    // Приватный режим или переполнение квоты — продолжаем без прерывания работы.
+  }
+}
+
+function readDraft(taskId: string, action: EmployeeAction) {
+  if (typeof window === "undefined") return null
+  try {
+    return parseTaskDraft(window.localStorage.getItem(taskDraftStorageKey(taskId, action)))
+  } catch {
+    return null
+  }
+}
+
+function clearDraft(taskId: string, action: EmployeeAction) {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.removeItem(taskDraftStorageKey(taskId, action))
+  } catch {
+    // ignore
+  }
+}
+
 type Props = {
   taskId: string
   actions: EmployeeAction[]
@@ -117,11 +168,21 @@ type Props = {
 export function TaskActions({ taskId, actions, completionHint, photoRule = null, photoCounts = { before: 0, after: 0 }, children }: Props) {
   const router = useRouter()
   const online = useOnline()
+  const keyboardOpen = useKeyboardFlag()
   const uploading = usePendingUploads(taskId)
   const [open, setOpen] = useState<EmployeeAction | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm)
+  const [draftRestored, setDraftRestored] = useState(false)
   const [busy, setBusy] = useState<EmployeeAction | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Защита от случайного двойного нажатия: 450 мс блокировка основной кнопки после смены статуса.
+  const [cooldownActive, setCooldownActive] = useState(false)
+  const actionsKey = actions.join(",")
+  const prevActionsKeyRef = useRef(actionsKey)
+  const cooldownTimerRef = useRef<number | null>(null)
+  const formRef = useRef(form)
+  const openRef = useRef(open)
+
   // Один ключ на намерение: повтор после сбоя связи отправляет тот же ключ и не создаёт дубликат.
   const [pending, setPending] = useState<{ action: EmployeeAction; key: string } | null>(null)
   // Подпись: есть ли штрих и загруженная запись. Ключ загрузки меняется с каждым штрихом и при очистке,
@@ -131,6 +192,52 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
   const [signature, setSignature] = useState<{ key: string; photoId?: string }>(() => ({ key: newKey() }))
   // Имя принимающего поменяли после подписи: подпись стёрта, нужна новая (ТЗ 3.2.5).
   const [resign, setResign] = useState(false)
+
+  useEffect(() => {
+    formRef.current = form
+    openRef.current = open
+    if (open) writeDraft(taskId, open, form)
+  }, [form, open, taskId])
+
+  // Сохранение черновика комментария/причины в localStorage на pagehide и visibilitychange.
+  useEffect(() => {
+    const flush = () => {
+      if (openRef.current) writeDraft(taskId, openRef.current, formRef.current)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush()
+    }
+    window.addEventListener("pagehide", flush)
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => {
+      window.removeEventListener("pagehide", flush)
+      document.removeEventListener("visibilitychange", onVisibility)
+    }
+  }, [taskId])
+
+  const triggerCooldown = useCallback(() => {
+    if (cooldownTimerRef.current !== null) window.clearTimeout(cooldownTimerRef.current)
+    setCooldownActive(true)
+    cooldownTimerRef.current = window.setTimeout(() => {
+      cooldownTimerRef.current = null
+      setCooldownActive(false)
+    }, ACTION_COOLDOWN_MS)
+  }, [])
+
+  // При смене доступных действий (после смены статуса задания) включаем 450 мс защиту от двойного нажатия.
+  useEffect(() => {
+    if (prevActionsKeyRef.current === actionsKey) return
+    prevActionsKeyRef.current = actionsKey
+    const startTimer = window.setTimeout(triggerCooldown, 0)
+    return () => window.clearTimeout(startTimer)
+  }, [actionsKey, triggerCooldown])
+
+  useEffect(
+    () => () => {
+      if (cooldownTimerRef.current !== null) window.clearTimeout(cooldownTimerRef.current)
+    },
+    [],
+  )
 
   if (actions.length === 0) return <>{children}</>
 
@@ -176,11 +283,14 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
         if (response.status === 409) router.refresh()
         return
       }
+      clearDraft(taskId, action)
       setPending(null)
       setOpen(null)
       setForm(emptyForm)
+      setDraftRestored(false)
       setSigned(false)
       setSignature({ key: newKey() })
+      triggerCooldown()
       router.refresh()
     } catch {
       setError("Нет связи. Проверьте интернет и повторите — действие не задвоится.")
@@ -192,7 +302,22 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
   function start(action: EmployeeAction) {
     setError(null)
     if (WITH_FORM.includes(action)) {
-      setForm({ ...emptyForm, acceptedAt: action === "complete" ? localNow() : "" })
+      const savedDraft = readDraft(taskId, action)
+      setForm({
+        ...emptyForm,
+        acceptedAt: action === "complete" ? localNow() : "",
+        ...(savedDraft
+          ? {
+              reason: savedDraft.reason ?? "",
+              comment: savedDraft.comment ?? "",
+              acceptance: savedDraft.acceptance ?? "ACCEPTED",
+              firstName: savedDraft.firstName ?? "",
+              lastName: savedDraft.lastName ?? "",
+              acceptanceReason: savedDraft.acceptanceReason ?? "",
+            }
+          : {}),
+      })
+      setDraftRestored(Boolean(savedDraft))
       setSigned(false)
       setSignature({ key: newKey() })
       setResign(false)
@@ -208,6 +333,15 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
   // причина — одной строкой над кнопкой (подпись проверяется уже в форме).
   const barBlockers = primary === "complete" ? missingForCompletion(photoRule, { ...photoCounts, uploading }) : []
   const photosMissing = barBlockers.some((item) => item !== UPLOADING_BLOCKER)
+  const missingPhotosCount =
+    (photoRule?.photosBeforeRequired && photoCounts.before === 0 ? 1 : 0) +
+    (typeof photoCounts.freshAfter === "number"
+      ? photoCounts.freshAfter === 0
+        ? 1
+        : 0
+      : photoRule?.photosAfterRequired && photoCounts.after === 0
+        ? 1
+        : 0)
   // Фото и подпись не блокируют кнопку, а объясняют, чего не хватает (ТЗ 3.2.4, 3.2.5).
   const blockers =
     open === "complete"
@@ -232,6 +366,9 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
     setSignature({ key: newKey() })
     setResign(false)
   }
+
+  const primaryDisabled = busy !== null || !online || barBlockers.length > 0 || cooldownActive
+  const submitDisabled = missing.length > 0 || busy !== null || !online
 
   return (
     <>
@@ -261,8 +398,14 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
 
       {children}
 
-      {/* Вплотную к нижнему меню (min-h-14 и граница): без щели, в которой просвечивает прокручиваемая карточка. */}
-      <div data-testid="task-actions" className="sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-border bg-background/90 px-4 py-3 backdrop-blur-md">
+      {/* Вплотную к нижнему меню (min-h-14 и граница); скрывается при открытой экранной клавиатуре. */}
+      <div
+        data-testid="task-actions"
+        className={cn(
+          "sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-border bg-background/95 px-4 py-3 backdrop-blur-md",
+          keyboardOpen && "hidden",
+        )}
+      >
         {!online && <p className="mb-2 text-sm text-muted-foreground">Нет связи: действия станут доступны, когда сеть вернётся.</p>}
         {error && !open && (
           <p role="alert" className="mb-2 text-sm text-destructive">
@@ -272,22 +415,41 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
         {barBlockers.length > 0 && (
           <p id="complete-blockers" data-testid="task-complete-blockers" className="mb-2 flex items-start gap-2 text-sm font-medium">
             <Lock className="mt-0.5 size-4 flex-none text-muted-foreground" aria-hidden />
-            <span>{completionBlockedMessage(barBlockers)}</span>
+            <span>
+              {completionBlockedMessage(barBlockers)}
+              {missingPhotosCount > 0 ? ` (нужно ещё ${missingPhotosCount} фото)` : ""}
+            </span>
           </p>
         )}
         {photosMissing ? (
-          <Button asChild size="lg" className="h-12 w-full text-base">
+          <Button asChild size="lg" className="h-14 w-full text-base">
             <a href={`#${PHOTO_REPORT_ID}`} data-testid="task-action-add-photo" aria-describedby="complete-blockers">
               <Camera className="size-5" aria-hidden />
               Добавить фото
             </a>
           </Button>
+        ) : primary === "complete" ? (
+          <HoldActionButton
+            data-testid={`task-action-${primary}`}
+            className="h-14 w-full text-base"
+            disabled={primaryDisabled}
+            aria-describedby={barBlockers.length > 0 ? "complete-blockers" : undefined}
+            onConfirm={() => start(primary)}
+          >
+            {busy === primary && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+            {barBlockers.includes(UPLOADING_BLOCKER)
+              ? "Дождитесь загрузки фото…"
+              : error && !open && pending?.action === primary
+                ? "Повторить"
+                : ACTION_LABELS[primary]}
+          </HoldActionButton>
         ) : (
           <Button
             type="button"
             data-testid={`task-action-${primary}`}
-            className="h-12 w-full text-base"
-            disabled={busy !== null || !online || barBlockers.length > 0}
+            data-cooldown={cooldownActive ? "true" : undefined}
+            className="h-14 w-full text-base"
+            disabled={primaryDisabled}
             aria-describedby={barBlockers.length > 0 ? "complete-blockers" : undefined}
             onClick={() => start(primary)}
           >
@@ -321,6 +483,30 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
                   {open === "complete" && "Укажите, кто принял работу. Если принимающего нет или он отказался, результат уйдёт ответственному сотруднику УК."}
                 </SheetDescription>
               </SheetHeader>
+
+              {draftRestored && (
+                <div
+                  data-testid="task-draft-restored"
+                  role="status"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-info/30 bg-info/10 px-3 py-2 text-sm text-info"
+                >
+                  <span>Восстановлен сохранённый черновик.</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-9 gap-1 px-2 text-info hover:text-info"
+                    onClick={() => {
+                      clearDraft(taskId, open)
+                      setForm({ ...emptyForm, acceptedAt: open === "complete" ? localNow() : "" })
+                      setDraftRestored(false)
+                    }}
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden="true" />
+                    Очистить
+                  </Button>
+                </div>
+              )}
 
               {open === "pause" && (
                 <fieldset className="flex flex-col gap-2">
@@ -426,11 +612,37 @@ export function TaskActions({ taskId, actions, completionHint, photoRule = null,
                 </p>
               )}
               {missing.length > 0 && <p className="text-sm text-muted-foreground">Осталось: {missing.join(", ")}.</p>}
-              {!online && <p className="text-sm text-destructive">Нет связи. Введённые данные сохранятся в форме, отправьте их, когда сеть вернётся.</p>}
-              <Button type="submit" data-testid="task-action-submit" className="h-12 text-base" disabled={missing.length > 0 || busy !== null || !online}>
-                {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-                {busy ? "Отправляется…" : error ? "Повторить отправку" : ACTION_LABELS[open]}
-              </Button>
+              {!online && <p className="text-sm text-destructive">Нет связи. Введённые данные сохранятся в черновике, отправьте их, когда сеть вернётся.</p>}
+
+              {open === "complete" && form.acceptance === "REFUSED" ? (
+                <HoldActionButton
+                  data-testid="task-action-submit"
+                  strictHold
+                  variant="destructive"
+                  className="h-14 w-full text-base"
+                  disabled={submitDisabled}
+                  confirmDialogTitle="Подтвердить отказ от приёмки?"
+                  confirmDialogDescription="Задание завершится с отметкой «Принимающий отказался принять», уведомление уйдёт руководителю подразделения."
+                  confirmDialogLabel="Подтвердить отказ"
+                  holdHint="Удерживайте кнопку 0,6 с, чтобы оформить отказ от приёмки"
+                  onConfirm={() => {
+                    if (missing.length > 0) return
+                    if (blockers.length > 0) {
+                      setError(completionBlockedMessage(blockers))
+                      return
+                    }
+                    void submit("complete")
+                  }}
+                >
+                  {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                  {busy ? "Отправляется…" : "Удерживайте — оформить отказ"}
+                </HoldActionButton>
+              ) : (
+                <Button type="submit" data-testid="task-action-submit" className="h-14 text-base" disabled={submitDisabled}>
+                  {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                  {busy ? "Отправляется…" : error ? "Повторить отправку" : ACTION_LABELS[open]}
+                </Button>
+              )}
             </form>
           )}
         </SheetContent>

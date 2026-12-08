@@ -16,6 +16,7 @@ import {
   UserRound,
   Wallet,
 } from "lucide-react"
+import { PendingUploadsBadge } from "@/components/employee/pending-uploads-badge"
 import { PhotoReport, type PhotoPhase } from "@/components/employee/photo-report"
 import { StatusPill } from "@/components/employee/status-pill"
 import { TaskActions } from "@/components/employee/task-actions"
@@ -141,6 +142,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
           <ArrowLeft className="size-5" aria-hidden />
         </Link>
         <p className="flex-1 truncate text-base font-semibold tabular-nums">Задание № {taskNumber(task.number)}</p>
+        <PendingUploadsBadge className="mr-1 shrink-0" />
         <StatusPill status={task.status} className="mr-2 flex-none px-2.5 py-0.5 text-sm" />
       </header>
 

@@ -1,15 +1,22 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Camera, CheckCircle2, CircleAlert, ImagePlus, Loader2, Lock, RotateCcw, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { readErrorResponse } from "@/lib/employee/client-errors"
 import { compressImage } from "@/lib/employee/compress-image"
 import { PHOTO_STAGE_LABELS } from "@/lib/employee/photos"
+import { MAX_QUEUED_PHOTOS_PER_TASK, planTaskQueueAdmission } from "@/lib/employee/pwa-guards"
 import { cn } from "@/lib/utils"
 import { PHOTO_REPORT_ID } from "./task-parts"
-import { setPendingUploads } from "./upload-store"
+import {
+  enqueueQueuedTaskPhoto,
+  listQueuedTaskPhotos,
+  markQueuedTaskPhotoFailed,
+  removeQueuedTaskPhoto,
+  setPendingUploads,
+} from "./upload-store"
 
 type Stage = "before" | "after"
 export type ReportPhoto = { id: string; url: string; thumbnailUrl: string; mine: boolean }
@@ -21,12 +28,13 @@ type Item = {
   key: string
   stage: Stage
   name: string
-  file: File
+  file: Blob
   preview: string
   blob?: Blob
   state: "uploading" | "error" | "saved"
   error?: string
   photoId?: string
+  nextRetryAt?: number
 }
 
 function newKey() {
@@ -39,9 +47,10 @@ const PILL = "inline-flex flex-none items-center gap-1.5 rounded-full px-3 py-1 
 const PILL_NEUTRAL = "bg-[#e9e6dc] text-[#4d5348]"
 
 /**
- * Фотоотчёт исполнителя (ТЗ 3.2.4): блоки «До» и «После» с камеры или из галереи и статусом «Есть / Не хватает».
- * Почему нельзя завершить, говорит панель действий. Пока фото не сохранено на сервере, плитка показывает
- * «Загружается» или «Не загрузилось» и в отчёт не идёт (upload-store). Повтор шлёт тот же ключ — фото не задвоится.
+ * Фотоотчёт исполнителя (ТЗ 3.2.4, Полевой PWA 2.0):
+ * - сжатие до 2048 px (JPEG 0.8) через один переиспользуемый canvas;
+ * - персистентная очередь в IndexedDB (до 20 фото на заявку, fallback в память);
+ * - автоповтор с экспоненциальным backoff при online и visibilitychange под тем же idempotencyKey.
  */
 export function PhotoReport({
   taskId,
@@ -62,14 +71,163 @@ export function PhotoReport({
   const [confirm, setConfirm] = useState<string | null>(null)
   const [busyDelete, setBusyDelete] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [queueError, setQueueError] = useState<string | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
+  const inFlightKeys = useRef<Set<string>>(new Set())
   const sectionRef = useRef<HTMLElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
   const returnFocus = useRef<string | null>(null)
   const itemsRef = useRef<Item[]>([])
+  const retryTimerRef = useRef<number | null>(null)
 
   const savedIds = new Set([...photos.before, ...photos.after].map((photo) => photo.id))
   const unsaved = items.filter((item) => item.state !== "saved").length
+
+  const patch = useCallback((key: string, next: Partial<Item>) => {
+    itemsRef.current = itemsRef.current.map((item) => (item.key === key ? { ...item, ...next } : item))
+    setItems(itemsRef.current)
+  }, [])
+
+  const uploadRef = useRef<(key: string) => Promise<void>>(async () => undefined)
+
+  const enqueue = useCallback((key: string) => {
+    if (inFlightKeys.current.has(key)) return
+    inFlightKeys.current.add(key)
+    queue.current = queue.current
+      .then(() => uploadRef.current(key))
+      .finally(() => {
+        inFlightKeys.current.delete(key)
+      })
+  }, [])
+
+  const scheduleNextRetry = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current)
+      retryTimerRef.current = null
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) return
+    const pendingErrors = itemsRef.current.filter((item) => item.state === "error")
+    if (pendingErrors.length === 0) return
+    const now = Date.now()
+    const earliest = Math.min(...pendingErrors.map((item) => item.nextRetryAt ?? now))
+    const delay = Math.max(250, earliest - now)
+    retryTimerRef.current = window.setTimeout(() => {
+      retryTimerRef.current = null
+      if (typeof navigator !== "undefined" && !navigator.onLine) return
+      const due = itemsRef.current.filter((item) => item.state === "error" && (item.nextRetryAt ?? 0) <= Date.now())
+      for (const item of due) enqueue(item.key)
+    }, delay)
+  }, [enqueue])
+
+  const upload = useCallback(
+    async (key: string) => {
+      const item = itemsRef.current.find((entry) => entry.key === key)
+      if (!item || item.state === "saved") return
+      patch(key, { state: "uploading", error: undefined })
+      try {
+        let blob = item.blob
+        if (!blob) {
+          blob = await compressImage(item.file)
+          patch(key, { blob })
+          const persisted = await enqueueQueuedTaskPhoto({
+            key: item.key,
+            taskId,
+            stage: item.stage,
+            fileName: item.name,
+            mime: blob.type || item.file.type || "image/jpeg",
+            blob,
+            createdAt: Date.now(),
+          })
+          if (!persisted.ok) {
+            patch(key, { state: "error", error: persisted.error })
+            setQueueError(persisted.error)
+            return
+          }
+        }
+        const form = new FormData()
+        form.set("stage", item.stage)
+        form.set("idempotencyKey", item.key)
+        form.set("file", blob, item.name)
+        const response = await fetch(`/api/employee/tasks/${encodeURIComponent(taskId)}/photos`, { method: "POST", body: form })
+        if (!response.ok) {
+          const message = await readErrorResponse(response, "Не удалось загрузить фото.")
+          const failed = await markQueuedTaskPhotoFailed(item.key, taskId, message)
+          patch(key, { state: "error", error: message, nextRetryAt: failed?.nextRetryAt })
+          if (response.status >= 500 || response.status === 429) scheduleNextRetry()
+          return
+        }
+        const data = (await response.json()) as { photo: { id: string } }
+        await removeQueuedTaskPhoto(item.key, taskId)
+        patch(key, { state: "saved", photoId: data.photo.id, nextRetryAt: undefined })
+        router.refresh()
+      } catch {
+        const message = "Нет связи. Фото сохранено в очереди и отправится автоматически."
+        const failed = await markQueuedTaskPhotoFailed(item.key, taskId, message)
+        patch(key, { state: "error", error: message, nextRetryAt: failed?.nextRetryAt })
+        scheduleNextRetry()
+      }
+    },
+    [patch, router, scheduleNextRetry, taskId],
+  )
+
+  useEffect(() => {
+    uploadRef.current = upload
+  }, [upload])
+
+  // Восстанавливаем очередь фото из IndexedDB при открытии карточки задания.
+  useEffect(() => {
+    let cancelled = false
+    void listQueuedTaskPhotos(taskId).then((records) => {
+      if (cancelled || records.length === 0) return
+      const existingKeys = new Set(itemsRef.current.map((item) => item.key))
+      const restored: Item[] = []
+      for (const record of records) {
+        if (existingKeys.has(record.key)) continue
+        restored.push({
+          key: record.key,
+          stage: record.stage,
+          name: record.fileName,
+          file: record.blob,
+          blob: record.blob,
+          preview: URL.createObjectURL(record.blob),
+          state: typeof navigator !== "undefined" && navigator.onLine ? "uploading" : "error",
+          error: record.error ?? "Ждёт отправки при восстановлении связи.",
+          nextRetryAt: record.nextRetryAt || undefined,
+        })
+      }
+      if (restored.length === 0) return
+      itemsRef.current = [...itemsRef.current, ...restored]
+      setItems(itemsRef.current)
+      if (typeof navigator === "undefined" || navigator.onLine) {
+        for (const item of restored) enqueue(item.key)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [enqueue, taskId])
+
+  // Автоповтор отложенных загрузок при возвращении сети (online) и фокуса вкладки (visibilitychange).
+  useEffect(() => {
+    const retryAllPending = () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) return
+      const failed = itemsRef.current.filter((item) => item.state === "error")
+      for (const item of failed) enqueue(item.key)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") retryAllPending()
+    }
+    window.addEventListener("online", retryAllPending)
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => {
+      window.removeEventListener("online", retryAllPending)
+      document.removeEventListener("visibilitychange", onVisibility)
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current)
+        retryTimerRef.current = null
+      }
+    }
+  }, [enqueue])
 
   useEffect(() => {
     setPendingUploads(taskId, unsaved)
@@ -77,10 +235,9 @@ export function PhotoReport({
 
   useEffect(
     () => () => {
-      setPendingUploads(taskId, 0)
       for (const item of itemsRef.current) URL.revokeObjectURL(item.preview)
     },
-    [taskId],
+    [],
   )
 
   useEffect(() => {
@@ -98,42 +255,21 @@ export function PhotoReport({
     setConfirm(null)
   }
 
-  function patch(key: string, next: Partial<Item>) {
-    itemsRef.current = itemsRef.current.map((item) => (item.key === key ? { ...item, ...next } : item))
-    setItems(itemsRef.current)
-  }
-
-  async function upload(key: string) {
-    const item = itemsRef.current.find((entry) => entry.key === key)
-    if (!item) return
-    patch(key, { state: "uploading", error: undefined })
-    try {
-      const blob = item.blob ?? (await compressImage(item.file))
-      if (!item.blob) patch(key, { blob })
-      const form = new FormData()
-      form.set("stage", item.stage)
-      form.set("idempotencyKey", item.key)
-      form.set("file", blob, item.name)
-      const response = await fetch(`/api/employee/tasks/${encodeURIComponent(taskId)}/photos`, { method: "POST", body: form })
-      if (!response.ok) {
-        patch(key, { state: "error", error: await readErrorResponse(response, "Не удалось загрузить фото.") })
-        return
-      }
-      const data = (await response.json()) as { photo: { id: string } }
-      patch(key, { state: "saved", photoId: data.photo.id })
-      router.refresh()
-    } catch {
-      patch(key, { state: "error", error: "Нет связи. Повторите — фото не задвоится." })
-    }
-  }
-
-  function enqueue(key: string) {
-    queue.current = queue.current.then(() => upload(key))
-  }
-
   function add(stage: Stage, files: FileList | null) {
     if (!files || files.length === 0) return
-    const added: Item[] = Array.from(files).map((file) => ({
+    setQueueError(null)
+    const currentQueued = itemsRef.current.filter((item) => item.state !== "saved").length
+    const incoming = Array.from(files)
+    const admission = planTaskQueueAdmission(currentQueued, incoming.length, MAX_QUEUED_PHOTOS_PER_TASK)
+    if (admission.rejectedCount > 0) {
+      setQueueError(
+        `В очереди по заданию может быть не больше ${MAX_QUEUED_PHOTOS_PER_TASK} фото. Лишних пропущено: ${admission.rejectedCount}.`,
+      )
+    }
+    const accepted = incoming.slice(0, admission.allowedCount)
+    if (accepted.length === 0) return
+
+    const added: Item[] = accepted.map((file) => ({
       key: newKey(),
       stage,
       name: file.name || `${stage}.jpg`,
@@ -147,10 +283,11 @@ export function PhotoReport({
   }
 
   function drop(key: string) {
-    const item = items.find((entry) => entry.key === key)
+    const item = itemsRef.current.find((entry) => entry.key === key)
     if (item) URL.revokeObjectURL(item.preview)
     itemsRef.current = itemsRef.current.filter((entry) => entry.key !== key)
     setItems(itemsRef.current)
+    void removeQueuedTaskPhoto(key, taskId)
   }
 
   async function remove(photoId: string) {
@@ -218,7 +355,7 @@ export function PhotoReport({
             {steps.map((step) => (
               <span
                 key={step.stage}
-                className={cn("h-2 flex-1 rounded-full transition-colors duration-[240ms]", step.done ? "bg-success" : "bg-border")}
+                className={cn("h-2 flex-1 rounded-full transition-colors duration-[200ms]", step.done ? "bg-success" : "bg-border")}
               />
             ))}
           </div>
@@ -237,6 +374,12 @@ export function PhotoReport({
         <p className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5 text-base">
           <Lock className="mt-0.5 size-4 flex-none text-muted-foreground" aria-hidden />
           <span>Фото можно будет добавить, когда вы примете задание.</span>
+        </p>
+      )}
+
+      {queueError && (
+        <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+          {queueError}
         </p>
       )}
 
@@ -350,7 +493,7 @@ export function PhotoReport({
                     {item.state === "error" && (
                       <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-background/90 p-2 text-center">
                         <span role="alert" className="text-sm font-semibold leading-tight text-destructive">
-                          Не загрузилось
+                          Ждёт отправки
                         </span>
                         <span className="line-clamp-2 text-sm leading-tight text-muted-foreground">{item.error}</span>
                         <div className="flex gap-2">
@@ -423,11 +566,11 @@ export function PhotoReport({
 
       {unsaved > 0 && (
         <p className="text-base font-medium text-destructive" data-testid="photo-unsaved">
-          Не сохранено фото: {unsaved}. Пока загрузка не закончена, они не входят в фотоотчёт.
+          Ждёт отправки фото: {unsaved}. Пока загрузка не закончена, они не входят в фотоотчёт и отправятся автоматически при появлении сети.
         </p>
       )}
       <p role="status" aria-live="polite" className="sr-only">
-        {unsaved > 0 ? `Не сохранено фото: ${unsaved}.` : items.length > 0 ? "Все фото сохранены." : ""}
+        {unsaved > 0 ? `Ждёт отправки фото: ${unsaved}.` : items.length > 0 ? "Все фото сохранены." : ""}
       </p>
       {deleteError && (
         <p role="alert" className="text-base text-destructive">
