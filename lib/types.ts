@@ -14,6 +14,14 @@ export interface Property {
   images: string[]
   features: string[]
   buildingId: string
+  /** Название корпуса для схемы территории и карточки объекта. */
+  buildingName?: string
+  /** Адрес корпуса без номера помещения. */
+  buildingAddress?: string
+  /** Номер помещения внутри корпуса. */
+  premiseNumber?: string
+  /** Этажность корпуса. */
+  buildingFloors?: number
 }
 
 export interface Building {

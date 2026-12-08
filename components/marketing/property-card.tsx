@@ -1,7 +1,7 @@
 import Link from "next/link"
-import { floorLabel, formatArea } from "@/lib/format-ru"
 import Image from "next/image"
-import { MapPin, Maximize, Building, ArrowUpRight } from "lucide-react"
+import { MapPin, ArrowUpRight } from "lucide-react"
+import { EngineeringSpecs } from "@/components/marketing/engineering-specs"
 import { InteractiveCard } from "@/components/ui/motion"
 import { StatusBadge as UiStatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import { cn } from "@/lib/utils"
@@ -69,20 +69,15 @@ export function PropertyCard({ property, variant = "grid", priority = false }: P
                 <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-muted-foreground">{property.description}</p>
               </div>
 
+              <EngineeringSpecs property={property} variant="card" className="sm:grid-cols-3" />
+
               <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border/70 pt-4">
-                <div className="flex items-center gap-4 text-sm text-muted-foreground tabular-nums">
-                  <span className="flex items-center gap-1.5">
-                    <Maximize className="h-4 w-4" aria-hidden="true" />
-                    {formatArea(property.area)}
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <Building className="h-4 w-4" aria-hidden="true" />
-                    {floorLabel(property.floor)}
-                  </span>
-                </div>
                 <p className="font-display text-2xl tabular-nums text-foreground">
                   {formatPrice(property.price)} ₽<span className="ml-1 font-sans text-xs text-muted-foreground">/ мес</span>
                 </p>
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground transition-colors duration-300 group-hover:bg-primary group-hover:text-primary-foreground">
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                </span>
               </div>
             </div>
           </article>
@@ -116,16 +111,7 @@ export function PropertyCard({ property, variant = "grid", priority = false }: P
               <span className="truncate">{property.address}</span>
             </p>
 
-            <div className="mb-5 mt-4 flex items-center gap-4 text-sm text-muted-foreground tabular-nums">
-              <span className="flex items-center gap-1.5">
-                <Maximize className="h-4 w-4" aria-hidden="true" />
-                {formatArea(property.area)}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Building className="h-4 w-4" aria-hidden="true" />
-                {floorLabel(property.floor)}
-              </span>
-            </div>
+            <EngineeringSpecs property={property} variant="card" className="mb-5 mt-4" />
 
             <div className="mt-auto flex items-end justify-between gap-3 border-t border-border/70 pt-4">
               <p className="font-display text-2xl tabular-nums text-foreground">

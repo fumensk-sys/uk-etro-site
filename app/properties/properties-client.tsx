@@ -26,7 +26,9 @@ import { HeroSurface, Reveal, StaggerList } from "@/components/ui/motion"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { PropertyCard } from "@/components/marketing/property-card"
+import { BuildingScheme } from "@/components/marketing/building-scheme"
 import { FilterPanel, type FilterBounds } from "@/components/marketing/filter-panel"
+import { summarizeCatalogBuildings } from "@/lib/catalog-engineering"
 import { pluralRu } from "@/lib/plural"
 import type { Property } from "@/lib/types"
 
@@ -62,8 +64,15 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
     return [min, Number.isNaN(max) || max === 0 ? bounds.maxArea : Math.min(max, bounds.maxArea)]
   }, [searchParams, bounds.maxArea])
 
+  const buildings = useMemo(() => summarizeCatalogBuildings(properties), [properties])
+  const buildingIds = useMemo(() => new Set(buildings.map((item) => item.id)), [buildings])
+
   const initialPriceMax = Number.parseInt(searchParams.get("priceMax") ?? "", 10)
 
+  const [selectedBuilding, setSelectedBuilding] = useState<string>(() => {
+    const raw = searchParams.get("building") ?? "all"
+    return raw !== "all" && buildingIds.has(raw) ? raw : "all"
+  })
   const [search, setSearch] = useState(searchParams.get("q") ?? "")
   const [status, setStatus] = useState<string>(() => {
     const value = searchParams.get("status") ?? "all"
@@ -84,15 +93,17 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   const filteredProperties = useMemo(() => {
     const searchTerm = search.toLowerCase()
     const result = properties.filter((property) => {
+      const matchesBuilding = selectedBuilding === "all" || property.buildingId === selectedBuilding
       const matchesSearch =
         property.title.toLowerCase().includes(searchTerm) ||
-        property.address.toLowerCase().includes(searchTerm)
+        property.address.toLowerCase().includes(searchTerm) ||
+        (property.buildingName ?? "").toLowerCase().includes(searchTerm)
       const matchesStatus = status === "all" || property.status === status
       const matchesFloor = floor === "all" || property.floor === Number.parseInt(floor, 10)
       const matchesArea = property.area >= areaRange[0] && property.area <= areaRange[1]
       const matchesPrice = property.price >= priceRange[0] && property.price <= priceRange[1]
 
-      return matchesSearch && matchesStatus && matchesFloor && matchesArea && matchesPrice
+      return matchesBuilding && matchesSearch && matchesStatus && matchesFloor && matchesArea && matchesPrice
     })
 
     switch (sortBy) {
@@ -111,7 +122,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
     }
 
     return result
-  }, [properties, search, status, floor, areaRange, priceRange, sortBy])
+  }, [properties, selectedBuilding, search, status, floor, areaRange, priceRange, sortBy])
 
   const count = filteredProperties.length
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE))
@@ -121,7 +132,22 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
     currentPage * PAGE_SIZE,
   )
 
+  const syncBuildingUrl = (buildingId: string) => {
+    if (typeof window === "undefined") return
+    const url = new URL(window.location.href)
+    if (buildingId !== "all") url.searchParams.set("building", buildingId)
+    else url.searchParams.delete("building")
+    window.history.replaceState(null, "", url)
+  }
+
+  const handleBuildingChange = (buildingId: string) => {
+    setSelectedBuilding(buildingId)
+    setPage(1)
+    syncBuildingUrl(buildingId)
+  }
+
   const activeFiltersCount = [
+    selectedBuilding !== "all",
     status !== "all",
     floor !== "all",
     areaRange[0] > 0 || areaRange[1] < bounds.maxArea,
@@ -129,6 +155,8 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   ].filter(Boolean).length
 
   const resetFilters = () => {
+    setSelectedBuilding("all")
+    syncBuildingUrl("all")
     setStatus("all")
     setFloor("all")
     setAreaRange([0, bounds.maxArea])
@@ -202,6 +230,11 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
         </HeroSurface>
 
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+          <BuildingScheme
+            buildings={buildings}
+            selectedBuildingId={selectedBuilding}
+            onSelectBuilding={handleBuildingChange}
+          />
           <div className="lg:grid lg:grid-cols-4 lg:gap-8">
             <aside className="hidden lg:block">
               <div className="sticky top-24 rounded-2xl border border-border bg-card p-6 shadow-sm">

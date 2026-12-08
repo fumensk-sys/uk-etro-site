@@ -1,16 +1,18 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { MapPin, Maximize, Building, Phone, Mail } from "lucide-react"
+import { MapPin, Phone, Mail } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb } from "@/components/Breadcrumb"
+import { EngineeringSpecs } from "@/components/marketing/engineering-specs"
 import { PropertyCard, StatusBadge } from "@/components/marketing/property-card"
 import { PropertyGallery } from "@/components/marketing/property-gallery"
 import { PropertyRequestDialog } from "@/components/marketing/property-request-dialog-lazy"
 import { getCatalogPremise, getSimilarPremises } from "@/lib/catalog"
+import { formatArea } from "@/lib/format-ru"
 import { siteConfig } from "@/lib/site-config"
 import { formatPrice } from "@/lib/plural"
 
@@ -28,7 +30,7 @@ export async function generateMetadata({ params }: PropertyDetailPageProps): Pro
     return { title: "Объект не найден" }
   }
 
-  const title = `${property.title} — ${property.area} м²`
+  const title = `${property.title} — ${formatArea(property.area)}`
   const description = `${property.address}. ${formatPrice(property.price)} ₽/мес. ${property.description}`
 
   return {
@@ -84,18 +86,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                   {property.address}
                 </p>
 
-                <div className="mt-7 flex flex-wrap gap-3">
-                  <span className="inline-flex items-center gap-2 rounded-full bg-card px-4 py-2.5 text-sm ring-1 ring-border">
-                    <Maximize className="h-4 w-4 text-brass" />
-                    <strong className="font-semibold">{property.area} м²</strong>
-                    <span className="text-muted-foreground">площадь</span>
-                  </span>
-                  <span className="inline-flex items-center gap-2 rounded-full bg-card px-4 py-2.5 text-sm ring-1 ring-border">
-                    <Building className="h-4 w-4 text-brass" />
-                    <strong className="font-semibold">{property.floor}</strong>
-                    <span className="text-muted-foreground">этаж</span>
-                  </span>
-                </div>
+                <EngineeringSpecs property={property} variant="detail" />
 
                 <Separator className="my-9" />
 
