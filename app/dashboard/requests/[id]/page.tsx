@@ -37,6 +37,7 @@ type RequestCommentItem = {
 // оценка, вложения, комментарии и отмена. Данные и доступные действия — из GET /api/requests/[id].
 type RequestDetail = {
   id: string
+  number?: number | null
   subject: string
   description: string
   category: string
@@ -226,7 +227,7 @@ export default function RequestDetailPage() {
       </StickyHeader>
 
       <p className="-mt-3 text-sm text-muted-foreground">
-        <span data-testid="request-number">Заявка № <span className="font-mono tabular-nums">{requestNumber(request.id)}</span></span>
+        <span data-testid="request-number">Заявка № <span className="font-mono tabular-nums">{requestNumber(request.number, request.id)}</span></span>
         {' · '}
         {[request.premise?.title || request.externalAddress, getRequestCategoryLabel(request.category)]
           .filter(Boolean)

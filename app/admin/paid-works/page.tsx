@@ -12,6 +12,7 @@ import { HeroSurface, InteractiveCard, SlidingTabs, StaggerList } from "@/compon
 import { PaidWorkDetail } from "@/components/paid-works/paid-work-detail"
 import { money, PaidWorkStatusPill, STATUS_STRIPE, type PaidWork } from "@/components/paid-works/paid-work"
 import { StickyHeader } from "@/components/tenant/sticky-header"
+import { formatRequestNumber, parseRequestNumber } from "@/lib/requests/number"
 import { cn } from "@/lib/utils"
 
 // Согласование платных работ ТЗ 3.4 для договорного отдела и администратора: очередь с фильтрами по статусу,
@@ -102,8 +103,10 @@ export default function AdminPaidWorksPage() {
 
   const open = useCallback(async (requestId: string) => {
     setOpenError("")
+    const parsedNumber = parseRequestNumber(requestId)
+    const lookup = parsedNumber !== null ? String(parsedNumber) : requestId.trim()
     try {
-      const response = await fetch(`/api/paid-works/${encodeURIComponent(requestId)}`, {
+      const response = await fetch(`/api/paid-works/${encodeURIComponent(lookup)}`, {
         credentials: "include",
         cache: "no-store",
       })
@@ -200,11 +203,11 @@ export default function AdminPaidWorksPage() {
               if (requestIdInput.trim()) void open(requestIdInput.trim())
             }}
           >
-            <Label htmlFor="paid-open-id" className="text-sm">Открыть заявку по коду</Label>
+            <Label htmlFor="paid-open-id" className="text-sm">Открыть заявку по номеру или коду</Label>
             <div className="flex gap-2">
               <Input
                 id="paid-open-id"
-                placeholder="Номер заявки, например FG536F"
+                placeholder="Номер заявки, например № 1024"
                 className="h-12 min-w-0 flex-1 text-base md:text-base"
                 value={requestIdInput}
                 onChange={(event) => setRequestIdInput(event.target.value)}
@@ -263,7 +266,12 @@ export default function AdminPaidWorksPage() {
                       )}
                     >
                       <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
-                        <span className="min-w-0 flex-1 basis-48 break-words font-medium">{item.subject}</span>
+                        <span className="min-w-0 flex-1 basis-48 break-words">
+                          <span className="block font-mono text-xs tabular-nums text-muted-foreground">
+                            {formatRequestNumber(item.requestNumber, item.requestId)}
+                          </span>
+                          <span className="font-medium">{item.subject}</span>
+                        </span>
                         <PaidWorkStatusPill status={item.status} label={item.statusLabel} />
                       </span>
                       <span className="mt-1 block truncate text-sm text-muted-foreground">{item.object || "—"}</span>

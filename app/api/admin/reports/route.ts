@@ -68,6 +68,7 @@ export async function GET(request: Request) {
       take: REPORT_MAX_ROWS + 1,
       select: {
         id: true,
+        number: true,
         subject: true,
         type: true,
         status: true,
@@ -105,6 +106,7 @@ export async function GET(request: Request) {
 
     const rows: ReportRow[] = requests.map((item) => ({
       id: item.id,
+      number: item.number,
       subject: item.subject,
       category: item.type,
       status: item.status,

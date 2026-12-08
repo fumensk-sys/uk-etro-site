@@ -28,6 +28,7 @@ import { HeroSurface, InteractiveCard, SlidingTabs, StaggerList } from '@/compon
 import { filterHelpdeskHistory, HELPDESK_STATUS_FILTERS } from '@/lib/helpdesk-history'
 import { getRequestCategoryLabel } from '@/lib/labels'
 import { requestStatusView, type RequestStatusGroup } from '@/lib/requests/status-view'
+import { matchesRequestSearch } from '@/lib/requests/number'
 import { siteConfig } from '@/lib/site-config'
 import { StatusLegend } from '@/components/StatusLegend'
 import { StickyHeader } from '@/components/tenant/sticky-header'
@@ -35,6 +36,7 @@ import { requestNumber } from '@/components/tenant/request-number'
 
 type RequestItem = {
   id: string
+  number?: number | null
   subject: string
   description: string
   category: string
@@ -111,9 +113,7 @@ export default function RequestsPage() {
 
   const filteredRequests = useMemo(() => {
     return filterHelpdeskHistory(requests, statusFilter).filter((request) => {
-      const matchesSearch =
-        request.subject.toLowerCase().includes(search.toLowerCase()) ||
-        request.description.toLowerCase().includes(search.toLowerCase())
+      const matchesSearch = matchesRequestSearch(request, search)
       const matchesCategory = categoryFilter === 'all' || request.category === categoryFilter
       return matchesSearch && matchesCategory
     })
@@ -175,7 +175,7 @@ export default function RequestsPage() {
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
               aria-label="Поиск по заявкам"
-              placeholder="Поиск по заявкам..."
+              placeholder="Поиск по номеру (№ 1024) или теме..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="h-12 pl-10 text-base md:text-base"
@@ -296,7 +296,7 @@ export default function RequestsPage() {
                       </div>
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
                         <span>
-                          № <span className="font-mono">{requestNumber(request.id)}</span> · создана {new Date(request.createdAt).toLocaleDateString('ru-RU')}
+                          № <span className="font-mono">{requestNumber(request.number, request.id)}</span> · создана {new Date(request.createdAt).toLocaleDateString('ru-RU')}
                         </span>
                         {!status.closed && (
                           <span className={`flex items-center gap-1 text-sm ${overdue ? 'font-medium text-destructive' : ''}`}>

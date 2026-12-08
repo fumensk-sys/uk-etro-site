@@ -37,6 +37,7 @@ import {
   type ReportSortBy,
 } from "@/lib/admin-reporting"
 import { getRequestCategoryLabel, getRequestStatusLabel } from "@/lib/labels"
+import { formatRequestNumber } from "@/lib/requests/number"
 
 type ReportResponse = {
   filters: ReportFilters
@@ -447,7 +448,12 @@ export function ReportsClient() {
                   <tbody>
                     {currentReport.rows.map((row) => (
                       <tr key={row.id} className="border-b last:border-0">
-                        <td className="max-w-56 p-2 font-medium whitespace-normal">{row.subject}</td>
+                        <td className="max-w-56 p-2 whitespace-normal">
+                          <span className="block font-mono text-xs tabular-nums text-muted-foreground">
+                            {formatRequestNumber(row.number, row.id)}
+                          </span>
+                          <span className="font-medium">{row.subject}</span>
+                        </td>
                         <td className="p-2">{getRequestCategoryLabel(row.category)}</td>
                         <td className="p-2"><StatusBadge status={requestStatusKey(row.status)}>{getRequestStatusLabel(row.status)}</StatusBadge></td>
                         <td className="p-2">{formatDateTime(row.slaDeadline)}</td>

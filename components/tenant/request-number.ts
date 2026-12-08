@@ -1,7 +1,9 @@
+import { formatRequestNumberValue, type RequestNumberSource } from "@/lib/requests/number"
+
 /**
- * Номер заявки для арендатора. В API у заявки только идентификатор (cuid), сквозного номера нет:
- * показываем последние шесть знаков идентификатора заглавными. Сквозная нумерация — вопрос к бэкенду.
+ * Порядковый номер заявки для кабинета арендатора («1024»).
+ * Если числовой номер ещё не передан (резервный режим), показывает последние 6 символов id.
  */
-export function requestNumber(id: string): string {
-  return id.slice(-6).toUpperCase()
+export function requestNumber(source: RequestNumberSource, fallbackId?: string | null): string {
+  return formatRequestNumberValue(source, fallbackId)
 }

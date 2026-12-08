@@ -89,6 +89,7 @@ export function buildTemplateVariables(
   const vars: TemplateVariables = {}
   const date = (value: Date | null | undefined) => (value ? formatDateTime(value, timeZone) : null)
   if (request) {
+    vars.number = typeof request.number === "number" && request.number > 0 ? request.number : null
     vars.subject = request.subject
     vars.premise = request.premiseLabel
     vars.assignee = request.assigneeName

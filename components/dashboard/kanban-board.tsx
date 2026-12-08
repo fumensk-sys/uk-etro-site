@@ -26,9 +26,11 @@ import {
   getRequestStatusLabel,
 } from "@/lib/labels"
 import { requestStatusGroup, requestStatusView, type RequestStatusGroup } from "@/lib/requests/status-view"
+import { formatRequestNumber } from "@/lib/requests/number"
 
 interface KanbanRequest {
   id: string
+  number?: number | null
   subject: string
   description: string
   category: string
@@ -178,6 +180,9 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
                       </DropdownMenu>
                     </div>
 
+                    <p className="mb-1 font-mono text-xs tabular-nums text-muted-foreground" data-testid="kanban-request-number">
+                      {formatRequestNumber(request.number, request.id)}
+                    </p>
                     <h4 className="mb-2 line-clamp-2 font-medium text-foreground">
                       {detailBase ? (
                         <Link href={`${detailBase}/${request.id}`} className="hover:underline" title={request.subject}>{request.subject}</Link>

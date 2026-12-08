@@ -10,7 +10,8 @@ import type {
   RequestStatus,
 } from "@prisma/client"
 
-type RequestWithRelations = PrismaRequest & {
+type RequestWithRelations = Omit<PrismaRequest, "number"> & {
+  number?: number | null
   author?: Pick<User, "id" | "firstName" | "lastName" | "email" | "role"> | null
   assignedTo?: Pick<User, "id" | "firstName" | "lastName" | "email" | "role"> | null
   premise?: (Premise & {
@@ -46,6 +47,7 @@ function getUserName(user?: Pick<User, "firstName" | "lastName"> | null) {
 export function serializeRequest(request: RequestWithRelations) {
   return {
     id: request.id,
+    number: typeof request.number === "number" ? request.number : null,
     subject: request.subject,
     title: request.subject,
     description: request.description,

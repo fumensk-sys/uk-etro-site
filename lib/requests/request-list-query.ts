@@ -1,5 +1,6 @@
 import { RequestPriority, RequestStatus, type Prisma } from "@prisma/client"
 import { parsePagination, type Pagination } from "@/lib/api/pagination"
+import { parseRequestLookup } from "@/lib/requests/number"
 
 // Список заявок по страницам (контракт платформы, раздел 3), по образцу lib/users/user-list-query.ts.
 // GET /api/requests без параметров по-прежнему отдаёт весь видимый список: его читают канбан,
@@ -94,14 +95,17 @@ export function parseRequestListRequest(request: Request): RequestListRequest {
 }
 
 /**
- * Каждое слово запроса должно найтись хотя бы в одном поле: тема, описание, адрес внешней
- * заявки, автор (имя, фамилия, email, компания), помещение (номер, название), здание.
- * Регистр не важен; номер заявки (id) ищется точным совпадением.
+ * Каждое слово запроса должно найтись хотя бы в одном поле: порядковый номер («1024», «№ 1024», «#1024»),
+ * короткий 6-значный код CUID («FG536F»), полный id, тема, описание, адрес внешней заявки,
+ * автор (имя, фамилия, email, компания), помещение (номер, название), здание.
  */
 function termWhere(term: string): Prisma.RequestWhereInput {
   const contains = { contains: term, mode: "insensitive" as const }
+  const lookup = parseRequestLookup(term)
   return {
     OR: [
+      ...(lookup.number !== null ? [{ number: lookup.number }] : []),
+      ...(lookup.shortCode ? [{ id: { endsWith: lookup.shortCode, mode: "insensitive" as const } }] : []),
       { id: term },
       { subject: contains },
       { description: contains },
@@ -120,7 +124,9 @@ export function requestListWhere(filters: RequestListFilters): Prisma.RequestWhe
   if (filters.premiseId) conditions.push({ premiseId: filters.premiseId })
   if (filters.authorId) conditions.push({ authorId: filters.authorId })
   if (filters.assignedToId) conditions.push({ assignedToId: filters.assignedToId })
-  for (const term of filters.q.split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_TERMS)) {
+  // Склеиваем «№ 1024» и «# 1024» в один токен, чтобы знак номера не терялся при разбиении по пробелам.
+  const normalizedQuery = filters.q.replace(/([№#])\s+(\d{1,9})/g, "$1$2")
+  for (const term of normalizedQuery.split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_TERMS)) {
     conditions.push(termWhere(term))
   }
   return conditions.length ? { AND: conditions } : {}

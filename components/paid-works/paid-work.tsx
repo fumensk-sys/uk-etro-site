@@ -6,6 +6,7 @@ import type { PaidWorkActionName } from "@/lib/paid-works/workflow"
 // Суммы и документы приходят только ADMIN и CONTRACT_OFFICER; мастеру и арендатору эти данные API не отдаёт.
 export type PaidWork = {
   requestId: string
+  requestNumber?: number | null
   subject: string
   status: PaidWorkStatusValue
   statusLabel: string
