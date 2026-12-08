@@ -2,15 +2,17 @@
 
 import { Camera, Gauge } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { IdCell, PeriodCell, ReadingCell, StatusCell } from "@/components/billing/cells"
 import { currentCycle, readingDeadline, suggestReadingPeriod } from "@/components/meters/format"
-import { formatQuantity, requestJson } from "@/components/meters/http"
+import { requestJson } from "@/components/meters/http"
 import { PhotoThumb } from "@/components/meters/photo"
 import { ReadingDialog } from "@/components/meters/reading-dialog"
 import { ListSkeleton, LoadError, MetersHero } from "@/components/meters/summary-hero"
-import { StatusPill, dateRu, meterPlace, statusBar } from "@/components/meters/view"
+import { dateRu, meterPlace, statusBar } from "@/components/meters/view"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { StaggerList } from "@/components/ui/motion"
+import { formatPercentRu } from "@/lib/billing/format-cells"
 import type { MeterDto, ReadingDto } from "@/lib/billing/meters-dto"
 import { CUSTOMER_TIME_ZONE, formatPeriodRu, todayIn } from "@/lib/billing/period"
 import { cn } from "@/lib/utils"
@@ -20,7 +22,7 @@ type MeterWithReadings = MeterDto & { readings: ReadingDto[] }
 type Dialog = { meter: MeterDto; correcting?: ReadingDto }
 
 /**
- * Приборы помещений арендатора: свои индивидуальные - с передачей показаний, общие - с долей
+ * Приборы помещений арендатора: свои индивидуальные — с передачей показаний, общие — с долей
  * помещения. Арендатор видит только свои показания и не видит сотрудников УК (meters-dto.ts).
  */
 export function TenantMetersClient() {
@@ -72,9 +74,9 @@ export function TenantMetersClient() {
         description="Передавайте показания за расчётный период и до 10-го числа после его конца. Приложите фото прибора: так показание проверят быстрее."
         loading={summary === null && !error}
         stats={[
-          { label: "Приборов в ваших помещениях", value: summary?.total ?? "-" },
-          { label: "Ждём ваше показание", value: summary?.due ?? "-" },
-          { label: "Нужно исправить", value: summary?.returned ?? "-" },
+          { label: "Приборов в ваших помещениях", value: summary?.total ?? "—" },
+          { label: "Ждём ваше показание", value: summary?.due ?? "—" },
+          { label: "Нужно исправить", value: summary?.returned ?? "—" },
         ]}
       />
       {notice ? (
@@ -98,24 +100,29 @@ export function TenantMetersClient() {
 
       <StaggerList as="ul" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {meters?.map((meter) => {
-          const share = meter.isShared ? meter.shares.map((item) => `${item.premiseNumber}: ${Number(item.percent)}%`).join(", ") : ""
+          const share = meter.isShared
+            ? meter.shares.map((item) => `${item.premiseNumber}: ${formatPercentRu(item.percent) ?? "—"}`).join(", ")
+            : ""
           const period = suggestReadingPeriod(today, meter.periodStartDay, meter.readings)
           const due = !meter.isShared && !meter.isArchived && !meter.readings.some((reading) => reading.period === period)
           const cycle = currentCycle(today, meter.periodStartDay)
           const newest = [...meter.readings].sort((a, b) => (a.readAt < b.readAt ? 1 : -1))[0]
           return (
             <li key={meter.id} className={cn("space-y-4 rounded-xl border bg-card p-4 shadow-sm", due ? "border-l-4 border-l-warning" : statusBar(newest?.status))}>
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-lg font-medium">
-                    {meter.resourceLabel}, № {meter.serialNumber}
-                  </p>
-                  {due ? <StatusPill status="ISSUE" label="ждём показание" /> : null}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <IdCell
+                    title={meter.resourceLabel}
+                    prefix="№"
+                    value={meter.serialNumber}
+                    subtitle={meterPlace(meter)}
+                  />
+                  {due ? <StatusCell status="MISSING" label="Ждём показание" /> : null}
                 </div>
-                <p className="text-sm text-muted-foreground">{meterPlace(meter)}</p>
-                <p className="text-sm tabular-nums text-muted-foreground">
-                  Расчётный период {cycle.label}. Показание за {formatPeriodRu(period)} принимаем до {dateRu(readingDeadline(period, meter.periodStartDay))}.
-                </p>
+                <PeriodCell
+                  range={`Период ${cycle.label}`}
+                  hint={`За ${formatPeriodRu(period)} принимаем до ${dateRu(readingDeadline(period, meter.periodStartDay))}`}
+                />
                 {meter.isShared ? (
                   <p className="text-sm text-muted-foreground">
                     Общий прибор: показания снимает управляющая компания, расход делится по долям{share ? ` (${share})` : ""}.
@@ -131,7 +138,7 @@ export function TenantMetersClient() {
               {meter.readings.length > 0 ? (
                 <ul className="space-y-3 border-t pt-3 text-sm">
                   {meter.readings.slice(0, 6).map((reading) => (
-                    <li key={reading.id} className={cn("space-y-2 rounded-lg border bg-background p-3", statusBar(reading.status))}>
+                    <li key={reading.id} className={cn("space-y-2 rounded-lg border bg-[var(--surface-sunken)]/45 p-3", statusBar(reading.status))}>
                       <div className="flex gap-3">
                         <PhotoThumb
                           url={reading.photoUrl}
@@ -139,14 +146,17 @@ export function TenantMetersClient() {
                           className="size-16"
                           emptyLabel="Без фото"
                         />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <p className="text-xl font-semibold tabular-nums">
-                            {formatQuantity(reading.value)} <span className="text-sm font-normal text-muted-foreground">{meter.unit}</span>
-                          </p>
-                          <p className="tabular-nums text-muted-foreground">
-                            {formatPeriodRu(reading.period)} · снято {dateRu(reading.readAt)}
-                          </p>
-                          <StatusPill status={reading.status} label={reading.statusLabel} />
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <ReadingCell
+                            value={reading.value}
+                            unit={meter.unit}
+                            coefficient={meter.coefficient}
+                            align="left"
+                            emphasize
+                            className="text-xl"
+                            hint={`${formatPeriodRu(reading.period)} · снято ${dateRu(reading.readAt)}`}
+                          />
+                          <StatusCell status={reading.status} label={reading.statusLabel} />
                         </div>
                       </div>
                       {reading.returnReason ? (

@@ -7,7 +7,7 @@ export type MailLinkView = {
   id: string
   method: "AUTO" | "MANUAL"
   createdAt: string
-  counterparty: { id: string; name: string; inn: string | null } | null
+  counterparty: { id: string; name: string; inn: string | null; emails?: string[] } | null
   request: { id: string; subject: string; status: string } | null
 }
 
@@ -59,7 +59,22 @@ export type MailDetail = {
   participants: MailParticipant[]
   attachments: MailAttachment[]
   links: MailLinkView[]
+  ownDomains?: string[]
+  suggestedCounterparties?: Array<{ id: string; name: string; inn: string | null }>
   thread: Array<{ id: string; subject: string; fromAddress: string; sentAt: string | null; direction: MailDirection }>
+}
+
+export type MailPublicationView = {
+  id: string
+  counterpartyId: string
+  counterpartyName: string
+  requestId: string | null
+  includeBody: boolean
+  hasExcerpt: boolean
+  comment: string | null
+  attachmentIds: string[]
+  publishedAt: string
+  revokedAt: string | null
 }
 
 export const DIRECTION_LABELS: Record<MailDirection, string> = {

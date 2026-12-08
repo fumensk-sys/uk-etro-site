@@ -53,6 +53,7 @@ const publishBody = z
     customExcerpt: z.string().trim().max(5000).optional(),
     attachmentIds: z.array(id).max(50),
     comment: z.string().trim().max(1000).optional(),
+    allowForeignDomain: z.boolean().optional(),
   })
   .strict()
 

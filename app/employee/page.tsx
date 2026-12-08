@@ -4,6 +4,7 @@ import { redirect } from "next/navigation"
 import { AlertTriangle, Building2, Check, ChevronDown, ChevronRight, Clock, Flag, MapPin, MapPinned, Paperclip, Store, Undo2 } from "lucide-react"
 import { EmployeeTasksSkeleton } from "@/components/dashboard/page-skeleton"
 import { InstallHint } from "@/components/employee/install-hint"
+import { PendingUploadsBadge } from "@/components/employee/pending-uploads-badge"
 import { StatusPill } from "@/components/employee/status-pill"
 import { dueStripeClass, splitPremise } from "@/components/employee/task-parts"
 import { InteractiveCard, StaggerList } from "@/components/ui/motion"
@@ -111,6 +112,7 @@ async function EmployeeTasksBody({ userId, filters }: { userId: string; filters:
           <h1 className="text-lg font-semibold leading-tight">Мои задания</h1>
           <p className="text-sm leading-tight text-muted-foreground">{formatToday(now)}</p>
         </div>
+        <PendingUploadsBadge className="shrink-0" />
       </header>
 
       <main className="flex flex-col gap-3 px-4 py-3">

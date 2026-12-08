@@ -3,16 +3,18 @@
 import { Download, Gauge, Plus, SearchX } from "lucide-react"
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { IdCell, PeriodCell, ReadingCell, StatusCell } from "@/components/billing/cells"
 import { BillingTabs } from "@/components/meters/billing-tabs"
 import { currentCycle, sharesProblem, type ShareRow } from "@/components/meters/format"
-import { formatQuantity, normalizeDecimal, requestJson } from "@/components/meters/http"
+import { normalizeDecimal, requestJson } from "@/components/meters/http"
+import { formatCoefficientRu, formatPercentRu, formatReadingRu } from "@/lib/billing/format-cells"
 import { MeterModal, selectClass } from "@/components/meters/modal"
 import { PhotoThumb } from "@/components/meters/photo"
 import { ReadingDialog, defaultReadingPeriod } from "@/components/meters/reading-dialog"
 import { ReturnDialog } from "@/components/meters/return-dialog"
 import { SharesEditor } from "@/components/meters/shares-editor"
 import { ListSkeleton, LoadError, MetersHero } from "@/components/meters/summary-hero"
-import { StatusPill, dateRu, dateTimeRu, meterPlace, statusBar } from "@/components/meters/view"
+import { dateRu, dateTimeRu, meterPlace, statusBar } from "@/components/meters/view"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
@@ -322,17 +324,18 @@ function Registry({
 
       {page && page.items.length > 0 ? (
         <>
-          <div className="hidden xl:block">
-            <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-              <Table>
-                <TableHeader>
-                  <TableRow>
+          {/* Режим 1 (≥1024px): полная таблица реестра приборов */}
+          <div className="hidden lg:block">
+            <div className="overflow-x-auto rounded-xl border bg-card shadow-sm">
+              <Table aria-label="Реестр приборов учёта">
+                <TableHeader className="bg-[var(--surface-sunken)]">
+                  <TableRow className="hover:bg-transparent">
                     <TableHead>Прибор</TableHead>
                     <TableHead>Помещение</TableHead>
                     <TableHead className="text-right">Коэфф.</TableHead>
                     <TableHead>Доли</TableHead>
                     <TableHead>Расчётный период</TableHead>
-                    <TableHead>Последнее показание</TableHead>
+                    <TableHead className="text-right">Последнее показание</TableHead>
                     <TableHead>
                       <span className="sr-only">Действия</span>
                     </TableHead>
@@ -346,7 +349,34 @@ function Registry({
               </Table>
             </div>
           </div>
-          <StaggerList as="ul" className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:hidden">
+
+          {/* Режим 2 (768–1023px): компактная таблица со sticky первой колонкой */}
+          <div className="hidden md:block lg:hidden">
+            <div className="overflow-x-auto rounded-xl border bg-card shadow-sm">
+              <Table aria-label="Компактный реестр приборов учёта">
+                <TableHeader className="bg-[var(--surface-sunken)]">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="sticky left-0 z-10 min-w-[12rem] bg-[var(--surface-sunken)] shadow-[2px_0_6px_-2px_rgb(52_44_30_/_0.1)]">
+                      Прибор
+                    </TableHead>
+                    <TableHead>Расчётный период</TableHead>
+                    <TableHead className="text-right">Последнее показание</TableHead>
+                    <TableHead className="text-right">
+                      <span className="sr-only">Действия</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {page.items.map((meter) => (
+                    <RegistryTabletRow key={meter.id} meter={meter} today={today} canSubmit={access.canSubmit} onReading={setReading} />
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+
+          {/* Режим 3 (<768px): карточки приборов */}
+          <StaggerList as="ul" className="grid grid-cols-1 gap-3 md:hidden">
             {page.items.map((meter) => (
               <RegistryCard key={meter.id} meter={meter} today={today} canSubmit={access.canSubmit} onReading={setReading} />
             ))}
@@ -389,11 +419,11 @@ function Registry({
 }
 
 function SharesText({ meter }: { meter: MeterDto }) {
-  if (!meter.isShared) return <span className="text-muted-foreground">-</span>
+  if (!meter.isShared) return <span className="text-muted-foreground">—</span>
   if (meter.shares.length === 0) return <span className="text-destructive">Не заданы</span>
   return (
     <span className="tabular-nums">
-      {meter.shares.map((share) => `${share.premiseNumber}: ${Number(share.percent)}%`).join(", ")}
+      {meter.shares.map((share) => `${share.premiseNumber}: ${formatPercentRu(share.percent) ?? "—"}`).join(", ")}
     </span>
   )
 }
@@ -401,29 +431,28 @@ function SharesText({ meter }: { meter: MeterDto }) {
 function PeriodText({ meter, today }: { meter: MeterDto; today: string }) {
   const cycle = currentCycle(today, meter.periodStartDay)
   return (
-    <span className="block">
-      <span className="block text-xs text-muted-foreground">
-        {meter.periodStartDay === 1 ? "С 1 числа (месяц)" : `С ${meter.periodStartDay} числа`}
-      </span>
-      <span className="block font-medium tabular-nums">{cycle.label}</span>
-    </span>
+    <PeriodCell
+      range={cycle.label}
+      hint={meter.periodStartDay === 1 ? "С 1 числа (месяц)" : `С ${meter.periodStartDay} числа`}
+    />
   )
 }
 
-function LastReading({ meter }: { meter: MeterDto }) {
+function LastReading({ meter, align = "right" }: { meter: MeterDto; align?: "right" | "left" }) {
   // Последнее показание приходит в строке списка (GET /api/meters), отдельный запрос не нужен.
   const reading = meter.lastReading
-  if (!reading) return <span className="text-sm text-muted-foreground">Показаний нет</span>
+  if (!reading) return <ReadingCell value={null} missingReason="Показаний нет" align={align} />
   return (
-    <span className="block space-y-1">
-      <span className="block font-semibold tabular-nums">
-        {formatQuantity(reading.value)} {meter.unit}
-      </span>
-      <span className="block text-xs tabular-nums text-muted-foreground">
-        {reading.kind === "REGULAR" ? formatPeriodRu(reading.period) : "на дату смены тарифа"}, снято {dateRu(reading.readingDate)}
-      </span>
-      <StatusPill status={reading.status} label={reading.statusLabel} />
-    </span>
+    <div className={cn("inline-flex flex-col gap-1", align === "right" ? "items-end" : "items-start")}>
+      <ReadingCell
+        value={reading.value}
+        unit={meter.unit}
+        align={align}
+        emphasize
+        hint={`${reading.kind === "REGULAR" ? formatPeriodRu(reading.period) : "на дату смены тарифа"}, снято ${dateRu(reading.readingDate)}`}
+      />
+      <StatusCell status={reading.status} label={reading.statusLabel} />
+    </div>
   )
 }
 
@@ -440,31 +469,77 @@ function RegistryRow({
 }) {
   return (
     <TableRow className={cn(meter.isArchived && "opacity-70")}>
-      <TableCell className="whitespace-normal">
-        <Link href={`/admin/meters/${encodeURIComponent(meter.id)}`} className="font-medium text-primary underline-offset-4 hover:underline">
-          {meter.resourceLabel}
-        </Link>
-        <span className="block text-xs tabular-nums text-muted-foreground">№ {meter.serialNumber}</span>
-        {meter.isArchived ? <StatusPill status="SUPERSEDED" label="выведен из учёта" className="mt-1" /> : null}
+      <TableCell className="align-top whitespace-normal">
+        <div className="space-y-1">
+          <IdCell
+            href={`/admin/meters/${encodeURIComponent(meter.id)}`}
+            title={meter.resourceLabel}
+            prefix="№"
+            value={meter.serialNumber}
+          />
+          {meter.isArchived ? <StatusCell status="ARCHIVED" label="Выведен из учёта" /> : null}
+        </div>
       </TableCell>
-      <TableCell className="max-w-48 whitespace-normal text-sm">
+      <TableCell className="max-w-48 align-top whitespace-normal text-sm">
         {meterPlace(meter)}
         {meter.tenant ? <span className="mt-0.5 block text-xs text-muted-foreground">Арендатор: {meter.tenant.name}</span> : null}
       </TableCell>
-      <TableCell className="text-right tabular-nums">{meter.coefficient}</TableCell>
-      <TableCell className="max-w-40 whitespace-normal text-sm">
+      <TableCell className="align-top text-right font-mono tabular-nums">{formatCoefficientRu(meter.coefficient) ?? "—"}</TableCell>
+      <TableCell className="max-w-40 align-top whitespace-normal text-sm">
         <SharesText meter={meter} />
       </TableCell>
-      <TableCell className="whitespace-normal">
+      <TableCell className="align-top whitespace-normal">
         <PeriodText meter={meter} today={today} />
       </TableCell>
-      <TableCell className="whitespace-normal">
-        <LastReading meter={meter} />
+      <TableCell className="align-top text-right whitespace-normal">
+        <LastReading meter={meter} align="right" />
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className="align-top text-right">
         {canSubmit && !meter.isArchived ? (
           <Button type="button" variant="outline" size="lg" onClick={() => onReading(meter)}>
             Внести показание
+          </Button>
+        ) : null}
+      </TableCell>
+    </TableRow>
+  )
+}
+
+function RegistryTabletRow({
+  meter,
+  today,
+  canSubmit,
+  onReading,
+}: {
+  meter: MeterDto
+  today: string
+  canSubmit: boolean
+  onReading: (meter: MeterDto) => void
+}) {
+  return (
+    <TableRow className={cn(meter.isArchived && "opacity-70")}>
+      <TableCell className="sticky left-0 z-10 bg-card align-top whitespace-normal shadow-[2px_0_6px_-2px_rgb(52_44_30_/_0.08)]">
+        <div className="space-y-1">
+          <IdCell
+            href={`/admin/meters/${encodeURIComponent(meter.id)}`}
+            title={meter.resourceLabel}
+            prefix="№"
+            value={meter.serialNumber}
+            subtitle={meterPlace(meter)}
+          />
+          {meter.isArchived ? <StatusCell status="ARCHIVED" label="Выведен из учёта" /> : null}
+        </div>
+      </TableCell>
+      <TableCell className="align-top whitespace-normal">
+        <PeriodText meter={meter} today={today} />
+      </TableCell>
+      <TableCell className="align-top text-right whitespace-normal">
+        <LastReading meter={meter} align="right" />
+      </TableCell>
+      <TableCell className="align-top text-right">
+        {canSubmit && !meter.isArchived ? (
+          <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => onReading(meter)}>
+            Внести
           </Button>
         ) : null}
       </TableCell>
@@ -486,43 +561,46 @@ function RegistryCard({
   return (
     <li className={cn("rounded-xl border bg-card p-4 shadow-sm", statusBar(meter.lastReading?.status), meter.isArchived && "opacity-70")}>
       <div className="space-y-3">
-          <div className="space-y-1">
-            <Link href={`/admin/meters/${encodeURIComponent(meter.id)}`} className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline">
-              {meter.resourceLabel}, № {meter.serialNumber}
-            </Link>
-            <p className="text-sm">{meterPlace(meter)}</p>
-            {meter.tenant ? <p className="text-xs text-muted-foreground">Арендатор: {meter.tenant.name}</p> : null}
-            {meter.isArchived ? <StatusPill status="SUPERSEDED" label="выведен из учёта" /> : null}
+        <div className="space-y-1">
+          <IdCell
+            href={`/admin/meters/${encodeURIComponent(meter.id)}`}
+            title={meter.resourceLabel}
+            prefix="№"
+            value={meter.serialNumber}
+          />
+          <p className="text-sm">{meterPlace(meter)}</p>
+          {meter.tenant ? <p className="text-xs text-muted-foreground">Арендатор: {meter.tenant.name}</p> : null}
+          {meter.isArchived ? <StatusCell status="ARCHIVED" label="Выведен из учёта" /> : null}
+        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+          <div>
+            <dt className="text-xs text-muted-foreground">Коэффициент</dt>
+            <dd className="font-mono font-medium tabular-nums">{formatCoefficientRu(meter.coefficient) ?? "—"}</dd>
           </div>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-            <div>
-              <dt className="text-xs text-muted-foreground">Коэффициент</dt>
-              <dd className="font-medium tabular-nums">{meter.coefficient}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Доли</dt>
-              <dd>
-                <SharesText meter={meter} />
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Начало расчётного периода</dt>
-              <dd>
-                <PeriodText meter={meter} today={today} />
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Последнее показание</dt>
-              <dd>
-                <LastReading meter={meter} />
-              </dd>
-            </div>
-          </dl>
-          {canSubmit && !meter.isArchived ? (
-            <Button type="button" variant="outline" size="lg" className="w-full sm:w-auto" onClick={() => onReading(meter)}>
-              Внести показание
-            </Button>
-          ) : null}
+          <div>
+            <dt className="text-xs text-muted-foreground">Доли</dt>
+            <dd>
+              <SharesText meter={meter} />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Начало расчётного периода</dt>
+            <dd>
+              <PeriodText meter={meter} today={today} />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Последнее показание</dt>
+            <dd>
+              <LastReading meter={meter} align="left" />
+            </dd>
+          </div>
+        </dl>
+        {canSubmit && !meter.isArchived ? (
+          <Button type="button" variant="outline" size="lg" className="w-full sm:w-auto" onClick={() => onReading(meter)}>
+            Внести показание
+          </Button>
+        ) : null}
       </div>
     </li>
   )
@@ -881,15 +959,16 @@ function Queue({
                 className="size-20 sm:size-24"
               />
               <div className="min-w-0 flex-1 space-y-1">
-                <Link
+                <IdCell
                   href={`/admin/meters/${encodeURIComponent(item.meterId)}`}
-                  className="font-medium text-primary underline-offset-4 hover:underline"
-                >
-                  {item.meter.resourceLabel}, № {item.meter.serialNumber}
-                </Link>
-                <p className="text-sm text-muted-foreground">{meterPlace(item.meter)}</p>
+                  title={item.meter.resourceLabel}
+                  prefix="№"
+                  value={item.meter.serialNumber}
+                  subtitle={meterPlace(item.meter)}
+                />
                 <p className="text-2xl font-semibold tabular-nums">
-                  {formatQuantity(item.value)} <span className="text-base font-normal text-muted-foreground">{item.meter.unit}</span>
+                  {formatReadingRu(item.value) ?? "—"}{" "}
+                  <span className="text-base font-normal text-muted-foreground">{item.meter.unit}</span>
                 </p>
                 <p className="text-sm tabular-nums text-muted-foreground">
                   {item.kind === "REGULAR" ? `за ${formatPeriodRu(item.period)}` : item.kindLabel} · снято {dateRu(item.readAt)}
@@ -898,7 +977,7 @@ function Queue({
             </div>
             <div className="mt-3 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusPill status={item.status} label={item.statusLabel} />
+                <StatusCell status={item.status} label={item.statusLabel} />
                 {item.version > 1 ? <span className="text-xs tabular-nums text-muted-foreground">версия {item.version}</span> : null}
                 {!item.photoUrl ? <span className="text-xs text-muted-foreground">без фото</span> : null}
               </div>

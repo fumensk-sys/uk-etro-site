@@ -9,6 +9,8 @@
 import type { PrismaClient } from "@prisma/client"
 import { ApiError } from "@/lib/api/errors"
 import { audit } from "@/lib/audit/log"
+import { evaluatePublishGuard } from "@/lib/mail/publish-guard"
+import { ownDomains } from "./matching"
 import { MAIL_ROLES, mailAttachmentResponse } from "./service"
 
 type Actor = { id: string; role: string }
@@ -21,6 +23,8 @@ export type PublishInput = {
   customExcerpt?: string
   attachmentIds: string[]
   comment?: string
+  /** Явное подтверждение публикации при наличии посторонних доменов в переписке. */
+  allowForeignDomain?: boolean
 }
 
 const messageNotFound = () => new ApiError(404, "NOT_FOUND", "Письмо не найдено.")
@@ -88,7 +92,16 @@ export async function publishMail(db: PrismaClient, actor: Actor, messageId: str
     throw new ApiError(400, "NOTHING_TO_PUBLISH", "Выберите, что опубликовать: текст, выдержку или вложения.")
   }
   return db.$transaction(async (tx) => {
-    const message = await tx.mailMessage.findFirst({ where: { id: messageId, state: "COMPLETE" }, select: { id: true } })
+    const message = await tx.mailMessage.findFirst({
+      where: { id: messageId, state: "COMPLETE" },
+      select: {
+        id: true,
+        fromAddress: true,
+        subject: true,
+        text: true,
+        participants: { select: { role: true, address: true, name: true } },
+      },
+    })
     if (!message) throw messageNotFound()
 
     // Публиковать можно только тому, с кем письмо уже связано: так нельзя отправить письмо произвольному арендатору.
@@ -99,25 +112,70 @@ export async function publishMail(db: PrismaClient, actor: Actor, messageId: str
     if (input.requestId && !links.some((link) => link.requestId === input.requestId)) {
       throw new ApiError(400, "REQUEST_NOT_LINKED", "Письмо не связано с этой заявкой.")
     }
-    const counterparty = await tx.counterparty.findUnique({ where: { id: input.counterpartyId }, select: { id: true, portalUserId: true } })
+    const counterparty = await tx.counterparty.findUnique({
+      where: { id: input.counterpartyId },
+      select: {
+        id: true,
+        portalUserId: true,
+        emails: true,
+        contacts: { where: { isArchived: false }, select: { emails: true } },
+        portalUser: { select: { email: true } },
+      },
+    })
     if (!counterparty) throw new ApiError(400, "COUNTERPARTY_NOT_FOUND", "Контрагент не найден.")
     if (!counterparty.portalUserId) {
       throw new ApiError(409, "TENANT_NOT_REGISTERED", "У контрагента нет учётной записи в кабинете арендатора.")
     }
 
-    if (attachmentIds.length > 0) {
-      // Только вложения этого письма: чужой id неотличим от несуществующего (защита от IDOR).
-      const found = await tx.mailAttachment.findMany({
-        where: { id: { in: attachmentIds }, messageId },
-        select: { id: true, state: true, scanStatus: true },
+    const foundAttachments =
+      attachmentIds.length > 0
+        ? await tx.mailAttachment.findMany({
+            where: { id: { in: attachmentIds }, messageId },
+            select: { id: true, fileName: true, state: true, scanStatus: true, reason: true },
+          })
+        : []
+    if (foundAttachments.length !== attachmentIds.length) {
+      throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
+    }
+
+    const counterpartyEmails = [
+      ...(Array.isArray(counterparty.emails) ? counterparty.emails : []),
+      ...(Array.isArray(counterparty.contacts) ? counterparty.contacts.flatMap((contact) => contact.emails ?? []) : []),
+      ...(counterparty.portalUser?.email ? [counterparty.portalUser.email] : []),
+    ]
+
+    const guard = evaluatePublishGuard({
+      participants: Array.isArray(message.participants) ? message.participants : [],
+      fromAddress: typeof message.fromAddress === "string" ? message.fromAddress : null,
+      subject: typeof message.subject === "string" ? message.subject : null,
+      bodyText: typeof message.text === "string" ? message.text : null,
+      includeBody: input.includeBody,
+      customExcerpt: excerpt,
+      attachments: foundAttachments.map((item) => ({
+        id: item.id,
+        fileName: item.fileName ?? item.id,
+        state: item.state,
+        scanStatus: item.scanStatus,
+        reason: item.reason ?? null,
+      })),
+      selectedAttachmentIds: attachmentIds,
+      ownDomains: ownDomains(),
+      counterpartyEmails,
+      allowForeignDomain: input.allowForeignDomain,
+    })
+
+    if (guard.blockedAttachments.length > 0) {
+      throw new ApiError(409, "ATTACHMENT_NOT_AVAILABLE", "Вложение не прошло проверку или ещё не загружено.", {
+        attachmentIds: guard.blockedAttachments.map((item) => item.id),
       })
-      if (found.length !== attachmentIds.length) throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
-      const blocked = found.filter((item) => item.state !== "STORED" || item.scanStatus !== "CLEAN")
-      if (blocked.length > 0) {
-        throw new ApiError(409, "ATTACHMENT_NOT_AVAILABLE", "Вложение не прошло проверку или ещё не загружено.", {
-          attachmentIds: blocked.map((item) => item.id),
-        })
-      }
+    }
+    if (guard.requiresForeignDomainConfirmation && !input.allowForeignDomain) {
+      throw new ApiError(
+        409,
+        "FOREIGN_DOMAIN_CONFIRMATION_REQUIRED",
+        "В переписке обнаружены посторонние адреса. Подтвердите публикацию явно.",
+        { foreignDomains: guard.foreignDomains, foreignAddresses: guard.foreignAddresses },
+      )
     }
 
     const publication = await tx.mailTenantPublication.create({
@@ -146,6 +204,8 @@ export async function publishMail(db: PrismaClient, actor: Actor, messageId: str
           includeBody: input.includeBody,
           hasExcerpt: excerpt !== null,
           attachmentIds,
+          allowForeignDomain: Boolean(input.allowForeignDomain),
+          guardWarnings: guard.warnings.map((warning) => warning.code),
         },
         reason: input.comment?.trim() || null,
         meta,

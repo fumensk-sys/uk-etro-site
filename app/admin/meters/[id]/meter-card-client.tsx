@@ -20,6 +20,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Collapsible, Reveal, StaggerList } from "@/components/ui/motion"
 import { Textarea } from "@/components/ui/textarea"
+import { Rational } from "@/lib/billing/decimal"
+import { formatPercentRu } from "@/lib/billing/format-cells"
 import type { MeterConsumptionResult, PointRef } from "@/lib/billing/calc"
 import type { EventDto, MeterDto, ReadingDto } from "@/lib/billing/meters-dto"
 import type { MeterScreenAccess } from "@/lib/billing/page-access"
@@ -194,7 +196,11 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
   const place = meterPlace(meter)
   const canCorrect = (reading: ReadingDto) =>
     access.canManage || (reading.submittedBy?.id === access.userId && reading.status !== "CONFIRMED")
-  const shareTotal = meter.shares.reduce((sum, share) => sum + Number(share.percent), 0)
+  const shareTotal = meter.shares.reduce((sum, share) => {
+    const parsed = Rational.tryParse(share.percent)
+    return parsed ? sum.add(parsed) : sum
+  }, Rational.ZERO)
+  const shareTotalOk = shareTotal.eq(Rational.HUNDRED)
   const cycle = currentCycle(todayIn(CUSTOMER_TIME_ZONE, new Date()), meter.periodStartDay)
 
   return (
@@ -206,7 +212,7 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
       <MetersHero
         eyebrow="Прибор учёта"
         title={
-          <h1 className="text-2xl font-semibold sm:text-3xl">
+          <h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">
             {meter.resourceLabel}, № {meter.serialNumber}
           </h1>
         }
@@ -498,17 +504,17 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
               {meter.shares.map((share) => (
                 <li key={share.premiseId} className="flex items-center justify-between gap-3">
                   <span>Помещение {share.premiseNumber}</span>
-                  <span className="font-medium tabular-nums">{Number(share.percent)}%</span>
+                  <span className="font-medium tabular-nums">{formatPercentRu(share.percent) ?? "—"}</span>
                 </li>
               ))}
               <li
                 className={cn(
                   "flex items-center justify-between gap-3 border-t pt-2 font-medium",
-                  Math.abs(shareTotal - 100) > 0.0001 ? "text-destructive" : "text-muted-foreground",
+                  !shareTotalOk ? "text-destructive" : "text-muted-foreground",
                 )}
               >
                 <span>Итого</span>
-                <span className="tabular-nums">{Number(shareTotal.toFixed(4))}%</span>
+                <span className="tabular-nums">{formatPercentRu(shareTotal.toFixed(4)) ?? "—"}</span>
               </li>
             </ul>
           )}

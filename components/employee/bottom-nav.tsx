@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { ClipboardList, UserRound, Users } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useKeyboardFlag } from "./use-keyboard-flag"
 
 // В кабинете сотрудника только рабочие разделы: пунктов без страницы («Показания», «Уведомления») нет.
 const ITEMS = [
@@ -15,7 +16,9 @@ const ITEMS = [
 // «Команда» — только руководителю подразделения и замещающему (ТЗ 3.2.3).
 export function EmployeeBottomNav({ showTeam = false }: { showTeam?: boolean }) {
   const pathname = usePathname() ?? ""
+  const keyboardOpen = useKeyboardFlag()
   const items = ITEMS.filter((item) => !("team" in item) || showTeam)
+  if (keyboardOpen) return null
   return (
     <nav
       aria-label="Разделы кабинета"

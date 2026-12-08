@@ -15,6 +15,7 @@ import { audit } from "@/lib/audit/log"
 import { getUploadsDirectory } from "@/lib/file-storage"
 import { fileResponseHeaders } from "@/lib/files/serve"
 import { sanitizeMailHtml } from "@/lib/mail/ingest/sanitize"
+import { externalAddresses, ownDomains } from "./matching"
 import { threadKeyOf } from "./thread"
 
 export const MAIL_ROLES = ["ADMIN", "CONTRACT_OFFICER"] as const
@@ -117,6 +118,23 @@ export async function listMail(db: PrismaClient, actor: Actor, query: MailListQu
   }
 }
 
+const detailLinkSelect = {
+  id: true,
+  method: true,
+  createdAt: true,
+  counterparty: {
+    select: {
+      id: true,
+      name: true,
+      inn: true,
+      emails: true,
+      contacts: { where: { isArchived: false }, select: { emails: true } },
+      portalUser: { select: { email: true } },
+    },
+  },
+  request: { select: { id: true, subject: true, status: true } },
+} satisfies Prisma.MailLinkSelect
+
 export async function getMail(db: PrismaClient, actor: Actor, id: string) {
   requireMailRole(actor)
   const message = await db.mailMessage.findFirst({
@@ -142,7 +160,7 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
         select: { id: true, fileName: true, size: true, detectedType: true, declaredType: true, inline: true, state: true, scanStatus: true, reason: true },
         orderBy: { partKey: "asc" },
       },
-      links: { select: linkSelect, orderBy: { createdAt: "asc" } },
+      links: { select: detailLinkSelect, orderBy: { createdAt: "asc" } },
     },
   })
   if (!message) throw notFound()
@@ -162,9 +180,69 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
     take: 100,
     select: { id: true, subject: true, fromAddress: true, sentAt: true, direction: true },
   })
+
+  // Кандидаты-контрагенты для быстрой привязки по клавишам 1 / 2 / 3 в очереди разбора.
+  const domains = ownDomains()
+  const linkedIds = new Set(message.links.map((link) => link.counterparty?.id).filter((value): value is string => Boolean(value)))
+  const external = externalAddresses([message.fromAddress, ...message.participants.map((item) => item.address)], domains)
+  const externalDomains = [...new Set(external.map((address) => address.slice(address.lastIndexOf("@") + 1)).filter(Boolean))]
+  let suggestedCounterparties: Array<{ id: string; name: string; inn: string | null }> = []
+  if (message.triageStatus !== "MATCHED" && db.counterparty && typeof db.counterparty.findMany === "function") {
+    const candidates = await db.counterparty.findMany({
+      where: {
+        isArchived: false,
+        ...(linkedIds.size > 0 ? { id: { notIn: [...linkedIds] } } : {}),
+        ...(external.length > 0 || externalDomains.length > 0
+          ? {
+              OR: [
+                ...(external.length > 0 ? [{ emails: { hasSome: external } }] : []),
+                ...(external.length > 0 ? [{ portalUser: { email: { in: external, mode: "insensitive" as const } } }] : []),
+                ...externalDomains.map((domain) => ({ name: { contains: domain.split(".")[0] ?? domain, mode: "insensitive" as const } })),
+              ],
+            }
+          : {}),
+      },
+      orderBy: { name: "asc" },
+      take: 3,
+      select: { id: true, name: true, inn: true },
+    })
+    if (candidates.length > 0) {
+      suggestedCounterparties = candidates
+    } else {
+      suggestedCounterparties = await db.counterparty.findMany({
+        where: { isArchived: false, ...(linkedIds.size > 0 ? { id: { notIn: [...linkedIds] } } : {}) },
+        orderBy: { updatedAt: "desc" },
+        take: 3,
+        select: { id: true, name: true, inn: true },
+      })
+    }
+  }
+
   const { htmlSanitized: _html, inReplyTo: _reply, references: _refs, ...rest } = message
   return {
     ...rest,
+    links: message.links.map((link) => ({
+      id: link.id,
+      method: link.method,
+      createdAt: link.createdAt,
+      request: link.request,
+      counterparty: link.counterparty
+        ? {
+            id: link.counterparty.id,
+            name: link.counterparty.name,
+            inn: link.counterparty.inn,
+            emails: [
+              ...new Set([
+                ...(link.counterparty.emails ?? []),
+                ...(link.counterparty.contacts?.flatMap((contact) => contact.emails ?? []) ?? []),
+                ...(link.counterparty.portalUser?.email ? [link.counterparty.portalUser.email] : []),
+              ]),
+            ],
+          }
+        : null,
+    })),
+    ownDomains: domains,
+    suggestedCounterparties,
     html: html?.html ?? null,
     externalImagesBlocked: message.externalImagesBlocked || Boolean(html?.externalImagesBlocked),
     attachments: message.attachments.map((item) => ({
