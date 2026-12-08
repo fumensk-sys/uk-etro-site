@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Plus, Search, Clock, TriangleAlert, ClipboardList, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { StatusBadge, priorityTone, requestStatusKey } from '@/components/ui/status-badge'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -280,15 +281,15 @@ export default function RequestsPage() {
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <Badge
-                            className={`${status.className} gap-1.5 border px-2.5 text-xs before:h-1.5 before:w-1.5 before:rounded-full before:bg-current`}
+                          <StatusBadge
+                            status={requestStatusKey(request.status)}
                             data-testid="tenant-request-status"
                           >
                             {status.label}
-                          </Badge>
-                          <Badge className={priorityConfig[request.priority].color}>
+                          </StatusBadge>
+                          <StatusBadge tone={priorityTone(request.priority)}>
                             {priorityConfig[request.priority].label}
-                          </Badge>
+                          </StatusBadge>
                         </div>
                       </div>
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">

@@ -2,6 +2,7 @@
 
 import { ConfirmActionButton } from "@/components/admin/confirm-action-button"
 import { useCallback, useEffect, useState } from "react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -71,9 +72,11 @@ export default function AdminPropertiesPage() {
     })
     if (!response.ok) {
       setErrorMessage("Не удалось создать объект.")
+      toast.error("Не удалось создать объект.")
       return
     }
     setForm(emptyForm)
+    toast.success("Объект создан")
     await load(propertyView)
   }
 
@@ -96,20 +99,39 @@ export default function AdminPropertiesPage() {
     })
     if (!response.ok) {
       setErrorMessage("Не удалось сохранить объект.")
+      toast.error("Не удалось сохранить объект.")
       return
     }
     setEditing(null)
+    toast.success("Объект сохранён")
     await load(propertyView)
   }
 
-  async function archive(id: string, isArchived: boolean) {
-    await fetch(`/api/admin/properties/${id}`, {
+  async function archive(id: string, isArchived: boolean, options?: { silent?: boolean }) {
+    const response = await fetch(`/api/admin/properties/${id}`, {
       method: "PATCH",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isArchived }),
     })
+    if (!response.ok) {
+      setErrorMessage("Не удалось изменить статус объекта.")
+      toast.error("Не удалось изменить статус объекта.")
+      return
+    }
     await load(propertyView)
+    if (!options?.silent) {
+      toast.success(isArchived ? "Объект перенесён в архив" : "Объект восстановлен", {
+        action: isArchived
+          ? {
+              label: "Отменить",
+              onClick: () => {
+                void archive(id, false, { silent: true })
+              },
+            }
+          : undefined,
+      })
+    }
   }
 
   async function openEditor(property: PropertyCard) {

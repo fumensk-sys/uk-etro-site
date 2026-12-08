@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { Badge } from "@/components/ui/badge"
+import { StatusBadge, priorityTone, requestStatusKey } from "@/components/ui/status-badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Table,
@@ -33,13 +33,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { toast } from "sonner"
 import { Label } from "@/components/ui/label"
 import { Search, LayoutGrid, List, MoreHorizontal, Plus } from "lucide-react"
 import {
-  getPriorityClass,
   getPriorityLabel,
   getRequestCategoryLabel,
-  getRequestStatusClass,
   getRequestStatusLabel,
   plannedTaskCategories,
 } from "@/lib/labels"
@@ -187,8 +186,9 @@ export default function AdminRequestsPage() {
     void loadReferenceData()
   }, [loadRequests, loadReferenceData])
 
-  const handleStatusChange = async (requestId: string, newStatus: string) => {
+  const handleStatusChange = async (requestId: string, newStatus: string, options?: { silent?: boolean }) => {
     const previousRequests = requests
+    const previousStatus = previousRequests.find((request) => request.id === requestId)?.status
     setError("")
     setRequests((prev) => prev.map((request) => (request.id === requestId ? { ...request, status: newStatus } : request)))
 
@@ -202,14 +202,31 @@ export default function AdminRequestsPage() {
 
       if (!response.ok) {
         setRequests(previousRequests)
-        setError(data.error || "Не удалось обновить статус")
+        const message = data.error || "Не удалось обновить статус"
+        setError(message)
+        toast.error(message)
         return
       }
 
       setRequests((prev) => prev.map((request) => (request.id === requestId ? data.request : request)))
+      if (!options?.silent) {
+        const previousGroup = previousStatus ? requestStatusGroup(previousStatus) : null
+        toast.success(`Статус обновлён: ${getRequestStatusLabel(data.request?.status ?? newStatus)}`, {
+          action:
+            previousGroup && previousGroup !== newStatus
+              ? {
+                  label: "Отменить",
+                  onClick: () => {
+                    void handleStatusChange(requestId, previousGroup, { silent: true })
+                  },
+                }
+              : undefined,
+        })
+      }
     } catch {
       setRequests(previousRequests)
       setError("Не удалось обновить статус")
+      toast.error("Не удалось обновить статус")
     }
   }
 
@@ -237,15 +254,15 @@ export default function AdminRequestsPage() {
   const categories = useMemo(() => [...new Set(requests.map((request) => request.category))], [requests])
 
   const getStatusBadge = (status: string) => (
-    <Badge variant="outline" className={getRequestStatusClass(status)}>
+    <StatusBadge status={requestStatusKey(status)}>
       {getRequestStatusLabel(status)}
-    </Badge>
+    </StatusBadge>
   )
 
   const getPriorityBadge = (priority: string) => (
-    <Badge variant="outline" className={getPriorityClass(priority)}>
+    <StatusBadge tone={priorityTone(priority)}>
       {getPriorityLabel(priority)}
-    </Badge>
+    </StatusBadge>
   )
 
   const openRequest = (requestId: string) => {
@@ -310,6 +327,7 @@ export default function AdminRequestsPage() {
       }
 
       setAssignRequestId(null)
+      toast.success("Исполнитель и срок сохранены")
     } catch {
       setAssignError("Не удалось сохранить назначение")
     } finally {
@@ -373,6 +391,7 @@ export default function AdminRequestsPage() {
       }
 
       setIsCreateOpen(false)
+      toast.success("Плановая задача создана")
       await loadRequests()
     } catch {
       setCreateError("Не удалось создать задачу")

@@ -146,8 +146,8 @@ function SidebarContent({
               className={cn(
                 "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                 isActive
-                  ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                  ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
               )}
             >
               <item.icon className="h-5 w-5" />
@@ -227,8 +227,8 @@ export function DashboardSidebar({
 
       {isMobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={() => setIsMobileOpen(false)} />
-          <div className="fixed inset-y-0 left-0 z-50 flex h-dvh w-72 flex-col bg-sidebar shadow-lg">
+          <div className="fixed inset-0 bg-[#1c3121]/32 backdrop-blur-[2px]" onClick={() => setIsMobileOpen(false)} />
+          <div className="surface-sunken fixed inset-y-0 left-0 z-50 flex h-dvh w-72 flex-col shadow-lg">
             <div className="absolute right-4 top-4">
               <Button variant="ghost" size="icon" className="size-11" aria-label="Закрыть меню" onClick={() => setIsMobileOpen(false)}>
                 <X className="h-5 w-5" />
@@ -247,7 +247,7 @@ export function DashboardSidebar({
         </div>
       )}
 
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:h-dvh lg:w-64 lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar">
+      <aside className="surface-sunken hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:h-dvh lg:w-64 lg:flex-col lg:border-r lg:border-sidebar-border">
         <SidebarContent
           navItems={navItems}
           pathname={pathname}

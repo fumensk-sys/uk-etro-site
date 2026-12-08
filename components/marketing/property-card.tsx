@@ -1,11 +1,12 @@
 import Link from "next/link"
 import { floorLabel, formatArea } from "@/lib/format-ru"
 import Image from "next/image"
-import { MapPin, Maximize, Building, ArrowUpRight, Hourglass, Wrench } from "lucide-react"
+import { MapPin, Maximize, Building, ArrowUpRight } from "lucide-react"
 import { InteractiveCard } from "@/components/ui/motion"
+import { StatusBadge as UiStatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import { cn } from "@/lib/utils"
 import { formatPrice } from "@/lib/plural"
-import { PROPERTY_STATUS_BADGE, PROPERTY_STATUS_CONFIG, propertyStatusBadgeLabel } from "@/lib/property-status"
+import { PROPERTY_STATUS_BADGE, propertyStatusBadgeLabel } from "@/lib/property-status"
 import type { Property } from "@/lib/types"
 
 interface PropertyCardProps {
@@ -14,28 +15,23 @@ interface PropertyCardProps {
   priority?: boolean
 }
 
-/** Плашка состояния: «Скоро освободится с 01.12.2026» терракотом, свободно зелёным, занято графитом. */
+const PROPERTY_STATUS_KEYS: Record<Property["status"], StatusKey> = {
+  free: "premise_free",
+  soon: "premise_soon",
+  occupied: "premise_occupied",
+  maintenance: "premise_maintenance",
+}
+
+/** Плашка состояния: «Скоро освободится с 01.12.2026» латунью/терракотом, свободно зелёным, занято графитом. */
 export function StatusBadge({ property, className }: { property: Pick<Property, "status" | "availableFrom">; className?: string }) {
-  const config = PROPERTY_STATUS_CONFIG[property.status]
-  const badge = PROPERTY_STATUS_BADGE[property.status]
   return (
-    <span
+    <UiStatusBadge
+      status={PROPERTY_STATUS_KEYS[property.status]}
       data-testid="property-status"
-      className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shadow-sm ring-1 ring-black/5",
-        badge.pill,
-        className,
-      )}
+      className={cn("px-3 py-1.5 shadow-sm", className)}
     >
-      {property.status === "soon" ? (
-        <Hourglass className="size-3.5 shrink-0" aria-hidden="true" />
-      ) : property.status === "maintenance" ? (
-        <Wrench className="size-3.5 shrink-0" aria-hidden="true" />
-      ) : (
-        <span className={cn("size-1.5 shrink-0 rounded-full", config.dot)} aria-hidden="true" />
-      )}
       <span className="min-w-0 truncate tabular-nums">{propertyStatusBadgeLabel(property)}</span>
-    </span>
+    </UiStatusBadge>
   )
 }
 

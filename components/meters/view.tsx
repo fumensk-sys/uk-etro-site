@@ -1,3 +1,4 @@
+import { StatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import type { MeterDto } from "@/lib/billing/meters-dto"
 import { CUSTOMER_TIME_ZONE, formatDateRu } from "@/lib/billing/period"
 import { cn } from "@/lib/utils"
@@ -23,17 +24,15 @@ export function dateTimeRu(value: string | null | undefined) {
     : date.toLocaleString("ru-RU", { timeZone: CUSTOMER_TIME_ZONE, dateStyle: "short", timeStyle: "short" })
 }
 
-// Статусы показаний, расчётов и строк: терракот/синий/зелёный/красный по DESIGN.md п. 1, без жёлтого.
-// Состояние всегда выражено и текстом, и точкой, и полосой слева, не только цветом.
-const STATUS_TONE: Record<string, string> = {
-  SUBMITTED: "bg-info/10 text-info",
-  CONFIRMED: "bg-success/10 text-success",
-  RETURNED: "bg-destructive/10 text-destructive",
-  DRAFT: "bg-info/10 text-info",
-  SUPERSEDED: "bg-muted text-muted-foreground",
-  OK: "bg-success/10 text-success",
-  ISSUE: "bg-warning/10 text-warning",
-  UNASSIGNED: "bg-muted text-muted-foreground",
+const STATUS_MAP: Record<string, StatusKey> = {
+  SUBMITTED: "reading_submitted",
+  CONFIRMED: "reading_ok",
+  RETURNED: "reading_returned",
+  DRAFT: "charge_draft",
+  SUPERSEDED: "charge_superseded",
+  OK: "done",
+  ISSUE: "reading_missing",
+  UNASSIGNED: "paused",
 }
 
 const STATUS_BAR: Record<string, string> = {
@@ -54,14 +53,8 @@ export function statusBar(status: string | null | undefined) {
 
 export function StatusPill({ status, label, className }: { status: string; label: string; className?: string }) {
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold before:size-1.5 before:rounded-full before:bg-current",
-        STATUS_TONE[status] ?? "bg-muted text-muted-foreground",
-        className,
-      )}
-    >
+    <StatusBadge status={STATUS_MAP[status] ?? "paused"} className={className}>
       {label}
-    </span>
+    </StatusBadge>
   )
 }

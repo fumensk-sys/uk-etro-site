@@ -16,6 +16,7 @@
     "test:api": "playwright test --project=api",
     "check:no-yellow": "node scripts/check-no-yellow.mjs",
     "design:no-yellow": "node scripts/design/check-no-yellow.mjs",
+    "design:lint": "node scripts/design/check-design-lint.mjs",
     "design:shots": "node scripts/design/capture-shots.mjs",
     "design:seed": "node scripts/design/seed-design.mjs",
     "typecheck": "next typegen && tsc --noEmit --incremental false --pretty false",

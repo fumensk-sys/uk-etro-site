@@ -1,6 +1,7 @@
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CircleQuestionMark } from "lucide-react"
+import { StatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import { cn } from "@/lib/utils"
-import { DIRECTION_LABELS, TRIAGE_LABELS, TRIAGE_PILL, type MailDirection, type MailTriage } from "./mail-shared"
+import { DIRECTION_LABELS, TRIAGE_LABELS, type MailDirection, type MailTriage } from "./mail-shared"
 
 const DIRECTION_ICONS = {
   INBOUND: ArrowDownLeft,
@@ -8,6 +9,14 @@ const DIRECTION_ICONS = {
   INTERNAL: ArrowLeftRight,
   UNKNOWN: CircleQuestionMark,
 } as const
+
+const TRIAGE_STATUS_MAP: Record<MailTriage, StatusKey> = {
+  PENDING: "mail_unsorted",
+  MATCHED: "mail_linked",
+  AMBIGUOUS: "mail_ambiguous",
+  UNMATCHED: "mail_internal",
+  DISMISSED: "cancelled",
+}
 
 /** Значок направления письма: иконка и подпись (для чтения с экрана — всегда текст). */
 export function DirectionBadge({ direction, showLabel = false, className }: { direction: MailDirection; showLabel?: boolean; className?: string }) {
@@ -24,14 +33,8 @@ export function DirectionBadge({ direction, showLabel = false, className }: { di
 
 export function TriagePill({ status, className }: { status: MailTriage; className?: string }) {
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold before:h-1.5 before:w-1.5 before:rounded-full before:bg-current",
-        TRIAGE_PILL[status],
-        className,
-      )}
-    >
+    <StatusBadge status={TRIAGE_STATUS_MAP[status]} className={className}>
       {TRIAGE_LABELS[status]}
-    </span>
+    </StatusBadge>
   )
 }

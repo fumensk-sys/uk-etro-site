@@ -4,9 +4,10 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft, Clock, AlertTriangle, User } from 'lucide-react'
+import { toast } from 'sonner'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { StatusBadge, priorityTone, requestStatusKey } from '@/components/ui/status-badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { DeleteEntityButton } from '@/components/admin/delete-entity-button'
@@ -145,6 +146,7 @@ export default function RequestDetailPage() {
           : prev
       )
       setComment('')
+      toast.success('Комментарий добавлен')
     } catch {
       setError('Не удалось добавить комментарий')
     } finally {
@@ -201,9 +203,9 @@ export default function RequestDetailPage() {
                       .join(' • ')}
                   </p>
                 </div>
-                <Badge className={`${status.className} border`} data-testid="request-status">
+                <StatusBadge status={requestStatusKey(request.status)} data-testid="request-status">
                   {status.label}
-                </Badge>
+                </StatusBadge>
               </div>
             </CardHeader>
             <CardContent>
@@ -246,13 +248,13 @@ export default function RequestDetailPage() {
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Статус</span>
-                <Badge className={status.className}>{status.label}</Badge>
+                <StatusBadge status={requestStatusKey(request.status)}>{status.label}</StatusBadge>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Приоритет</span>
-                <Badge className={priorityConfig[request.priority].color}>
+                <StatusBadge tone={priorityTone(request.priority)}>
                   {priorityConfig[request.priority].label}
-                </Badge>
+                </StatusBadge>
               </div>
               <Separator />
               <div className="flex items-center justify-between">
@@ -294,7 +296,10 @@ export default function RequestDetailPage() {
             slaDeadline={request.slaDeadline}
             open={assignOpen}
             onOpenChange={setAssignOpen}
-            onSaved={(updated) => setRequest(updated)}
+            onSaved={(updated) => {
+              setRequest(updated)
+              toast.success('Исполнитель и срок обновлены')
+            }}
           />
 
           {request.premise && (

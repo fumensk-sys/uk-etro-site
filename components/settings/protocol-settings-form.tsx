@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Controller, useForm, useWatch, type FieldPath } from "react-hook-form"
-import { toast, Toaster } from "sonner"
+import { toast } from "sonner"
 import { z } from "zod"
 import {
   CalendarClock,
@@ -28,6 +28,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -437,11 +438,7 @@ function SettingsGroup({
           <span className="min-w-0 flex-1 space-y-1">
             <span className="flex flex-wrap items-center gap-2 text-lg font-semibold">
               {title}
-              {changed && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f6e6dc] px-2.5 py-0.5 text-xs font-semibold text-[#9a431c] before:size-1.5 before:rounded-full before:bg-current">
-                  Не сохранено
-                </span>
-              )}
+              {changed && <StatusBadge tone="warning">Не сохранено</StatusBadge>}
             </span>
             <span className="block text-sm font-normal text-muted-foreground">{description}</span>
           </span>
@@ -1129,7 +1126,6 @@ export function ProtocolSettings() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <Toaster position="top-center" theme="light" />
       {initial ? (
         <Reveal trigger="mount">
           <SettingsForm initial={initial} />

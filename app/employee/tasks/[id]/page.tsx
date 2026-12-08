@@ -340,7 +340,7 @@ export default async function EmployeeTaskPage({ params }: { params: Promise<{ i
             {task.result.signatureUrl && (
               // Подпись хранится картинкой на белом фоне: показываем как есть при любой теме.
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={task.result.signatureUrl} alt="Подпись принимающего" className="mt-2 h-24 w-auto rounded-lg border border-border bg-white" />
+              <img src={task.result.signatureUrl} alt="Подпись принимающего" className="mt-2 h-24 w-auto rounded-lg border border-border bg-[#fffefa]" />
             )}
           </Block>
         )}

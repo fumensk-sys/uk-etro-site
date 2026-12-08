@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -104,14 +105,17 @@ export default function AdminDepartmentsPage() {
     })
     setIsSaving(false)
     if (!response.ok) {
-      setErrorMessage(await readError(response, "Не удалось создать подразделение."))
+      const message = await readError(response, "Не удалось создать подразделение.")
+      setErrorMessage(message)
+      toast.error(message)
       return
     }
     setForm(emptyForm)
+    toast.success("Подразделение создано")
     await load()
   }
 
-  async function patch(id: string, body: Record<string, unknown>) {
+  async function patch(id: string, body: Record<string, unknown>, options?: { silent?: boolean }) {
     setErrorMessage("")
     setRowErrors((current) => ({ ...current, [id]: "" }))
     const response = await fetch(`/api/departments/${id}`, {
@@ -123,9 +127,26 @@ export default function AdminDepartmentsPage() {
     if (!response.ok) {
       const message = await readError(response, "Не удалось сохранить подразделение.")
       setRowErrors((current) => ({ ...current, [id]: message }))
+      toast.error(message)
       return false
     }
     await load()
+    if (!options?.silent) {
+      if (body.isActive === false) {
+        toast.success("Подразделение деактивировано", {
+          action: {
+            label: "Отменить",
+            onClick: () => {
+              void patch(id, { isActive: true }, { silent: true })
+            },
+          },
+        })
+      } else if (body.isActive === true) {
+        toast.success("Подразделение активировано")
+      } else {
+        toast.success("Подразделение обновлено")
+      }
+    }
     return true
   }
 

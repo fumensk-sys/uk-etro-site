@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { SlidingTabs, StaggerList } from "@/components/ui/motion"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { cn } from "@/lib/utils"
 import { notifyUnreadCountChanged } from "./unread-count-events"
 import { PushSettings } from "./push-settings"
@@ -332,11 +333,7 @@ export function NotificationFeed({ rulesHref }: { rulesHref?: string }) {
                     >
                       <div className="flex flex-col gap-3">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
-                          {!item.read && (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e6eef3] px-2.5 py-0.5 font-semibold text-[#2f5a75] before:size-1.5 before:rounded-full before:bg-current">
-                              Новое
-                            </span>
-                          )}
+                          {!item.read && <StatusBadge status="new">Новое</StatusBadge>}
                           <span className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 font-medium text-muted-foreground">
                             <KindIcon className="size-3.5" aria-hidden="true" />
                             {kind.label}

@@ -2,12 +2,13 @@
 
 import { useId, useState, type ReactNode } from "react"
 import Link from "next/link"
-import { Eye, EyeOff, Globe, Hourglass } from "lucide-react"
+import { Eye, EyeOff, Globe } from "lucide-react"
 import { requestJson } from "@/components/meters/http"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { StatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import { Textarea } from "@/components/ui/textarea"
 import { formatDateRu } from "@/lib/billing/period"
 import {
@@ -67,11 +68,11 @@ const STATE_STRIPE: Record<InternalState, string> = {
   MAINTENANCE: "before:bg-warning",
 }
 
-const STATE_PILL: Record<InternalState, string> = {
-  FREE: "bg-[#e0ede3] text-[#2a6439]",
-  SOON: "bg-[#f6e6dc] text-[#9a431c]",
-  OCCUPIED: "bg-[#e9e6dc] text-[#4d5348]",
-  MAINTENANCE: "bg-[#f6e6dc] text-[#9a431c]",
+const STATE_STATUS_KEY: Record<InternalState, StatusKey> = {
+  FREE: "premise_free",
+  SOON: "premise_soon",
+  OCCUPIED: "premise_occupied",
+  MAINTENANCE: "premise_maintenance",
 }
 
 export const fieldSelect = "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
@@ -88,12 +89,6 @@ function date(value: string | null) {
 async function send(url: string, method: string, body: unknown) {
   const result = await requestJson(url, { method, body })
   return result.ok ? null : result.error
-}
-
-function Pill({ className, children }: { className: string; children: ReactNode }) {
-  return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold", className)}>{children}</span>
-  )
 }
 
 /** Карточка доступности одного помещения: состояние, видимость на сайте, плановая дата, готовность и действия. */
@@ -137,18 +132,15 @@ export function PremiseAvailabilityCard({
             )}
           </Heading>
           <div className="flex flex-wrap items-center gap-2">
-            <Pill className={STATE_PILL[item.state]}>
-              {item.state === "SOON" ? <Hourglass className="size-3.5" aria-hidden="true" /> : null}
+            <StatusBadge status={STATE_STATUS_KEY[item.state]}>
               {item.state === "SOON" && item.availableFrom ? `Освободится с ${formatDateRu(item.availableFrom)}` : item.stateLabel}
-            </Pill>
-            <Pill className={hidden ? "bg-[#f8e3e0] text-[#a8231b]" : "bg-secondary text-secondary-foreground"}>
-              {hidden ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
+            </StatusBadge>
+            <StatusBadge tone={hidden ? "danger" : "neutral"} icon={hidden ? EyeOff : Eye}>
               {item.visibilityLabel}
-            </Pill>
-            <Pill className={item.listed ? "bg-[#e6eef3] text-[#2f5a75]" : "bg-muted text-muted-foreground"}>
-              <Globe className="size-3.5" aria-hidden="true" />
+            </StatusBadge>
+            <StatusBadge tone={item.listed ? "external" : "neutral"} icon={Globe} variant={item.listed ? "solid" : "outline"}>
               {item.listed ? "Видно на сайте" : "Не видно на сайте"}
-            </Pill>
+            </StatusBadge>
           </div>
         </div>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">

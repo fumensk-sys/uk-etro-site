@@ -18,9 +18,9 @@ import {
   YAxis,
 } from "recharts"
 import { Download, RefreshCw, SlidersHorizontal } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { StatusBadge, requestStatusKey } from "@/components/ui/status-badge"
 import {
   createReportRequestKey,
   defaultReportFilters,
@@ -62,8 +62,8 @@ const initialOptions: ReportSelectOptions = {
   tenants: [],
 }
 
-// Без жёлтого (TEAM.md, раздел 7): третий цвет — фирменная медь вместо янтарного.
-const chartColors = ["#315fdf", "#0f9d76", "#91562f", "#7c3aed", "#db2777"]
+// Фирменная палитра графиков из app/globals.css (--chart-1..5), без жёлтого и кислотных цветов.
+const chartColors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"]
 
 const sortLabels: Record<ReportSortBy, string> = {
   createdAt: "Создана",
@@ -361,11 +361,11 @@ export function ReportsClient() {
                 {currentReport.datasets.byCategory.length === 0 ? <EmptyChart message="Нет данных по выбранным фильтрам." /> : (
                   <ResponsiveContainer width="100%" height={260}>
                     <BarChart data={currentReport.datasets.byCategory} margin={{ left: -20 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                       <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
                       <YAxis allowDecimals={false} />
                       <Tooltip />
-                      <Bar dataKey="count" name="Заявки" fill={chartColors[0]} radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="count" name="Заявки" fill={chartColors[0]} radius={[4, 4, 0, 0]} isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 )}
@@ -379,11 +379,11 @@ export function ReportsClient() {
                 {currentReport.datasets.byDay.length === 0 ? <EmptyChart message="Нет данных по выбранным фильтрам." /> : (
                   <ResponsiveContainer width="100%" height={260}>
                     <AreaChart data={currentReport.datasets.byDay} margin={{ left: -20 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                       <XAxis dataKey="day" tick={{ fontSize: 11 }} />
                       <YAxis allowDecimals={false} />
                       <Tooltip />
-                      <Area type="monotone" dataKey="count" name="Заявки" stroke={chartColors[1]} fill={chartColors[1]} fillOpacity={0.2} />
+                      <Area type="monotone" dataKey="count" name="Заявки" stroke={chartColors[1]} fill={chartColors[1]} fillOpacity={0.2} isAnimationActive={false} />
                     </AreaChart>
                   </ResponsiveContainer>
                 )}
@@ -397,11 +397,23 @@ export function ReportsClient() {
                 {currentReport.datasets.byStatus.length === 0 ? <EmptyChart message="Нет данных по выбранным фильтрам." /> : (
                   <ResponsiveContainer width="100%" height={260}>
                     <PieChart>
-                      <Pie data={currentReport.datasets.byStatus} dataKey="count" nameKey="name" outerRadius={85} label>
+                      <Pie
+                        data={currentReport.datasets.byStatus}
+                        dataKey="count"
+                        nameKey="name"
+                        cx="50%"
+                        cy="40%"
+                        innerRadius={38}
+                        outerRadius={66}
+                        paddingAngle={2}
+                        stroke="var(--card)"
+                        strokeWidth={2}
+                        isAnimationActive={false}
+                      >
                         {currentReport.datasets.byStatus.map((entry, index) => <Cell key={entry.name} fill={chartColors[index % chartColors.length]} />)}
                       </Pie>
                       <Tooltip />
-                      <Legend />
+                      <Legend wrapperStyle={{ fontSize: "12px", lineHeight: "1.45" }} />
                     </PieChart>
                   </ResponsiveContainer>
                 )}
@@ -436,7 +448,7 @@ export function ReportsClient() {
                       <tr key={row.id} className="border-b last:border-0">
                         <td className="max-w-56 p-2 font-medium whitespace-normal">{row.subject}</td>
                         <td className="p-2">{getRequestCategoryLabel(row.category)}</td>
-                        <td className="p-2"><Badge variant="outline">{getRequestStatusLabel(row.status)}</Badge></td>
+                        <td className="p-2"><StatusBadge status={requestStatusKey(row.status)}>{getRequestStatusLabel(row.status)}</StatusBadge></td>
                         <td className="p-2">{formatDateTime(row.slaDeadline)}</td>
                         <td className="p-2">{formatDateTime(row.completedAt)}</td>
                         <td className="p-2">{row.rating ?? "—"}</td>

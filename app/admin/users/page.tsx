@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -171,9 +172,12 @@ export default function AdminUsersPage() {
         throw new Error(data.error || "Не удалось создать пользователя.")
       }
       setForm(emptyForm)
+      toast.success("Пользователь создан")
       await loadUsers()
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Не удалось создать пользователя.")
+      const message = error instanceof Error ? error.message : "Не удалось создать пользователя."
+      setErrorMessage(message)
+      toast.error(message)
     } finally {
       setIsSaving(false)
     }
@@ -225,10 +229,13 @@ export default function AdminUsersPage() {
     })
     if (!response.ok) {
       const data = (await response.json().catch(() => ({}))) as { error?: string }
-      setErrorMessage(apiErrorText(data.error, "Не удалось обновить пользователя."))
+      const message = apiErrorText(data.error, "Не удалось обновить пользователя.")
+      setErrorMessage(message)
+      toast.error(message)
       return
     }
     setEditingId(null)
+    toast.success("Данные пользователя сохранены")
     await loadUsers()
   }
 
@@ -254,23 +261,31 @@ export default function AdminUsersPage() {
     })
     if (!response.ok) {
       setErrorMessage("Не удалось сохранить договор.")
+      toast.error("Не удалось сохранить договор.")
       return
     }
     setContractForm({ number: "", dateStart: "", dateEnd: "" })
+    toast.success("Договор сохранён")
     await loadContracts()
   }
 
   async function archiveContract(id: string) {
-    await fetch(`/api/admin/contracts/${id}`, {
+    const response = await fetch(`/api/admin/contracts/${id}`, {
       method: "PATCH",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "ARCHIVED" }),
     })
+    if (!response.ok) {
+      setErrorMessage("Не удалось перенести договор в архив.")
+      toast.error("Не удалось перенести договор в архив.")
+      return
+    }
+    toast.success("Договор перенесён в архив")
     await loadContracts()
   }
 
-  async function setActive(id: string, isActive: boolean) {
+  async function setActive(id: string, isActive: boolean, options?: { silent?: boolean }) {
     setErrorMessage("")
     const response = await fetch(`/api/users/${id}`, {
       method: "PUT",
@@ -280,10 +295,24 @@ export default function AdminUsersPage() {
     })
     if (!response.ok) {
       const data = (await response.json().catch(() => ({}))) as { error?: string }
-      setErrorMessage(apiErrorText(data.error, "Не удалось обновить пользователя."))
+      const message = apiErrorText(data.error, "Не удалось обновить пользователя.")
+      setErrorMessage(message)
+      toast.error(message)
       return
     }
     await loadUsers()
+    if (!options?.silent) {
+      toast.success(isActive ? "Пользователь активирован" : "Пользователь деактивирован", {
+        action: !isActive
+          ? {
+              label: "Отменить",
+              onClick: () => {
+                void setActive(id, true, { silent: true })
+              },
+            }
+          : undefined,
+      })
+    }
   }
 
   return (

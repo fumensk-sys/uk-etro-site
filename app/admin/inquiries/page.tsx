@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { DeleteEntityButton } from "@/components/admin/delete-entity-button"
 import { notifyInquiriesChanged } from "@/components/inquiries/use-inquiry-count"
 import { INQUIRY_STATUSES, INQUIRY_STATUS_LABELS, LEAD_SOURCES, LEAD_SOURCE_LABELS } from "@/lib/inquiries/labels"
@@ -232,12 +233,9 @@ export default function AdminInquiriesPage() {
                     {item.numberLabel} · {item.serviceTitle || item.sourceLabel}
                   </p>
                   {isNew ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-warning px-2.5 py-0.5 text-xs font-medium text-white">
-                      <span aria-hidden="true" className="size-1.5 rounded-full bg-white/80" />
-                      {item.statusLabel}
-                    </span>
+                    <StatusBadge status="new">{item.statusLabel}</StatusBadge>
                   ) : (
-                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs">{item.statusLabel}</span>
+                    <StatusBadge tone="neutral" icon={null}>{item.statusLabel}</StatusBadge>
                   )}
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">

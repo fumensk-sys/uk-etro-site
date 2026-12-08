@@ -1,11 +1,12 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { StatusBadge, priorityTone, requestStatusKey } from "@/components/ui/status-badge"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,11 +19,9 @@ import { MoreHorizontal, Clock, AlertCircle, ArrowRight, UserPlus, AlarmClock, C
 import { cn } from "@/lib/utils"
 import { EmptyState } from "@/components/EmptyState"
 import {
-  getPriorityClass,
   getPriorityLabel,
   getRequestCategoryLabel,
   getRecurrenceLabel,
-  getRequestStatusClass,
   getRequestStatusLabel,
 } from "@/lib/labels"
 import { requestStatusGroup, requestStatusView, type RequestStatusGroup } from "@/lib/requests/status-view"
@@ -121,26 +120,23 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
                   <CardContent className="p-4">
                     <div className="mb-3 flex items-start justify-between">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant="outline" className={getPriorityClass(request.priority)}>
+                        <StatusBadge tone={priorityTone(request.priority)}>
                           {getPriorityLabel(request.priority)}
-                        </Badge>
+                        </StatusBadge>
                         {isOverdue(request) && (
-                          <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/20">
-                            <AlarmClock className="h-3 w-3" />
+                          <StatusBadge status="overdue" icon={AlarmClock}>
                             Просрочена
-                          </Badge>
+                          </StatusBadge>
                         )}
                         {request.isPlanned && (
-                          <Badge variant="outline" className="border-brass/30 bg-brass/10 text-brass">
-                            {request.recurrence && request.recurrence !== "NONE" ? (
-                              <Repeat className="h-3 w-3" />
-                            ) : (
-                              <CalendarClock className="h-3 w-3" />
-                            )}
+                          <StatusBadge
+                            tone="payment"
+                            icon={request.recurrence && request.recurrence !== "NONE" ? Repeat : CalendarClock}
+                          >
                             {request.recurrence && request.recurrence !== "NONE"
                               ? getRecurrenceLabel(request.recurrence)
                               : "Плановая"}
-                          </Badge>
+                          </StatusBadge>
                         )}
                       </div>
                       <DropdownMenu>
@@ -197,9 +193,9 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
                     </div>
 
                     <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-                      <Badge variant="outline" className={getRequestStatusClass(request.status)}>
+                      <StatusBadge status={requestStatusKey(request.status)}>
                         {getRequestStatusLabel(request.status)}
-                      </Badge>
+                      </StatusBadge>
                       <span className="min-w-0 break-words text-muted-foreground" data-testid="kanban-assignee">
                         {request.assignedToName ? `Исполнитель: ${request.assignedToName}` : "Исполнитель не назначен"}
                       </span>

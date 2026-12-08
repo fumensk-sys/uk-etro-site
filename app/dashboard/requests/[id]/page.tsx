@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation'
 import { ArrowLeft, Clock, RotateCw, TriangleAlert, User } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { StatusBadge, priorityTone, requestStatusKey, type StatusKey, type StatusTone } from '@/components/ui/status-badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -69,13 +69,13 @@ type RequestDetail = {
   } | null
 }
 
-const PAID_WORK_TONE: Record<PaidWorkStatusValue, string> = {
-  NOT_REQUIRED: 'border-border bg-muted text-muted-foreground',
-  PENDING: 'border-info/30 bg-info/10 text-info',
-  AWAITING_PAYMENT: 'border-info/30 bg-info/10 text-info',
-  APPROVED_PAID: 'border-success/30 bg-success/10 text-success',
-  APPROVED_BEFORE_PAYMENT: 'border-success/30 bg-success/10 text-success',
-  DECLINED: 'border-destructive/30 bg-destructive/10 text-destructive',
+const PAID_WORK_BADGE: Record<PaidWorkStatusValue, { status?: StatusKey; tone?: StatusTone }> = {
+  NOT_REQUIRED: { status: 'not_required' },
+  PENDING: { status: 'pending' },
+  AWAITING_PAYMENT: { status: 'awaiting_pay' },
+  APPROVED_PAID: { status: 'paid' },
+  APPROVED_BEFORE_PAYMENT: { status: 'allowed_unpaid' },
+  DECLINED: { tone: 'danger' },
 }
 
 const priorityConfig = {
@@ -211,12 +211,13 @@ export default function RequestDetailPage() {
             <ArrowLeft className="mr-2 h-4 w-4" />
             Вернуться к заявкам
           </Link>
-          <Badge
-            className={`${status.className} shrink-0 gap-2 border px-3 py-1 text-sm before:h-2 before:w-2 before:rounded-full before:bg-current`}
+          <StatusBadge
+            status={requestStatusKey(request.status)}
+            className="shrink-0"
             data-testid="request-status"
           >
             {status.label}
-          </Badge>
+          </StatusBadge>
         </div>
         <h1 className="line-clamp-2 break-words text-xl font-semibold leading-tight tracking-tight sm:text-2xl" title={request.subject}>
           {request.subject}
@@ -293,9 +294,9 @@ export default function RequestDetailPage() {
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm text-muted-foreground">Приоритет</span>
-                <Badge className={priorityConfig[request.priority].color}>
+                <StatusBadge tone={priorityTone(request.priority)}>
                   {priorityConfig[request.priority].label}
-                </Badge>
+                </StatusBadge>
               </div>
               <Separator />
               <div className="flex items-center justify-between gap-2">
@@ -343,9 +344,12 @@ export default function RequestDetailPage() {
                 <CardTitle className="text-lg">Дополнительные работы</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <Badge className={`${PAID_WORK_TONE[request.paidWorkSummary.status]} border px-3 py-1 text-sm`}>
+                <StatusBadge
+                  {...PAID_WORK_BADGE[request.paidWorkSummary.status]}
+                  icon={request.paidWorkSummary.status === 'DECLINED' ? TriangleAlert : undefined}
+                >
                   {PAID_WORK_STATUS_LABELS[request.paidWorkSummary.status]}
-                </Badge>
+                </StatusBadge>
                 {request.paidWorkSummary.terms ? (
                   <p className="whitespace-pre-line break-words text-sm text-muted-foreground">{request.paidWorkSummary.terms}</p>
                 ) : null}
