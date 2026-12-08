@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PageHeader } from "@/components/ui/page-header"
+import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 import { apiErrorText } from "@/lib/api-error-text"
 import { AUDIT_ENTITY_LABELS, auditActionLabel, auditFieldLabel, formatAuditDate, formatAuditValue } from "@/lib/audit/labels-ru"
 
@@ -48,20 +50,26 @@ export default function AdminAuditPage() {
   const [filters, setFilters] = useState({ entity: "", entityId: "", action: "", actorId: "" })
   const [page, setPage] = useState(1)
   const [data, setData] = useState<Page | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState("")
 
   const load = useCallback(async (nextPage: number, current: typeof filters) => {
-    const params = new URLSearchParams({ page: String(nextPage), pageSize: "50" })
-    for (const [key, value] of Object.entries(current)) if (value.trim()) params.set(key, value.trim())
-    const response = await fetch(`/api/audit?${params}`, { credentials: "include", cache: "no-store" })
-    const body = (await response.json().catch(() => ({}))) as Page & { error?: string }
-    if (!response.ok) {
-      setErrorMessage(apiErrorText(body.error, "Не удалось загрузить журнал."))
-      return
+    setIsLoading(true)
+    try {
+      const params = new URLSearchParams({ page: String(nextPage), pageSize: "50" })
+      for (const [key, value] of Object.entries(current)) if (value.trim()) params.set(key, value.trim())
+      const response = await fetch(`/api/audit?${params}`, { credentials: "include", cache: "no-store" })
+      const body = (await response.json().catch(() => ({}))) as Page & { error?: string }
+      if (!response.ok) {
+        setErrorMessage(apiErrorText(body.error, "Не удалось загрузить журнал."))
+        return
+      }
+      setErrorMessage("")
+      setData(body)
+      setPage(nextPage)
+    } finally {
+      setIsLoading(false)
     }
-    setErrorMessage("")
-    setData(body)
-    setPage(nextPage)
   }, [])
 
   useEffect(() => {
@@ -73,12 +81,10 @@ export default function AdminAuditPage() {
 
   return (
     <div className="grid min-w-0 gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Журнал действий</h1>
-        <p className="text-sm text-muted-foreground">
-          Кто, когда и что изменил: роли, подразделения, заявки. Время — новосибирское.
-        </p>
-      </div>
+      <PageHeader
+        title="Журнал действий"
+        description="Кто, когда и что изменил: роли, подразделения, заявки. Время — новосибирское."
+      />
 
       <form
         className="grid w-full min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-5"
@@ -114,6 +120,7 @@ export default function AdminAuditPage() {
 
       {errorMessage ? <p className="text-sm text-destructive" role="alert">{errorMessage}</p> : null}
 
+      {isLoading && !data ? <ListRowsSkeleton rows={5} label="Загрузка журнала действий" /> : null}
       <ul className="grid gap-3">
         {data?.items.map((item) => (
           <li key={item.id} className="min-w-0 rounded-xl border border-border px-4 py-3">

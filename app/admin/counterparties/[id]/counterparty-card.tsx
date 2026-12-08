@@ -6,7 +6,6 @@ import { ArrowLeft, Download, FileText, RefreshCw } from "lucide-react"
 import { requestJson } from "@/components/meters/http"
 import {
   CONTRACT_STATUS_LABELS,
-  CONTRACT_STATUS_PILL,
   COUNTERPARTY_KIND_LABELS,
   DOCUMENT_KIND_LABELS,
   EXTERNAL_SYSTEM_LABELS,
@@ -20,7 +19,15 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Reveal, SlidingTabs } from "@/components/ui/motion"
 import { Skeleton } from "@/components/ui/skeleton"
+import { StatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import { cn } from "@/lib/utils"
+
+const CONTRACT_STATUS_KEYS: Record<string, StatusKey> = {
+  ACTIVE: "contract_active",
+  EXPIRED: "contract_expired",
+  TERMINATED: "contract_terminated",
+  ARCHIVED: "contract_archived",
+}
 
 export type CounterpartyTab = "details" | "contracts" | "mail"
 
@@ -293,14 +300,9 @@ function ContractsTab({ data }: { data: Counterparty }) {
                   <h2 className="font-semibold tabular-nums">
                     Договор № {contract.number} от {isoDay(contract.date)}
                   </h2>
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold before:h-1.5 before:w-1.5 before:rounded-full before:bg-current",
-                      CONTRACT_STATUS_PILL[contract.status] ?? "bg-muted text-muted-foreground",
-                    )}
-                  >
+                  <StatusBadge status={CONTRACT_STATUS_KEYS[contract.status] ?? "contract_archived"}>
                     {CONTRACT_STATUS_LABELS[contract.status] ?? contract.status}
-                  </span>
+                  </StatusBadge>
                 </div>
                 {contract.title ? <p className="text-sm text-muted-foreground">{contract.title}</p> : null}
                 <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm tabular-nums sm:grid-cols-2">

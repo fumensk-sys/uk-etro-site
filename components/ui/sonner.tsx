@@ -1,21 +1,24 @@
-'use client'
+"use client"
 
-import { useTheme } from 'next-themes'
-import { Toaster as Sonner, ToasterProps } from 'sonner'
+import type { CSSProperties } from "react"
+import { Toaster as Sonner, type ToasterProps } from "sonner"
 
+/**
+ * Глобальный контейнер тостов (тёплая поверхность surface-3, без тёмной темы и жёлтого).
+ */
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = 'system' } = useTheme()
-
   return (
     <Sonner
-      theme={theme as ToasterProps['theme']}
+      theme="light"
+      position="bottom-right"
+      closeButton
       className="toaster group"
       style={
         {
-          '--normal-bg': 'var(--popover)',
-          '--normal-text': 'var(--popover-foreground)',
-          '--normal-border': 'var(--border)',
-        } as React.CSSProperties
+          "--normal-bg": "var(--surface-3)",
+          "--normal-text": "var(--foreground)",
+          "--normal-border": "var(--border)",
+        } as CSSProperties
       }
       {...props}
     />

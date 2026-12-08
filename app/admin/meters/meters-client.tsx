@@ -112,7 +112,7 @@ export function MetersClient({ access, initialTab }: { access: MeterScreenAccess
       <BillingTabs active="/admin/meters" showBilling={access.canViewBilling} />
       <MetersHero
         eyebrow="Учёт ресурсов"
-        title={<h1 className="text-2xl font-semibold sm:text-3xl">Приборы учёта</h1>}
+        title={<h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">Приборы учёта</h1>}
         description="Реестр приборов по зданиям и помещениям, показания с фото и их проверка. Подтверждённые показания попадают в расчёт начислений."
         loading={stats === null}
         stats={[

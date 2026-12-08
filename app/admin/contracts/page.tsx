@@ -4,6 +4,8 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PageHeader } from "@/components/ui/page-header"
+import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 
 type Doc = { id: string; title: string; type: string; fileName: string; createdAt: string; tenantId: string; downloadUrl: string }
 type UserRow = { id: string; firstName: string; lastName: string; role: string }
@@ -15,6 +17,7 @@ export default function AdminDocumentsPage() {
   const [type, setType] = useState("CONTRACT")
   const [tenantId, setTenantId] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
+  const [isLoading, setIsLoading] = useState(true)
   async function downloadBlob(url: string, fileName: string) {
     const response = await fetch(url, { credentials: "include", cache: "no-store" })
     if (!response.ok) {
@@ -31,22 +34,25 @@ export default function AdminDocumentsPage() {
   }
 
   async function load() {
-    const [docsRes, usersRes] = await Promise.all([
-      fetch("/api/tenant-documents", { credentials: "include", cache: "no-store" }),
-      fetch("/api/users", { credentials: "include", cache: "no-store" }),
-    ])
-    const docs = await docsRes.json().catch(() => ({})) as { documents?: Doc[]; error?: string }
-    const users = await usersRes.json().catch(() => ({})) as { users?: UserRow[] }
-    if (!docsRes.ok) {
-      setErrorMessage(docs.error || "Не удалось загрузить документы.")
-      return
+    try {
+      const [docsRes, usersRes] = await Promise.all([
+        fetch("/api/tenant-documents", { credentials: "include", cache: "no-store" }),
+        fetch("/api/users", { credentials: "include", cache: "no-store" }),
+      ])
+      const docs = await docsRes.json().catch(() => ({})) as { documents?: Doc[]; error?: string }
+      const users = await usersRes.json().catch(() => ({})) as { users?: UserRow[] }
+      if (!docsRes.ok) {
+        setErrorMessage(docs.error || "Не удалось загрузить документы.")
+        return
+      }
+      setDocuments(docs.documents ?? [])
+      setTenants((users.users ?? []).filter((user) => user.role === "TENANT"))
+    } finally {
+      setIsLoading(false)
     }
-    setDocuments(docs.documents ?? [])
-    setTenants((users.users ?? []).filter((user) => user.role === "TENANT"))
   }
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
     void load()
   }, [])
 
@@ -86,10 +92,10 @@ export default function AdminDocumentsPage() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="font-display text-3xl text-foreground">Документы</h1>
-        <p className="mt-1 text-muted-foreground">PDF для арендатора: договор, акт, счёт. Сортировка по дате.</p>
-      </div>
+      <PageHeader
+        title="Документы"
+        description="PDF для арендатора: договор, акт, счёт. Сортировка по дате."
+      />
       <form onSubmit={handleUpload} className="grid max-w-xl gap-4 rounded-2xl border border-border p-6">
         <div className="grid gap-2">
           <Label htmlFor="title">Название</Label>
@@ -119,8 +125,11 @@ export default function AdminDocumentsPage() {
         <Button type="submit">Загрузить</Button>
       </form>
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
-      <ul className="space-y-3">
-        {documents.map((doc) => (
+      {isLoading && documents.length === 0 ? (
+        <ListRowsSkeleton rows={4} label="Загрузка документов" />
+      ) : (
+        <ul className="space-y-3">
+          {documents.map((doc) => (
           <li key={doc.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
             <div>
               <p className="font-medium">{doc.title}</p>
@@ -140,7 +149,8 @@ export default function AdminDocumentsPage() {
             </div>
           </li>
         ))}
-      </ul>
+        </ul>
+      )}
     </div>
   )
 }

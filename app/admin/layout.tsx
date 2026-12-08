@@ -30,7 +30,7 @@ export default async function AdminLayout({
   const inquiryCount = inquiriesEnabled ? await countNewInquiries(currentUser) : 0
 
   return (
-    <div className="min-h-dvh bg-muted/30">
+    <div className="min-h-dvh bg-background">
       <DashboardSidebar
         role={currentUser.role.toLowerCase() as UserRole}
         mailQueueCount={mailQueueCount}

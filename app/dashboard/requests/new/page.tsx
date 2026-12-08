@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PageHeader } from '@/components/ui/page-header'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -288,15 +289,12 @@ export default function NewRequestPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <StickyHeader>
-        <Link
-          href="/dashboard/requests"
-          className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Вернуться к заявкам
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Новая заявка</h1>
-        <p className="text-sm text-muted-foreground">Опишите проблему или запрос: мы передадим его исполнителю.</p>
+        <PageHeader
+          backHref="/dashboard/requests"
+          backLabel="Вернуться к заявкам"
+          title="Новая заявка"
+          description="Опишите проблему или запрос: мы передадим его исполнителю."
+        />
       </StickyHeader>
 
       {noContract ? (

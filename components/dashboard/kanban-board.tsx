@@ -1,11 +1,12 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { StatusBadge, priorityTone, requestStatusKey } from "@/components/ui/status-badge"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,13 +17,12 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { MoreHorizontal, Clock, AlertCircle, ArrowRight, UserPlus, AlarmClock, CalendarClock, Repeat } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { getUserInitials } from "@/lib/user-initials"
 import { EmptyState } from "@/components/EmptyState"
 import {
-  getPriorityClass,
   getPriorityLabel,
   getRequestCategoryLabel,
   getRecurrenceLabel,
-  getRequestStatusClass,
   getRequestStatusLabel,
 } from "@/lib/labels"
 import { requestStatusGroup, requestStatusView, type RequestStatusGroup } from "@/lib/requests/status-view"
@@ -121,26 +121,23 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
                   <CardContent className="p-4">
                     <div className="mb-3 flex items-start justify-between">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant="outline" className={getPriorityClass(request.priority)}>
+                        <StatusBadge tone={priorityTone(request.priority)}>
                           {getPriorityLabel(request.priority)}
-                        </Badge>
+                        </StatusBadge>
                         {isOverdue(request) && (
-                          <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/20">
-                            <AlarmClock className="h-3 w-3" />
+                          <StatusBadge status="overdue" icon={AlarmClock}>
                             Просрочена
-                          </Badge>
+                          </StatusBadge>
                         )}
                         {request.isPlanned && (
-                          <Badge variant="outline" className="border-brass/30 bg-brass/10 text-brass">
-                            {request.recurrence && request.recurrence !== "NONE" ? (
-                              <Repeat className="h-3 w-3" />
-                            ) : (
-                              <CalendarClock className="h-3 w-3" />
-                            )}
+                          <StatusBadge
+                            tone="payment"
+                            icon={request.recurrence && request.recurrence !== "NONE" ? Repeat : CalendarClock}
+                          >
                             {request.recurrence && request.recurrence !== "NONE"
                               ? getRecurrenceLabel(request.recurrence)
                               : "Плановая"}
-                          </Badge>
+                          </StatusBadge>
                         )}
                       </div>
                       <DropdownMenu>
@@ -196,20 +193,38 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
                       <span>{getRequestCategoryLabel(request.category)}</span>
                     </div>
 
-                    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-                      <Badge variant="outline" className={getRequestStatusClass(request.status)}>
+                    <div className="mb-3 space-y-2 text-xs">
+                      <StatusBadge status={requestStatusKey(request.status)}>
                         {getRequestStatusLabel(request.status)}
-                      </Badge>
-                      <span className="min-w-0 break-words text-muted-foreground" data-testid="kanban-assignee">
-                        {request.assignedToName ? `Исполнитель: ${request.assignedToName}` : "Исполнитель не назначен"}
-                      </span>
+                      </StatusBadge>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0 break-words text-muted-foreground" data-testid="kanban-assignee">
+                          {request.assignedToName ? `Исполнитель: ${request.assignedToName}` : "Исполнитель не назначен"}
+                        </span>
+                        {onAssign ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            data-testid="kanban-assign-btn"
+                            className="h-7 shrink-0 gap-1 rounded-full px-2.5 text-xs"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              onAssign(request.id)
+                            }}
+                          >
+                            <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                            Назначить
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between border-t border-border/60 pt-3">
                       <div className="flex items-center gap-2">
                         <Avatar className="h-6 w-6">
                           <AvatarFallback className="bg-accent text-xs text-accent-foreground">
-                            {(request.authorName || "U").slice(0, 2).toUpperCase()}
+                            {getUserInitials(request.authorName)}
                           </AvatarFallback>
                         </Avatar>
                         <span className="text-xs text-muted-foreground">

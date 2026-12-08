@@ -107,7 +107,7 @@ export const SignaturePad = forwardRef<SignaturePadHandle, Props>(function Signa
         role="img"
         aria-labelledby="signature-label"
         data-testid="signature-pad"
-        className={cn("h-40 w-full touch-none rounded-xl border border-border bg-white", disabled && "cursor-not-allowed opacity-50")}
+        className={cn("h-40 w-full touch-none rounded-xl border border-border bg-[#fffefb]", disabled && "cursor-not-allowed opacity-50")}
         onPointerDown={(event) => {
           if (disabled) return
           event.currentTarget.setPointerCapture(event.pointerId)

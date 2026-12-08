@@ -68,7 +68,7 @@ export function TenantMetersClient() {
     <div className="space-y-6">
       <MetersHero
         eyebrow="Кабинет арендатора"
-        title={<h1 className="text-2xl font-semibold sm:text-3xl">Счётчики</h1>}
+        title={<h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">Счётчики</h1>}
         description="Передавайте показания за расчётный период и до 10-го числа после его конца. Приложите фото прибора: так показание проверят быстрее."
         loading={summary === null && !error}
         stats={[

@@ -1,9 +1,12 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PageHeader } from "@/components/ui/page-header"
+import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 import { ConfirmActionButton } from "@/components/admin/confirm-action-button"
 import { apiErrorText } from "@/lib/api-error-text"
 import { getContractStatusLabel } from "@/lib/labels"
@@ -68,6 +71,7 @@ export default function AdminUsersPage() {
   // null — справочник подразделений выключен флагом (API отвечает 404) или ещё не загружен.
   const [departments, setDepartments] = useState<DepartmentOption[] | null>(null)
   const [errorMessage, setErrorMessage] = useState("")
+  const [isLoading, setIsLoading] = useState(true)
   const [form, setForm] = useState(emptyForm)
   const [isSaving, setIsSaving] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -87,26 +91,31 @@ export default function AdminUsersPage() {
 
   async function loadUsers(nextPage = page, nextFilters = filters): Promise<void> {
     const ticket = ++listRequest.current
-    const params = new URLSearchParams({ page: String(nextPage), pageSize: String(PAGE_SIZE), status: nextFilters.status })
-    if (nextFilters.q) params.set("q", nextFilters.q)
-    if (nextFilters.role) params.set("role", nextFilters.role)
-    const response = await fetch(`/api/users?${params}`, { credentials: "include", cache: "no-store" })
-    const data = (await response.json().catch(() => ({}))) as { items?: UserRecord[]; total?: number; error?: string }
-    if (ticket !== listRequest.current) return
-    if (!response.ok) {
-      setErrorMessage(data.error || "Не удалось загрузить пользователей.")
-      setUsers([])
-      setTotal(0)
-      return
+    setIsLoading(true)
+    try {
+      const params = new URLSearchParams({ page: String(nextPage), pageSize: String(PAGE_SIZE), status: nextFilters.status })
+      if (nextFilters.q) params.set("q", nextFilters.q)
+      if (nextFilters.role) params.set("role", nextFilters.role)
+      const response = await fetch(`/api/users?${params}`, { credentials: "include", cache: "no-store" })
+      const data = (await response.json().catch(() => ({}))) as { items?: UserRecord[]; total?: number; error?: string }
+      if (ticket !== listRequest.current) return
+      if (!response.ok) {
+        setErrorMessage(data.error || "Не удалось загрузить пользователей.")
+        setUsers([])
+        setTotal(0)
+        return
+      }
+      const items = data.items ?? []
+      const count = data.total ?? items.length
+      const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE))
+      // Последнего на странице отключили: показать последнюю непустую страницу.
+      if (items.length === 0 && nextPage > lastPage) return loadUsers(lastPage, nextFilters)
+      setUsers(items)
+      setTotal(count)
+      setPage(nextPage)
+    } finally {
+      if (ticket === listRequest.current) setIsLoading(false)
     }
-    const items = data.items ?? []
-    const count = data.total ?? items.length
-    const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE))
-    // Последнего на странице отключили: показать последнюю непустую страницу.
-    if (items.length === 0 && nextPage > lastPage) return loadUsers(lastPage, nextFilters)
-    setUsers(items)
-    setTotal(count)
-    setPage(nextPage)
   }
 
   function applyFilters(next: Partial<ListFilters>) {
@@ -171,9 +180,12 @@ export default function AdminUsersPage() {
         throw new Error(data.error || "Не удалось создать пользователя.")
       }
       setForm(emptyForm)
+      toast.success("Пользователь создан")
       await loadUsers()
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Не удалось создать пользователя.")
+      const message = error instanceof Error ? error.message : "Не удалось создать пользователя."
+      setErrorMessage(message)
+      toast.error(message)
     } finally {
       setIsSaving(false)
     }
@@ -225,10 +237,13 @@ export default function AdminUsersPage() {
     })
     if (!response.ok) {
       const data = (await response.json().catch(() => ({}))) as { error?: string }
-      setErrorMessage(apiErrorText(data.error, "Не удалось обновить пользователя."))
+      const message = apiErrorText(data.error, "Не удалось обновить пользователя.")
+      setErrorMessage(message)
+      toast.error(message)
       return
     }
     setEditingId(null)
+    toast.success("Данные пользователя сохранены")
     await loadUsers()
   }
 
@@ -254,23 +269,31 @@ export default function AdminUsersPage() {
     })
     if (!response.ok) {
       setErrorMessage("Не удалось сохранить договор.")
+      toast.error("Не удалось сохранить договор.")
       return
     }
     setContractForm({ number: "", dateStart: "", dateEnd: "" })
+    toast.success("Договор сохранён")
     await loadContracts()
   }
 
   async function archiveContract(id: string) {
-    await fetch(`/api/admin/contracts/${id}`, {
+    const response = await fetch(`/api/admin/contracts/${id}`, {
       method: "PATCH",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "ARCHIVED" }),
     })
+    if (!response.ok) {
+      setErrorMessage("Не удалось перенести договор в архив.")
+      toast.error("Не удалось перенести договор в архив.")
+      return
+    }
+    toast.success("Договор перенесён в архив")
     await loadContracts()
   }
 
-  async function setActive(id: string, isActive: boolean) {
+  async function setActive(id: string, isActive: boolean, options?: { silent?: boolean }) {
     setErrorMessage("")
     const response = await fetch(`/api/users/${id}`, {
       method: "PUT",
@@ -280,19 +303,37 @@ export default function AdminUsersPage() {
     })
     if (!response.ok) {
       const data = (await response.json().catch(() => ({}))) as { error?: string }
-      setErrorMessage(apiErrorText(data.error, "Не удалось обновить пользователя."))
+      const message = apiErrorText(data.error, "Не удалось обновить пользователя.")
+      setErrorMessage(message)
+      toast.error(message)
       return
     }
     await loadUsers()
+    if (!options?.silent) {
+      toast.success(isActive ? "Пользователь активирован" : "Пользователь деактивирован", {
+        action: !isActive
+          ? {
+              label: "Отменить",
+              onClick: () => {
+                void setActive(id, true, { silent: true })
+              },
+            }
+          : undefined,
+      })
+    }
   }
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="font-display text-3xl text-foreground">Пользователи</h1>
-        <p className="mt-1 text-muted-foreground">Создание, редактирование и привязка к помещению.</p>
-        <Button type="button" variant="outline" className="mt-3" onClick={handleReload}>Обновить список</Button>
-      </div>
+      <PageHeader
+        title="Пользователи"
+        description="Создание, редактирование и привязка к помещению."
+        actions={
+          <Button type="button" variant="outline" onClick={handleReload}>
+            Обновить список
+          </Button>
+        }
+      />
 
       <form onSubmit={handleCreate} className="grid w-full min-w-0 max-w-xl gap-4 rounded-2xl border border-border p-6">
         <div className="grid gap-2">
@@ -407,8 +448,11 @@ export default function AdminUsersPage() {
           </div>
           <Button type="submit" variant="outline">Найти</Button>
         </form>
-        <p className="text-sm text-muted-foreground" aria-live="polite">Найдено пользователей: {total}</p>
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {isLoading && users.length === 0 ? "\u00a0" : `Найдено пользователей: ${total}`}
+        </p>
 
+        {isLoading && users.length === 0 ? <ListRowsSkeleton rows={5} label="Загрузка пользователей" /> : null}
         <ul className="space-y-3">
           {users.map((user) => (
             <li key={user.id} className="rounded-xl border border-border px-4 py-3">

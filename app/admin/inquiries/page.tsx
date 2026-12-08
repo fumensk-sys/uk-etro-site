@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PageHeader } from "@/components/ui/page-header"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { DeleteEntityButton } from "@/components/admin/delete-entity-button"
 import { notifyInquiriesChanged } from "@/components/inquiries/use-inquiry-count"
 import { INQUIRY_STATUSES, INQUIRY_STATUS_LABELS, LEAD_SOURCES, LEAD_SOURCE_LABELS } from "@/lib/inquiries/labels"
@@ -114,15 +116,15 @@ export default function AdminInquiriesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Обращения</h1>
-          <p className="text-sm text-muted-foreground">Обращения с сайта, заявки на аренду и формы контактов.</p>
-        </div>
-        <Link href="/admin/services" className="text-sm text-primary">
-          Услуги витрины
-        </Link>
-      </div>
+      <PageHeader
+        title="Обращения"
+        description="Обращения с сайта, заявки на аренду и формы контактов."
+        actions={
+          <Link href="/admin/services" className="text-sm text-primary">
+            Услуги витрины
+          </Link>
+        }
+      />
 
       <section
         aria-label="Неразобранные обращения"
@@ -232,12 +234,9 @@ export default function AdminInquiriesPage() {
                     {item.numberLabel} · {item.serviceTitle || item.sourceLabel}
                   </p>
                   {isNew ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-warning px-2.5 py-0.5 text-xs font-medium text-white">
-                      <span aria-hidden="true" className="size-1.5 rounded-full bg-white/80" />
-                      {item.statusLabel}
-                    </span>
+                    <StatusBadge status="new">{item.statusLabel}</StatusBadge>
                   ) : (
-                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs">{item.statusLabel}</span>
+                    <StatusBadge tone="neutral" icon={null}>{item.statusLabel}</StatusBadge>
                   )}
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">

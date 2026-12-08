@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { Badge } from "@/components/ui/badge"
+import { StatusBadge, priorityTone, requestStatusKey } from "@/components/ui/status-badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Table,
@@ -23,6 +23,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { KanbanBoard } from "@/components/dashboard/kanban-board"
+import { KanbanBoardSkeleton } from "@/components/dashboard/page-skeleton"
+import { PageHeader } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/EmptyState"
 import { StatusLegend } from "@/components/StatusLegend"
 import {
@@ -33,13 +35,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { toast } from "sonner"
 import { Label } from "@/components/ui/label"
 import { Search, LayoutGrid, List, MoreHorizontal, Plus } from "lucide-react"
 import {
-  getPriorityClass,
   getPriorityLabel,
   getRequestCategoryLabel,
-  getRequestStatusClass,
   getRequestStatusLabel,
   plannedTaskCategories,
 } from "@/lib/labels"
@@ -115,6 +116,7 @@ export default function AdminRequestsPage() {
   const [error, setError] = useState("")
 
   // Диалог назначения исполнителя и SLA (ТЗ 4.3)
+  const [canAssign, setCanAssign] = useState(false)
   const [assignRequestId, setAssignRequestId] = useState<string | null>(null)
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
   const [premiseOptions, setPremiseOptions] = useState<PremiseOption[]>([])
@@ -163,7 +165,10 @@ export default function AdminRequestsPage() {
       const buildingsData = await buildingsResponse.json().catch(() => ({}))
 
       if (assigneesResponse.ok) {
+        setCanAssign(true)
         setEmployees((assigneesData.assignees ?? []) as EmployeeOption[])
+      } else {
+        setCanAssign(false)
       }
 
       if (buildingsResponse.ok) {
@@ -187,8 +192,9 @@ export default function AdminRequestsPage() {
     void loadReferenceData()
   }, [loadRequests, loadReferenceData])
 
-  const handleStatusChange = async (requestId: string, newStatus: string) => {
+  const handleStatusChange = async (requestId: string, newStatus: string, options?: { silent?: boolean }) => {
     const previousRequests = requests
+    const previousStatus = previousRequests.find((request) => request.id === requestId)?.status
     setError("")
     setRequests((prev) => prev.map((request) => (request.id === requestId ? { ...request, status: newStatus } : request)))
 
@@ -202,14 +208,31 @@ export default function AdminRequestsPage() {
 
       if (!response.ok) {
         setRequests(previousRequests)
-        setError(data.error || "Не удалось обновить статус")
+        const message = data.error || "Не удалось обновить статус"
+        setError(message)
+        toast.error(message)
         return
       }
 
       setRequests((prev) => prev.map((request) => (request.id === requestId ? data.request : request)))
+      if (!options?.silent) {
+        const previousGroup = previousStatus ? requestStatusGroup(previousStatus) : null
+        toast.success(`Статус обновлён: ${getRequestStatusLabel(data.request?.status ?? newStatus)}`, {
+          action:
+            previousGroup && previousGroup !== newStatus
+              ? {
+                  label: "Отменить",
+                  onClick: () => {
+                    void handleStatusChange(requestId, previousGroup, { silent: true })
+                  },
+                }
+              : undefined,
+        })
+      }
     } catch {
       setRequests(previousRequests)
       setError("Не удалось обновить статус")
+      toast.error("Не удалось обновить статус")
     }
   }
 
@@ -237,15 +260,15 @@ export default function AdminRequestsPage() {
   const categories = useMemo(() => [...new Set(requests.map((request) => request.category))], [requests])
 
   const getStatusBadge = (status: string) => (
-    <Badge variant="outline" className={getRequestStatusClass(status)}>
+    <StatusBadge status={requestStatusKey(status)}>
       {getRequestStatusLabel(status)}
-    </Badge>
+    </StatusBadge>
   )
 
   const getPriorityBadge = (priority: string) => (
-    <Badge variant="outline" className={getPriorityClass(priority)}>
+    <StatusBadge tone={priorityTone(priority)}>
       {getPriorityLabel(priority)}
-    </Badge>
+    </StatusBadge>
   )
 
   const openRequest = (requestId: string) => {
@@ -310,6 +333,7 @@ export default function AdminRequestsPage() {
       }
 
       setAssignRequestId(null)
+      toast.success("Исполнитель и срок сохранены")
     } catch {
       setAssignError("Не удалось сохранить назначение")
     } finally {
@@ -373,6 +397,7 @@ export default function AdminRequestsPage() {
       }
 
       setIsCreateOpen(false)
+      toast.success("Плановая задача создана")
       await loadRequests()
     } catch {
       setCreateError("Не удалось создать задачу")
@@ -397,38 +422,39 @@ export default function AdminRequestsPage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="font-display text-3xl text-foreground">Заявки</h1>
-          <p className="mt-1 text-muted-foreground">Управление заявками арендаторов</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={openCreateDialog}>
-            <Plus className="h-4 w-4" />
-            Создать задачу
-          </Button>
-          <div className="flex items-center rounded-full border border-border p-1">
-            <Button
-              variant={viewMode === "kanban" ? "secondary" : "ghost"}
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => setViewMode("kanban")}
-              aria-label="Канбан"
-            >
-              <LayoutGrid className="h-4 w-4" />
+      <PageHeader
+        className="mb-8"
+        title="Заявки"
+        description="Управление заявками арендаторов"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={openCreateDialog}>
+              <Plus className="h-4 w-4" />
+              Создать задачу
             </Button>
-            <Button
-              variant={viewMode === "table" ? "secondary" : "ghost"}
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => setViewMode("table")}
-              aria-label="Таблица"
-            >
-              <List className="h-4 w-4" />
-            </Button>
+            <div className="flex items-center rounded-full border border-border p-1">
+              <Button
+                variant={viewMode === "kanban" ? "secondary" : "ghost"}
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => setViewMode("kanban")}
+                aria-label="Канбан"
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </Button>
+              <Button
+                variant={viewMode === "table" ? "secondary" : "ghost"}
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => setViewMode("table")}
+                aria-label="Таблица"
+              >
+                <List className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       <div className="mb-6 flex flex-wrap gap-3">
         <div className="relative min-w-[220px] flex-1">
@@ -495,7 +521,7 @@ export default function AdminRequestsPage() {
       )}
 
       {isLoading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">Загрузка...</div>
+        <KanbanBoardSkeleton />
       ) : filteredRequests.length === 0 ? (
         <EmptyState
           icon={Search}
@@ -503,10 +529,11 @@ export default function AdminRequestsPage() {
           description="Попробуйте изменить фильтры или дождитесь новых обращений."
         />
       ) : viewMode === "kanban" ? (
-        <KanbanBoard detailBase="/admin/requests"
+        <KanbanBoard
+          detailBase="/admin/requests"
           requests={filteredRequests}
           onStatusChange={handleStatusChange}
-          onAssign={(requestId) => void openAssignDialog(requestId)}
+          onAssign={canAssign ? (requestId) => void openAssignDialog(requestId) : undefined}
         />
       ) : (
         <Card>
@@ -552,9 +579,11 @@ export default function AdminRequestsPage() {
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onClick={() => openRequest(request.id)}>Просмотр</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => advanceStatus(request)}>Изменить статус</DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => void openAssignDialog(request.id)}>
-                            Назначить / срок
-                          </DropdownMenuItem>
+                          {canAssign ? (
+                            <DropdownMenuItem onClick={() => void openAssignDialog(request.id)}>
+                              Назначить / срок
+                            </DropdownMenuItem>
+                          ) : null}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>

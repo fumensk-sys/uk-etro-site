@@ -92,7 +92,7 @@ export function TenantDashboardView({
       <Reveal trigger="mount">
         <HeroSurface className="overflow-hidden rounded-2xl px-6 py-8 sm:px-10 sm:py-10">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary-foreground/70">Личный кабинет арендатора</p>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-4xl">
+          <h1 className="mt-3 font-display text-3xl leading-tight tracking-tight sm:text-4xl">
             {firstName ? `Добро пожаловать, ${firstName}!` : "Добро пожаловать!"}
           </h1>
           <p className="mt-2 max-w-xl text-primary-foreground/80">Договор, документы и заявки по вашему помещению.</p>

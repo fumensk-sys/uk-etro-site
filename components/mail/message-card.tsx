@@ -1,8 +1,8 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
-import { ArrowLeft, Ban, Download, Eye, ImageOff, Link2, Paperclip, RefreshCw, Send, ShieldAlert, Undo2, Unlink } from "lucide-react"
+import { ArrowLeft, Ban, Download, ExternalLink, Eye, FileText, ImageOff, Link2, Paperclip, RefreshCw, Send, ShieldAlert, Undo2, Unlink } from "lucide-react"
 import { requestJson } from "@/components/meters/http"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -455,8 +455,27 @@ function AttachmentRow({ attachment, onPreview }: { attachment: MailAttachment; 
   )
 }
 
+const TOUCH_OR_MOBILE_QUERY = "(pointer: coarse), (max-width: 767px)"
+
+function subscribeTouchOrMobile(onStoreChange: () => void) {
+  const query = window.matchMedia(TOUCH_OR_MOBILE_QUERY)
+  query.addEventListener("change", onStoreChange)
+  return () => query.removeEventListener("change", onStoreChange)
+}
+
+function getTouchOrMobileSnapshot() {
+  return window.matchMedia(TOUCH_OR_MOBILE_QUERY).matches
+}
+
+function useIsTouchOrMobile() {
+  return useSyncExternalStore(subscribeTouchOrMobile, getTouchOrMobileSnapshot, () => false)
+}
+
 function PreviewDialog({ attachment, onClose }: { attachment: MailAttachment | null; onClose: () => void }) {
   const url = attachment?.downloadUrl ? `${attachment.downloadUrl}?inline=1` : null
+  const isTouchOrMobile = useIsTouchOrMobile()
+  const isImage = attachment ? isImageType(attachment.detectedType) : false
+
   return (
     <Dialog open={Boolean(attachment)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent showCloseButton={false} className="max-h-[92vh] sm:max-w-3xl">
@@ -465,14 +484,56 @@ function PreviewDialog({ attachment, onClose }: { attachment: MailAttachment | n
           <DialogDescription>Безопасный просмотр без скачивания. Файл открывается с нашего сервера.</DialogDescription>
         </DialogHeader>
         {attachment && url ? (
-          isImageType(attachment.detectedType) ? (
+          isImage ? (
             // eslint-disable-next-line @next/next/no-img-element -- вложение отдаётся защищённым маршрутом, оптимизатор Next не нужен
             <img src={url} alt={`Вложение ${attachment.fileName}`} className="max-h-[60vh] w-full rounded-lg border border-border object-contain" />
+          ) : isTouchOrMobile ? (
+            <div
+              data-testid="pdf-mobile-fallback"
+              className="flex flex-col items-center gap-4 rounded-xl border border-border bg-background/60 p-6 text-center"
+            >
+              <span className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary" aria-hidden="true">
+                <FileText className="size-6" />
+              </span>
+              <div className="min-w-0 max-w-full space-y-1">
+                <p className="break-words font-medium text-foreground">{attachment.fileName}</p>
+                <p className="text-sm text-muted-foreground tabular-nums">
+                  PDF-документ · {formatFileSize(attachment.size)}
+                </p>
+                <p className="pt-1 text-sm text-muted-foreground">
+                  На мобильных устройствах документ открывается в системном просмотрщике — так удобнее масштаб и печать.
+                </p>
+              </div>
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                <Button asChild className="min-h-11 w-full sm:w-auto">
+                  <a href={url} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink aria-hidden="true" />
+                    Открыть PDF
+                  </a>
+                </Button>
+                {attachment.downloadUrl ? (
+                  <Button asChild variant="outline" className="min-h-11 w-full sm:w-auto">
+                    <a href={attachment.downloadUrl} download>
+                      <Download aria-hidden="true" />
+                      Скачать
+                    </a>
+                  </Button>
+                ) : null}
+              </div>
+            </div>
           ) : (
             <iframe title={`Просмотр: ${attachment.fileName}`} src={url} className="h-[60vh] w-full rounded-lg border border-border" />
           )
         ) : null}
         <DialogFooter>
+          {attachment && url && !isImage && !isTouchOrMobile ? (
+            <Button asChild variant="outline" className="min-h-11">
+              <a href={url} target="_blank" rel="noopener noreferrer">
+                <ExternalLink aria-hidden="true" />
+                Открыть PDF
+              </a>
+            </Button>
+          ) : null}
           <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>
             Закрыть
           </Button>

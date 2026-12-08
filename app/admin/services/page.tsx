@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { PageHeader } from "@/components/ui/page-header"
+import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 import { SERVICE_CATEGORIES, SERVICE_CATEGORY_LABELS, SERVICE_SCOPES, SERVICE_SCOPE_LABELS } from "@/lib/inquiries/labels"
 import { SERVICE_PRICE_KINDS, SERVICE_PRICE_KIND_LABELS } from "@/lib/services/labels"
 
@@ -92,6 +94,7 @@ const selectClass = "h-10 w-full min-w-0 rounded-md border border-input bg-backg
 /** Витрина услуг ТЗ 3.1.1: администратор добавляет, редактирует и отключает предложения. */
 export default function AdminServicesPage() {
   const [offers, setOffers] = useState<Offer[]>([])
+  const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState("")
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -99,17 +102,20 @@ export default function AdminServicesPage() {
   const [saving, setSaving] = useState(false)
 
   const load = useCallback(async () => {
-    const response = await fetch("/api/services", { credentials: "include", cache: "no-store" })
-    const data = (await response.json().catch(() => ({}))) as { offers?: Offer[]; error?: string }
-    if (!response.ok) {
-      setErrorMessage(data.error || "Не удалось загрузить услуги.")
-      return
+    try {
+      const response = await fetch("/api/services", { credentials: "include", cache: "no-store" })
+      const data = (await response.json().catch(() => ({}))) as { offers?: Offer[]; error?: string }
+      if (!response.ok) {
+        setErrorMessage(data.error || "Не удалось загрузить услуги.")
+        return
+      }
+      setOffers(data.offers ?? [])
+    } finally {
+      setIsLoading(false)
     }
-    setOffers(data.offers ?? [])
   }, [])
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- список загружается при открытии
     void load()
   }, [load])
 
@@ -162,24 +168,23 @@ export default function AdminServicesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Услуги витрины</h1>
-          <p className="text-sm text-muted-foreground">
-            Тексты, территорию и цены даёт Заказчик. Новая услуга скрыта, пока её не включат.
-          </p>
-        </div>
-        <div className="flex gap-3">
-          <Link href="/admin/inquiries" className="self-center text-sm text-primary">
-            Обращения
-          </Link>
-          <Button type="button" onClick={() => open(null)}>
-            Добавить услугу
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Услуги витрины"
+        description="Тексты, территорию и цены даёт Заказчик. Новая услуга скрыта, пока её не включат."
+        actions={
+          <div className="flex items-center gap-3">
+            <Link href="/admin/inquiries" className="text-sm text-primary">
+              Обращения
+            </Link>
+            <Button type="button" onClick={() => open(null)}>
+              Добавить услугу
+            </Button>
+          </div>
+        }
+      />
       {errorMessage && !draft ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
 
+      {isLoading && offers.length === 0 ? <ListRowsSkeleton rows={4} label="Загрузка услуг витрины" /> : null}
       <ul className="space-y-3">
         {offers.map((offer) => (
           <li key={offer.id} className="rounded-xl border border-border px-4 py-3">
@@ -211,7 +216,7 @@ export default function AdminServicesPage() {
           </li>
         ))}
       </ul>
-      {offers.length === 0 && !errorMessage ? <p className="text-sm text-muted-foreground">Услуг пока нет.</p> : null}
+      {!isLoading && offers.length === 0 && !errorMessage ? <p className="text-sm text-muted-foreground">Услуг пока нет.</p> : null}
 
       {draft ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center">

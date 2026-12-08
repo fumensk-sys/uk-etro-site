@@ -2,12 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { PageHeader } from "@/components/ui/page-header"
+import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 
 type Doc = { id: string; title: string; type: string; fileName: string; createdAt: string; downloadUrl: string }
 
 export default function TenantDocumentsPage() {
   const [documents, setDocuments] = useState<Doc[]>([])
   const [type, setType] = useState("ALL")
+  const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState("")
 
   async function downloadBlob(url: string, fileName: string) {
@@ -26,15 +29,24 @@ export default function TenantDocumentsPage() {
   }
 
   useEffect(() => {
+    let cancelled = false
     void (async () => {
-      const response = await fetch("/api/tenant-documents", { credentials: "include", cache: "no-store" })
-      const data = await response.json().catch(() => ({})) as { documents?: Doc[]; error?: string }
-      if (!response.ok) {
-        setErrorMessage(data.error || "Не удалось загрузить документы.")
-        return
+      try {
+        const response = await fetch("/api/tenant-documents", { credentials: "include", cache: "no-store" })
+        const data = await response.json().catch(() => ({})) as { documents?: Doc[]; error?: string }
+        if (cancelled) return
+        if (!response.ok) {
+          setErrorMessage(data.error || "Не удалось загрузить документы.")
+          return
+        }
+        setDocuments(data.documents ?? [])
+      } finally {
+        if (!cancelled) setIsLoading(false)
       }
-      setDocuments(data.documents ?? [])
     })()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const visible = useMemo(
@@ -44,10 +56,10 @@ export default function TenantDocumentsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl text-foreground">Документы</h1>
-        <p className="mt-1 text-muted-foreground">Договоры, акты и счета. Новые сверху.</p>
-      </div>
+      <PageHeader
+        title="Документы"
+        description="Договоры, акты и счета. Новые сверху."
+      />
       <select className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={type} onChange={(e) => setType(e.target.value)}>
         <option value="ALL">Все типы</option>
         <option value="CONTRACT">Договор</option>
@@ -55,6 +67,7 @@ export default function TenantDocumentsPage() {
         <option value="INVOICE">Счёт</option>
       </select>
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+      {isLoading && documents.length === 0 ? <ListRowsSkeleton rows={4} label="Загрузка документов" /> : null}
       <ul className="space-y-3">
         {visible.map((doc) => (
           <li key={doc.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">

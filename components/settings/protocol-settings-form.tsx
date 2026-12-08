@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Controller, useForm, useWatch, type FieldPath } from "react-hook-form"
-import { toast, Toaster } from "sonner"
+import { toast } from "sonner"
 import { z } from "zod"
 import {
   CalendarClock,
@@ -28,6 +28,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -437,11 +438,7 @@ function SettingsGroup({
           <span className="min-w-0 flex-1 space-y-1">
             <span className="flex flex-wrap items-center gap-2 text-lg font-semibold">
               {title}
-              {changed && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f6e6dc] px-2.5 py-0.5 text-xs font-semibold text-[#9a431c] before:size-1.5 before:rounded-full before:bg-current">
-                  Не сохранено
-                </span>
-              )}
+              {changed && <StatusBadge tone="warning">Не сохранено</StatusBadge>}
             </span>
             <span className="block text-sm font-normal text-muted-foreground">{description}</span>
           </span>
@@ -630,8 +627,8 @@ function SettingsForm({ initial }: { initial: FormValues }) {
     <form onSubmit={submit} noValidate className="space-y-6" aria-describedby="settings-intro">
       <div id="settings-top" className="scroll-mt-4 space-y-1">
         <p className="eyebrow">Протокол настройки</p>
-        <h1 className="text-2xl font-semibold tracking-tight">Настройки протокола</h1>
-        <p id="settings-intro" className="max-w-2xl text-sm text-muted-foreground">
+        <h1 className="font-display text-2xl leading-tight tracking-tight text-foreground sm:text-3xl">Настройки протокола</h1>
+        <p id="settings-intro" className="max-w-2xl text-sm text-muted-foreground sm:text-[15px]">
           Сроки, плановые задачи и правила начислений. Изменения вступают в силу сразу после сохранения; каждое изменение записывается в журнал аудита.
         </p>
       </div>
@@ -1129,14 +1126,13 @@ export function ProtocolSettings() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <Toaster position="top-center" theme="light" />
       {initial ? (
         <Reveal trigger="mount">
           <SettingsForm initial={initial} />
         </Reveal>
       ) : errorMessage ? (
         <section className="space-y-4" aria-labelledby="settings-error-title">
-          <h1 id="settings-error-title" className="text-2xl font-semibold tracking-tight">
+          <h1 id="settings-error-title" className="font-display text-2xl leading-tight tracking-tight text-foreground sm:text-3xl">
             Настройки протокола
           </h1>
           <div
@@ -1154,8 +1150,8 @@ export function ProtocolSettings() {
           </div>
         </section>
       ) : (
-        <section className="space-y-4" aria-busy="true" aria-labelledby="settings-loading-title">
-          <h1 id="settings-loading-title" className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+        <section className="skeleton-delayed space-y-4" aria-busy="true" aria-labelledby="settings-loading-title">
+          <h1 id="settings-loading-title" className="flex items-center gap-2 font-display text-2xl leading-tight tracking-tight text-foreground sm:text-3xl">
             <Settings2 className="size-6 text-primary" aria-hidden="true" />
             Настройки протокола
           </h1>

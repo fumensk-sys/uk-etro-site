@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { StatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 
@@ -22,13 +23,13 @@ const STATUSES = [
 
 const STATUS_LABELS: Record<string, string> = Object.fromEntries(STATUSES.filter((item) => item.value).map((item) => [item.value, item.label]))
 
-const STATUS_CLASSES: Record<string, string> = {
-  FAILED: "border-destructive/30 bg-destructive/10 text-destructive",
-  PENDING: "border-info/30 bg-info/10 text-info",
-  SENDING: "border-info/30 bg-info/10 text-info",
-  SENT: "border-success/30 bg-success/10 text-success",
-  SKIPPED: "border-border bg-muted text-muted-foreground",
-  EXPIRED: "border-border bg-muted text-muted-foreground",
+const STATUS_MAP: Record<string, StatusKey> = {
+  FAILED: "email_failed",
+  PENDING: "email_pending",
+  SENDING: "email_sending",
+  SENT: "email_sent",
+  SKIPPED: "email_skipped",
+  EXPIRED: "email_expired",
 }
 
 const PAGE_SIZE = 20
@@ -62,12 +63,8 @@ function formatDateTime(value: string | null) {
   return Number.isNaN(date.getTime()) ? "—" : dateTime.format(date)
 }
 
-function StatusBadge({ status }: { status: string }) {
-  return (
-    <span className={cn("inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold", STATUS_CLASSES[status] ?? "border-border bg-muted text-muted-foreground")}>
-      {STATUS_LABELS[status] ?? status}
-    </span>
-  )
+function OutboxStatusBadge({ status }: { status: string }) {
+  return <StatusBadge status={STATUS_MAP[status] ?? "email_skipped"}>{STATUS_LABELS[status] ?? status}</StatusBadge>
 }
 
 async function readError(response: Response): Promise<string> {
@@ -253,7 +250,7 @@ export function EmailOutboxLog() {
                       <span className="block break-all text-xs text-muted-foreground">{item.to}</span>
                     </TableCell>
                     <TableCell>
-                      <StatusBadge status={item.status} />
+                      <OutboxStatusBadge status={item.status} />
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{item.attempts}</TableCell>
                     <TableCell className="max-w-96 whitespace-normal text-sm text-muted-foreground">
@@ -280,7 +277,7 @@ export function EmailOutboxLog() {
               <li key={item.id} className="space-y-2 rounded-xl border bg-card p-4 shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <p className="min-w-0 break-words font-medium">{item.subject || "Без темы"}</p>
-                  <StatusBadge status={item.status} />
+                  <OutboxStatusBadge status={item.status} />
                 </div>
                 <p className="break-all text-sm text-muted-foreground">{item.to}</p>
                 <p className="text-sm tabular-nums text-muted-foreground">

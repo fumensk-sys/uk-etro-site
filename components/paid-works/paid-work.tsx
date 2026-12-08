@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils"
+import { StatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import type { PaidWorkStatusValue } from "@/lib/paid-works/status"
 import type { PaidWorkActionName } from "@/lib/paid-works/workflow"
 
@@ -96,14 +96,13 @@ export const formatDateTime = (value: string) =>
 
 export const formatDate = (value: string) => new Date(value).toLocaleDateString("ru-RU")
 
-// Цвета из таблицы DESIGN.md п. 1 (без жёлтого): ожидание — терракот, оплата — синий, готово — зелёный.
-const PILL: Record<PaidWorkStatusValue, string> = {
-  NOT_REQUIRED: "bg-muted text-muted-foreground",
-  PENDING: "bg-[#f6e6dc] text-[#9a431c]",
-  AWAITING_PAYMENT: "bg-[#e6eef3] text-[#2f5a75]",
-  APPROVED_PAID: "bg-[#e0ede3] text-[#2a6439]",
-  APPROVED_BEFORE_PAYMENT: "bg-[#e1e9dd] text-[#2c4a33]",
-  DECLINED: "bg-[#f8e3e0] text-[#a8231b]",
+const STATUS_MAP: Record<PaidWorkStatusValue, StatusKey> = {
+  NOT_REQUIRED: "not_required",
+  PENDING: "pending",
+  AWAITING_PAYMENT: "awaiting_pay",
+  APPROVED_PAID: "paid",
+  APPROVED_BEFORE_PAYMENT: "allowed_unpaid",
+  DECLINED: "rejected",
 }
 
 /** Полоса слева на карточках списка. */
@@ -128,15 +127,8 @@ export function PaidWorkStatusPill({
   testId?: string
 }) {
   return (
-    <span
-      data-testid={testId}
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold before:h-1.5 before:w-1.5 before:rounded-full before:bg-current",
-        PILL[status],
-        className,
-      )}
-    >
+    <StatusBadge status={STATUS_MAP[status]} data-testid={testId} className={className}>
       {label}
-    </span>
+    </StatusBadge>
   )
 }

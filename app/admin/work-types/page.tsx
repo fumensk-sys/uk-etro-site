@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PageHeader } from "@/components/ui/page-header"
+import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 import { getRequestCategoryLabel } from "@/lib/labels"
 
 type WorkType = {
@@ -101,21 +103,25 @@ export default function AdminWorkTypesPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState<Form>(emptyForm)
   const [error, setError] = useState<string | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
-    const response = await fetch("/api/work-types?all=1", { cache: "no-store" })
-    if (!response.ok) {
-      setError(await readError(response, "Не удалось загрузить виды работ."))
-      return
+    try {
+      const response = await fetch("/api/work-types?all=1", { cache: "no-store" })
+      if (!response.ok) {
+        setError(await readError(response, "Не удалось загрузить виды работ."))
+        return
+      }
+      const data = (await response.json()) as { items: WorkType[] }
+      setItems(data.items)
+    } finally {
+      setIsLoading(false)
     }
-    const data = (await response.json()) as { items: WorkType[] }
-    setItems(data.items)
   }, [])
 
   useEffect(() => {
     // Загрузка списка при открытии страницы.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load()
   }, [load])
 
@@ -137,12 +143,10 @@ export default function AdminWorkTypesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Виды работ</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Вид работ задаёт обязательные фото «до» и «после» и нормативный срок. Без обязательных фото задание нельзя завершить.
-        </p>
-      </div>
+      <PageHeader
+        title="Виды работ"
+        description="Вид работ задаёт обязательные фото «до» и «после» и нормативный срок. Без обязательных фото задание нельзя завершить."
+      />
 
       {error && (
         <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -164,6 +168,7 @@ export default function AdminWorkTypesPage() {
         </Button>
       </form>
 
+      {isLoading && items.length === 0 ? <ListRowsSkeleton rows={3} label="Загрузка видов работ" /> : null}
       <ul className="space-y-2">
         {items.map((item) => (
           <li key={item.id} className="rounded-lg border bg-card p-4">

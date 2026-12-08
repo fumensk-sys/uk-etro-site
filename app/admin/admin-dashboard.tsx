@@ -4,6 +4,8 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import type { AdminOverview } from "@/lib/admin-overview"
 import { apiErrorText } from "@/lib/api-error-text"
+import { PageHeader } from "@/components/ui/page-header"
+import { Skeleton } from "@/components/ui/skeleton"
 import { ADMIN_TILES } from "./admin-tiles"
 
 // Склад и документы УК видит только администратор: остальным показываются цифры по их заявкам.
@@ -30,17 +32,23 @@ export function AdminDashboard({ linkHrefs }: { linkHrefs: readonly string[] }) 
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="font-display text-3xl text-foreground">Сводка</h1>
-        <p className="mt-1 text-muted-foreground">{ownScope ? "Показатели по вашим заявкам на сегодня" : "Основные показатели на сегодня"}</p>
-      </div>
+      <PageHeader
+        title="Сводка"
+        description={ownScope ? "Показатели по вашим заявкам на сегодня" : "Основные показатели на сегодня"}
+      />
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {ADMIN_TILES.filter((tile) => !ownScope || !COMPANY_ONLY.has(tile.key)).map((tile) => {
           const body = (
             <>
               <p className="text-sm text-muted-foreground">{tile.label}</p>
-              <p className="mt-2 font-display text-3xl text-foreground">{overview ? overview[tile.key] : "—"}</p>
+              {overview ? (
+                <p className="mt-2 font-display text-3xl tabular-nums text-foreground">{overview[tile.key]}</p>
+              ) : errorMessage ? (
+                <p className="mt-2 font-display text-3xl text-muted-foreground">—</p>
+              ) : (
+                <Skeleton variant="shimmer" className="skeleton-delayed mt-2 h-9 w-16" />
+              )}
             </>
           )
           // Раздел, который роль открыть не может, — плитка без ссылки (иначе 404).

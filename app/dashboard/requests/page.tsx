@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { Plus, Search, Clock, TriangleAlert, ClipboardList, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { PageHeader } from '@/components/ui/page-header'
+import { StatusBadge, priorityTone, requestStatusKey } from '@/components/ui/status-badge'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -146,18 +148,19 @@ export default function RequestsPage() {
   return (
     <div className="space-y-6">
       <StickyHeader>
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">История заявок</h1>
-            <p className="hidden text-sm text-muted-foreground sm:block">Все обращения с фильтром по статусу</p>
-          </div>
-          <Button asChild size="lg" className="shrink-0">
-            <Link href="/dashboard/requests/new">
-              <Plus />
-              Создать заявку
-            </Link>
-          </Button>
-        </div>
+        <PageHeader
+          title="История заявок"
+          description="Все обращения с фильтром по статусу"
+          descriptionClassName="hidden sm:block"
+          actions={
+            <Button asChild size="lg" className="shrink-0">
+              <Link href="/dashboard/requests/new">
+                <Plus />
+                Создать заявку
+              </Link>
+            </Button>
+          }
+        />
       </StickyHeader>
 
       {!hasPremise ? (
@@ -280,15 +283,15 @@ export default function RequestsPage() {
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <Badge
-                            className={`${status.className} gap-1.5 border px-2.5 text-xs before:h-1.5 before:w-1.5 before:rounded-full before:bg-current`}
+                          <StatusBadge
+                            status={requestStatusKey(request.status)}
                             data-testid="tenant-request-status"
                           >
                             {status.label}
-                          </Badge>
-                          <Badge className={priorityConfig[request.priority].color}>
+                          </StatusBadge>
+                          <StatusBadge tone={priorityTone(request.priority)}>
                             {priorityConfig[request.priority].label}
-                          </Badge>
+                          </StatusBadge>
                         </div>
                       </div>
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">

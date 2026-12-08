@@ -2,6 +2,7 @@ import Link from "next/link"
 import {
   ArrowDown,
   ArrowUpRight,
+  Briefcase,
   Building2,
   CircleCheck,
   ClipboardList,
@@ -9,6 +10,11 @@ import {
   MapPinned,
   Phone,
   PhoneCall,
+  ShieldCheck,
+  Sparkles,
+  Wifi,
+  Wrench,
+  type LucideIcon,
 } from "lucide-react"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
@@ -55,6 +61,30 @@ const NEXT_STEPS = [
   { text: "Сразу получите номер обращения.", Icon: Hash },
   { text: "Специалист свяжется и согласует условия.", Icon: PhoneCall },
 ]
+
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  CLEANING: Sparkles,
+  SECURITY: ShieldCheck,
+  INTERNET: Wifi,
+  ENGINEERING: Wrench,
+  OTHER: Briefcase,
+}
+
+/** Симметричная bento-раскладка на 12 колонок (7+5 / 5+7 для 4 разделов, 12 для 5-го «Другое»). */
+function bentoColSpan(index: number, total: number): string {
+  if (total === 4) {
+    return index === 0 || index === 3 ? "lg:col-span-7" : "lg:col-span-5"
+  }
+  if (total === 5) {
+    if (index === 4) return "md:col-span-2 lg:col-span-12"
+    return index === 0 || index === 3 ? "lg:col-span-7" : "lg:col-span-5"
+  }
+  if (total === 3) {
+    if (index === 2) return "md:col-span-2 lg:col-span-12"
+    return index === 0 ? "lg:col-span-7" : "lg:col-span-5"
+  }
+  return "lg:col-span-6"
+}
 
 function servicesCount(count: number) {
   if (count === 0) return "по запросу"
@@ -163,57 +193,133 @@ export function ServicesShowcase({
           </div>
         </section>
 
-        <section id="services" className="scroll-mt-24">
+        <section id="services" className="scroll-mt-24 border-b border-border/70 bg-background">
           <div className="border-b border-border/70 bg-background">
             <DirectionNav
               items={sections.map((section) => ({ id: section.category.toLowerCase(), label: section.label }))}
             />
           </div>
 
-          {sections.map((section, index) => (
-            <div
-              key={section.category}
-              id={section.category.toLowerCase()}
-              className={cn(
-                "scroll-mt-16 border-b border-border/70 py-6 sm:py-14",
-                index % 2 === 0 ? "bg-background" : "bg-background-secondary",
-              )}
-            >
-              <div className="mx-auto grid max-w-7xl gap-4 px-4 sm:gap-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-14 lg:px-8">
-                <div className="lg:sticky lg:top-24 lg:self-start">
-                  <p className="eyebrow-rule tabular-nums">{`Раздел ${String(index + 1).padStart(2, "0")}`}</p>
-                  <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <h2 className="font-display text-2xl tracking-tight sm:text-3xl">{section.label}</h2>
-                    <span className="text-sm tabular-nums text-muted-foreground">{servicesCount(section.offers.length)}</span>
-                  </div>
-                  <p className="mt-2 max-w-sm leading-relaxed text-muted-foreground">{section.description}</p>
-                </div>
-
-                {section.offers.length > 0 ? (
-                  <StaggerList
-                    as="ul"
-                    className="min-w-0 divide-y divide-border self-start overflow-hidden rounded-xl border bg-card shadow-sm"
+          <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-14 lg:px-8">
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-12">
+              {sections.map((section, index) => {
+                const featured = index === 0
+                const CategoryIcon = CATEGORY_ICONS[section.category] ?? Briefcase
+                return (
+                  <article
+                    key={section.category}
+                    id={section.category.toLowerCase()}
+                    className={cn(
+                      "scroll-mt-20 flex min-w-0 flex-col rounded-2xl p-5 sm:p-7",
+                      section.offers.length === 0 ? "justify-between" : "justify-start",
+                      bentoColSpan(index, sections.length),
+                      featured
+                        ? "surface-forest overflow-hidden border border-primary-foreground/15"
+                        : "surface-1 border border-border/80",
+                    )}
                   >
-                    {section.offers.map((offer) => (
-                      <ServiceRow key={offer.id} offer={offer} />
-                    ))}
-                  </StaggerList>
-                ) : (
-                  <Reveal className="min-w-0 self-start rounded-xl border border-dashed border-input bg-card/60 px-5 py-5">
-                    <p className="font-semibold">Условия и стоимость — по запросу</p>
-                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                      Опишите задачу в форме ниже, и специалист подготовит предложение.
-                    </p>
-                    <div className="mt-4">
-                      <OrderLink value={`category:${section.category}`} variant="outline">
-                        Описать задачу
-                      </OrderLink>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-3">
+                        <p
+                          className={cn(
+                            "tabular-nums",
+                            featured
+                              ? "text-xs font-semibold uppercase tracking-[0.2em] text-primary-foreground/75"
+                              : "eyebrow-rule",
+                          )}
+                        >
+                          {`Раздел ${String(index + 1).padStart(2, "0")}`}
+                        </p>
+                        <span
+                          className={cn(
+                            "flex size-10 shrink-0 items-center justify-center rounded-full",
+                            featured
+                              ? "bg-primary-foreground/15 text-primary-foreground"
+                              : "bg-accent text-accent-foreground",
+                          )}
+                          aria-hidden="true"
+                        >
+                          <CategoryIcon className="size-5" />
+                        </span>
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <h2
+                          className={cn(
+                            "font-display text-2xl leading-tight tracking-tight sm:text-3xl",
+                            featured ? "text-primary-foreground" : "text-foreground",
+                          )}
+                        >
+                          {section.label}
+                        </h2>
+                        <span
+                          className={cn(
+                            "text-sm tabular-nums",
+                            featured ? "text-primary-foreground/80" : "text-muted-foreground",
+                          )}
+                        >
+                          {servicesCount(section.offers.length)}
+                        </span>
+                      </div>
+                      <p
+                        className={cn(
+                          "mt-2 max-w-xl text-sm leading-relaxed sm:text-[15px]",
+                          featured ? "text-primary-foreground/85" : "text-muted-foreground",
+                        )}
+                      >
+                        {section.description}
+                      </p>
                     </div>
-                  </Reveal>
-                )}
-              </div>
+
+                    {section.offers.length > 0 ? (
+                      <StaggerList
+                        as="ul"
+                        className={cn(
+                          "mt-6 min-w-0 divide-y overflow-hidden rounded-xl border",
+                          featured
+                            ? "divide-primary-foreground/15 border-primary-foreground/20 bg-primary-foreground/[0.06]"
+                            : "divide-border border-border/70 bg-background/55",
+                        )}
+                      >
+                        {section.offers.map((offer) => (
+                          <ServiceRow key={offer.id} offer={offer} tone={featured ? "forest" : "default"} />
+                        ))}
+                      </StaggerList>
+                    ) : (
+                      <Reveal
+                        className={cn(
+                          "mt-6 min-w-0 rounded-xl border border-dashed px-4 py-4 sm:px-5 sm:py-5",
+                          featured
+                            ? "border-primary-foreground/30 bg-primary-foreground/[0.07]"
+                            : "border-input bg-background/60",
+                        )}
+                      >
+                        <p className={cn("font-semibold", featured ? "text-primary-foreground" : "text-foreground")}>
+                          Условия и стоимость — по запросу
+                        </p>
+                        <p
+                          className={cn(
+                            "mt-1 text-sm leading-relaxed",
+                            featured ? "text-primary-foreground/85" : "text-muted-foreground",
+                          )}
+                        >
+                          Опишите задачу в форме ниже, и специалист подготовит предложение.
+                        </p>
+                        <div className="mt-4">
+                          <OrderLink
+                            value={`category:${section.category}`}
+                            variant={featured ? "secondary" : "outline"}
+                          >
+                            Описать задачу
+                          </OrderLink>
+                        </div>
+                      </Reveal>
+                    )}
+                  </article>
+                )
+              })}
             </div>
-          ))}
+          </div>
         </section>
 
         <HeroSurface id="inquiry" className="scroll-mt-16 border-b border-primary-foreground/15 py-14 sm:py-20">

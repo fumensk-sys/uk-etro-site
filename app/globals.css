@@ -36,11 +36,22 @@
   --chart-4: #c98e66;
   --chart-5: #44614e;
   --radius: 0.875rem;
-  --sidebar: #fbfaf5;
+  --surface-sunken: #f1eee6;
+  --surface-canvas: #f7f5ef;
+  --surface-1: #fbfaf6;
+  --surface-2: #fdfcf9;
+  --surface-3: #fffefb;
+  --ink: #20251f;
+  --ink-muted: #585e53;
+  --ink-subtle: #6b665b;
+  --line-hair: #e3ded2;
+  --line-strong: #d8d1c2;
+  --line-control: #8f8778;
+  --sidebar: var(--surface-sunken);
   --sidebar-foreground: #20251f;
   --sidebar-primary: #2c4a33;
   --sidebar-primary-foreground: #f3f1e9;
-  --sidebar-accent: #ece9de;
+  --sidebar-accent: #e7e3d6;
   --sidebar-accent-foreground: #20251f;
   --sidebar-border: #e3decf;
   --sidebar-ring: #2c4a33;
@@ -72,6 +83,10 @@
     0 4px 10px -4px rgba(44, 40, 28, 0.1),
     0 1px 2px rgba(44, 40, 28, 0.06);
 
+  --shadow-sunken:
+    inset 0 1px 2px rgb(var(--shadow-tint) / 0.07),
+    inset 0 0 0 1px rgb(var(--shadow-tint) / 0.05);
+
   /* Алиасы для Tailwind v4: он инлайнит тени в утилиты, поэтому связываем shadow-* с токенами выше */
   --elevation-xs: var(--shadow-xs);
   --elevation-sm: var(--shadow-sm);
@@ -79,6 +94,13 @@
   --elevation-lg: var(--shadow-lg);
   --elevation-xl: var(--shadow-xl);
   --elevation-card-hover: var(--shadow-card-hover);
+  --elevation-sunken: var(--shadow-sunken);
+
+  /* Четыре SVG-текстуры < 1 КБ: бумага, чертёжная сетка 96px, латунный крестик, штриховка карантина */
+  --tex-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .23 0 0 0 0 .18 0 0 0 0 .11 0 0 0 .25 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.25'/%3E%3C/svg%3E");
+  --tex-grid: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cg fill='none' stroke='%232c4a33'%3E%3Cpath d='M0 .5H96M.5 0V96' stroke-opacity='.10'/%3E%3Cpath d='M0 24.5H96M0 48.5H96M0 72.5H96M24.5 0V96M48.5 0V96M72.5 0V96' stroke-opacity='.045'/%3E%3C/g%3E%3C/svg%3E");
+  --tex-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M24 20v8M20 24h8' stroke='%2391562f' stroke-opacity='.22'/%3E%3C/svg%3E");
+  --tex-hatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M-2 2l4-4M0 8l8-8M6 10l4-4' stroke='%233a3834' stroke-opacity='.18'/%3E%3C/svg%3E");
 
   /* Движение: одна кривая и три длительности на весь сайт (см. DESIGN.md, «Движение и глубина») */
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
@@ -141,6 +163,13 @@
   --shadow-lg: var(--elevation-lg);
   --shadow-xl: var(--elevation-xl);
   --shadow-card-hover: var(--elevation-card-hover);
+  --shadow-sunken: var(--elevation-sunken);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-canvas: var(--surface-canvas);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-ink-subtle: var(--ink-subtle);
 }
 
 @layer base {
@@ -424,6 +453,132 @@
   }
 }
 
+/* Лестница поверхностей (уровни −1..+3) и архитектурные текстуры */
+@utility surface-sunken {
+  background-color: var(--surface-sunken);
+  box-shadow: var(--shadow-sunken);
+}
+
+@utility surface-1 {
+  background-color: var(--surface-1);
+  box-shadow: var(--shadow-sm);
+}
+
+@utility surface-2 {
+  background-color: var(--surface-2);
+  box-shadow: var(--shadow-md);
+}
+
+@utility surface-3 {
+  background-color: var(--surface-3);
+  box-shadow: var(--shadow-lg);
+}
+
+@utility bg-paper {
+  background-color: var(--surface-canvas);
+  background-image: var(--tex-noise);
+  background-size: 160px;
+}
+
+@utility bg-blueprint {
+  position: relative;
+  isolation: isolate;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: var(--tex-cross), var(--tex-grid);
+    background-size: 96px, 96px;
+    background-position: -24px -24px, 0 0;
+    mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 30%, transparent 75%);
+  }
+}
+
+@utility bg-hatch {
+  background-image: var(--tex-hatch);
+  background-size: 8px;
+}
+
+@utility dim-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink-subtle);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  &::before,
+  &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.5;
+  }
+}
+
+/* Единая 10-тоновая статусная палитра без жёлтого (контраст WCAG AA ≥ 5.11:1) */
+@keyframes status-badge-live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@layer components {
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.625rem;
+    max-width: 100%;
+    padding: 0.125rem 0.625rem 0.125rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--sb-fg);
+    background-color: var(--sb-bg);
+    box-shadow: inset 0 0 0 1px var(--sb-bd);
+    transition:
+      color var(--motion-fast) ease,
+      background-color var(--motion-fast) ease;
+  }
+  .status-badge svg {
+    width: 0.875rem;
+    height: 0.875rem;
+    flex: none;
+  }
+  .status-badge[data-variant='outline'] {
+    background-color: transparent;
+  }
+  .status-badge[data-variant='dashed'] {
+    background-color: transparent;
+    box-shadow: none;
+    outline: 1px dashed var(--sb-fg);
+    outline-offset: -1px;
+  }
+  .status-badge[data-live]::before {
+    content: '';
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    flex: none;
+    background: currentColor;
+    animation: status-badge-live 1.6s ease-in-out infinite;
+  }
+  .status-badge[data-tone='neutral']    { --sb-fg: #4f4b43; --sb-bg: #ece8df; --sb-bd: #d9d3c6; }
+  .status-badge[data-tone='info']       { --sb-fg: #2d4a66; --sb-bg: #e6ecf1; --sb-bd: #c9d5e0; }
+  .status-badge[data-tone='progress']   { --sb-fg: #1d5a55; --sb-bg: #e1eeeb; --sb-bd: #bcd6d1; }
+  .status-badge[data-tone='success']    { --sb-fg: #2c4a33; --sb-bg: #e4ede4; --sb-bd: #c2d4c3; }
+  .status-badge[data-tone='approval']   { --sb-fg: #5a3d63; --sb-bg: #efe8f0; --sb-bd: #d8c9db; }
+  .status-badge[data-tone='payment']    { --sb-fg: #7d4a28; --sb-bg: #f4e9df; --sb-bd: #e2cdb9; }
+  .status-badge[data-tone='warning']    { --sb-fg: #a0481f; --sb-bg: #f8e8df; --sb-bd: #ebc8b5; }
+  .status-badge[data-tone='danger']     { --sb-fg: #9a2a2f; --sb-bg: #f7e4e2; --sb-bd: #e8c1bf; }
+  .status-badge[data-tone='quarantine'] { --sb-fg: #3a3834; --sb-bg: #e4e0d6; --sb-bd: #c8c1b2; background-image: var(--tex-hatch); background-size: 8px; }
+  .status-badge[data-tone='external']   { --sb-fg: #1f4a6e; --sb-bg: #e3ecf3; --sb-bd: #bfd2e2; }
+}
+
 /* Тёмно-зелёная поверхность: тонкая архитектурная сетка и мягкий тёплый свет (без жёлтого и золота) */
 @utility surface-forest {
   position: relative;
@@ -468,6 +623,21 @@
   animation: shimmer 1.6s ease-in-out infinite;
 }
 
+/* Отложенный показ скелетона (300 мс): быстрые ответы сервера не мигают серыми блоками */
+@keyframes skeleton-delay-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.skeleton-delayed {
+  opacity: 0;
+  animation: skeleton-delay-reveal 120ms ease-out 300ms forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -479,6 +649,10 @@
     animation: none !important;
   }
   .animate-shimmer {
+    animation: none !important;
+  }
+  .skeleton-delayed {
+    opacity: 1 !important;
     animation: none !important;
   }
   .interactive-card:hover,
@@ -497,6 +671,9 @@
     transform: none !important;
   }
   .aurora {
+    animation: none !important;
+  }
+  .status-badge[data-live]::before {
     animation: none !important;
   }
 }

@@ -4,6 +4,7 @@ import { siteConfig } from "@/lib/site-config"
 import { getCapability } from "@/lib/capabilities"
 import { PublicFeaturesProvider } from "@/components/marketing/public-features"
 import { RussianApiErrors } from "@/components/system/russian-api-errors"
+import { Toaster } from "@/components/ui/sonner"
 import "./globals.css"
 
 export const dynamic = "force-dynamic"
@@ -76,6 +77,7 @@ export default function RootLayout({
       <body className="font-sans antialiased">
         <RussianApiErrors />
         <PublicFeaturesProvider value={{ services: getCapability("services").enabled }}>{children}</PublicFeaturesProvider>
+        <Toaster />
       </body>
     </html>
   )
