@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PageHeader } from "@/components/ui/page-header"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { DeleteEntityButton } from "@/components/admin/delete-entity-button"
 import { notifyInquiriesChanged } from "@/components/inquiries/use-inquiry-count"
@@ -115,15 +116,15 @@ export default function AdminInquiriesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Обращения</h1>
-          <p className="text-sm text-muted-foreground">Обращения с сайта, заявки на аренду и формы контактов.</p>
-        </div>
-        <Link href="/admin/services" className="text-sm text-primary">
-          Услуги витрины
-        </Link>
-      </div>
+      <PageHeader
+        title="Обращения"
+        description="Обращения с сайта, заявки на аренду и формы контактов."
+        actions={
+          <Link href="/admin/services" className="text-sm text-primary">
+            Услуги витрины
+          </Link>
+        }
+      />
 
       <section
         aria-label="Неразобранные обращения"

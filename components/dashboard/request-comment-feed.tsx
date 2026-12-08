@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Separator } from "@/components/ui/separator"
+import { getUserInitials } from "@/lib/user-initials"
 
 export type FeedComment = {
   id: string
@@ -46,11 +47,7 @@ export function RequestCommentFeed(props: {
             <div key={item.id} className="flex gap-3">
               <Avatar className="h-9 w-9">
                 <AvatarFallback>
-                  {item.userName
-                    .split(" ")
-                    .map((part) => part[0])
-                    .join("")
-                    .slice(0, 2)}
+                  {getUserInitials(item.userName)}
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0 flex-1">

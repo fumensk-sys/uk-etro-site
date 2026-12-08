@@ -627,8 +627,8 @@ function SettingsForm({ initial }: { initial: FormValues }) {
     <form onSubmit={submit} noValidate className="space-y-6" aria-describedby="settings-intro">
       <div id="settings-top" className="scroll-mt-4 space-y-1">
         <p className="eyebrow">Протокол настройки</p>
-        <h1 className="text-2xl font-semibold tracking-tight">Настройки протокола</h1>
-        <p id="settings-intro" className="max-w-2xl text-sm text-muted-foreground">
+        <h1 className="font-display text-2xl leading-tight tracking-tight text-foreground sm:text-3xl">Настройки протокола</h1>
+        <p id="settings-intro" className="max-w-2xl text-sm text-muted-foreground sm:text-[15px]">
           Сроки, плановые задачи и правила начислений. Изменения вступают в силу сразу после сохранения; каждое изменение записывается в журнал аудита.
         </p>
       </div>
@@ -1132,7 +1132,7 @@ export function ProtocolSettings() {
         </Reveal>
       ) : errorMessage ? (
         <section className="space-y-4" aria-labelledby="settings-error-title">
-          <h1 id="settings-error-title" className="text-2xl font-semibold tracking-tight">
+          <h1 id="settings-error-title" className="font-display text-2xl leading-tight tracking-tight text-foreground sm:text-3xl">
             Настройки протокола
           </h1>
           <div
@@ -1150,8 +1150,8 @@ export function ProtocolSettings() {
           </div>
         </section>
       ) : (
-        <section className="space-y-4" aria-busy="true" aria-labelledby="settings-loading-title">
-          <h1 id="settings-loading-title" className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+        <section className="skeleton-delayed space-y-4" aria-busy="true" aria-labelledby="settings-loading-title">
+          <h1 id="settings-loading-title" className="flex items-center gap-2 font-display text-2xl leading-tight tracking-tight text-foreground sm:text-3xl">
             <Settings2 className="size-6 text-primary" aria-hidden="true" />
             Настройки протокола
           </h1>

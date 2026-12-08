@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
+import { PageHeader } from "@/components/ui/page-header"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import {
   Dialog,
@@ -213,19 +215,18 @@ export default function AdminTemplatesPage() {
   }
 
   return (
-    <div className="p-8">
-      <div className="mb-8 flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-3xl text-foreground">Шаблоны заявок</h1>
-          <p className="mt-1 text-muted-foreground">
-            Поля формы, которую заполняет арендатор при создании заявки
-          </p>
-        </div>
-        <Button onClick={openCreate}>
-          <Plus className="mr-2 h-4 w-4" />
-          Новый шаблон
-        </Button>
-      </div>
+    <div className="p-4 sm:p-6 lg:p-8">
+      <PageHeader
+        className="mb-8"
+        title="Шаблоны заявок"
+        description="Поля формы, которую заполняет арендатор при создании заявки"
+        actions={
+          <Button onClick={openCreate}>
+            <Plus className="mr-2 h-4 w-4" />
+            Новый шаблон
+          </Button>
+        }
+      />
 
       {error && (
         <div className="mb-6 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
@@ -234,7 +235,11 @@ export default function AdminTemplatesPage() {
       )}
 
       {isLoading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">Загрузка…</div>
+        <div className="skeleton-delayed grid gap-6 md:grid-cols-2 xl:grid-cols-3" role="status" aria-busy="true" aria-label="Загрузка шаблонов">
+          {[0, 1, 2].map((index) => (
+            <Skeleton key={index} variant="shimmer" className="h-44 w-full rounded-2xl" />
+          ))}
+        </div>
       ) : templates.length === 0 ? (
         <EmptyState
           icon={FileSpreadsheet}

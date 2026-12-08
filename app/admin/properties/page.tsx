@@ -6,6 +6,8 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PageHeader } from "@/components/ui/page-header"
+import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 
 type PropertyCard = {
   id: string
@@ -32,22 +34,28 @@ export default function AdminPropertiesPage() {
   const [photos, setPhotos] = useState<PhotoRow[]>([])
   const [coverId, setCoverId] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState("")
+  const [isLoading, setIsLoading] = useState(true)
   const [tenants, setTenants] = useState<Array<{ id: string; firstName: string; lastName: string; role: string }>>([])
 
   const load = useCallback(async (view: "active" | "archive") => {
+    setIsLoading(true)
     const endpoint = view === "archive"
       ? "/api/admin/properties?archived=true"
       : "/api/admin/properties?archived=false"
-    const response = await fetch(endpoint, { credentials: "include", cache: "no-store" })
-    const data = (await response.json().catch(() => ({}))) as { properties?: PropertyCard[]; error?: string }
-    if (!response.ok) {
-      setErrorMessage(data.error || "Не удалось загрузить объекты.")
-      return
+    try {
+      const response = await fetch(endpoint, { credentials: "include", cache: "no-store" })
+      const data = (await response.json().catch(() => ({}))) as { properties?: PropertyCard[]; error?: string }
+      if (!response.ok) {
+        setErrorMessage(data.error || "Не удалось загрузить объекты.")
+        return
+      }
+      setProperties(data.properties ?? [])
+      const usersRes = await fetch("/api/users", { credentials: "include", cache: "no-store" })
+      const users = (await usersRes.json().catch(() => ({}))) as { users?: Array<{ id: string; firstName: string; lastName: string; role: string }> }
+      setTenants((users.users ?? []).filter((user) => user.role === "TENANT"))
+    } finally {
+      setIsLoading(false)
     }
-    setProperties(data.properties ?? [])
-    const usersRes = await fetch("/api/users", { credentials: "include", cache: "no-store" })
-    const users = (await usersRes.json().catch(() => ({}))) as { users?: Array<{ id: string; firstName: string; lastName: string; role: string }> }
-    setTenants((users.users ?? []).filter((user) => user.role === "TENANT"))
   }, [])
 
   useEffect(() => {
@@ -161,10 +169,12 @@ export default function AdminPropertiesPage() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="font-display text-3xl text-foreground">Объекты</h1>
-        <p className="mt-1 text-muted-foreground">Карточки попадают в публичный каталог, пока не в архиве.</p>
-        <div className="mt-4 flex gap-2" role="tablist" aria-label="Списки объектов">
+      <div className="space-y-4">
+        <PageHeader
+          title="Объекты"
+          description="Карточки попадают в публичный каталог, пока не в архиве."
+        />
+        <div className="flex gap-2" role="tablist" aria-label="Списки объектов">
           <Button
             type="button"
             variant={propertyView === "active" ? "default" : "outline"}
@@ -292,7 +302,10 @@ export default function AdminPropertiesPage() {
           </li>
         ))}
       </ul>
-      {properties.length === 0 ? (
+      {isLoading && properties.length === 0 ? (
+        <ListRowsSkeleton rows={4} label="Загрузка объектов" />
+      ) : null}
+      {!isLoading && properties.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {propertyView === "archive" ? "Архив пуст." : "Активных объектов нет."}
         </p>

@@ -12,6 +12,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { DeleteEntityButton } from '@/components/admin/delete-entity-button'
 import { getRequestCategoryLabel } from '@/lib/labels'
+import { getUserInitials } from '@/lib/user-initials'
 import { requestStatusView } from '@/lib/requests/status-view'
 import { RequestCommentFeed } from '@/components/dashboard/request-comment-feed'
 import { CancelRequest } from '@/components/requests/cancel-request'
@@ -273,8 +274,8 @@ export default function RequestDetailPage() {
                 <span className="text-sm text-muted-foreground">Исполнитель</span>
                 <div className="flex items-center gap-2">
                   <Avatar className="h-8 w-8">
-                    <AvatarFallback>
-                      <User className="h-4 w-4" />
+                    <AvatarFallback className="text-xs">
+                      {request.assignedToName ? getUserInitials(request.assignedToName) : <User className="h-4 w-4" />}
                     </AvatarFallback>
                   </Avatar>
                   <span className="text-sm" data-testid="request-assignee">

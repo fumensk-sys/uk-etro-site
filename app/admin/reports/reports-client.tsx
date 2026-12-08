@@ -20,6 +20,7 @@ import {
 import { Download, RefreshCw, SlidersHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { PageHeader } from "@/components/ui/page-header"
 import { StatusBadge, requestStatusKey } from "@/components/ui/status-badge"
 import {
   createReportRequestKey,
@@ -219,16 +220,16 @@ export function ReportsClient() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h1 className="font-display text-3xl tracking-tight text-foreground">Отчёты по заявкам</h1>
-          <p className="mt-1 text-muted-foreground">Нормативные сроки, исполнение и оценки арендаторов</p>
-        </div>
-        <Button variant="outline" onClick={downloadExport} disabled={!currentReport || currentReport.rows.length === 0}>
-          <Download className="h-4 w-4" />
-          Выгрузить в Excel
-        </Button>
-      </div>
+      <PageHeader
+        title="Отчёты по заявкам"
+        description="Нормативные сроки, исполнение и оценки арендаторов"
+        actions={
+          <Button variant="outline" onClick={downloadExport} disabled={!currentReport || currentReport.rows.length === 0}>
+            <Download className="h-4 w-4" />
+            Выгрузить в Excel
+          </Button>
+        }
+      />
 
       <Card>
         <CardHeader>

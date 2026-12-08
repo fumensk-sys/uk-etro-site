@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { MoreHorizontal, Clock, AlertCircle, ArrowRight, UserPlus, AlarmClock, CalendarClock, Repeat } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { getUserInitials } from "@/lib/user-initials"
 import { EmptyState } from "@/components/EmptyState"
 import {
   getPriorityLabel,
@@ -192,20 +193,38 @@ export function KanbanBoard({ requests, onStatusChange, onAssign, detailBase }: 
                       <span>{getRequestCategoryLabel(request.category)}</span>
                     </div>
 
-                    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                    <div className="mb-3 space-y-2 text-xs">
                       <StatusBadge status={requestStatusKey(request.status)}>
                         {getRequestStatusLabel(request.status)}
                       </StatusBadge>
-                      <span className="min-w-0 break-words text-muted-foreground" data-testid="kanban-assignee">
-                        {request.assignedToName ? `Исполнитель: ${request.assignedToName}` : "Исполнитель не назначен"}
-                      </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0 break-words text-muted-foreground" data-testid="kanban-assignee">
+                          {request.assignedToName ? `Исполнитель: ${request.assignedToName}` : "Исполнитель не назначен"}
+                        </span>
+                        {onAssign ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            data-testid="kanban-assign-btn"
+                            className="h-7 shrink-0 gap-1 rounded-full px-2.5 text-xs"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              onAssign(request.id)
+                            }}
+                          >
+                            <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                            Назначить
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between border-t border-border/60 pt-3">
                       <div className="flex items-center gap-2">
                         <Avatar className="h-6 w-6">
                           <AvatarFallback className="bg-accent text-xs text-accent-foreground">
-                            {(request.authorName || "U").slice(0, 2).toUpperCase()}
+                            {getUserInitials(request.authorName)}
                           </AvatarFallback>
                         </Avatar>
                         <span className="text-xs text-muted-foreground">

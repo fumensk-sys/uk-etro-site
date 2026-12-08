@@ -24,6 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { PageHeader } from "@/components/ui/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { SlidingTabs, StaggerList } from "@/components/ui/motion"
@@ -223,33 +224,33 @@ export function NotificationFeed({ rulesHref }: { rulesHref?: string }) {
 
   return (
     <section className="mx-auto max-w-3xl space-y-6" aria-labelledby="notifications-title">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <p className="eyebrow">Лента событий</p>
-          <h1 id="notifications-title" className="text-2xl font-semibold tracking-tight">
-            Уведомления
-          </h1>
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            {!data ? (
-              "\u00a0"
-            ) : unreadCount > 0 ? (
-              <>
-                Непрочитанных: <span className="font-semibold tabular-nums text-foreground">{unreadCount}</span>
-              </>
-            ) : (
-              "Все уведомления прочитаны"
-            )}
-          </p>
-        </div>
-        {rulesHref && (
-          <Button asChild variant="outline" className="min-h-11">
-            <Link href={rulesHref}>
-              <Settings aria-hidden="true" />
-              Правила уведомлений
-            </Link>
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        eyebrow="Лента событий"
+        title="Уведомления"
+        titleId="notifications-title"
+        descriptionLive
+        description={
+          !data ? (
+            "\u00a0"
+          ) : unreadCount > 0 ? (
+            <>
+              Непрочитанных: <span className="font-semibold tabular-nums text-foreground">{unreadCount}</span>
+            </>
+          ) : (
+            "Все уведомления прочитаны"
+          )
+        }
+        actions={
+          rulesHref ? (
+            <Button asChild variant="outline" className="min-h-11">
+              <Link href={rulesHref}>
+                <Settings aria-hidden="true" />
+                Правила уведомлений
+              </Link>
+            </Button>
+          ) : undefined
+        }
+      />
 
       <PushSettings />
 

@@ -33,6 +33,7 @@ import {
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { getUserInitials } from "@/lib/user-initials"
 import { Badge } from "@/components/ui/badge"
 import { useState } from "react"
 import type { UserRole } from "@/lib/types"
@@ -166,7 +167,7 @@ function SidebarContent({
         <div className="flex items-center gap-3 p-2">
           <Avatar className="h-9 w-9">
             <AvatarFallback className="bg-primary/10 text-primary">
-              {userName.split(" ").map((n) => n[0]).join("").slice(0, 2)}
+              {getUserInitials(userName)}
             </AvatarFallback>
           </Avatar>
           <div className="min-w-0 flex-1">

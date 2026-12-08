@@ -5,6 +5,8 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PageHeader } from "@/components/ui/page-header"
+import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 import { LEASE_LEAD_TEMPLATE } from "@/lib/lead-task"
 import { legacyLeadStatusLabel, type LeadStatusValue } from "@/lib/inquiries/labels"
 import { isStaffRole } from "@/lib/role-policy"
@@ -27,6 +29,7 @@ type Premise = { id: string; title: string }
 
 export default function AdminLeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([])
+  const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState("")
   const [staff, setStaff] = useState<Staff[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
@@ -39,36 +42,39 @@ export default function AdminLeadsPage() {
   const [saving, setSaving] = useState(false)
 
   async function load() {
-    const [leadsRes, usersRes, templatesRes, premisesRes] = await Promise.all([
-      fetch("/api/leads", { credentials: "include", cache: "no-store" }),
-      fetch("/api/users", { credentials: "include", cache: "no-store" }),
-      fetch("/api/request-templates", { credentials: "include", cache: "no-store" }),
-      fetch("/api/helpdesk/premises", { credentials: "include", cache: "no-store" }),
-    ])
-    const data = (await leadsRes.json().catch(() => ({}))) as { leads?: Lead[]; error?: string }
-    if (!leadsRes.ok) {
-      setErrorMessage(data.error || "Не удалось загрузить заявки.")
-      return
-    }
-    setLeads(data.leads ?? [])
-    if (usersRes.ok) {
-      const users = ((await usersRes.json()) as { users?: { id: string; firstName?: string; lastName?: string; role: string; isActive?: boolean }[] }).users ?? []
-      setStaff(
-        users
-          .filter((user) => isStaffRole(user.role) && user.isActive !== false)
-          .map((user) => ({ id: user.id, name: `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim(), role: user.role })),
-      )
-    }
-    if (templatesRes.ok) {
-      setTemplates(((await templatesRes.json()) as { templates?: Template[] }).templates ?? [])
-    }
-    if (premisesRes.ok) {
-      setPremises(((await premisesRes.json()) as { premises?: Premise[] }).premises ?? [])
+    try {
+      const [leadsRes, usersRes, templatesRes, premisesRes] = await Promise.all([
+        fetch("/api/leads", { credentials: "include", cache: "no-store" }),
+        fetch("/api/users", { credentials: "include", cache: "no-store" }),
+        fetch("/api/request-templates", { credentials: "include", cache: "no-store" }),
+        fetch("/api/helpdesk/premises", { credentials: "include", cache: "no-store" }),
+      ])
+      const data = (await leadsRes.json().catch(() => ({}))) as { leads?: Lead[]; error?: string }
+      if (!leadsRes.ok) {
+        setErrorMessage(data.error || "Не удалось загрузить заявки.")
+        return
+      }
+      setLeads(data.leads ?? [])
+      if (usersRes.ok) {
+        const users = ((await usersRes.json()) as { users?: { id: string; firstName?: string; lastName?: string; role: string; isActive?: boolean }[] }).users ?? []
+        setStaff(
+          users
+            .filter((user) => isStaffRole(user.role) && user.isActive !== false)
+            .map((user) => ({ id: user.id, name: `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim(), role: user.role })),
+        )
+      }
+      if (templatesRes.ok) {
+        setTemplates(((await templatesRes.json()) as { templates?: Template[] }).templates ?? [])
+      }
+      if (premisesRes.ok) {
+        setPremises(((await premisesRes.json()) as { premises?: Premise[] }).premises ?? [])
+      }
+    } finally {
+      setIsLoading(false)
     }
   }
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
     void load()
   }, [])
 
@@ -107,32 +113,33 @@ export default function AdminLeadsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl">Входящие заявки</h1>
-          <p className="text-muted-foreground">Публичные заявки на аренду УК ЭТРО.</p>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          className="w-full sm:w-auto"
-          onClick={() => {
-            void (async () => {
-              const response = await fetch("/api/leads?format=csv", { credentials: "include" })
-              const blob = await response.blob()
-              const url = URL.createObjectURL(blob)
-              const link = document.createElement("a")
-              link.href = url
-              link.download = "leads.csv"
-              link.click()
-              URL.revokeObjectURL(url)
-            })()
-          }}
-        >
-          Выгрузить таблицу
-        </Button>
-      </div>
+      <PageHeader
+        title="Входящие заявки"
+        description="Публичные заявки на аренду УК ЭТРО."
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full sm:w-auto"
+            onClick={() => {
+              void (async () => {
+                const response = await fetch("/api/leads?format=csv", { credentials: "include" })
+                const blob = await response.blob()
+                const url = URL.createObjectURL(blob)
+                const link = document.createElement("a")
+                link.href = url
+                link.download = "leads.csv"
+                link.click()
+                URL.revokeObjectURL(url)
+              })()
+            }}
+          >
+            Выгрузить таблицу
+          </Button>
+        }
+      />
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+      {isLoading && leads.length === 0 ? <ListRowsSkeleton rows={4} label="Загрузка входящих заявок" /> : null}
       <ul className="space-y-3">
         {leads.map((lead) => (
           <li key={lead.id} className="rounded-xl border border-border px-4 py-3">

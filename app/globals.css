@@ -623,6 +623,21 @@
   animation: shimmer 1.6s ease-in-out infinite;
 }
 
+/* Отложенный показ скелетона (300 мс): быстрые ответы сервера не мигают серыми блоками */
+@keyframes skeleton-delay-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.skeleton-delayed {
+  opacity: 0;
+  animation: skeleton-delay-reveal 120ms ease-out 300ms forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -634,6 +649,10 @@
     animation: none !important;
   }
   .animate-shimmer {
+    animation: none !important;
+  }
+  .skeleton-delayed {
+    opacity: 1 !important;
     animation: none !important;
   }
   .interactive-card:hover,

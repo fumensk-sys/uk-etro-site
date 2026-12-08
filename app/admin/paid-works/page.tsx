@@ -152,7 +152,7 @@ export default function AdminPaidWorksPage() {
     <div className="space-y-6">
       <HeroSurface className="overflow-hidden rounded-2xl px-6 py-6 sm:px-8 sm:py-8">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary-foreground/70">Договорной отдел</p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Платные работы</h1>
+        <h1 className="mt-2 font-display text-2xl leading-tight tracking-tight sm:text-3xl">Платные работы</h1>
         <p className="mt-2 max-w-2xl text-sm text-primary-foreground/80">
           Согласование, сумма, оплата и разрешение до оплаты. Исполнитель видит только решение и условия.
         </p>

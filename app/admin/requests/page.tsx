@@ -23,6 +23,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { KanbanBoard } from "@/components/dashboard/kanban-board"
+import { KanbanBoardSkeleton } from "@/components/dashboard/page-skeleton"
+import { PageHeader } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/EmptyState"
 import { StatusLegend } from "@/components/StatusLegend"
 import {
@@ -114,6 +116,7 @@ export default function AdminRequestsPage() {
   const [error, setError] = useState("")
 
   // Диалог назначения исполнителя и SLA (ТЗ 4.3)
+  const [canAssign, setCanAssign] = useState(false)
   const [assignRequestId, setAssignRequestId] = useState<string | null>(null)
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
   const [premiseOptions, setPremiseOptions] = useState<PremiseOption[]>([])
@@ -162,7 +165,10 @@ export default function AdminRequestsPage() {
       const buildingsData = await buildingsResponse.json().catch(() => ({}))
 
       if (assigneesResponse.ok) {
+        setCanAssign(true)
         setEmployees((assigneesData.assignees ?? []) as EmployeeOption[])
+      } else {
+        setCanAssign(false)
       }
 
       if (buildingsResponse.ok) {
@@ -416,38 +422,39 @@ export default function AdminRequestsPage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="font-display text-3xl text-foreground">Заявки</h1>
-          <p className="mt-1 text-muted-foreground">Управление заявками арендаторов</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={openCreateDialog}>
-            <Plus className="h-4 w-4" />
-            Создать задачу
-          </Button>
-          <div className="flex items-center rounded-full border border-border p-1">
-            <Button
-              variant={viewMode === "kanban" ? "secondary" : "ghost"}
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => setViewMode("kanban")}
-              aria-label="Канбан"
-            >
-              <LayoutGrid className="h-4 w-4" />
+      <PageHeader
+        className="mb-8"
+        title="Заявки"
+        description="Управление заявками арендаторов"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={openCreateDialog}>
+              <Plus className="h-4 w-4" />
+              Создать задачу
             </Button>
-            <Button
-              variant={viewMode === "table" ? "secondary" : "ghost"}
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => setViewMode("table")}
-              aria-label="Таблица"
-            >
-              <List className="h-4 w-4" />
-            </Button>
+            <div className="flex items-center rounded-full border border-border p-1">
+              <Button
+                variant={viewMode === "kanban" ? "secondary" : "ghost"}
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => setViewMode("kanban")}
+                aria-label="Канбан"
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </Button>
+              <Button
+                variant={viewMode === "table" ? "secondary" : "ghost"}
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => setViewMode("table")}
+                aria-label="Таблица"
+              >
+                <List className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       <div className="mb-6 flex flex-wrap gap-3">
         <div className="relative min-w-[220px] flex-1">
@@ -514,7 +521,7 @@ export default function AdminRequestsPage() {
       )}
 
       {isLoading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">Загрузка...</div>
+        <KanbanBoardSkeleton />
       ) : filteredRequests.length === 0 ? (
         <EmptyState
           icon={Search}
@@ -522,10 +529,11 @@ export default function AdminRequestsPage() {
           description="Попробуйте изменить фильтры или дождитесь новых обращений."
         />
       ) : viewMode === "kanban" ? (
-        <KanbanBoard detailBase="/admin/requests"
+        <KanbanBoard
+          detailBase="/admin/requests"
           requests={filteredRequests}
           onStatusChange={handleStatusChange}
-          onAssign={(requestId) => void openAssignDialog(requestId)}
+          onAssign={canAssign ? (requestId) => void openAssignDialog(requestId) : undefined}
         />
       ) : (
         <Card>
@@ -571,9 +579,11 @@ export default function AdminRequestsPage() {
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onClick={() => openRequest(request.id)}>Просмотр</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => advanceStatus(request)}>Изменить статус</DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => void openAssignDialog(request.id)}>
-                            Назначить / срок
-                          </DropdownMenuItem>
+                          {canAssign ? (
+                            <DropdownMenuItem onClick={() => void openAssignDialog(request.id)}>
+                              Назначить / срок
+                            </DropdownMenuItem>
+                          ) : null}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>

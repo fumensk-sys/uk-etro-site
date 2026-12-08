@@ -24,7 +24,7 @@ export function SectionHero({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary-foreground/70">{eyebrow}</p>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
+            <h1 className="mt-2 font-display text-2xl leading-tight tracking-tight sm:text-3xl">{title}</h1>
             {description ? <p className="mt-2 text-sm leading-relaxed text-primary-foreground/80">{description}</p> : null}
           </div>
           {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}

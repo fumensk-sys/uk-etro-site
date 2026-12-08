@@ -5,6 +5,8 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PageHeader } from "@/components/ui/page-header"
+import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 import { ConfirmActionButton } from "@/components/admin/confirm-action-button"
 import { apiErrorText } from "@/lib/api-error-text"
 import { isStaffRole } from "@/lib/role-policy"
@@ -64,27 +66,31 @@ export default function AdminDepartmentsPage() {
   const [errorMessage, setErrorMessage] = useState("")
   // Ошибка действия показывается у самого подразделения, а не только вверху страницы.
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
+  const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
 
   async function load() {
-    const [departmentsResponse, usersResponse] = await Promise.all([
-      fetch("/api/departments", { credentials: "include", cache: "no-store" }),
-      fetch("/api/users", { credentials: "include", cache: "no-store" }),
-    ])
-    if (!departmentsResponse.ok) {
-      setErrorMessage(await readError(departmentsResponse, "Не удалось загрузить подразделения."))
-      return
-    }
-    const data = (await departmentsResponse.json()) as { items: Department[] }
-    setDepartments(data.items)
-    if (usersResponse.ok) {
-      const users = (await usersResponse.json()) as { users?: StaffOption[] }
-      setStaff((users.users ?? []).filter((user) => isStaffRole(user.role)))
+    try {
+      const [departmentsResponse, usersResponse] = await Promise.all([
+        fetch("/api/departments", { credentials: "include", cache: "no-store" }),
+        fetch("/api/users", { credentials: "include", cache: "no-store" }),
+      ])
+      if (!departmentsResponse.ok) {
+        setErrorMessage(await readError(departmentsResponse, "Не удалось загрузить подразделения."))
+        return
+      }
+      const data = (await departmentsResponse.json()) as { items: Department[] }
+      setDepartments(data.items)
+      if (usersResponse.ok) {
+        const users = (await usersResponse.json()) as { users?: StaffOption[] }
+        setStaff((users.users ?? []).filter((user) => isStaffRole(user.role)))
+      }
+    } finally {
+      setIsLoading(false)
     }
   }
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
     void load()
   }, [])
 
@@ -217,12 +223,10 @@ export default function AdminDepartmentsPage() {
 
   return (
     <div className="grid min-w-0 gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Подразделения</h1>
-        <p className="text-sm text-muted-foreground">
-          Подразделение не удаляется: его можно деактивировать. Замещающий получает права руководителя.
-        </p>
-      </div>
+      <PageHeader
+        title="Подразделения"
+        description="Подразделение не удаляется: его можно деактивировать. Замещающий получает права руководителя."
+      />
 
       <form className="grid w-full min-w-0 max-w-xl gap-3 rounded-xl border border-border p-4" onSubmit={(event) => void create(event)}>
         <h2 className="font-medium">Новое подразделение</h2>
@@ -284,7 +288,12 @@ export default function AdminDepartmentsPage() {
             ) : null}
           </li>
         ))}
-        {departments.length === 0 && !errorMessage ? (
+        {isLoading && departments.length === 0 ? (
+          <li>
+            <ListRowsSkeleton rows={3} label="Загрузка подразделений" />
+          </li>
+        ) : null}
+        {!isLoading && departments.length === 0 && !errorMessage ? (
           <li className="text-sm text-muted-foreground">Подразделений пока нет.</li>
         ) : null}
       </ul>
