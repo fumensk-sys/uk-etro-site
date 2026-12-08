@@ -1,6 +1,8 @@
+import { Suspense } from "react"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { AlertTriangle, Building2, Check, ChevronDown, ChevronRight, Clock, Flag, MapPin, MapPinned, Paperclip, Store, Undo2 } from "lucide-react"
+import { EmployeeTasksSkeleton } from "@/components/dashboard/page-skeleton"
 import { InstallHint } from "@/components/employee/install-hint"
 import { StatusPill } from "@/components/employee/status-pill"
 import { dueStripeClass, splitPremise } from "@/components/employee/task-parts"
@@ -42,8 +44,19 @@ export default async function EmployeeTasksPage({
   if (!currentUser) redirect("/login?next=/employee")
 
   const filters = parseTaskFilters(await searchParams)
+
+  // Локальный Suspense вместо app/employee/loading.tsx, чтобы дочерний /employee/tasks/[id]
+  // отдавал честный HTTP 404 на чужое задание без стриминга 200 OK.
+  return (
+    <Suspense fallback={<EmployeeTasksSkeleton />}>
+      <EmployeeTasksBody userId={currentUser.id} filters={filters} />
+    </Suspense>
+  )
+}
+
+async function EmployeeTasksBody({ userId, filters }: { userId: string; filters: TaskFilters }) {
   const now = new Date()
-  const tasks = await listAssignedTasks(currentUser.id)
+  const tasks = await listAssignedTasks(userId)
   const counts = countTasks(tasks, now)
   const visible = filterTasks(tasks, filters, now)
 
