@@ -12,6 +12,7 @@ export type OutboxStatus = "PENDING" | "SENDING" | "SENT" | "FAILED" | "SKIPPED"
 
 export type RequestContext = {
   id: string
+  number?: number | null
   subject: string
   authorId: string
   assigneeId: string | null

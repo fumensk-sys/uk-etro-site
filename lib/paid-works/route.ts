@@ -93,6 +93,7 @@ export type PaidWorkApprovalRow = {
 
 export type PaidWorkRow = {
   requestId: string
+  requestNumber?: number | null
   subject: string
   paidWorkStatus: PaidWorkStatusValue
   /** Статус заявки в машине состояний: ON_APPROVAL — исполнитель ждёт решения. */
@@ -210,6 +211,7 @@ export function serializePaidWork(row: PaidWorkRow) {
   const approval = row.approval
   return {
     requestId: row.requestId,
+    requestNumber: typeof row.requestNumber === "number" ? row.requestNumber : null,
     subject: row.subject,
     status: row.paidWorkStatus,
     statusLabel: PAID_WORK_STATUS_LABELS[row.paidWorkStatus],

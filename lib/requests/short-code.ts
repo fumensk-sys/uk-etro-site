@@ -1,4 +1,13 @@
-// Короткий видимый номер заявки: последние 6 символов id в верхнем регистре («#FG536F»).
+// Короткий видимый код заявки (совместимость со старым 6-символьным CUID-кодом «#FG536F»).
+// Для нового отображения и поиска используйте lib/requests/number.ts.
+export {
+  formatRequestNumber,
+  formatRequestNumberValue,
+  matchesRequestSearch,
+  parseRequestLookup,
+  parseRequestNumber,
+} from "./number"
+
 const SHORT_CODE = /^#?([A-Za-z0-9]{6})$/
 
 export function requestShortCode(id: string): string {

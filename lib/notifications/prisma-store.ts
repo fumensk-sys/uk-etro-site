@@ -72,6 +72,7 @@ export function createPrismaNotificationStore(db: PrismaDb): NotificationStore {
         where: { id: requestId },
         select: {
           id: true,
+          number: true,
           subject: true,
           authorId: true,
           assignedToId: true,
@@ -88,6 +89,7 @@ export function createPrismaNotificationStore(db: PrismaDb): NotificationStore {
         : null
       return {
         id: request.id,
+        number: request.number,
         subject: request.subject,
         authorId: request.authorId,
         assigneeId: request.assignedToId,

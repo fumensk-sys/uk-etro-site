@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, Download, ExternalLink, FileText, RotateCw, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { MobilePdfPreview } from "@/components/ui/mobile-pdf-preview"
 import { Spinner } from "@/components/ui/spinner"
 
 // Предпросмотр вложений без скачивания (экран 3, ТЗ 3.1.4 и 3.4): фото и PDF открываются в диалоге,
@@ -92,15 +93,12 @@ function PdfFrame({ file }: { file: PreviewFile }) {
   if (inline === null) {
     return <div className="h-full w-full animate-pulse bg-muted/40" aria-hidden="true" />
   }
-  // На телефоне blob не создаём вовсе: экономит трафик и снимает «одну страницу»
+  // На телефоне пробуем серверный постраничный WebP-предпросмотр с плавным fallback на «Открыть PDF».
   if (inline !== true) {
     return (
-      <PreviewMessage
-        title="Предпросмотр PDF"
-        text="На телефоне документ открывается в системном просмотрщике — со всеми страницами."
-        file={file}
-        openHref={inlineUrl(file.url)}
-      />
+      <div className="h-full overflow-y-auto p-3 sm:p-4">
+        <MobilePdfPreview fileName={file.name} fileUrl={file.url} openHref={inlineUrl(file.url)} />
+      </div>
     )
   }
   if (state === "failed") {

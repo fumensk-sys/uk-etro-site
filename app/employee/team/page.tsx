@@ -77,7 +77,7 @@ async function ActiveTasks({ departments, now }: { departments: string[]; now: D
           return (
             <li key={task.id} className="break-words rounded-2xl border border-border bg-card p-3.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[13px] text-muted-foreground">№ {taskNumber(task.id)}</span>
+                <span className="font-mono text-[13px] tabular-nums text-muted-foreground">№ {taskNumber(task.number, task.id)}</span>
                 <StatusPill status={task.status} />
                 {task.priority === "HIGH" && (
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-destructive">
@@ -122,7 +122,7 @@ async function DoneTasks({ departments, now }: { departments: string[]; now: Dat
         {tasks.map((task) => (
           <li key={task.id} data-testid="team-done-item" className={cn("break-words rounded-2xl border bg-card p-3.5", task.needsDecision ? "border-destructive/50" : "border-border")}>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] text-muted-foreground">№ {taskNumber(task.id)}</span>
+              <span className="font-mono text-[13px] tabular-nums text-muted-foreground">№ {taskNumber(task.number, task.id)}</span>
               <StatusPill status="DONE" />
               {task.needsDecision && (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-destructive">

@@ -14,6 +14,14 @@ import { ApiError } from "@/lib/api/errors"
 import { audit } from "@/lib/audit/log"
 import { getUploadsDirectory } from "@/lib/file-storage"
 import { fileResponseHeaders } from "@/lib/files/serve"
+import {
+  parsePreviewQuery,
+  pdfPreviewMetaResponse,
+  pdfPreviewPageResponse,
+  probePdfPreview,
+  renderPdfPreviewPage,
+  type PdfPreviewDeps,
+} from "@/lib/files/pdf-preview"
 import { sanitizeMailHtml } from "@/lib/mail/ingest/sanitize"
 import { externalAddresses, ownDomains } from "./matching"
 import { threadKeyOf } from "./thread"
@@ -289,6 +297,49 @@ export async function downloadMailAttachment(
     meta: options.meta,
   }, db)
   return response
+}
+
+/** Постраничный предпросмотр PDF-вложения переписки (только STORED + CLEAN и роли MAIL_ROLES). */
+export async function previewMailAttachment(
+  db: PrismaClient,
+  actor: Actor,
+  messageId: string,
+  attachmentId: string,
+  requestUrl: URL,
+  previewDeps: PdfPreviewDeps = {},
+): Promise<Response> {
+  requireMailRole(actor)
+  const attachment = await db.mailAttachment.findFirst({
+    where: { id: attachmentId, messageId, message: { state: "COMPLETE" } },
+    select: { id: true, fileName: true, detectedType: true, sha256: true, state: true, scanStatus: true },
+  })
+  if (!attachment) throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
+  if (attachment.state !== "STORED" || attachment.scanStatus !== "CLEAN") {
+    throw new ApiError(409, "ATTACHMENT_NOT_AVAILABLE", "Вложение не прошло проверку или ещё не загружено.", {
+      state: attachment.state,
+      scanStatus: attachment.scanStatus,
+    })
+  }
+  const mime = (attachment.detectedType ?? "").split(";")[0]!.trim().toLowerCase()
+  if (mime !== "application/pdf" && !/\.pdf$/i.test(attachment.fileName)) {
+    throw new ApiError(404, "NOT_FOUND", "Предпросмотр страниц доступен только для PDF.")
+  }
+
+  const query = parsePreviewQuery(requestUrl)
+  if (query.mode === "invalid") {
+    return Response.json({ error: query.error, code: "BAD_REQUEST" }, { status: 400, headers: { "Cache-Control": "no-store" } })
+  }
+
+  const blob = await db.mailBlob.findUnique({ where: { sha256: attachment.sha256 }, select: { storageKey: true } })
+  if (!blob) throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
+  const pdfPath = blobPath(blob.storageKey)
+
+  if (query.mode === "meta") {
+    return pdfPreviewMetaResponse(await probePdfPreview(pdfPath, previewDeps))
+  }
+  return pdfPreviewPageResponse(
+    await renderPdfPreviewPage({ pdfPath, sha256: attachment.sha256, page: query.page }, previewDeps),
+  )
 }
 
 /** Тело проверенного вложения с безопасными заголовками; вызывающий обязан сам проверить права и STORED + CLEAN. */

@@ -1,4 +1,5 @@
 import { getRequestCategoryLabel, getRequestStatusLabel } from "@/lib/labels"
+import { formatRequestNumber } from "@/lib/requests/number"
 import { TZDate } from "@date-fns/tz"
 
 export const REPORT_TIME_ZONE = "Asia/Novosibirsk"
@@ -86,6 +87,7 @@ export type ReportMetrics = {
 
 export type ReportRow = {
   id: string
+  number?: number | null
   subject: string
   category: string
   status: string
@@ -365,7 +367,7 @@ export function buildReportSelectOptions(rows: ReportRow[]): ReportSelectOptions
 
 export function toReportExportRows(rows: ReportRow[]) {
   return rows.map((row) => ({
-    "Код заявки": row.id,
+    "Код заявки": typeof row.number === "number" && row.number > 0 ? formatRequestNumber(row.number) : row.id,
     Тема: row.subject,
     Категория: getRequestCategoryLabel(row.category),
     Статус: getRequestStatusLabel(row.status),

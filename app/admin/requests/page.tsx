@@ -46,10 +46,12 @@ import {
 } from "@/lib/labels"
 import { ROLE_LABELS, type ProductionRole } from "@/lib/role-policy"
 import { filterHelpdeskHistory } from "@/lib/helpdesk-history"
+import { formatRequestNumber, matchesRequestSearch } from "@/lib/requests/number"
 import { requestStatusGroup } from "@/lib/requests/status-view"
 
 type RequestItem = {
   id: string
+  number?: number | null
   subject: string
   description: string
   category: string
@@ -239,7 +241,7 @@ export default function AdminRequestsPage() {
   const filteredRequests = useMemo(() => {
     // Статус — группа (lib/helpdesk-history.ts): заявки в новых статусах Этапа 2 не теряются.
     return filterHelpdeskHistory(requests, statusFilter).filter((request) => {
-      const matchesSearch = request.subject.toLowerCase().includes(searchQuery.toLowerCase())
+      const matchesSearch = matchesRequestSearch(request, searchQuery)
       const matchesPriority = priorityFilter === "all" || request.priority === priorityFilter
       const matchesCategory = categoryFilter === "all" || request.category === categoryFilter
       const matchesTenant = tenantFilter === "all" || request.tenantId === tenantFilter || request.authorId === tenantFilter
@@ -459,7 +461,7 @@ export default function AdminRequestsPage() {
       <div className="mb-6 flex flex-wrap gap-3">
         <div className="relative min-w-[220px] flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
-          <Input placeholder="Поиск заявок..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10" />
+          <Input placeholder="Поиск заявок... (№ 1024 или тема)" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10" />
         </div>
         <Select value={priorityFilter} onValueChange={setPriorityFilter}>
           <SelectTrigger className="w-full min-w-0 sm:w-[190px]">
@@ -555,6 +557,9 @@ export default function AdminRequestsPage() {
                   <TableRow key={request.id}>
                     <TableCell>
                       <div>
+                        <p className="font-mono text-xs tabular-nums text-muted-foreground">
+                          {formatRequestNumber(request.number, request.id)}
+                        </p>
                         <p className="font-medium text-foreground">{request.subject}</p>
                         <p className="text-sm text-muted-foreground line-clamp-1">{request.description}</p>
                       </div>

@@ -16,7 +16,7 @@ import {
   publishMail,
   revokePublication,
 } from "./publication"
-import { MAIL_ROLES, downloadMailAttachment, getMail, linkMail, listMail, setMailTriage, unlinkMail } from "./service"
+import { MAIL_ROLES, downloadMailAttachment, getMail, linkMail, listMail, previewMailAttachment, setMailTriage, unlinkMail } from "./service"
 
 export type MailRouteDeps = AuthDeps & { client?: PrismaClient }
 
@@ -88,6 +88,10 @@ export function createMailRoutes(deps: MailRouteDeps = {}) {
     attachment: withAuth<AttachmentParams>(async ({ request, actor, params }) => {
       const inline = new URL(request.url).searchParams.get("inline") === "1"
       return downloadMailAttachment(client(), actor, params.id, params.attachmentId, { inline, meta: meta(request) })
+    }, options),
+
+    attachmentPreview: withAuth<AttachmentParams>(async ({ request, actor, params }) => {
+      return previewMailAttachment(client(), actor, params.id, params.attachmentId, new URL(request.url))
     }, options),
 
     link: withAuth<MessageParams>(async ({ request, actor, params }) => {

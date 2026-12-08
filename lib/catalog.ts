@@ -71,7 +71,7 @@ type PremiseWithRelations = AvailabilityRow & {
   monthlyRent: number
   description: string
   buildingId: string
-  building: { id: string; name: string; address: string }
+  building: { id: string; name: string; address: string; floors?: number }
   photos: { url: string }[]
 }
 
@@ -99,11 +99,15 @@ function toProperty(premise: PremiseWithRelations, context: CatalogContext): Pro
     images: premise.photos.map((photo) => publicCatalogPhotoPath(photo.url)),
     features: [],
     buildingId: premise.buildingId,
+    buildingName: premise.building.name,
+    buildingAddress: premise.building.address,
+    premiseNumber: premise.number,
+    buildingFloors: premise.building.floors,
   }
 }
 
 const premiseInclude = {
-  building: { select: { id: true, name: true, address: true } },
+  building: { select: { id: true, name: true, address: true, floors: true } },
   photos: { orderBy: { sortOrder: "asc" as const }, select: { url: true } },
 }
 

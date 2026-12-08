@@ -13,6 +13,7 @@ import { Separator } from '@/components/ui/separator'
 import { DeleteEntityButton } from '@/components/admin/delete-entity-button'
 import { getRequestCategoryLabel } from '@/lib/labels'
 import { getUserInitials } from '@/lib/user-initials'
+import { formatRequestNumber } from '@/lib/requests/number'
 import { requestStatusView } from '@/lib/requests/status-view'
 import { RequestCommentFeed } from '@/components/dashboard/request-comment-feed'
 import { CancelRequest } from '@/components/requests/cancel-request'
@@ -32,6 +33,7 @@ type RequestCommentItem = {
 
 type RequestDetail = {
   id: string
+  number?: number | null
   subject: string
   description: string
   category: string
@@ -197,7 +199,10 @@ export default function RequestDetailPage() {
             <CardHeader>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <CardTitle className="text-xl">{request.subject}</CardTitle>
+                  <p className="text-sm text-muted-foreground" data-testid="request-number">
+                    Заявка <span className="font-mono tabular-nums">{formatRequestNumber(request.number, request.id)}</span>
+                  </p>
+                  <CardTitle className="mt-1 text-xl">{request.subject}</CardTitle>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {[request.premise?.title || request.externalAddress, getRequestCategoryLabel(request.category)]
                       .filter(Boolean)

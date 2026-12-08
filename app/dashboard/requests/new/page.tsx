@@ -65,6 +65,7 @@ export default function NewRequestPage() {
   const [error, setError] = useState('')
   const [loadFailed, setLoadFailed] = useState(false)
   const [createdId, setCreatedId] = useState('')
+  const [createdNumber, setCreatedNumber] = useState<number | null>(null)
   const [contracts, setContracts] = useState<ContractOption[]>([])
   const [isLoadingContracts, setIsLoadingContracts] = useState(true)
   const [templates, setTemplates] = useState<SerializedTemplate[]>([])
@@ -217,6 +218,7 @@ export default function NewRequestPage() {
       // ТЗ 4.2 и 3.1.4: фото и документы грузим после создания заявки
       const requestId = data.request?.id as string | undefined
       setCreatedId(requestId ?? '')
+      setCreatedNumber(typeof data.request?.number === 'number' ? data.request.number : null)
 
       if (requestId) {
         for (const item of items) await sendFile(requestId, item)
@@ -250,7 +252,7 @@ export default function NewRequestPage() {
               <h2 className="mt-4 text-xl font-semibold">Заявка создана</h2>
               {createdId ? (
                 <p className="mt-3 rounded-full border bg-background-secondary px-4 py-1.5 text-sm" data-testid="new-request-number">
-                  Номер заявки: <span className="font-mono text-base font-semibold tracking-wider">{requestNumber(createdId)}</span>
+                  Номер заявки: <span className="font-mono text-base font-semibold tracking-wider tabular-nums">№ {requestNumber(createdNumber, createdId)}</span>
                 </p>
               ) : null}
               {failedUploads.length > 0 ? (

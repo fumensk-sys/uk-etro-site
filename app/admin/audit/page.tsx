@@ -15,6 +15,7 @@ type AuditItem = {
   action: string
   entity: string
   entityId: string
+  entityLabel?: string | null
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null
   reason: string | null
@@ -102,8 +103,13 @@ export default function AdminAuditPage() {
           </select>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="audit-entity-id">Идентификатор объекта</Label>
-          <Input id="audit-entity-id" value={filters.entityId} onChange={(e) => setFilters({ ...filters, entityId: e.target.value })} />
+          <Label htmlFor="audit-entity-id">Номер заявки или код объекта</Label>
+          <Input
+            id="audit-entity-id"
+            placeholder="например, № 1024"
+            value={filters.entityId}
+            onChange={(e) => setFilters({ ...filters, entityId: e.target.value })}
+          />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="audit-action">Действие (начало)</Label>
@@ -129,7 +135,10 @@ export default function AdminAuditPage() {
               <p className="text-sm text-muted-foreground">{formatAuditDate(item.createdAt)}</p>
             </div>
             <p className="break-all text-sm text-muted-foreground">
-              {item.actor ? item.actor.name : "Система"} · {AUDIT_ENTITY_LABELS[item.entity] ?? "Объект"} · {item.entityId}
+              {item.actor ? item.actor.name : "Система"} · {AUDIT_ENTITY_LABELS[item.entity] ?? "Объект"} ·{" "}
+              <span className="font-mono tabular-nums" title={item.entityId}>
+                {item.entityLabel ?? item.entityId}
+              </span>
             </p>
             <Changes before={item.before} after={item.after} />
             {item.reason ? <p className="mt-1 text-sm">Причина: {item.reason}</p> : null}

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { pageResult, parsePagination } from "@/lib/api/pagination"
 import { parseQuery } from "@/lib/api/validation"
 import { createWithAuth, type AuthDeps } from "@/lib/api/with-auth"
+import { formatRequestNumber, parseRequestNumber } from "@/lib/requests/number"
 
 // Просмотр бизнес-журнала (контракт платформы, раздел 5): только ADMIN, флаг audit.
 // Поиск по объекту (entity + entityId), актору, действию и периоду.
@@ -27,6 +28,7 @@ export type AuditRow = {
   action: string
   entity: string
   entityId: string
+  entityLabel?: string | null
   before: Prisma.JsonValue | null
   after: Prisma.JsonValue | null
   reason: string | null
@@ -54,9 +56,20 @@ export function buildAuditWhere(query: z.infer<typeof querySchema>): Prisma.Audi
 }
 
 async function findPageInDb(where: Prisma.AuditLogWhereInput, skip: number, take: number) {
-  const [rows, total] = await prisma.$transaction([
+  let effectiveWhere = where
+  // Поиск в журнале по порядковому номеру заявки («1024», «№ 1024», «#1024»).
+  if (typeof where.entityId === "string" && (!where.entity || where.entity === "Request")) {
+    const num = parseRequestNumber(where.entityId)
+    if (num !== null) {
+      const matched = await prisma.request.findUnique({ where: { number: num }, select: { id: true } })
+      if (matched) {
+        effectiveWhere = { ...where, entityId: { in: [where.entityId, matched.id] } }
+      }
+    }
+  }
+  const [rawRows, total] = await prisma.$transaction([
     prisma.auditLog.findMany({
-      where,
+      where: effectiveWhere,
       orderBy: { createdAt: "desc" },
       skip,
       take,
@@ -73,8 +86,24 @@ async function findPageInDb(where: Prisma.AuditLogWhereInput, skip: number, take
         actor: { select: { id: true, firstName: true, lastName: true, role: true } },
       },
     }),
-    prisma.auditLog.count({ where }),
+    prisma.auditLog.count({ where: effectiveWhere }),
   ])
+  const requestIds = [...new Set(rawRows.filter((row) => row.entity === "Request").map((row) => row.entityId))]
+  const requestNumbers = new Map<string, number>()
+  if (requestIds.length > 0) {
+    const found = await prisma.request.findMany({
+      where: { id: { in: requestIds } },
+      select: { id: true, number: true },
+    })
+    for (const item of found) requestNumbers.set(item.id, item.number)
+  }
+  const rows: AuditRow[] = rawRows.map((row) => {
+    const number = row.entity === "Request" ? requestNumbers.get(row.entityId) : undefined
+    return {
+      ...row,
+      entityLabel: typeof number === "number" ? formatRequestNumber(number) : null,
+    }
+  })
   return { rows, total }
 }
 

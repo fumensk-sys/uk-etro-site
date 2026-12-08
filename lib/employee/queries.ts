@@ -100,6 +100,7 @@ export async function listAssignedTasks(userId: string): Promise<EmployeeTaskRow
     take: 200,
     select: {
       id: true,
+      number: true,
       subject: true,
       status: true,
       priority: true,
@@ -124,7 +125,7 @@ export async function listAssignedTasks(userId: string): Promise<EmployeeTaskRow
 
   return rows.map((row) => ({
     id: row.id,
-    number: row.id,
+    number: row.number,
     subject: row.subject,
     status: row.status,
     priority: row.priority,
@@ -157,6 +158,7 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
     where: { id, assignedToId: userId },
     select: {
       id: true,
+      number: true,
       subject: true,
       description: true,
       status: true,
@@ -239,7 +241,7 @@ export async function getAssignedTask(userId: string, id: string): Promise<Emplo
 
   return {
     id: row.id,
-    number: row.id,
+    number: row.number,
     subject: row.subject,
     description: row.description,
     status: row.status,

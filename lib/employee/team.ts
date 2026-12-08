@@ -138,6 +138,7 @@ const CLOSED: RequestStatus[] = ["DONE", "REJECTED", "CANCELLED"]
 
 export type TeamTaskRow = {
   id: string
+  number?: number | null
   subject: string
   status: string
   priority: string
@@ -159,6 +160,7 @@ export async function listTeam(departmentIds: string[]): Promise<{ tasks: TeamTa
       take: 300,
       select: {
         id: true,
+        number: true,
         subject: true,
         status: true,
         priority: true,
@@ -179,6 +181,7 @@ export async function listTeam(departmentIds: string[]): Promise<{ tasks: TeamTa
   return {
     tasks: tasks.map((row) => ({
       id: row.id,
+      number: row.number,
       subject: row.subject,
       status: row.status,
       priority: row.priority,
@@ -195,6 +198,7 @@ export async function listTeam(departmentIds: string[]): Promise<{ tasks: TeamTa
 
 export type DoneTaskRow = {
   id: string
+  number?: number | null
   subject: string
   departmentId: string
   completedAt: Date
@@ -226,6 +230,7 @@ export async function listTeamDone(departmentIds: string[], now = new Date()): P
     take: 100,
     select: {
       id: true,
+      number: true,
       subject: true,
       departmentId: true,
       completedAt: true,
@@ -251,6 +256,7 @@ export async function listTeamDone(departmentIds: string[], now = new Date()): P
     )
     return {
       id: row.id,
+      number: row.number,
       subject: row.subject,
       departmentId: row.departmentId ?? "",
       completedAt: row.completedAt ?? row.createdAt,

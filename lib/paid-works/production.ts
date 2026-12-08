@@ -7,7 +7,7 @@ import { deleteFile, fileUrl, saveFile } from "@/lib/files"
 import { logger } from "@/lib/logger"
 import { prisma } from "@/lib/prisma"
 import { transition } from "@/lib/requests/state-machine"
-import { parseRequestShortCode } from "@/lib/requests/short-code"
+import { parseRequestLookup } from "@/lib/requests/number"
 import type { StaffUser } from "@/lib/inquiries/route"
 import { getClientAddress, requireSameOrigin } from "@/lib/security/request-security"
 import { PAID_WORK_DOCUMENT_LABELS, PAID_WORK_FILE_OWNER, paidWorkDocumentPolicy } from "./documents"
@@ -59,6 +59,7 @@ function toRow(request: RequestWithPaidWork, canOpenRequest: boolean): PaidWorkR
     requestDescription: request.description,
     submission: submissionOf(request),
     requestId: request.id,
+    requestNumber: request.number,
     subject: request.subject,
     paidWorkStatus: request.paidWorkStatus,
     requestStatus: request.status,
@@ -199,12 +200,14 @@ export function paidWorkVisibleWhere(viewer: StaffUser, access: Prisma.RequestWh
   return access
 }
 
-/** Полный id или короткий номер (последние 6 символов без учёта регистра, с «#» или без). */
+/** Полный id, порядковый номер («1024», «№ 1024», «#1024») или прежний 6-значный короткий код CUID («FG536F»). */
 export function requestIdMatch(input: string): Prisma.RequestWhereInput {
-  const raw = input.trim()
-  const code = parseRequestShortCode(raw)
-  if (!code) return { id: raw }
-  return { OR: [{ id: raw }, { id: { endsWith: code, mode: "insensitive" } }] }
+  const { raw, number, shortCode } = parseRequestLookup(input)
+  if (number === null && !shortCode) return { id: raw }
+  const or: Prisma.RequestWhereInput[] = [{ id: raw }]
+  if (number !== null) or.push({ number })
+  if (shortCode) or.push({ id: { endsWith: shortCode, mode: "insensitive" } })
+  return { OR: or }
 }
 
 const accessOf = (viewer: StaffUser) =>

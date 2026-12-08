@@ -13,6 +13,7 @@ import { createUploadItem, formatFileSize, uploadFile, UploadList, type UploadIt
 import { PAID_WORK_DOCUMENT_KINDS, type PaidWorkDocumentKindValue } from "@/lib/paid-works/documents"
 import type { PaidWorkStatusValue } from "@/lib/paid-works/status"
 import type { PaidWorkActionName } from "@/lib/paid-works/workflow"
+import { formatRequestNumber } from "@/lib/requests/number"
 import { cn } from "@/lib/utils"
 import {
   actionLabel,
@@ -287,7 +288,12 @@ export function PaidWorkDetail({
     <div className="space-y-6">
       <header className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <h2 className="min-w-0 flex-1 basis-56 break-words text-lg font-semibold leading-snug">{work.subject}</h2>
+          <div className="min-w-0 flex-1 basis-56">
+            <p className="font-mono text-xs tabular-nums text-muted-foreground" data-testid="paid-work-request-number">
+              Заявка {formatRequestNumber(work.requestNumber, work.requestId)}
+            </p>
+            <h2 className="mt-0.5 break-words text-lg font-semibold leading-snug">{work.subject}</h2>
+          </div>
           <PaidWorkStatusPill status={status} label={work.statusLabel} testId="paid-work-status" className="text-sm" />
         </div>
         {work.awaitingDecision ? (
@@ -408,7 +414,7 @@ export function PaidWorkDetail({
       {work.canOpenRequest ? (
         <p className="text-sm">
           <Link href={`/admin/requests/${work.requestId}`} className="inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline">
-            Открыть заявку
+            Открыть заявку {formatRequestNumber(work.requestNumber, work.requestId)}
           </Link>
         </p>
       ) : null}

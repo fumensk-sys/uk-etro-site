@@ -9,6 +9,7 @@ import { loadRequestScope, requestAccessWhere } from "@/lib/access/requests"
 import { canAssignRequests, canAssignTo } from "@/lib/requests/assignees"
 import { resolveRequestDepartment } from "@/lib/requests/department-routing"
 import { pageResult } from "@/lib/api/pagination"
+import { formatRequestNumber } from "@/lib/requests/number"
 import { parseRequestListRequest, requestListOrderBy, requestListWhere } from "@/lib/requests/request-list-query"
 import { isStaffRole } from "@/lib/role-policy"
 
@@ -282,14 +283,15 @@ export async function POST(request: Request) {
     })
 
     // ТЗ 5.3: e-mail администратору при создании новой заявки
+    const formattedNumber = formatRequestNumber(createdRequest.number, createdRequest.id)
     void getAdminEmails().then((emails) =>
       Promise.all(
         emails.map((to) =>
           sendMailSafe({
             to,
-            subject: `Новая заявка: ${createdRequest.subject}`,
+            subject: `Новая заявка ${formattedNumber}: ${createdRequest.subject}`,
             text:
-              `Поступила новая заявка от ${user.firstName} ${user.lastName}.\n` +
+              `Поступила новая заявка ${formattedNumber} от ${user.firstName} ${user.lastName}.\n` +
               `Объект: ${premise.building.name}, помещение ${premise.number}.\n` +
               `Тема: ${createdRequest.subject}\n\n${createdRequest.description}`,
           }),

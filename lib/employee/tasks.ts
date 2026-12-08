@@ -127,9 +127,11 @@ export function dueState(deadline: Date | null, now: Date, active = true): DueSt
   return "later"
 }
 
+import { formatRequestNumberValue } from "@/lib/requests/number"
+
 export type TaskListItem = {
   id: string
-  number: string
+  number: number | string
   subject: string
   status: string
   priority: string
@@ -182,9 +184,9 @@ export function countTasks(tasks: TaskListItem[], now: Date): TaskCounts {
   return { ...counts, overdue, fresh: counts.new }
 }
 
-/** Номер заявки для людей: последние символы id, пока у заявки нет своего номера. */
-export function taskNumber(id: string): string {
-  return id.slice(-6).toUpperCase()
+/** Порядковый номер заявки для сотрудника («1024»), с резервом на последние 6 символов id. */
+export function taskNumber(source: number | string | null | undefined, fallbackId?: string | null): string {
+  return formatRequestNumberValue(source, fallbackId)
 }
 
 function plural(n: number, one: string, few: string, many: string): string {
