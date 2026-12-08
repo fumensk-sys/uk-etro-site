@@ -10,35 +10,33 @@ interface EngineeringSpecsProps {
 }
 
 /**
- * 6 унифицированных инженерных параметров помещения для витрины /properties и карточки /properties/[id]:
- * площадь, этаж, электромощность, высота потолков, назначение, статус/дата освобождения.
+ * Инженерные характеристики помещения.
+ * - На карточке каталога (variant="card"): чистая типографская строка фактов без вложенной коробки,
+ *   без дубля статуса и без спама «По запросу» — показываются только реальные заполненные параметры.
+ * - На странице объекта (variant="detail"): полная сетка 6 унифицированных параметров.
  */
 export function EngineeringSpecs({ property, variant, className }: EngineeringSpecsProps) {
   const specs = extractEngineeringSpecs(property)
 
-  const items = [
-    { key: "area", label: "Площадь", value: specs.area, icon: Maximize },
-    { key: "floor", label: "Этаж", value: specs.floor, icon: Building },
-    { key: "power", label: "Электромощность", value: specs.power, icon: Zap },
-    { key: "ceilingHeight", label: "Высота потолков", value: specs.ceilingHeight, icon: ArrowUpDown },
-    { key: "purpose", label: "Назначение", value: specs.purpose, icon: Tag },
-    { key: "availability", label: "Статус", value: specs.availability, icon: CalendarCheck },
-  ] as const
-
   if (variant === "detail") {
+    const items = [
+      { key: "area", label: "Площадь", value: specs.area, icon: Maximize },
+      { key: "floor", label: "Этаж", value: specs.floor, icon: Building },
+      { key: "power", label: "Электромощность", value: specs.power, icon: Zap },
+      { key: "ceilingHeight", label: "Высота потолков", value: specs.ceilingHeight, icon: ArrowUpDown },
+      { key: "purpose", label: "Назначение", value: specs.purpose, icon: Tag },
+      { key: "availability", label: "Статус", value: specs.availability, icon: CalendarCheck },
+    ] as const
+
     return (
       <section aria-labelledby="engineering-specs-heading" className={cn("mt-8", className)} data-testid="engineering-specs-detail">
         <h2 id="engineering-specs-heading" className="font-display text-2xl text-foreground">
           Технические характеристики
         </h2>
-        <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-4 border-y border-border/80 py-5 sm:grid-cols-2 xl:grid-cols-3">
           {items.map(({ key, label, value, icon: Icon }) => (
-            <div
-              key={key}
-              data-testid={`spec-${key}`}
-              className="surface-1 flex items-start gap-3 rounded-2xl border border-border px-4 py-3.5"
-            >
-              <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-background-secondary text-brass">
+            <div key={key} data-testid={`spec-${key}`} className="flex items-start gap-3">
+              <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-sunken text-brass">
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </span>
               <div className="min-w-0">
@@ -52,45 +50,31 @@ export function EngineeringSpecs({ property, variant, className }: EngineeringSp
     )
   }
 
-  const cardTopItems = [
-    { key: "area", label: "Площадь", value: specs.area, icon: Maximize },
-    { key: "floor", label: "Этаж", value: specs.floor, icon: Building },
-    { key: "power", label: "Мощность", value: specs.power, icon: Zap },
-    { key: "ceilingHeight", label: "Потолки", value: specs.ceilingHeight, icon: ArrowUpDown },
-  ] as const
-
-  const cardFullRowItems = [
-    { key: "purpose", label: "Назначение", value: specs.purpose, icon: Tag },
-    { key: "availability", label: "Статус", value: specs.availability, icon: CalendarCheck },
-  ] as const
+  // На карточке каталога выводим только реальные параметры (без дублирования статуса и без спама «По запросу»)
+  const cardItems: Array<{ key: string; label: string; value: string }> = [
+    { key: "area", label: "Площадь", value: specs.area },
+    { key: "floor", label: "Этаж", value: specs.floor },
+    { key: "purpose", label: "Назначение", value: specs.purpose },
+  ]
+  if (specs.power !== "По запросу") {
+    cardItems.push({ key: "power", label: "Мощность", value: specs.power })
+  }
+  if (specs.ceilingHeight !== "По запросу") {
+    cardItems.push({ key: "ceilingHeight", label: "Потолки", value: specs.ceilingHeight })
+  }
 
   return (
     <dl
       data-testid="engineering-specs-card"
       className={cn(
-        "grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl border border-border/70 bg-background-secondary/45 px-3 py-2.5 text-sm",
+        "grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border/70 pt-3.5 text-sm @[480px]:grid-cols-3",
         className,
       )}
     >
-      {cardTopItems.map(({ key, label, value, icon: Icon }) => (
+      {cardItems.map(({ key, label, value }) => (
         <div key={key} className="min-w-0">
-          <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Icon className="h-3.5 w-3.5 shrink-0 text-brass" aria-hidden="true" />
-            <span>{label}</span>
-          </dt>
+          <dt className="text-xs text-muted-foreground">{label}</dt>
           <dd className="mt-0.5 font-medium text-foreground tabular-nums">{value}</dd>
-        </div>
-      ))}
-      {cardFullRowItems.map(({ key, label, value, icon: Icon }) => (
-        <div
-          key={key}
-          className="col-span-2 flex items-baseline justify-between gap-2 border-t border-border/50 pt-1.5"
-        >
-          <dt className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <Icon className="h-3.5 w-3.5 shrink-0 text-brass" aria-hidden="true" />
-            <span>{label}</span>
-          </dt>
-          <dd className="min-w-0 text-right font-medium text-foreground tabular-nums">{value}</dd>
         </div>
       ))}
     </dl>

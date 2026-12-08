@@ -1,53 +1,32 @@
-"use client"
-
-import { useEffect, useRef, useState, type ElementType, type ReactNode } from "react"
+import type { CSSProperties, ElementType, ReactNode } from "react"
 import { cn } from "@/lib/utils"
 
 interface RevealProps {
   children: ReactNode
-  /** Задержка появления в мс — для каскадных эффектов */
+  /** Необязательная задержка для каскадных появлений (сохраняется для совместимости API) */
   delay?: number
   className?: string
   as?: ElementType
 }
 
 /**
- * Появление при попадании в зону видимости (IntersectionObserver).
- * Базовое состояние и переход заданы в globals.css через [data-reveal].
- * При prefers-reduced-motion контент виден сразу (см. globals.css).
+ * Прогрессивное появление блоков при прокрутке на чистом CSS Scroll-Driven Animations
+ * (`animation-timeline: view()` в app/globals.css).
+ *
+ * Инвариант DESIGN.md:
+ * - контент ВСЕГДА видим в покое (`opacity: 1`) — без IntersectionObserver и без скрытия секций в `opacity: 0`;
+ * - в браузерах без поддержки `animation-timeline: view()` и при `prefers-reduced-motion: reduce`
+ *   отображается мгновенно без анимации.
  */
 export function Reveal({ children, delay = 0, className, as: Tag = "div" }: RevealProps) {
-  const ref = useRef<HTMLElement | null>(null)
-  const [visible, setVisible] = useState(false)
-
-  useEffect(() => {
-    const node = ref.current
-    if (!node) return
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            setVisible(true)
-            observer.unobserve(entry.target)
-          }
-        })
-      },
-      { threshold: 0.12, rootMargin: "0px 0px -8% 0px" },
-    )
-
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [])
-
+  const Component = Tag as ElementType
   return (
-    <Tag
-      ref={ref as never}
-      data-reveal=""
-      className={cn(visible && "is-visible", className)}
-      style={{ "--reveal-delay": `${delay}ms` } as React.CSSProperties}
+    <Component
+      data-scroll-reveal=""
+      className={cn(className)}
+      style={delay > 0 ? ({ "--reveal-delay": `${delay}ms` } as CSSProperties) : undefined}
     >
       {children}
-    </Tag>
+    </Component>
   )
 }

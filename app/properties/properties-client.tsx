@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { Search, SlidersHorizontal, LayoutGrid, List, ChevronLeft, ChevronRight } from "lucide-react"
+import { Search, SlidersHorizontal, LayoutGrid, List, ChevronLeft, ChevronRight, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -22,13 +22,14 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from "@/components/ui/drawer"
-import { HeroSurface, Reveal, StaggerList } from "@/components/ui/motion"
+import { StaggerList } from "@/components/ui/motion"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { PropertyCard } from "@/components/marketing/property-card"
-import { BuildingScheme } from "@/components/marketing/building-scheme"
+import { CampusMasterplan } from "@/components/marketing/campus-masterplan"
 import { FilterPanel, type FilterBounds } from "@/components/marketing/filter-panel"
-import { summarizeCatalogBuildings } from "@/lib/catalog-engineering"
+import { groupMasterplanBuildings } from "@/lib/catalog-engineering"
+import { formatArea } from "@/lib/format-ru"
 import { pluralRu } from "@/lib/plural"
 import type { Property } from "@/lib/types"
 
@@ -64,19 +65,29 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
     return [min, Number.isNaN(max) || max === 0 ? bounds.maxArea : Math.min(max, bounds.maxArea)]
   }, [searchParams, bounds.maxArea])
 
-  const buildings = useMemo(() => summarizeCatalogBuildings(properties), [properties])
-  const buildingIds = useMemo(() => new Set(buildings.map((item) => item.id)), [buildings])
+  // Физические корпуса квартала (все записи БД по одному адресу объединены в один пин)
+  const buildings = useMemo(() => groupMasterplanBuildings(properties), [properties])
+
+  const buildingGroupBySiteKey = useMemo(
+    () => new Map(buildings.map((item) => [item.siteKey, item])),
+    [buildings],
+  )
+
+  const resolveInitialSiteKey = () => {
+    const raw = searchParams.get("building")
+    if (!raw || raw === "all") return "all"
+    if (buildingGroupBySiteKey.has(raw)) return raw
+    // Поддержка старых ссылок ?building=<buildingId> из БД
+    const byLegacyId = buildings.find((item) => item.buildingIds.includes(raw))
+    return byLegacyId ? byLegacyId.siteKey : "all"
+  }
 
   const initialPriceMax = Number.parseInt(searchParams.get("priceMax") ?? "", 10)
 
-  const [selectedBuilding, setSelectedBuilding] = useState<string>(() => {
-    const raw = searchParams.get("building") ?? "all"
-    return raw !== "all" && buildingIds.has(raw) ? raw : "all"
-  })
+  const [selectedSiteKey, setSelectedSiteKey] = useState<string>(resolveInitialSiteKey)
   const [search, setSearch] = useState(searchParams.get("q") ?? "")
   const [status, setStatus] = useState<string>(() => {
     const value = searchParams.get("status") ?? "all"
-    // Ссылка со «Скоро освободится», пока модуль выключен, показывает весь каталог, а не пустую выдачу.
     return value === "soon" && !showSoon ? "all" : value
   })
   const [floor, setFloor] = useState<string>(searchParams.get("floor") ?? "all")
@@ -90,10 +101,15 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   const [page, setPage] = useState(1)
   const [filtersOpen, setFiltersOpen] = useState(false)
 
+  const selectedGroup = selectedSiteKey !== "all" ? buildingGroupBySiteKey.get(selectedSiteKey) ?? null : null
+
   const filteredProperties = useMemo(() => {
     const searchTerm = search.toLowerCase()
+    const allowedBuildingIds = selectedGroup ? new Set(selectedGroup.buildingIds) : null
+
     const result = properties.filter((property) => {
-      const matchesBuilding = selectedBuilding === "all" || property.buildingId === selectedBuilding
+      const matchesBuilding =
+        !allowedBuildingIds || (property.buildingId ? allowedBuildingIds.has(property.buildingId) : false)
       const matchesSearch =
         property.title.toLowerCase().includes(searchTerm) ||
         property.address.toLowerCase().includes(searchTerm) ||
@@ -122,7 +138,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
     }
 
     return result
-  }, [properties, selectedBuilding, search, status, floor, areaRange, priceRange, sortBy])
+  }, [properties, selectedGroup, search, status, floor, areaRange, priceRange, sortBy])
 
   const count = filteredProperties.length
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE))
@@ -132,22 +148,37 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
     currentPage * PAGE_SIZE,
   )
 
-  const syncBuildingUrl = (buildingId: string) => {
+  const availableSummary = useMemo(() => {
+    let availableCount = 0
+    let availableArea = 0
+    for (const item of properties) {
+      if (item.status === "free" || item.status === "soon") {
+        availableCount += 1
+        availableArea += item.area
+      }
+    }
+    return {
+      count: availableCount,
+      area: Math.round(availableArea * 10) / 10,
+    }
+  }, [properties])
+
+  const syncBuildingUrl = (siteKey: string) => {
     if (typeof window === "undefined") return
     const url = new URL(window.location.href)
-    if (buildingId !== "all") url.searchParams.set("building", buildingId)
+    if (siteKey !== "all") url.searchParams.set("building", siteKey)
     else url.searchParams.delete("building")
     window.history.replaceState(null, "", url)
   }
 
-  const handleBuildingChange = (buildingId: string) => {
-    setSelectedBuilding(buildingId)
+  const handleSiteChange = (siteKey: string) => {
+    setSelectedSiteKey(siteKey)
     setPage(1)
-    syncBuildingUrl(buildingId)
+    syncBuildingUrl(siteKey)
   }
 
   const activeFiltersCount = [
-    selectedBuilding !== "all",
+    selectedSiteKey !== "all",
     status !== "all",
     floor !== "all",
     areaRange[0] > 0 || areaRange[1] < bounds.maxArea,
@@ -155,7 +186,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   ].filter(Boolean).length
 
   const resetFilters = () => {
-    setSelectedBuilding("all")
+    setSelectedSiteKey("all")
     syncBuildingUrl("all")
     setStatus("all")
     setFloor("all")
@@ -217,25 +248,40 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
       <Header />
 
       <main className="flex-1">
-        <HeroSurface className="border-b border-primary-foreground/10">
-          <Reveal trigger="mount" className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-            <p className="eyebrow-rule text-primary-foreground/80">Каталог · <span className="tabular-nums">{properties.length}</span> {pluralRu(properties.length, ["помещение", "помещения", "помещений"])}</p>
-            <h1 className="mt-4 font-display text-4xl tracking-tight sm:text-5xl">
-              Помещения в аренду
-            </h1>
-            <p className="mt-4 max-w-xl text-lg text-primary-foreground/80">
-              Офисы, склады и торговые площади на Планетной, 30 под управлением УК «ЭТРО».
-            </p>
-          </Reveal>
-        </HeroSurface>
+        {/* Компактная архитектурная шапка каталога без плоской 250px зелёной полосы */}
+        <section className="border-b border-border/70 bg-surface-1/70">
+          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-4 sm:px-6 md:flex-row md:items-end md:justify-between lg:px-8 lg:py-5">
+            <div className="min-w-0">
+              <h1 className="font-display text-3xl leading-tight tracking-tight text-foreground sm:text-4xl">
+                Помещения в аренду
+              </h1>
+              <p className="mt-1 max-w-2xl text-sm text-muted-foreground sm:text-base">
+                Офисы, торговые и выставочные площади в квартале ул. Планетной, 30, ул. Красина, 69 и пр-та Дзержинского, 1/4.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-baseline gap-x-5 gap-y-1 text-sm text-muted-foreground tabular-nums">
+              <span>
+                <strong className="font-semibold text-foreground">{properties.length}</strong>{" "}
+                {pluralRu(properties.length, ["объект", "объекта", "объектов"])} в каталоге
+              </span>
+              {availableSummary.count > 0 ? (
+                <span>
+                  <strong className="font-semibold text-primary">{availableSummary.count}</strong>{" "}
+                  свободно ({formatArea(availableSummary.area)})
+                </span>
+              ) : null}
+            </div>
+          </div>
+        </section>
 
-        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-          <BuildingScheme
+        <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+          <CampusMasterplan
             buildings={buildings}
-            selectedBuildingId={selectedBuilding}
-            onSelectBuilding={handleBuildingChange}
+            selectedSiteKey={selectedSiteKey}
+            onSelectSite={handleSiteChange}
           />
-          <div className="lg:grid lg:grid-cols-4 lg:gap-8">
+
+          <div className="lg:grid lg:grid-cols-4 lg:items-start lg:gap-8">
             <aside className="hidden lg:block">
               <div className="sticky top-24 rounded-2xl border border-border bg-card p-6 shadow-sm">
                 <FilterPanel {...panelProps} idPrefix="filters-side" />
@@ -243,20 +289,20 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
             </aside>
 
             <div className="lg:col-span-3">
-              <div className="sticky top-16 z-30 -mx-4 mb-6 border-b border-border/60 bg-background/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:static lg:z-auto lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+              <div className="sticky top-16 z-30 -mx-4 mb-5 border-b border-border/60 bg-background/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:static lg:z-auto lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex flex-1 items-center gap-3">
                     <div className="relative max-w-md flex-1">
                       <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                       <Input
-                        placeholder="Название или адрес…"
+                        placeholder="Название, корпус или улица…"
                         aria-label="Поиск по названию или адресу"
                         value={search}
                         onChange={(e) => {
                           setSearch(e.target.value)
                           setPage(1)
                         }}
-                        className="h-11 pl-10"
+                        className="h-11 pl-10 text-base sm:text-sm"
                       />
                     </div>
 
@@ -284,7 +330,8 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                         <DrawerFooter className="border-t border-border/70">
                           <DrawerClose asChild>
                             <Button size="lg" className="w-full">
-                              Показать <span className="tabular-nums">{count}</span> {pluralRu(count, ["помещение", "помещения", "помещений"])}
+                              Показать <span className="tabular-nums">{count}</span>{" "}
+                              {pluralRu(count, ["помещение", "помещения", "помещений"])}
                             </Button>
                           </DrawerClose>
                         </DrawerFooter>
@@ -331,9 +378,22 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                 </div>
               </div>
 
-              <p className="mb-5 text-sm tabular-nums text-muted-foreground" aria-live="polite">
-                Найдено {count} {pluralRu(count, ["помещение", "помещения", "помещений"])}
-              </p>
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm tabular-nums text-muted-foreground" aria-live="polite">
+                  Найдено {count} {pluralRu(count, ["помещение", "помещения", "помещений"])}
+                  {selectedGroup ? ` · корпус: ${selectedGroup.name}` : ""}
+                </p>
+                {selectedGroup ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSiteChange("all")}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3.5 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
+                  >
+                    <span>{selectedGroup.shortAddress}</span>
+                    <X className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
 
               {count > 0 ? (
                 <>
@@ -341,12 +401,17 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                     trigger="mount"
                     className={
                       viewMode === "grid"
-                        ? "grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3"
+                        ? "property-grid-subgrid grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3"
                         : "space-y-5"
                     }
                   >
                     {pageItems.map((property, index) => (
-                      <PropertyCard key={property.id} property={property} variant={viewMode} priority={currentPage === 1 && index < 3} />
+                      <PropertyCard
+                        key={property.id}
+                        property={property}
+                        variant={viewMode}
+                        priority={currentPage === 1 && index < 3}
+                      />
                     ))}
                   </StaggerList>
 

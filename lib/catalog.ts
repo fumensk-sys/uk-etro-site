@@ -86,10 +86,14 @@ function toProperty(premise: PremiseWithRelations, context: CatalogContext): Pro
         context.today,
       )
     : { status: statusMap[premise.status] ?? "free", availableFrom: null }
+  const trimmedNumber = premise.number.trim()
+  const fullAddress = trimmedNumber
+    ? `${premise.building.address} — помещение ${trimmedNumber}`
+    : premise.building.address
   return {
     id: premise.id,
-    title: premise.title || `${premise.building.name}, помещение ${premise.number}`,
-    address: `${premise.building.address} — помещение ${premise.number}`,
+    title: premise.title || (trimmedNumber ? `${premise.building.name}, помещение ${trimmedNumber}` : premise.building.name),
+    address: fullAddress,
     area: premise.area,
     floor: premise.floor,
     price: premise.monthlyRent,
