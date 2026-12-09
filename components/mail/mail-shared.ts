@@ -3,12 +3,40 @@
 export type MailDirection = "INBOUND" | "OUTBOUND" | "INTERNAL" | "UNKNOWN"
 export type MailTriage = "PENDING" | "MATCHED" | "AMBIGUOUS" | "UNMATCHED" | "DISMISSED"
 
+export type MailStaffLink = {
+  id: string
+  firstName: string
+  lastName: string
+  email: string
+  role: string
+  department?: { id: string; name: string } | null
+}
+
+export type MailDepartmentLink = {
+  id: string
+  name: string
+  kind: string
+  email?: string | null
+}
+
+export type MailCounterpartyLink = {
+  id: string
+  name: string
+  inn: string | null
+  emails?: string[]
+  phones?: string[]
+  hasActivePortalAccount?: boolean
+  portalAccountEmail?: string | null
+}
+
 export type MailLinkView = {
   id: string
   method: "AUTO" | "MANUAL"
   createdAt: string
-  counterparty: { id: string; name: string; inn: string | null; emails?: string[] } | null
+  counterparty: MailCounterpartyLink | null
   request: { id: string; subject: string; status: string } | null
+  staffUser?: MailStaffLink | null
+  department?: MailDepartmentLink | null
 }
 
 export type MailListItem = {
@@ -59,8 +87,11 @@ export type MailDetail = {
   participants: MailParticipant[]
   attachments: MailAttachment[]
   links: MailLinkView[]
+  canManageTenantAccounts?: boolean
   ownDomains?: string[]
   suggestedCounterparties?: Array<{ id: string; name: string; inn: string | null }>
+  suggestedStaff?: MailStaffLink[]
+  suggestedDepartments?: MailDepartmentLink[]
   thread: Array<{ id: string; subject: string; fromAddress: string; sentAt: string | null; direction: MailDirection }>
 }
 
@@ -80,7 +111,7 @@ export type MailPublicationView = {
 export const DIRECTION_LABELS: Record<MailDirection, string> = {
   INBOUND: "Входящее",
   OUTBOUND: "Исходящее",
-  INTERNAL: "Внутреннее",
+  INTERNAL: "Внутри УК",
   UNKNOWN: "Направление не определено",
 }
 
@@ -88,8 +119,47 @@ export const TRIAGE_LABELS: Record<MailTriage, string> = {
   PENDING: "Ещё не разобрано",
   MATCHED: "Связано с контрагентом",
   AMBIGUOUS: "Неоднозначное совпадение",
-  UNMATCHED: "Контрагент не найден",
+  UNMATCHED: "Без привязки",
   DISMISSED: "Отклонено",
+}
+
+export const DEPARTMENT_KIND_LABELS: Record<string, string> = {
+  MAINTENANCE: "Эксплуатация",
+  CONTRACTS: "Договорной отдел",
+  CLEANING: "Клининг",
+  SECURITY: "Охрана",
+  IT: "Интернет и связь",
+  MANAGEMENT: "Руководство",
+  OTHER: "Другое",
+}
+
+export function staffFullName(staff: Pick<MailStaffLink, "firstName" | "lastName" | "email">): string {
+  const full = `${staff.firstName} ${staff.lastName}`.trim()
+  return full || staff.email
+}
+
+export function hasInternalUkLink(links: readonly MailLinkView[] | undefined): boolean {
+  return Boolean(links?.some((link) => Boolean(link.staffUser || link.department)))
+}
+
+export function hasCounterpartyLink(links: readonly MailLinkView[] | undefined): boolean {
+  return Boolean(links?.some((link) => Boolean(link.counterparty)))
+}
+
+export function resolveTriageBadge(
+  status: MailTriage,
+  links?: readonly MailLinkView[],
+): { statusKey: "mail_unsorted" | "mail_linked" | "mail_staff_linked" | "mail_ambiguous" | "mail_unmatched" | "cancelled"; label: string } {
+  if (status === "MATCHED") {
+    if (!hasCounterpartyLink(links) && hasInternalUkLink(links)) {
+      return { statusKey: "mail_staff_linked", label: "Привязано в УК" }
+    }
+    return { statusKey: "mail_linked", label: TRIAGE_LABELS.MATCHED }
+  }
+  if (status === "AMBIGUOUS") return { statusKey: "mail_ambiguous", label: TRIAGE_LABELS.AMBIGUOUS }
+  if (status === "UNMATCHED") return { statusKey: "mail_unmatched", label: TRIAGE_LABELS.UNMATCHED }
+  if (status === "DISMISSED") return { statusKey: "cancelled", label: TRIAGE_LABELS.DISMISSED }
+  return { statusKey: "mail_unsorted", label: TRIAGE_LABELS.PENDING }
 }
 
 export const TRIAGE_PILL: Record<MailTriage, string> = {

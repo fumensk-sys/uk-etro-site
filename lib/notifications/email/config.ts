@@ -39,7 +39,7 @@ export const DEFAULT_LIMITS: OutboxLimits = {
   allowedRecipients: [],
 }
 
-const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/
+const EMAIL = /^[^\s@<>()",;:\\]+@[^\s@<>()",;:\\]+\.[^\s@<>()",;:\\]+$/
 
 export function isValidEmailAddress(value: string): boolean {
   return value.length <= 254 && EMAIL.test(value)

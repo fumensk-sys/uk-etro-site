@@ -90,8 +90,10 @@ export const STATUS = {
   // Переписка и карантин
   mail_unsorted: { label: "Не разобрано", tone: "info", icon: Inbox },
   mail_linked: { label: "Привязано", tone: "success", icon: Link2 },
+  mail_staff_linked: { label: "Привязано в УК", tone: "success", icon: UserCheck },
   mail_ambiguous: { label: "Неоднозначное совпадение", tone: "warning", icon: TriangleAlert },
-  mail_internal: { label: "Внутреннее", tone: "neutral", icon: Lock },
+  mail_unmatched: { label: "Без привязки", tone: "neutral", icon: CircleDashed },
+  mail_internal: { label: "Скрыто от арендатора", tone: "neutral", icon: Lock },
   mail_published: { label: "Опубликовано арендатору", tone: "external", icon: Send },
   av_scanning: { label: "На проверке", tone: "quarantine", icon: ScanSearch },
   av_blocked: { label: "Заблокировано", tone: "danger", icon: ShieldAlert },

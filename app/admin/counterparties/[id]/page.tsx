@@ -24,5 +24,13 @@ export default async function CounterpartyPage({
   const mailEnabled = getCapability("mail").enabled && canReadMail(user.role)
   const requested = TABS.find((item) => item === tab)
   const initialTab = requested === "mail" && !mailEnabled ? "details" : (requested ?? "details")
-  return <CounterpartyCard id={id} mailEnabled={mailEnabled} initialTab={initialTab} />
+  return (
+    <CounterpartyCard
+      id={id}
+      mailEnabled={mailEnabled}
+      initialTab={initialTab}
+      canDeleteMail={user.role === "ADMIN"}
+      canCreateTenantAccount={user.role === "ADMIN"}
+    />
+  )
 }

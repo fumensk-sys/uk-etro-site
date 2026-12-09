@@ -135,6 +135,7 @@ model User {
   cancelledEvents     MeterEvent[]         @relation("MeterEventCanceller") // relation for 3.5
   createdTariffs      Tariff[]             @relation("TariffAuthor") // relation for 3.5
   mailLinks           MailLink[]           @relation("MailLinkAuthor") // relation for 3.6 (почта)
+  staffMailLinks      MailLink[]           @relation("MailLinkStaff") // relation for 3.6: привязка писем к сотруднику УК
   paidWorkRequired    PaidWorkApproval[]   @relation("PaidWorkRequiredBy") // relation for 3.4
   paidWorkDecided     PaidWorkApproval[]   @relation("PaidWorkDecidedBy") // relation for 3.4
   paidWorkEvents      PaidWorkEvent[]      @relation("PaidWorkEventActor") // relation for 3.4
@@ -513,6 +514,7 @@ model Department {
   requests  Request[]
   leads     Lead[]         @relation("DepartmentLeads") // relation for 3.1
   routing   RoutingRule[]  @relation("DepartmentRoutingRules") // relation for 3.1
+  mailLinks MailLink[]     @relation("MailLinkDepartment") // relation for 3.6: привязка писем к подразделению УК
 
   @@index([headId])
   @@index([deputyId])
@@ -824,24 +826,33 @@ enum MailLinkMethod {
   MANUAL // ручное связывание, пишется в AuditLog
 }
 
-// Связь письма с контрагентом или заявкой. Привязка к арендатору не публикует письмо в его кабинете (ТЗ 3.6.5).
+// Связь письма с контрагентом, заявкой, сотрудником или подразделением УК.
+// Привязка к арендатору не публикует письмо в его кабинете (ТЗ 3.6.5).
 model MailLink {
   id             String         @id @default(cuid())
   messageId      String
   counterpartyId String?
   requestId      String?
+  staffUserId    String?
+  departmentId   String?
   method         MailLinkMethod
   createdById    String?
   createdAt      DateTime       @default(now())
   message        MailMessage    @relation(fields: [messageId], references: [id], onDelete: Cascade)
   counterparty   Counterparty?  @relation(fields: [counterpartyId], references: [id], onDelete: Cascade)
   request        Request?       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  staffUser      User?          @relation("MailLinkStaff", fields: [staffUserId], references: [id], onDelete: Cascade)
+  department     Department?    @relation("MailLinkDepartment", fields: [departmentId], references: [id], onDelete: Cascade)
   createdBy      User?          @relation("MailLinkAuthor", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@unique([messageId, counterpartyId])
   @@unique([messageId, requestId])
+  @@unique([messageId, staffUserId])
+  @@unique([messageId, departmentId])
   @@index([counterpartyId])
   @@index([requestId])
+  @@index([staffUserId])
+  @@index([departmentId])
 }
 
 model MailParticipant {

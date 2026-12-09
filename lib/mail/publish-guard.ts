@@ -297,6 +297,76 @@ export function evaluatePublishGuard(input: PublishGuardInput): PublishGuardResu
   }
 }
 
+/** Режим публикации текста письма арендатору: взаимоисключающий выбор. */
+export type PublishTextMode = "none" | "full" | "excerpt"
+
+export type PublishSelectionInput = {
+  textMode: PublishTextMode
+  excerpt: string
+  selectedAttachmentIds: readonly string[]
+}
+
+export type PublishSelectionResult = {
+  valid: boolean
+  includeBody: boolean
+  customExcerpt: string | null
+  summary: string
+  validationMessage: string | null
+}
+
+/**
+ * Вычисляет точный состав публикации и итоговую строку для выбранного радио-режима.
+ * Гарантирует, что «Текст письма целиком» и «Только выдержка» никогда не смешиваются,
+ * а строка итога строго совпадает с отправляемым в API запросом.
+ */
+export function resolvePublishSelection(input: PublishSelectionInput): PublishSelectionResult {
+  const attachmentsCount = input.selectedAttachmentIds.length
+  if (input.textMode === "full") {
+    return {
+      valid: true,
+      includeBody: true,
+      customExcerpt: null,
+      summary: `Будет опубликовано: текст письма целиком, вложений: ${attachmentsCount}.`,
+      validationMessage: null,
+    }
+  }
+  if (input.textMode === "excerpt") {
+    const trimmed = input.excerpt.trim()
+    if (!trimmed) {
+      return {
+        valid: false,
+        includeBody: false,
+        customExcerpt: null,
+        summary: "Выбран режим «Только выдержка»: введите текст выдержки.",
+        validationMessage: "Введите текст выдержки или переключите режим публикации.",
+      }
+    }
+    return {
+      valid: true,
+      includeBody: false,
+      customExcerpt: trimmed,
+      summary: `Будет опубликовано: только выдержка, вложений: ${attachmentsCount}.`,
+      validationMessage: null,
+    }
+  }
+  if (attachmentsCount === 0) {
+    return {
+      valid: false,
+      includeBody: false,
+      customExcerpt: null,
+      summary: "Ничего не выбрано: арендатор ничего не увидит.",
+      validationMessage: "Выберите текст письма, выдержку или хотя бы одно проверенное вложение.",
+    }
+  }
+  return {
+    valid: true,
+    includeBody: false,
+    customExcerpt: null,
+    summary: `Будет опубликовано: без текста, вложений: ${attachmentsCount}.`,
+    validationMessage: null,
+  }
+}
+
 /** Проверяет, находится ли фокус в редактируемом элементе, где горячие клавиши очереди должны молчать. */
 export function isEditableEventTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== "object") return false

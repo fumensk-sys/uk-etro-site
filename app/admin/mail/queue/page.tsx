@@ -19,12 +19,13 @@ export default async function MailQueuePage({ searchParams }: { searchParams: Pr
       <SectionHero
         eyebrow="Переписка"
         title="Разбор почты"
-        description="Письма, которые система не смогла уверенно отнести к контрагенту. Свяжите письмо с контрагентом или заявкой, отметьте как не относящееся или отклоните."
+        description="Письма, которые система не смогла уверенно сопоставить. Свяжите письмо с контрагентом, сотрудником, подразделением УК или заявкой — либо отклоните."
       />
       <MailWorkspace
         scope={{ kind: "queue" }}
         initialMessageId={typeof message === "string" ? message : null}
         canDelete={user.role === "ADMIN"}
+        canCreateTenantAccount={user.role === "ADMIN"}
       />
     </div>
   )

@@ -1,11 +1,14 @@
 import { createHash, randomBytes } from "node:crypto"
 import bcrypt from "bcrypt"
 import { revokeAllUserSessions } from "./session-service"
-import { isSmtpConfigured, sendPasswordResetMail } from "../mailer"
+import { isSmtpConfigured, sendMailSafe, sendPasswordResetMail } from "../mailer"
 import { getConfiguredPublicOrigin } from "../public-url"
 import { writeSecurityAudit, type SecurityAuditEvent } from "../security/audit-log"
 
 const TOKEN_TTL_MS = 30 * 60 * 1000
+const INVITE_TOKEN_TTL_MS = 24 * 60 * 60 * 1000
+
+export type AccountInviteResult = "sent" | "queued" | "not-configured" | "failed"
 
 export type PasswordResetRequestResult =
   | { ok: true; code: "ACCEPTED" }
@@ -227,4 +230,48 @@ export function requestPasswordReset(email: string) {
 
 export function confirmPasswordReset(token: string, newPassword: string) {
   return getProductionService().confirmPasswordReset(token, newPassword)
+}
+
+/**
+ * Приглашение нового арендатора в личный кабинет через существующий контур
+ * PasswordResetToken + EmailOutbox (поддерживает direct_smtp и connector_relay).
+ */
+export async function sendTenantAccountInvite(input: {
+  userId: string
+  email: string
+  organizationName: string
+}): Promise<AccountInviteResult> {
+  if (!isSmtpConfigured()) return "not-configured"
+
+  const repository = createPrismaPasswordResetRepository()
+  const raw = randomBytes(32).toString("base64url")
+  const expiresAt = new Date(Date.now() + INVITE_TOKEN_TTL_MS)
+  const created = await repository.createToken({
+    userId: input.userId,
+    tokenHash: hashToken(raw),
+    expiresAt,
+  })
+  const resetLink = `${getConfiguredPublicOrigin()}/reset-password#token=${raw}`
+  const orgLabel = input.organizationName.trim() ? `для организации «${input.organizationName.trim()}» ` : ""
+  const delivery = await sendMailSafe(
+    {
+      to: input.email,
+      subject: "Доступ в личный кабинет арендатора УК «ЭТРО»",
+      text:
+        `Здравствуйте!\n\n` +
+        `Открыт доступ в личный кабинет арендатора УК «ЭТРО» ${orgLabel}(логин: ${input.email}).\n\n` +
+        `Чтобы задать постоянный пароль и войти в кабинет, откройте ссылку:\n${resetLink}\n\n` +
+        `Ссылка действует 24 часа.`,
+    },
+    {
+      category: "auth.tenant-invite",
+      sensitive: true,
+      expiresAt,
+    },
+  )
+
+  if (delivery.delivered) return "sent"
+  if (delivery.queued) return "queued"
+  await repository.invalidateToken(created.id).catch(() => undefined)
+  return delivery.reason === "not-configured" ? "not-configured" : "failed"
 }
