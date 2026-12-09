@@ -70,7 +70,7 @@ export function Footer() {
               )}
               <div className="flex items-start gap-2.5 py-1">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary-foreground/60" aria-hidden="true" />
-                <span>{siteConfig.officeAddressFull}</span>
+                <span>{siteConfig.address}</span>
               </div>
               <div className="flex items-center gap-2.5 py-1 tabular-nums">
                 <Clock className="h-4 w-4 shrink-0 text-primary-foreground/60" aria-hidden="true" />
