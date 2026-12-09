@@ -1,5 +1,6 @@
 "use client"
 
+import { memo, useCallback } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { MapPin, ArrowUpRight } from "lucide-react"
@@ -60,7 +61,7 @@ function pricePerSqm(price: number, area: number): string | null {
   return `${formatPrice(Math.round(price / area))} ₽/м²`
 }
 
-export function PropertyCard({
+export const PropertyCard = memo(function PropertyCard({
   property,
   variant = "grid",
   priority = false,
@@ -78,10 +79,18 @@ export function PropertyCard({
   const frame =
     "property-card-host group relative block overflow-hidden rounded-2xl border border-border bg-card shadow-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
 
+  const handleMouseEnter = useCallback(() => {
+    onHoverSite?.(siteKey)
+  }, [onHoverSite, siteKey])
+
+  const handleMouseLeave = useCallback(() => {
+    onHoverSite?.(null)
+  }, [onHoverSite])
+
   const hoverProps = onHoverSite
     ? {
-        onMouseEnter: () => onHoverSite(siteKey),
-        onMouseLeave: () => onHoverSite(null),
+        onMouseEnter: handleMouseEnter,
+        onMouseLeave: handleMouseLeave,
       }
     : {}
 
@@ -99,6 +108,9 @@ export function PropertyCard({
             alt={property.title}
             fill
             priority={priority}
+            loading={priority ? undefined : "lazy"}
+            fetchPriority={priority ? "high" : undefined}
+            decoding="async"
             sizes={sizes}
             className={cn(
               "object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]",
@@ -109,6 +121,7 @@ export function PropertyCard({
           <BuildingPortrait
             siteKey={siteKey}
             title={property.title}
+            priority={priority}
             aspectClassName="h-full w-full"
             className={cn(isMuted && "saturate-[0.65] opacity-90")}
           />
@@ -229,4 +242,4 @@ export function PropertyCard({
       </Link>
     </InteractiveCard>
   )
-}
+})

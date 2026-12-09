@@ -45,9 +45,9 @@ const emptyForm: {
   address: "",
   siteKey: null,
   number: "",
-  floor: "1",
-  area: "1",
-  monthlyRent: "0",
+  floor: "",
+  area: "",
+  monthlyRent: "",
   description: "",
 }
 
@@ -91,6 +91,16 @@ export default function AdminPropertiesPage() {
   async function handleCreate(event: React.FormEvent) {
     event.preventDefault()
     setErrorMessage("")
+    const floorNum = Number(form.floor.trim())
+    const areaNum = Number(form.area.trim().replace(",", "."))
+    if (!form.floor.trim() || !Number.isInteger(floorNum)) {
+      setErrorMessage("Укажите этаж целым числом (например, 1, 3 или -1 для цоколя).")
+      return
+    }
+    if (!form.area.trim() || !Number.isFinite(areaNum) || areaNum <= 0) {
+      setErrorMessage("Укажите реальную площадь помещения в м² (больше нуля).")
+      return
+    }
     const response = await fetch("/api/admin/properties", {
       method: "POST",
       credentials: "include",
@@ -100,8 +110,8 @@ export default function AdminPropertiesPage() {
         address: form.address,
         siteKey: form.siteKey,
         number: form.number,
-        floor: Number(form.floor),
-        area: Number(form.area),
+        floor: floorNum,
+        area: areaNum,
       }),
     })
     if (!response.ok) {
@@ -265,14 +275,58 @@ export default function AdminPropertiesPage() {
           />
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div><Label htmlFor="number">№</Label><Input id="number" placeholder="например Ц-1" value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value })} required /></div>
-          <div><Label htmlFor="floor">Этаж</Label><Input id="floor" placeholder="1" value={form.floor} onChange={(e) => setForm({ ...form, floor: e.target.value })} required /></div>
-          <div><Label htmlFor="area">Площадь, м²</Label><Input id="area" placeholder="120" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} required /></div>
+          <div className="space-y-1.5">
+            <Label htmlFor="number">№ помещения</Label>
+            <Input
+              id="number"
+              placeholder="Например, Ц-1"
+              value={form.number}
+              onChange={(e) => setForm({ ...form, number: e.target.value })}
+              className="h-11 text-base"
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="floor">Этаж</Label>
+            <Input
+              id="floor"
+              type="number"
+              inputMode="numeric"
+              step={1}
+              placeholder="Например, 3"
+              value={form.floor}
+              onChange={(e) => setForm({ ...form, floor: e.target.value })}
+              className="h-11 text-base tabular-nums"
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="area">Площадь, м²</Label>
+            <Input
+              id="area"
+              type="number"
+              inputMode="decimal"
+              min="0.1"
+              step="0.1"
+              placeholder="Например, 120"
+              value={form.area}
+              onChange={(e) => setForm({ ...form, area: e.target.value })}
+              className="h-11 text-base tabular-nums"
+              required
+            />
+          </div>
         </div>
-        <Button type="submit" className="min-h-11 w-full sm:w-auto">Создать</Button>
+        <Button type="submit" className="min-h-11 w-full rounded-full sm:w-auto">Создать</Button>
       </form> : null}
 
-      {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+      {errorMessage ? (
+        <div
+          role="alert"
+          className="max-w-2xl rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          {errorMessage}
+        </div>
+      ) : null}
 
       <ul className="space-y-3">
         {properties.map((property) => {

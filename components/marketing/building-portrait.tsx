@@ -1,16 +1,14 @@
-"use client"
-
+import { memo } from "react"
 import { Camera } from "lucide-react"
 import {
-  CampusMasterplanScene,
-  type BuildingVisualState,
-} from "@/components/marketing/campus-masterplan-scene"
-import {
   getCampusBuildingGeometry,
-  type CampusBuilding3D,
   type CampusSiteKey,
 } from "@/lib/campus-masterplan-geometry"
 import { cn } from "@/lib/utils"
+
+const PORTRAIT_AERIAL_SRC = "/masterplan/campus-aerial-1x.webp"
+const PORTRAIT_AERIAL_WIDTH = 960
+const PORTRAIT_AERIAL_HEIGHT = 617
 
 interface BuildingPortraitProps {
   siteKey: CampusSiteKey | null
@@ -18,66 +16,65 @@ interface BuildingPortraitProps {
   subtitle?: string
   showCaption?: boolean
   captionText?: string
+  priority?: boolean
   className?: string
   aspectClassName?: string
 }
 
 /**
- * Честный «Архитектурный портрет корпуса» на базе реальной 2.5D-геометрии OSM.
- * Используется в карточках каталога, галерее и на странице «О компании»,
- * пока для объекта нет собственных чистых фотографий (без стоков и водяных знаков).
+ * Сверхлёгкий «Архитектурный портрет корпуса» на базе уменьшенного аэрорендера
+ * (`/masterplan/campus-aerial-1x.webp`, 960×617, ≤ 120 КБ) с детерминированным CSS-кропом
+ * на нужный корпус — без тяжёлой 3D-сцены, без ResizeObserver, без SVG-масок и фильтров.
  */
-export function BuildingPortrait({
+export const BuildingPortrait = memo(function BuildingPortrait({
   siteKey,
   title,
   subtitle,
   showCaption = true,
   captionText = "Фотографии готовятся",
+  priority = false,
   className,
   aspectClassName = "aspect-[4/3]",
 }: BuildingPortraitProps) {
   const geo = siteKey ? getCampusBuildingGeometry(siteKey) : null
 
-  const getBuildingState = (b: CampusBuilding3D): BuildingVisualState => {
-    if (siteKey && b.siteKey === siteKey) return "selected"
-    if (b.isOffice) return "office"
-    return "context"
-  }
+  const cx = geo ? geo.camera.cx : 0.52
+  const cy = geo ? geo.camera.cy : 0.55
+  const zoom = geo ? Math.min(2.1, Math.max(1.42, geo.camera.s * 0.84)) : 1.28
+  const originX = `${(cx * 100).toFixed(1)}%`
+  const originY = `${(cy * 100).toFixed(1)}%`
+
+  const altText = geo
+    ? `Архитектурный вид корпуса ${geo.canonicalName} (${geo.shortAddress})`
+    : title
+      ? `Архитектурный вид квартала — ${title}`
+      : "Архитектурный вид квартала УК «ЭТРО»"
 
   return (
     <div
       data-testid="building-portrait"
       className={cn(
-        "relative w-full overflow-hidden bg-surface-sunken",
+        "mp-viewport photo-print-frame relative w-full overflow-hidden bg-surface-sunken",
         aspectClassName,
         className,
       )}
     >
-      <CampusMasterplanScene
-        mode="portrait"
-        compact
-        hideLandmarks
-        focusedSiteKey={siteKey}
-        cameraTarget={
-          geo
-            ? {
-                cx: geo.camera.cx,
-                cy: geo.camera.cy,
-                s: Math.min(2.35, Math.max(1.75, geo.camera.s)),
-              }
-            : { cx: 0.535, cy: 0.57, s: 1.35 }
-        }
-        getBuildingState={getBuildingState}
-        isBuildingInteractive={() => false}
-        isBuildingLifted={(b) => Boolean(siteKey && b.siteKey === siteKey)}
-        className="h-full w-full aspect-auto"
-        ariaLabel={
-          geo
-            ? `Архитектурный 3D-портрет корпуса ${geo.canonicalName} (${geo.shortAddress})`
-            : title
-              ? `Архитектурный 3D-портрет квартала — ${title}`
-              : "Архитектурный 3D-портрет квартала УК «ЭТРО»"
-        }
+      {/* eslint-disable-next-line @next/next/no-img-element -- лёгкий локальный 1x WebP с CSS-кропом без оверхеда 3D-сцены */}
+      <img
+        src={PORTRAIT_AERIAL_SRC}
+        alt={altText}
+        width={PORTRAIT_AERIAL_WIDTH}
+        height={PORTRAIT_AERIAL_HEIGHT}
+        loading={priority ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : undefined}
+        decoding="async"
+        draggable={false}
+        style={{
+          objectPosition: `${originX} ${originY}`,
+          transformOrigin: `${originX} ${originY}`,
+          transform: `scale(${zoom.toFixed(2)})`,
+        }}
+        className="mp-aerial-photo pointer-events-none block h-full w-full select-none object-cover"
       />
 
       {subtitle || showCaption ? (
@@ -99,4 +96,4 @@ export function BuildingPortrait({
       ) : null}
     </div>
   )
-}
+})

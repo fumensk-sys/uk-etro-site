@@ -8,7 +8,7 @@ export const INQUIRY_ATTACHMENT_LIMITS = {
 } as const
 
 /** Подсказка в форме: только типы, которые принимает сервер (проверка по содержимому). */
-export const INQUIRY_ATTACHMENT_HINT = "до 5 файлов, до 10 МБ: изображения, документы PDF, Word и Excel"
+export const INQUIRY_ATTACHMENT_HINT = "до 5 файлов, до 10 МБ: изображения, PDF, документы и таблицы"
 
 /** Расширения для атрибута accept и быстрой проверки в браузере; сервер проверяет сигнатуру файла. */
 export const INQUIRY_ATTACHMENT_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".pdf", ".docx", ".xlsx"] as const

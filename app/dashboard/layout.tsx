@@ -15,14 +15,14 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="min-h-dvh bg-background">
+    <div className="min-h-dvh bg-background lg:flex">
       <DashboardSidebar
         role="tenant"
         navOptions={{ meters: getCapability("meters").enabled, notifications: getCapability("notifications").enabled }}
         userName={`${currentUser.firstName} ${currentUser.lastName}`.trim()}
         userEmail={currentUser.email}
       />
-      <main className="lg:pl-64">
+      <main className="min-w-0 flex-1">
         <div className="p-4 sm:p-6 lg:p-8">{children}</div>
       </main>
     </div>

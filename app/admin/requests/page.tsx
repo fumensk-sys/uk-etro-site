@@ -423,48 +423,49 @@ export default function AdminRequestsPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div className="space-y-6">
       <PageHeader
-        className="mb-8"
         title="Заявки"
         description="Управление заявками арендаторов"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={openCreateDialog}>
-              <Plus className="h-4 w-4" />
+            <Button className="min-h-11 rounded-full" onClick={openCreateDialog}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
               Создать задачу
             </Button>
-            <div className="flex items-center rounded-full border border-border p-1">
+            <div className="flex items-center gap-1 rounded-full border border-border p-1">
               <Button
                 variant={viewMode === "kanban" ? "secondary" : "ghost"}
                 size="icon"
-                className="h-8 w-8"
+                className="size-11 rounded-full"
                 onClick={() => setViewMode("kanban")}
                 aria-label="Канбан"
+                aria-pressed={viewMode === "kanban"}
               >
-                <LayoutGrid className="h-4 w-4" />
+                <LayoutGrid className="h-4 w-4" aria-hidden="true" />
               </Button>
               <Button
                 variant={viewMode === "table" ? "secondary" : "ghost"}
                 size="icon"
-                className="h-8 w-8"
+                className="size-11 rounded-full"
                 onClick={() => setViewMode("table")}
                 aria-label="Таблица"
+                aria-pressed={viewMode === "table"}
               >
-                <List className="h-4 w-4" />
+                <List className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
           </div>
         }
       />
 
-      <div className="mb-6 flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-3">
         <div className="relative min-w-[220px] flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
-          <Input placeholder="Поиск заявок... (№ 1024 или тема)" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10" />
+          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" aria-hidden="true" />
+          <Input placeholder="Поиск заявок... (№ 1024 или тема)" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="h-11 pl-10 text-base sm:text-sm" />
         </div>
         <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-          <SelectTrigger className="w-full min-w-0 sm:w-[190px]">
+          <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[190px]">
             <SelectValue placeholder="Приоритет" />
           </SelectTrigger>
           <SelectContent>
@@ -475,7 +476,7 @@ export default function AdminRequestsPage() {
           </SelectContent>
         </Select>
         <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-full min-w-0 sm:w-[200px]" title="Категория">
+          <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[200px]" title="Категория">
             <SelectValue placeholder="Категория" />
           </SelectTrigger>
           <SelectContent>
@@ -488,7 +489,7 @@ export default function AdminRequestsPage() {
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-full min-w-0 sm:w-[180px]" title="Статус">
+          <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[180px]" title="Статус">
             <SelectValue placeholder="Статус" />
           </SelectTrigger>
           <SelectContent>
@@ -500,7 +501,7 @@ export default function AdminRequestsPage() {
           </SelectContent>
         </Select>
         <Select value={tenantFilter} onValueChange={setTenantFilter}>
-          <SelectTrigger className="w-full min-w-0 sm:w-[200px]" title="Арендатор">
+          <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[200px]" title="Арендатор">
             <SelectValue placeholder="Арендатор" />
           </SelectTrigger>
           <SelectContent>
@@ -517,7 +518,7 @@ export default function AdminRequestsPage() {
       <StatusLegend />
 
       {error && (
-        <div className="mb-6 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       )}
@@ -577,7 +578,7 @@ export default function AdminRequestsPage() {
                     <TableCell>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon">
+                          <Button variant="ghost" size="icon" className="size-11" aria-label="Действия с заявкой">
                             <MoreHorizontal className="h-4 w-4" />
                           </Button>
                         </DropdownMenuTrigger>

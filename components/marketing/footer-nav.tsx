@@ -19,12 +19,12 @@ export function getFooterSections(features: PublicFeatures) {
 export function FooterNav() {
   const sections = getFooterSections(usePublicFeatures())
   return (
-    <nav className="mt-5 flex flex-col items-start gap-3 text-sm">
+    <nav className="mt-3.5 flex flex-col items-start gap-2 text-sm">
       {sections.map((item) => (
         <Link
           key={item.href}
           href={item.href}
-          className="link-underline w-fit text-primary-foreground/80 transition-colors hover:text-primary-foreground"
+          className="link-underline inline-flex min-h-8 w-fit items-center text-primary-foreground/80 transition-colors hover:text-primary-foreground"
         >
           {item.label}
         </Link>

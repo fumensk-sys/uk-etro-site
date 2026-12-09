@@ -1,13 +1,31 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { ArrowUpRight, Building2, FileText, MessageSquare, Phone, Mail, MapPin } from "lucide-react"
+import {
+  ArrowUpRight,
+  Building2,
+  Clock,
+  FileText,
+  Mail,
+  MapPin,
+  MessageSquare,
+  Phone,
+  ShieldCheck,
+  Wrench,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { BuildingPortrait } from "@/components/marketing/building-portrait"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import { getCatalogStats } from "@/lib/catalog"
-import { documentsText, feedbackText, getCabinetFeatures, speedText, transparencyText, type CabinetFeatures } from "@/lib/public-cabinet-copy"
+import {
+  documentsText,
+  feedbackText,
+  getCabinetFeatures,
+  speedText,
+  transparencyText,
+  type CabinetFeatures,
+} from "@/lib/public-cabinet-copy"
 import { siteConfig } from "@/lib/site-config"
 import { pluralRu } from "@/lib/plural"
 
@@ -25,7 +43,7 @@ const servicesFor = (cabinet: CabinetFeatures) => [
     icon: Building2,
     title: "Управление объектами",
     description:
-      "Эксплуатация, клининг и инженерные системы. Помещения, статусы и ставки — под контролем в единой системе.",
+      "Эксплуатация, уборка и инженерные системы. Помещения, статусы и ставки — под контролем в единой системе.",
   },
   {
     icon: FileText,
@@ -41,20 +59,20 @@ const servicesFor = (cabinet: CabinetFeatures) => [
 
 const principlesFor = (cabinet: CabinetFeatures) => [
   {
-    number: "01",
+    icon: ShieldCheck,
     title: "Прозрачность",
     description: transparencyText(cabinet),
   },
   {
-    number: "02",
-    title: "Скорость",
+    icon: Clock,
+    title: "Скорость реакции",
     description: speedText(cabinet),
   },
   {
-    number: "03",
+    icon: Wrench,
     title: "Забота об объекте",
     description:
-      "Регулярные осмотры и плановое обслуживание продлевают жизнь зданий и экономят деньги собственника.",
+      "Регулярные осмотры и плановое обслуживание продлевают ресурс зданий и снижают внеплановые простои.",
   },
 ]
 
@@ -69,94 +87,105 @@ export default async function AboutPage() {
       <Header />
 
       <main className="flex-1">
-        <section className="relative overflow-hidden border-b border-border/70 bg-background-secondary">
-          <div className="aurora opacity-70" aria-hidden="true" />
-          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
+        <section className="border-b border-border/70 bg-surface-1/70">
+          <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
             <Breadcrumb
-              className="mb-6"
+              className="mb-5"
               items={[{ label: "Главная", href: "/" }, { label: "О компании" }]}
             />
-            <div className="grid items-center gap-12 lg:grid-cols-[1.1fr_1fr]">
+            <div className="grid items-center gap-10 lg:grid-cols-[1.15fr_1fr] lg:gap-12">
               <div>
-                <p className="eyebrow-rule">УК ЭТРО · {siteConfig.city}</p>
-                <h1 className="mt-4 font-display text-4xl leading-tight tracking-tight text-balance sm:text-5xl xl:text-6xl">
+                <h1 className="font-display text-3xl leading-[1.1] tracking-tight text-balance text-foreground sm:text-5xl">
                   Управляем недвижимостью — и отношениями вокруг неё
                 </h1>
-                <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
-                  УК ЭТРО — управляющая компания коммерческой недвижимости. Мы объединяем
-                  объекты, арендаторов, договоры и заявки в одном интерфейсе, чтобы сократить
-                  ручную работу и сделать аренду предсказуемой.
+                <p className="mt-5 max-w-[60ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
+                  УК «ЭТРО» — управляющая компания коммерческой недвижимости в Новосибирске с {siteConfig.marketSince} года.
+                  Мы объединяем помещения, договоры, показания счётчиков и службу эксплуатации в единой системе.
                 </p>
-                <div className="mt-9 flex flex-wrap gap-x-10 gap-y-6">
+
+                <dl className="mt-8 grid grid-cols-3 gap-6 border-t border-border/70 pt-6">
                   <div>
-                    <p className="font-display text-4xl text-primary">{stats.buildings}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <dd className="font-sans text-3xl font-semibold tracking-tight text-primary tabular-nums sm:text-4xl">
+                      {stats.buildings}
+                    </dd>
+                    <dt className="mt-1 text-sm text-muted-foreground">
                       {pluralRu(stats.buildings, ["корпус", "корпуса", "корпусов"])} в управлении
-                    </p>
+                    </dt>
                   </div>
                   <div>
-                    <p className="font-display text-4xl text-primary">
+                    <dd className="font-sans text-3xl font-semibold tracking-tight text-primary tabular-nums sm:text-4xl">
                       {stats.totalArea.toLocaleString("ru-RU")}
-                    </p>
-                    <p className="mt-1 text-sm text-muted-foreground">м² коммерческих площадей</p>
+                    </dd>
+                    <dt className="mt-1 text-sm text-muted-foreground">м² коммерческих площадей</dt>
                   </div>
                   <div>
-                    <p className="font-display text-4xl text-primary">{stats.premises}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <dd className="font-sans text-3xl font-semibold tracking-tight text-primary tabular-nums sm:text-4xl">
+                      {stats.premises}
+                    </dd>
+                    <dt className="mt-1 text-sm text-muted-foreground">
                       {pluralRu(stats.premises, ["помещение", "помещения", "помещений"])} в каталоге
-                    </p>
+                    </dt>
                   </div>
-                </div>
+                </dl>
               </div>
+
               <BuildingPortrait
                 siteKey="planetnaya-30"
-                subtitle="ул. Планетная, 30 · 9 этажей"
-                aspectClassName="aspect-[4/5]"
-                className="rounded-[2rem] border border-border shadow-md sm:rounded-[2.5rem]"
+                title="Деловой квартал на ул. Планетной, 30"
+                subtitle="Деловой квартал · ул. Планетная, 30"
+                showCaption={false}
+                priority
+                aspectClassName="aspect-[4/3]"
+                className="rounded-2xl border border-border shadow-md"
               />
             </div>
           </div>
         </section>
 
-        <section className="py-20 sm:py-28">
+        <section className="py-14 sm:py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
-              <p className="eyebrow-rule">Что мы делаем</p>
-              <h2 className="mt-3 font-display text-3xl tracking-tight sm:text-5xl">
+              <h2 className="font-display text-3xl tracking-tight text-foreground sm:text-4xl">
                 Три направления работы
               </h2>
+              <p className="mt-2.5 text-base text-muted-foreground">
+                От прямого договора аренды до ежедневной эксплуатации и контроля инженерных систем.
+              </p>
             </div>
-            <div className="mt-12 grid gap-6 lg:grid-cols-3">
+            <div className="mt-8 grid gap-6 lg:grid-cols-3">
               {services.map((service) => (
-                <div
+                <article
                   key={service.title}
-                  className="rounded-3xl bg-card p-8 ring-1 ring-border transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:shadow-primary/5"
+                  className="surface-1 rounded-2xl border border-border p-6 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md sm:p-7"
                 >
-                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-accent-foreground">
-                    <service.icon className="h-5 w-5" />
+                  <span className="inline-flex size-11 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+                    <service.icon className="h-5 w-5" aria-hidden="true" />
                   </span>
-                  <h3 className="mt-5 text-xl font-semibold">{service.title}</h3>
-                  <p className="mt-3 leading-relaxed text-muted-foreground">{service.description}</p>
-                </div>
+                  <h3 className="mt-5 text-lg font-semibold text-foreground">{service.title}</h3>
+                  <p className="mt-2.5 text-base leading-relaxed text-muted-foreground">
+                    {service.description}
+                  </p>
+                </article>
               ))}
             </div>
           </div>
         </section>
 
-        <section className="border-y border-border/70 bg-background-secondary py-20 sm:py-28">
+        <section className="border-y border-border/70 bg-background-secondary py-14 sm:py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
-              <p className="eyebrow-rule">Принципы</p>
-              <h2 className="mt-3 font-display text-3xl tracking-tight sm:text-5xl">
+              <h2 className="font-display text-3xl tracking-tight text-foreground sm:text-4xl">
                 На чём строится сервис
               </h2>
             </div>
-            <div className="mt-14 grid gap-10 md:grid-cols-3">
+            <div className="mt-10 grid gap-8 md:grid-cols-3">
               {principles.map((principle) => (
-                <div key={principle.number}>
-                  <p className="font-display text-6xl text-brass/40">{principle.number}</p>
-                  <h3 className="mt-4 text-xl font-semibold">{principle.title}</h3>
-                  <p className="mt-3 leading-relaxed text-muted-foreground">
+                <div key={principle.title} className="border-t-2 border-brass/50 pt-5">
+                  <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-3 text-primary shadow-2xs">
+                    <principle.icon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <h3 className="mt-4 text-lg font-semibold text-foreground">{principle.title}</h3>
+                  <p className="mt-2 text-base leading-relaxed text-muted-foreground">
                     {principle.description}
                   </p>
                 </div>
@@ -165,53 +194,53 @@ export default async function AboutPage() {
           </div>
         </section>
 
-        <section className="py-20 sm:py-28">
+        {/* Светлый редакционный блок контактов перед тёмно-зелёным футером (без дублирования зелёных баннеров) */}
+        <section className="py-14 sm:py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid items-center gap-12 rounded-[2.5rem] bg-primary p-8 text-primary-foreground sm:p-14 lg:grid-cols-[1.2fr_1fr]">
+            <div className="surface-3 grid items-center gap-8 rounded-2xl border border-border p-6 sm:p-10 lg:grid-cols-[1.25fr_1fr]">
               <div>
-                <p className="eyebrow text-primary-foreground/50">Поговорим?</p>
-                <h2 className="mt-4 font-display text-3xl leading-snug tracking-tight text-balance sm:text-4xl">
-                  Подберём помещение или возьмём ваш объект в управление
+                <h2 className="font-display text-3xl leading-snug tracking-tight text-balance text-foreground sm:text-4xl">
+                  Подберём помещение или возьмём объект в управление
                 </h2>
-                <div className="mt-9 flex flex-wrap gap-4">
-                  <Button
-                    size="lg"
-                    asChild
-                    className="bg-primary-foreground text-primary hover:bg-primary-foreground/90"
-                  >
-                    <Link href="/contacts">
-                      Связаться с нами
-                      <ArrowUpRight className="h-4 w-4" />
+                <p className="mt-3 max-w-xl text-base leading-relaxed text-muted-foreground">
+                  Прямая аренда без комиссии, просмотр в рабочее время и собственная служба эксплуатации.
+                </p>
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <Button size="lg" asChild className="min-h-12 rounded-full px-6 text-base">
+                    <Link href="/properties">
+                      Подобрать помещение
+                      <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                     </Link>
                   </Button>
                   <Button
                     size="lg"
                     variant="outline"
                     asChild
-                    className="border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                    className="min-h-12 rounded-full px-6 text-base"
                   >
-                    <Link href="/properties">Смотреть помещения</Link>
+                    <Link href="/contacts">Связаться с нами</Link>
                   </Button>
                 </div>
               </div>
-              <div className="space-y-4 text-sm">
+
+              <div className="space-y-2.5 border-t border-border/70 pt-6 text-sm lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
                 <a
                   href={siteConfig.phoneHref}
-                  className="flex items-center gap-3 rounded-2xl bg-primary-foreground/10 px-5 py-4 transition-colors hover:bg-primary-foreground/15"
+                  className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-medium text-foreground tabular-nums transition-colors hover:bg-accent/60 hover:text-primary"
                 >
-                  <Phone className="h-4 w-4 text-primary-foreground/60" />
-                  {siteConfig.phone}
+                  <Phone className="h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
+                  <span>{siteConfig.phone} · {siteConfig.workHours}</span>
                 </a>
                 <a
-                  href={siteConfig.emailHref ?? undefined}
-                  className="flex items-center gap-3 rounded-2xl bg-primary-foreground/10 px-5 py-4 transition-colors hover:bg-primary-foreground/15"
+                  href={siteConfig.emailHref}
+                  className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-medium text-foreground transition-colors hover:bg-accent/60 hover:text-primary"
                 >
-                  <Mail className="h-4 w-4 text-primary-foreground/60" />
-                  {siteConfig.email}
+                  <Mail className="h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
+                  <span>{siteConfig.email}</span>
                 </a>
-                <div className="flex items-center gap-3 rounded-2xl bg-primary-foreground/10 px-5 py-4">
-                  <MapPin className="h-4 w-4 text-primary-foreground/60" />
-                  {siteConfig.address}
+                <div className="flex min-h-11 items-center gap-3 px-3 text-muted-foreground">
+                  <MapPin className="h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
+                  <span>{siteConfig.officeAddressFull}</span>
                 </div>
               </div>
             </div>

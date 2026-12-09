@@ -2,29 +2,25 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { Eye, EyeOff, KeyRound, MessageSquare, FileText } from "lucide-react"
+import { ArrowLeft, Eye, EyeOff, FileText, Wrench } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Logo } from "@/components/marketing/header"
+import { BuildingPortrait } from "@/components/marketing/building-portrait"
+import { siteConfig } from "@/lib/site-config"
 
-const benefits = [
-  {
-    icon: KeyRound,
-    title: "Один кабинет для всего",
-    text: "Доступ выдаёт администратор. В кабинете доступны только функции текущего этапа.",
-  },
-  {
-    icon: MessageSquare,
-    title: "Честный доступ",
-    text: "Вход только с учётной записью, которую выдаёт администратор.",
-  },
+const cabinetHighlights = [
   {
     icon: FileText,
-    title: "Договоры и заявки",
-    text: "Арендатор видит свои договоры, документы и заявки, сотрудники УК — заявки и объекты.",
+    title: "Арендаторам",
+    text: "Договоры аренды, акты и счета, передача показаний приборов учёта и заявки в службу эксплуатации.",
+  },
+  {
+    icon: Wrench,
+    title: "Сотрудникам УК «ЭТРО»",
+    text: "Обработка заявок и обращений, контроль сроков исполнения, объекты и отчётность по кварталу.",
   },
 ]
 
@@ -47,7 +43,11 @@ export function LoginClient() {
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         // Адрес возврата из /login?next=… сервер проверяет сам (lib/auth/login-redirect.ts).
-        body: JSON.stringify({ email, password, next: new URLSearchParams(window.location.search).get("next") ?? undefined }),
+        body: JSON.stringify({
+          email,
+          password,
+          next: new URLSearchParams(window.location.search).get("next") ?? undefined,
+        }),
       })
 
       const data = await response.json()
@@ -68,39 +68,30 @@ export function LoginClient() {
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
-      <div className="relative hidden flex-col justify-between overflow-hidden bg-primary p-10 text-primary-foreground lg:flex xl:p-14">
-        <div
-          className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brass/25 blur-3xl"
-          aria-hidden="true"
-        />
-        <div
-          className="pointer-events-none absolute -bottom-20 -left-16 h-72 w-72 rounded-full bg-chart-3/20 blur-3xl"
-          aria-hidden="true"
-        />
-        <Link href="/" className="relative z-10 inline-flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-foreground font-display text-lg leading-none text-primary">
-            Э
-          </span>
-          <span className="font-display text-xl tracking-wide">УК ЭТРО</span>
-        </Link>
+      {/* Левая колонка: сбалансированная высота под 1093×614 без обрезания и без чужих вывесок */}
+      <aside className="surface-forest relative hidden flex-col justify-between overflow-hidden px-8 py-7 text-primary-foreground lg:flex xl:px-12 xl:py-10">
+        <Logo tone="invert" />
 
-        <div className="relative z-10 max-w-xl py-10">
-          <p className="eyebrow text-primary-foreground/50">Личный кабинет</p>
-          <h1 className="mt-4 font-display text-4xl leading-tight tracking-tight xl:text-5xl">
+        <div className="my-auto max-w-lg py-4">
+          <h2 className="font-display text-3xl leading-[1.12] tracking-tight text-balance xl:text-4xl">
             Объекты, заявки и договоры — в одном окне
-          </h1>
-          <div className="mt-10 space-y-4">
-            {benefits.map((item) => (
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-primary-foreground/80 xl:text-base">
+            Учётную запись выдаёт управляющая компания при заключении договора или подключении сотрудника.
+          </p>
+
+          <div className="mt-5 space-y-3">
+            {cabinetHighlights.map((item) => (
               <div
                 key={item.title}
-                className="flex gap-4 rounded-2xl bg-primary-foreground/10 p-5"
+                className="flex gap-3.5 rounded-2xl border border-primary-foreground/15 bg-primary-foreground/10 p-4"
               >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-foreground/15">
-                  <item.icon className="h-5 w-5" />
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-foreground/15">
+                  <item.icon className="h-5 w-5" aria-hidden="true" />
                 </span>
-                <div>
-                  <p className="font-semibold">{item.title}</p>
-                  <p className="mt-1 text-sm leading-relaxed text-primary-foreground/70">
+                <div className="min-w-0">
+                  <p className="text-base font-semibold leading-snug">{item.title}</p>
+                  <p className="mt-1 text-sm leading-relaxed text-primary-foreground/80">
                     {item.text}
                   </p>
                 </div>
@@ -109,48 +100,54 @@ export function LoginClient() {
           </div>
         </div>
 
-        <div className="relative z-10 h-44 overflow-hidden rounded-3xl shadow-[var(--shadow-lg)]">
-          <Image
-            src="/properties/real/hq-2.webp"
-            alt="Административный корпус на Планетной, 30 — УК ЭТРО"
-            fill
-            sizes="(max-width: 1024px) 0px, 50vw"
-            className="object-cover"
+        <div className="hidden xl:block">
+          <BuildingPortrait
+            siteKey="uk-office"
+            title="Деловой квартал на ул. Планетной, 30"
+            subtitle={siteConfig.officeAddress}
+            showCaption={false}
+            aspectClassName="aspect-[21/9]"
+            className="rounded-2xl border border-primary-foreground/20 shadow-lg"
           />
         </div>
-      </div>
+        <p className="text-xs text-primary-foreground/70 xl:hidden">
+          {siteConfig.officeAddressFull} · {siteConfig.phone}
+        </p>
+      </aside>
 
-      <div className="flex min-h-dvh flex-col items-center justify-center px-4 py-10">
-        <div className="mb-8 lg:hidden">
+      {/* Правая колонка: форма входа и ссылка «На главную» целиком помещаются на 1093×614 */}
+      <main className="flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:px-6">
+        <div className="mb-5 lg:hidden">
           <Logo />
         </div>
 
-        <div className="w-full max-w-md rounded-3xl bg-card p-8 ring-1 ring-border sm:p-10">
-          <h2 className="font-display text-3xl">Вход в кабинет</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Введите данные, выданные при подключении к платформе
+        <div className="surface-3 w-full max-w-md rounded-2xl border border-border p-6 sm:p-8">
+          <h1 className="font-display text-3xl leading-tight text-foreground">Вход в кабинет</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Введите данные, выданные при подключении к порталу УК «ЭТРО».
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5">
-            <div className="space-y-2">
+          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+            <div className="space-y-1.5">
               <Label htmlFor="email">Электронная почта</Label>
               <Input
                 id="email"
                 type="email"
-                placeholder="Электронная почта"
+                placeholder="name@company.ru"
                 required
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                className="h-11 text-base"
               />
             </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
                 <Label htmlFor="password">Пароль</Label>
                 <Link
                   href="/forgot-password"
-                  className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  className="inline-flex min-h-11 items-center text-sm text-primary underline-offset-4 hover:underline"
                 >
                   Забыли пароль?
                 </Link>
@@ -164,39 +161,51 @@ export function LoginClient() {
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="pr-12"
+                  className="h-11 pr-12 text-base"
                 />
                 <button
                   type="button"
-                  className="absolute right-1 top-1/2 -translate-y-1/2 rounded-full p-2 text-muted-foreground transition-colors hover:text-foreground"
+                  className="absolute right-0.5 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"}
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
                 </button>
               </div>
             </div>
 
-            {error && (
-              <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+            {error ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+              >
                 {error}
               </div>
-            )}
+            ) : null}
 
-            <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
+            <Button
+              type="submit"
+              size="lg"
+              className="min-h-12 w-full rounded-full text-base"
+              disabled={isLoading}
+            >
               {isLoading ? "Вход…" : "Войти"}
             </Button>
-
           </form>
         </div>
 
         <Link
           href="/"
-          className="mt-6 text-sm text-muted-foreground transition-colors hover:text-foreground"
+          className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
-          ← На главную
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          На главную
         </Link>
-      </div>
+      </main>
     </div>
   )
 }

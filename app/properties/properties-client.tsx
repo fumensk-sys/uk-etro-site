@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
+import { useCallback, useMemo, useState, useTransition } from "react"
 import { useSearchParams } from "next/navigation"
 import { Search, SlidersHorizontal, LayoutGrid, List, ChevronLeft, ChevronRight, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -47,6 +47,14 @@ interface PropertiesClientProps {
   properties: Property[]
   /** Флаг доступности помещений (ТЗ 3.7): без него статуса «Скоро освободится» в каталоге нет. */
   showSoon?: boolean
+}
+
+function syncBuildingUrlParam(siteKey: string) {
+  if (typeof window === "undefined") return
+  const url = new URL(window.location.href)
+  if (siteKey !== "all") url.searchParams.set("building", siteKey)
+  else url.searchParams.delete("building")
+  window.history.replaceState(null, "", url)
 }
 
 export function PropertiesClient({ properties, showSoon = false }: PropertiesClientProps) {
@@ -173,21 +181,16 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
     }
   }, [properties])
 
-  const syncBuildingUrl = (siteKey: string) => {
-    if (typeof window === "undefined") return
-    const url = new URL(window.location.href)
-    if (siteKey !== "all") url.searchParams.set("building", siteKey)
-    else url.searchParams.delete("building")
-    window.history.replaceState(null, "", url)
-  }
-
-  const handleSiteChange = (siteKey: string) => {
-    syncBuildingUrl(siteKey)
-    startFilterTransition(() => {
-      setSelectedSiteKey(siteKey)
-      setPage(1)
-    })
-  }
+  const handleSiteChange = useCallback(
+    (siteKey: string) => {
+      syncBuildingUrlParam(siteKey)
+      startFilterTransition(() => {
+        setSelectedSiteKey(siteKey)
+        setPage(1)
+      })
+    },
+    [setSelectedSiteKey],
+  )
 
   const activeFiltersCount = [
     selectedSiteKey !== "all",
@@ -200,7 +203,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
 
   const resetFilters = () => {
     setSelectedSiteKey("all")
-    syncBuildingUrl("all")
+    syncBuildingUrlParam("all")
     setPurpose("")
     setStatus("all")
     setFloor("all")

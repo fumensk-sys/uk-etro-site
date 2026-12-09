@@ -45,7 +45,7 @@ export default async function ServicePage({ params }: ServicePageProps) {
         <section className="border-b border-border/70 bg-background-secondary">
           <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
             <Breadcrumb
-              className="mb-6"
+              className="mb-4"
               items={[
                 { label: "Главная", href: "/" },
                 external
@@ -54,18 +54,17 @@ export default async function ServicePage({ params }: ServicePageProps) {
                 { label: offer.title },
               ]}
             />
-            <p className="eyebrow-rule">{offer.categoryLabel}</p>
-            <h1 className="mt-4 max-w-3xl font-display text-4xl leading-tight tracking-tight text-balance sm:text-5xl">
+            <h1 className="max-w-3xl font-display text-4xl leading-tight tracking-tight text-balance sm:text-5xl">
               {offer.title}
             </h1>
             {offer.summary ? (
-              <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">{offer.summary}</p>
+              <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">{offer.summary}</p>
             ) : null}
           </div>
         </section>
 
-        <section className="py-16 sm:py-24">
-          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[1.2fr_1fr] lg:px-8 [&>*]:min-w-0">
+        <section className="py-12 sm:py-16">
+          <div className="mx-auto grid max-w-7xl items-start gap-10 px-4 sm:px-6 lg:grid-cols-[1.2fr_1fr] lg:px-8 [&>*]:min-w-0">
             <div className="min-w-0">
               <dl className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
                 {details.map((item) => (

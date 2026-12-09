@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { memo, useCallback, useMemo, useState } from "react"
 import Link from "next/link"
 import { ArrowRight, Building2, DoorOpen, Lock } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -35,7 +35,7 @@ interface HomeHeroMasterplanProps {
  * Живой 3D-макет квартала на первом экране главной страницы (режим «hero»).
  * Клики по корпусам и пинам переводят сразу в каталог с наездом камеры на выбранное здание.
  */
-export function HomeHeroMasterplan({ buildings }: HomeHeroMasterplanProps) {
+export const HomeHeroMasterplan = memo(function HomeHeroMasterplan({ buildings }: HomeHeroMasterplanProps) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
 
   const groupsByOsmKey = useMemo(() => {
@@ -55,17 +55,30 @@ export function HomeHeroMasterplan({ buildings }: HomeHeroMasterplanProps) {
     [],
   )
 
-  const getBuildingState = (b: CampusBuilding3D): BuildingVisualState => {
-    const group = groupsByOsmKey.get(b.siteKey)
-    if (group) {
-      if (hoveredKey === b.siteKey) return "hovered"
-      return group.availableCount > 0 ? "available" : "occupied"
-    }
-    if (b.isOffice) {
-      return hoveredKey === "uk-office" ? "hovered" : "office"
-    }
-    return "context"
-  }
+  const getBuildingState = useCallback(
+    (b: CampusBuilding3D): BuildingVisualState => {
+      const group = groupsByOsmKey.get(b.siteKey)
+      if (group) {
+        if (hoveredKey === b.siteKey) return "hovered"
+        return group.availableCount > 0 ? "available" : "occupied"
+      }
+      if (b.isOffice) {
+        return hoveredKey === "uk-office" ? "hovered" : "office"
+      }
+      return "context"
+    },
+    [groupsByOsmKey, hoveredKey],
+  )
+
+  const isBuildingInteractive = useCallback(
+    (b: CampusBuilding3D) => groupsByOsmKey.has(b.siteKey),
+    [groupsByOsmKey],
+  )
+
+  const isBuildingLifted = useCallback(
+    (b: CampusBuilding3D) => hoveredKey === b.siteKey,
+    [hoveredKey],
+  )
 
   const heroScale = ESTABLISHING_CAMERA.hero.s
 
@@ -76,8 +89,8 @@ export function HomeHeroMasterplan({ buildings }: HomeHeroMasterplanProps) {
         compact
         enableIntroBreath
         getBuildingState={getBuildingState}
-        isBuildingInteractive={(b) => groupsByOsmKey.has(b.siteKey)}
-        isBuildingLifted={(b) => hoveredKey === b.siteKey}
+        isBuildingInteractive={isBuildingInteractive}
+        isBuildingLifted={isBuildingLifted}
         onBuildingHover={setHoveredKey}
         ariaLabel="Интерактивный 3D-макет делового квартала УК «ЭТРО» на ул. Планетной, 30"
         className="h-full w-full rounded-2xl lg:rounded-r-none"
@@ -205,7 +218,7 @@ export function HomeHeroMasterplan({ buildings }: HomeHeroMasterplanProps) {
       </CampusMasterplanScene>
     </div>
   )
-}
+})
 
 interface HomeQuickFinderProps {
   items: HeroCatalogItem[]

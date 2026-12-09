@@ -1,7 +1,14 @@
 import Link from "next/link"
-import { ArrowRight, FilePlus2 } from "lucide-react"
-import { HeroSurface, InteractiveCard, Reveal, StaggerList } from "@/components/ui/motion"
-import { requestStatusView, type RequestStatusGroup } from "@/lib/requests/status-view"
+import {
+  AlertTriangle,
+  ArrowRight,
+  FilePlus2,
+  FileSignature,
+  FileText,
+  MessageSquare,
+} from "lucide-react"
+import { StatusBadge, requestStatusKey } from "@/components/ui/status-badge"
+import { requestStatusView } from "@/lib/requests/status-view"
 
 export type TenantDashboardRecentRequest = {
   id: string
@@ -68,14 +75,11 @@ export function buildTenantDashboardModel(input: {
   }
 }
 
-// Цвет статусной полосы у карточки заявки: те же токены, что на странице заявок.
-const STRIPE: Record<RequestStatusGroup, string> = {
-  new: "border-l-info",
-  in_progress: "border-l-warning",
-  clarification: "border-l-brass",
-  done: "border-l-success",
-  rejected: "border-l-muted-foreground/50",
-}
+const CARD_ICONS = {
+  contracts: FileSignature,
+  documents: FileText,
+  requests: MessageSquare,
+} as const
 
 export function TenantDashboardView({
   model,
@@ -89,79 +93,120 @@ export function TenantDashboardView({
 
   return (
     <div className="space-y-6">
-      <Reveal trigger="mount">
-        <HeroSurface className="overflow-hidden rounded-2xl px-6 py-8 sm:px-10 sm:py-10">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary-foreground/70">Личный кабинет арендатора</p>
-          <h1 className="mt-3 font-display text-3xl leading-tight tracking-tight sm:text-4xl">
+      {/* Компактная рабочая шапка кабинета без громоздкого маркетингового баннера */}
+      <header className="flex flex-col gap-4 border-b border-border/75 pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="font-display text-3xl leading-tight tracking-tight text-foreground sm:text-4xl">
             {firstName ? `Добро пожаловать, ${firstName}!` : "Добро пожаловать!"}
           </h1>
-          <p className="mt-2 max-w-xl text-primary-foreground/80">Договор, документы и заявки по вашему помещению.</p>
-          {model.unboundMessage ? (
-            <p className="mt-3 max-w-xl rounded-lg bg-primary-foreground/10 px-3 py-2 text-sm">{model.unboundMessage}</p>
-          ) : null}
+          <p className="mt-1.5 text-base text-muted-foreground">
+            Договоры, документы и заявки по вашему помещению.
+          </p>
           {model.contractNumber ? (
-            <p className="mt-3 text-sm tabular-nums">Договор {model.contractNumber}{model.contractDates ? ` · ${model.contractDates}` : ""}</p>
+            <p className="mt-2 text-sm font-medium text-foreground tabular-nums">
+              Договор {model.contractNumber}
+              {model.contractDates ? ` · ${model.contractDates}` : ""}
+            </p>
           ) : null}
-          {requestsAvailable ? (
-            <Link
-              href="/dashboard/requests/new"
-              className="mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-secondary px-7 text-[0.9375rem] font-medium text-secondary-foreground outline-none transition-colors hover:bg-secondary/85 focus-visible:ring-[3px] focus-visible:ring-primary-foreground/50"
-            >
-              <FilePlus2 className="size-4" aria-hidden="true" />
-              Создать заявку
-            </Link>
-          ) : null}
-        </HeroSurface>
-      </Reveal>
+        </div>
 
-      <StaggerList trigger="mount" className="grid gap-4 sm:grid-cols-3">
-        {model.cards.map((card) => (
-          <InteractiveCard key={card.id} asChild>
-            <article className="grid grid-cols-[1fr_auto] items-center gap-x-4 rounded-2xl border border-border bg-card p-4 shadow-sm sm:block sm:p-5">
-              <div>
-                <h2 className="text-sm text-muted-foreground">{card.label}</h2>
-                <p className="mt-1 text-3xl font-semibold tabular-nums sm:mt-2">{card.value}</p>
+        {requestsAvailable ? (
+          <Link
+            href="/dashboard/requests/new"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-medium text-primary-foreground shadow-xs outline-none transition-[background-color,transform] duration-150 hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <FilePlus2 className="size-4" aria-hidden="true" />
+            Создать заявку
+          </Link>
+        ) : null}
+      </header>
+
+      {model.unboundMessage ? (
+        <div
+          role="note"
+          className="flex items-start gap-3 rounded-2xl border border-warning/35 bg-[#f8e8df]/70 px-4 py-3.5 text-sm text-foreground"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+          <p className="leading-relaxed">{model.unboundMessage}</p>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        {model.cards.map((card) => {
+          const Icon = CARD_ICONS[card.id]
+          return (
+            <article
+              key={card.id}
+              className="surface-1 flex flex-col justify-between rounded-2xl border border-border p-5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-medium text-muted-foreground">{card.label}</h2>
+                  <p className="mt-2 font-sans text-3xl font-semibold leading-none tracking-tight text-foreground tabular-nums">
+                    {card.value}
+                  </p>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground"
+                >
+                  <Icon className="size-5" />
+                </span>
               </div>
+
               {card.available && card.href ? (
-                <Link href={card.href} className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary hover:underline sm:mt-3">
+                <Link
+                  href={card.href}
+                  className="mt-4 inline-flex min-h-11 w-fit items-center gap-1 text-sm font-medium text-primary hover:underline"
+                >
                   Открыть <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
               ) : (
-                <p className="max-w-32 text-right text-sm text-muted-foreground sm:mt-3 sm:max-w-none sm:text-left">Недоступно на этом этапе</p>
+                <p className="mt-4 text-sm text-muted-foreground">Функция временно недоступна</p>
               )}
             </article>
-          </InteractiveCard>
-        ))}
-      </StaggerList>
+          )
+        })}
+      </div>
 
       {recent.length > 0 ? (
         <section aria-labelledby="recent-requests">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 id="recent-requests" className="text-lg font-semibold">Последние заявки</h2>
-            <Link href="/dashboard/requests" className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary hover:underline">
+            <h2 id="recent-requests" className="text-lg font-semibold text-foreground">
+              Последние заявки
+            </h2>
+            <Link
+              href="/dashboard/requests"
+              className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary hover:underline"
+            >
               Все заявки <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </div>
-          <StaggerList as="ul" trigger="mount" className="space-y-3">
+          <ul className="space-y-2.5">
             {recent.map((request) => {
               const status = requestStatusView(request.status)
               return (
                 <li key={request.id}>
-                  <InteractiveCard asChild>
-                    <Link
-                      href={`/dashboard/requests/${request.id}`}
-                      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-l-4 bg-card px-4 py-3 shadow-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${STRIPE[status.group]}`}
-                    >
-                      <span className="min-w-0 flex-1 basis-48 truncate font-medium">{request.subject}</span>
-                      <span className="text-sm text-muted-foreground">
-                        {status.label} · <span className="tabular-nums">{request.createdAt}</span>
+                  <Link
+                    href={`/dashboard/requests/${request.id}`}
+                    className="surface-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-border px-4 py-3.5 outline-none transition-[border-color,box-shadow] duration-150 hover:border-primary/40 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  >
+                    <span className="min-w-0 flex-1 basis-52 truncate text-base font-medium text-foreground">
+                      {request.subject}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-3">
+                      <StatusBadge status={requestStatusKey(request.status)}>
+                        {status.label}
+                      </StatusBadge>
+                      <span className="text-sm text-muted-foreground tabular-nums">
+                        {request.createdAt}
                       </span>
-                    </Link>
-                  </InteractiveCard>
+                    </span>
+                  </Link>
                 </li>
               )
             })}
-          </StaggerList>
+          </ul>
         </section>
       ) : null}
     </div>

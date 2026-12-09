@@ -3,7 +3,6 @@
  * Везде на сайте телефон/email/адрес берутся отсюда — не хардкодить в страницах.
  */
 const approvedAddress = "Планетная ул., 30, корп. 1А, Новосибирск"
-const encodedAddress = encodeURIComponent(approvedAddress)
 const mapLon = 82.959075
 const mapLat = 55.050164
 
@@ -24,8 +23,11 @@ export const siteConfig = {
 
   address: approvedAddress,
   addressFull: approvedAddress,
+  officeAddress: "ул. Планетная, 30 к1А, оф. 502",
+  officeAddressFull: "г. Новосибирск, ул. Планетная, 30 к1А, оф. 502",
   workHours: "Пн–Пт, 9:00–18:00",
-  mapUrl: `https://yandex.ru/maps/?text=${encodedAddress}`,
+  mapUrl: "https://yandex.ru/maps/?pt=82.95910,55.05013&z=17&l=map",
+  twoGisUrl: "https://go.2gis.com/wZ8Rm",
 
   requisites: {
     inn: "5401999727",
@@ -34,5 +36,4 @@ export const siteConfig = {
   },
 
   mapCoords: { lon: mapLon, lat: mapLat },
-  mapEmbedUrl: `https://yandex.ru/map-widget/v1/?ll=${mapLon}%2C${mapLat}&z=17&pt=${mapLon}%2C${mapLat}%2Cpm2dgl`,
 } as const

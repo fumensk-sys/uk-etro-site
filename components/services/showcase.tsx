@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Briefcase,
   Building2,
+  Check,
   CircleCheck,
   ClipboardList,
   Hash,
@@ -20,10 +21,10 @@ import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb, type BreadcrumbItemValue } from "@/components/Breadcrumb"
 import { Button } from "@/components/ui/button"
-import { HeroSurface, InteractiveCard, Reveal, StaggerList } from "@/components/ui/motion"
-import { DirectionNav } from "@/components/services/direction-nav"
+import { InteractiveCard } from "@/components/ui/motion"
 import { FormHost } from "@/components/services/form-host"
 import { OrderLink } from "@/components/services/order-link"
+import { RequestLifecycleScene } from "@/components/services/request-lifecycle"
 import { ServiceRow } from "@/components/services/service-row"
 import { StickyCta } from "@/components/services/sticky-cta"
 import { serviceChoices, showcaseSections, type PublicServiceOffer } from "@/lib/services/public"
@@ -57,9 +58,9 @@ const ENTRIES = {
 } as const
 
 const NEXT_STEPS = [
-  { text: "Выберите услугу и оставьте телефон.", Icon: ClipboardList },
-  { text: "Сразу получите номер обращения.", Icon: Hash },
-  { text: "Специалист свяжется и согласует условия.", Icon: PhoneCall },
+  { text: "Выберите направление или услугу и оставьте телефон.", Icon: ClipboardList },
+  { text: "Сразу получите номер обращения на экране.", Icon: Hash },
+  { text: "Ответственный специалист свяжется и согласует условия.", Icon: PhoneCall },
 ]
 
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
@@ -70,20 +71,59 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   OTHER: Briefcase,
 }
 
-/** Симметричная bento-раскладка на 12 колонок (7+5 / 5+7 для 4 разделов, 12 для 5-го «Другое»). */
-function bentoColSpan(index: number, total: number): string {
-  if (total === 4) {
-    return index === 0 || index === 3 ? "lg:col-span-7" : "lg:col-span-5"
+/** Реальный перечень типовых работ и формат обслуживания по направлениям (без выдуманных цен). */
+const CATEGORY_DETAILS: Record<
+  string,
+  {
+    works: readonly string[]
+    formatTerritory: string
+    formatExternal: string
   }
-  if (total === 5) {
-    if (index === 4) return "md:col-span-2 lg:col-span-12"
-    return index === 0 || index === 3 ? "lg:col-span-7" : "lg:col-span-5"
-  }
-  if (total === 3) {
-    if (index === 2) return "md:col-span-2 lg:col-span-12"
-    return index === 0 ? "lg:col-span-7" : "lg:col-span-5"
-  }
-  return "lg:col-span-6"
+> = {
+  CLEANING: {
+    works: [
+      "Регулярная поддерживающая уборка офисов, торговых залов и санузлов",
+      "Генеральная уборка после ремонта или перед заездом арендатора",
+      "Мойка окон, витрин, входных групп и мест общего пользования",
+    ],
+    formatTerritory: "На территории квартала · по графику или разово",
+    formatExternal: "Выезд бригады на объект заказчика в Новосибирске",
+  },
+  SECURITY: {
+    works: [
+      "Организация пропускного режима и контроль доступа сотрудников и гостей",
+      "Посты охраны и круглосуточный мониторинг периметра и помещений",
+      "Обслуживание систем видеонаблюдения и контроля доступа",
+    ],
+    formatTerritory: "Круглосуточная служба охраны квартала",
+    formatExternal: "Обследование объекта и расчёт режима охраны",
+  },
+  INTERNET: {
+    works: [
+      "Выделенный оптический канал для офисных и торговых помещений",
+      "Разводка локальной сети, настройка корпоративного Wi-Fi и телефонии",
+      "Техническая поддержка линии и оперативная диагностика оборудования",
+    ],
+    formatTerritory: "Подключение по готовой инфраструктуре корпусов",
+    formatExternal: "Проектирование и монтаж узлов связи на объекте",
+  },
+  ENGINEERING: {
+    works: [
+      "Электромонтажные работы, освещение, щитовое оборудование и замеры",
+      "Сантехника, отопление, водоснабжение и профилактика узлов учёта",
+      "Вентиляция, кондиционирование, мелкий и текущий ремонт помещений",
+    ],
+    formatTerritory: "Собственная инженерная служба на площадке",
+    formatExternal: "Плановое обслуживание и выездные работы по заявке",
+  },
+  OTHER: {
+    works: [
+      "Индивидуальные хозяйственные и эксплуатационные задачи по запросу",
+      "Осмотр объекта и подготовка понятной сметы до начала работ",
+    ],
+    formatTerritory: "На территории делового квартала",
+    formatExternal: "Выезд специалиста на объект заказчика",
+  },
 }
 
 function servicesCount(count: number) {
@@ -95,10 +135,9 @@ function servicesCount(count: number) {
   return `${count} услуг`
 }
 
-/** Витрина ТЗ 3.1.1: направления с рядами услуг, форма обращения ТЗ 3.1.2 и закреплённое действие. */
+/** Витрина ТЗ 3.1.1: плотная 4-модульная редакционная сетка, сцена «Жизнь заявки» и форма ТЗ 3.1.2. */
 export function ServicesShowcase({
   scope,
-  eyebrow,
   title,
   lead,
   breadcrumb,
@@ -115,24 +154,21 @@ export function ServicesShowcase({
       <Header />
 
       <main className={cn("flex-1", inquiriesEnabled && "pb-24 md:pb-0")}>
-        <section className="relative overflow-hidden border-b border-border/70 bg-background-secondary">
-          <div className="aurora opacity-50" aria-hidden="true" />
-          <div className="mx-auto max-w-7xl px-4 pb-5 pt-3 sm:px-6 sm:py-14 lg:px-8">
-            <Breadcrumb className="mb-2 sm:mb-4 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center" items={breadcrumb} />
-            <p className="eyebrow-rule">{eyebrow}</p>
-            <h1 className="mt-2 max-w-3xl font-display text-3xl leading-tight tracking-tight text-balance sm:mt-3 sm:text-4xl lg:text-5xl">
+        {/* Компактная архитектурная шапка без aurora и декоративных eyebrow */}
+        <section className="border-b border-border/70 bg-surface-1/70">
+          <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+            <Breadcrumb
+              className="mb-4 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center"
+              items={breadcrumb}
+            />
+            <h1 className="max-w-3xl font-display text-3xl leading-tight tracking-tight text-balance text-foreground sm:text-4xl lg:text-5xl">
               {title}
             </h1>
-            <Reveal
-              trigger="mount"
-              delay={60}
-              as="p"
-              className="mt-2 max-w-2xl text-[15px] leading-normal text-muted-foreground sm:mt-4 sm:text-lg sm:leading-relaxed"
-            >
+            <p className="mt-3 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
               {lead}
-            </Reveal>
+            </p>
 
-            <Reveal trigger="mount" delay={120} className="mt-5 grid grid-cols-2 gap-2 sm:mt-8 sm:gap-4">
+            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
               {entryKeys.map((key) => {
                 const entry = ENTRIES[key]
                 const current = key === scope
@@ -140,17 +176,21 @@ export function ServicesShowcase({
                   <>
                     <span
                       className={cn(
-                        "hidden size-11 shrink-0 items-center justify-center rounded-full sm:flex",
-                        current ? "bg-primary-foreground/15" : "bg-accent text-accent-foreground",
+                        "flex size-11 shrink-0 items-center justify-center rounded-xl",
+                        current
+                          ? "bg-primary-foreground/15 text-primary-foreground"
+                          : "bg-accent text-accent-foreground",
                       )}
                     >
                       <entry.Icon className="size-5" aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-base font-semibold leading-snug sm:text-lg">{entry.title}</span>
+                      <span className="block text-base font-semibold leading-snug sm:text-lg">
+                        {entry.title}
+                      </span>
                       <span
                         className={cn(
-                          "mt-1 hidden text-sm leading-relaxed sm:block",
+                          "mt-1 block text-sm leading-relaxed",
                           current ? "text-primary-foreground/85" : "text-muted-foreground",
                         )}
                       >
@@ -165,10 +205,10 @@ export function ServicesShowcase({
                   </>
                 )
                 const cardClass = cn(
-                  "flex min-h-11 items-start gap-2 rounded-xl p-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:gap-4 sm:p-5",
+                  "flex min-h-11 items-start gap-3.5 rounded-2xl border p-4 outline-none transition-[border-color,background-color,box-shadow] duration-150 focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:p-5",
                   current
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "bg-card ring-1 ring-border hover:ring-primary",
+                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                    : "border-border bg-surface-3 text-foreground hover:border-primary/45",
                 )
                 return current ? (
                   <InteractiveCard key={key} asChild>
@@ -184,137 +224,94 @@ export function ServicesShowcase({
                   </InteractiveCard>
                 )
               })}
-            </Reveal>
+            </div>
 
-            <p className="mt-3 flex items-start gap-2 text-sm font-medium sm:mt-5 sm:items-center">
+            <p className="mt-4 flex items-start gap-2 text-sm font-medium text-foreground sm:items-center">
               <CircleCheck className="mt-0.5 size-4 shrink-0 text-success sm:mt-0" aria-hidden="true" />
               Договор аренды не нужен — обращение принимаем без входа и регистрации.
             </p>
           </div>
         </section>
 
-        <section id="services" className="scroll-mt-24 border-b border-border/70 bg-background">
-          <div className="border-b border-border/70 bg-background">
-            <DirectionNav
-              items={sections.map((section) => ({ id: section.category.toLowerCase(), label: section.label }))}
-            />
-          </div>
-
-          <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-14 lg:px-8">
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-12">
-              {sections.map((section, index) => {
-                const featured = index === 0
+        {/* Плотная 4-модульная редакционная сетка направлений без лишней полосы пилюль и пустых 380px коробок */}
+        <section id="services" className="scroll-mt-24 border-b border-border/70 bg-background py-10 sm:py-14">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+              {sections.map((section) => {
                 const CategoryIcon = CATEGORY_ICONS[section.category] ?? Briefcase
+                const details = CATEGORY_DETAILS[section.category] ?? CATEGORY_DETAILS.OTHER
+                const formatNote =
+                  scope === "EXTERNAL" ? details.formatExternal : details.formatTerritory
+
                 return (
                   <article
                     key={section.category}
                     id={section.category.toLowerCase()}
                     className={cn(
-                      "scroll-mt-20 flex min-w-0 flex-col rounded-2xl p-5 sm:p-7",
-                      section.offers.length === 0 ? "justify-between" : "justify-start",
-                      bentoColSpan(index, sections.length),
-                      featured
-                        ? "surface-forest overflow-hidden border border-primary-foreground/15"
-                        : "surface-1 border border-border/80",
+                      "surface-1 scroll-mt-24 flex min-w-0 flex-col rounded-2xl border border-border p-6",
+                      section.category === "OTHER" && "md:col-span-2",
                     )}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center justify-between gap-3">
-                        <p
-                          className={cn(
-                            "tabular-nums",
-                            featured
-                              ? "text-xs font-semibold uppercase tracking-[0.2em] text-primary-foreground/75"
-                              : "eyebrow-rule",
-                          )}
-                        >
-                          {`Раздел ${String(index + 1).padStart(2, "0")}`}
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                          <h2 className="font-display text-2xl leading-tight tracking-tight text-foreground sm:text-[1.75rem]">
+                            {section.label}
+                          </h2>
+                          <span className="text-sm text-muted-foreground tabular-nums">
+                            {servicesCount(section.offers.length)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                          {section.description}
                         </p>
-                        <span
-                          className={cn(
-                            "flex size-10 shrink-0 items-center justify-center rounded-full",
-                            featured
-                              ? "bg-primary-foreground/15 text-primary-foreground"
-                              : "bg-accent text-accent-foreground",
-                          )}
-                          aria-hidden="true"
-                        >
-                          <CategoryIcon className="size-5" />
-                        </span>
                       </div>
-
-                      <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        <h2
-                          className={cn(
-                            "font-display text-2xl leading-tight tracking-tight sm:text-3xl",
-                            featured ? "text-primary-foreground" : "text-foreground",
-                          )}
-                        >
-                          {section.label}
-                        </h2>
-                        <span
-                          className={cn(
-                            "text-sm tabular-nums",
-                            featured ? "text-primary-foreground/80" : "text-muted-foreground",
-                          )}
-                        >
-                          {servicesCount(section.offers.length)}
-                        </span>
-                      </div>
-                      <p
-                        className={cn(
-                          "mt-2 max-w-xl text-sm leading-relaxed sm:text-[15px]",
-                          featured ? "text-primary-foreground/85" : "text-muted-foreground",
-                        )}
+                      <span
+                        className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground"
+                        aria-hidden="true"
                       >
-                        {section.description}
-                      </p>
+                        <CategoryIcon className="size-5" />
+                      </span>
                     </div>
 
+                    <p className="mt-4 border-t border-border/70 pt-4 text-sm font-medium text-brass">
+                      {formatNote}
+                    </p>
+
+                    <ul className="mt-3 space-y-2 text-sm leading-relaxed text-foreground/90">
+                      {details.works.map((work) => (
+                        <li key={work} className="flex items-start gap-2">
+                          <Check
+                            className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+                            aria-hidden="true"
+                          />
+                          <span>{work}</span>
+                        </li>
+                      ))}
+                    </ul>
+
                     {section.offers.length > 0 ? (
-                      <StaggerList
-                        as="ul"
-                        className={cn(
-                          "mt-6 min-w-0 divide-y overflow-hidden rounded-xl border",
-                          featured
-                            ? "divide-primary-foreground/15 border-primary-foreground/20 bg-primary-foreground/[0.06]"
-                            : "divide-border border-border/70 bg-background/55",
-                        )}
-                      >
+                      <ul className="mt-5 min-w-0 divide-y divide-border/80 overflow-hidden rounded-xl border border-border/80 bg-surface-3">
                         {section.offers.map((offer) => (
-                          <ServiceRow key={offer.id} offer={offer} tone={featured ? "forest" : "default"} />
+                          <ServiceRow key={offer.id} offer={offer} tone="default" />
                         ))}
-                      </StaggerList>
-                    ) : (
-                      <Reveal
-                        className={cn(
-                          "mt-6 min-w-0 rounded-xl border border-dashed px-4 py-4 sm:px-5 sm:py-5",
-                          featured
-                            ? "border-primary-foreground/30 bg-primary-foreground/[0.07]"
-                            : "border-input bg-background/60",
-                        )}
+                      </ul>
+                    ) : null}
+
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-5">
+                      <p className="text-sm text-muted-foreground">
+                        {section.offers.length > 0
+                          ? "Нестандартные задачи рассчитываем по запросу"
+                          : "Условия и расчёт — по объёму работ"}
+                      </p>
+                      <OrderLink
+                        value={`category:${section.category}`}
+                        variant="outline"
+                        className="min-h-11 rounded-full"
                       >
-                        <p className={cn("font-semibold", featured ? "text-primary-foreground" : "text-foreground")}>
-                          Условия и стоимость — по запросу
-                        </p>
-                        <p
-                          className={cn(
-                            "mt-1 text-sm leading-relaxed",
-                            featured ? "text-primary-foreground/85" : "text-muted-foreground",
-                          )}
-                        >
-                          Опишите задачу в форме ниже, и специалист подготовит предложение.
-                        </p>
-                        <div className="mt-4">
-                          <OrderLink
-                            value={`category:${section.category}`}
-                            variant={featured ? "secondary" : "outline"}
-                          >
-                            Описать задачу
-                          </OrderLink>
-                        </div>
-                      </Reveal>
-                    )}
+                        Описать задачу
+                      </OrderLink>
+                    </div>
                   </article>
                 )
               })}
@@ -322,18 +319,23 @@ export function ServicesShowcase({
           </div>
         </section>
 
-        <HeroSurface id="inquiry" className="scroll-mt-16 border-b border-primary-foreground/15 py-14 sm:py-20">
-          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:gap-14 lg:px-8 [&>*]:min-w-0">
+        {/* Интерактивная сцена «Жизнь заявки» */}
+        <RequestLifecycleScene />
+
+        {/* Форма обращения на спокойном вторичном фоне (без второго зелёного блока подряд над футером) */}
+        <section id="inquiry" className="scroll-mt-20 bg-background-secondary py-12 sm:py-16">
+          <div className="mx-auto grid max-w-7xl items-start gap-8 px-4 sm:px-6 lg:grid-cols-[1fr_1.35fr] lg:gap-12 lg:px-8 [&>*]:min-w-0">
             <div>
-              <p className="eyebrow text-primary-foreground/80">Обращение</p>
-              <h2 className="mt-3 font-display text-3xl tracking-tight sm:text-4xl">Заказать услугу</h2>
-              <p className="mt-4 leading-relaxed text-primary-foreground/90">
-                Договор с нами для обращения не нужен. Ответственный специалист свяжется с вами и согласует условия.
+              <h2 className="font-display text-3xl leading-tight tracking-tight text-foreground sm:text-4xl">
+                Заказать услугу
+              </h2>
+              <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+                Договор аренды для обращения не нужен. Ответственный специалист свяжется с вами и согласует условия и сроки.
               </p>
-              <ol className="mt-6 space-y-3">
+              <ol className="mt-6 space-y-3.5">
                 {NEXT_STEPS.map((step) => (
-                  <li key={step.text} className="flex items-start gap-3 text-sm leading-relaxed">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-foreground/15">
+                  <li key={step.text} className="flex items-start gap-3 text-sm leading-relaxed text-foreground">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-brass/35 bg-surface-3 text-primary">
                       <step.Icon className="size-4" aria-hidden="true" />
                     </span>
                     <span className="pt-1.5">{step.text}</span>
@@ -344,25 +346,25 @@ export function ServicesShowcase({
                 asChild
                 size="lg"
                 variant="outline"
-                className="mt-8 border-primary-foreground/40 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                className="mt-7 min-h-11 rounded-full tabular-nums"
               >
                 <a href={siteConfig.phoneHref}>
-                  <Phone className="size-4" aria-hidden="true" />
+                  <Phone className="size-4 text-brass" aria-hidden="true" />
                   {siteConfig.phone}
                 </a>
               </Button>
             </div>
-            <div className="rounded-xl bg-card p-6 text-card-foreground shadow-lg sm:p-8">
+            <div className="surface-3 rounded-2xl border border-border p-6 sm:p-8">
               {inquiriesEnabled ? (
                 <FormHost scope={scope} choices={choices} idPrefix={`inquiry-${scope.toLowerCase()}`} />
               ) : (
-                <p className="text-muted-foreground">
-                  Обращения через сайт скоро заработают. Пока позвоните нам: {siteConfig.phone}.
+                <p className="text-base text-muted-foreground">
+                  Приём обращений через сайт временно приостановлен. Позвоните нам: {siteConfig.phone}.
                 </p>
               )}
             </div>
           </div>
-        </HeroSurface>
+        </section>
       </main>
 
       <Footer />

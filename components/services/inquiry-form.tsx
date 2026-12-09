@@ -46,7 +46,7 @@ function checkFiles(current: File[], incoming: File[]): { accepted: File[]; prob
     if (known.has(fileKey(file))) continue
     const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
     if (!(INQUIRY_ATTACHMENT_EXTENSIONS as readonly string[]).includes(extension)) {
-      problems.push(`«${file.name}»: допустимы изображения JPG, PNG, WebP, документы PDF, Word и Excel.`)
+      problems.push(`«${file.name}»: допустимы изображения, PDF, документы и таблицы.`)
     } else if (file.size === 0) {
       problems.push(`«${file.name}»: файл пустой.`)
     } else if (file.size > maxFileBytes) {
@@ -65,7 +65,7 @@ function checkFiles(current: File[], incoming: File[]): { accepted: File[]; prob
 }
 
 const selectClass =
-  "border-input h-10 w-full min-w-0 rounded-lg border bg-card px-3.5 text-base shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm"
+  "border-input h-11 w-full min-w-0 rounded-lg border bg-card px-3.5 text-base shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
 
 const FIELD_ALIASES: Record<string, string> = { serviceOfferId: "service", category: "service", scope: "service" }
 
@@ -313,6 +313,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
           <Input
             id={id("organization")}
             autoComplete="organization"
+            className="h-11 text-base"
             value={organization}
             onChange={(event) => setOrganization(event.target.value)}
             {...invalid("organization")}
@@ -324,6 +325,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
           <Input
             id={id("name")}
             autoComplete="name"
+            className="h-11 text-base"
             value={name}
             onChange={(event) => setName(event.target.value)}
             {...invalid("name")}
@@ -338,6 +340,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
           <PhoneInput
             id={id("phone")}
             required
+            className="h-11 text-base"
             value={phone}
             onChange={setPhone}
             {...invalid("phone")}
@@ -350,6 +353,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
             id={id("email")}
             type="email"
             autoComplete="email"
+            className="h-11 text-base"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             {...invalid("email")}
@@ -366,6 +370,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
           id={id("objectAddress")}
           autoComplete="street-address"
           placeholder={addressRequired ? "Город, улица, дом" : "Корпус, этаж, офис"}
+          className="h-11 text-base"
           required={addressRequired}
           value={objectAddress}
           onChange={(event) => setObjectAddress(event.target.value)}
@@ -380,6 +385,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
           id={id("comment")}
           rows={4}
           placeholder="Что нужно сделать, площадь, удобные сроки"
+          className="text-base"
           value={comment}
           onChange={(event) => setComment(event.target.value)}
           {...invalid("comment")}
@@ -395,7 +401,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
           type="file"
           multiple
           accept={INQUIRY_ATTACHMENT_EXTENSIONS.join(",")}
-          className="sr-only"
+          className="hidden"
           tabIndex={-1}
           onChange={handleFiles}
           aria-describedby={id("attachments-hint")}
@@ -450,7 +456,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
       </div>
 
       {/* Ловушка для программ: поле скрыто от людей и вспомогательных технологий. */}
-      <div aria-hidden="true" className="absolute -left-[10000px] top-0 h-px w-px overflow-hidden">
+      <div aria-hidden="true" className="pointer-events-none absolute -left-[10000px] top-0 h-0 w-0 overflow-hidden opacity-0">
         <label htmlFor={id("trap")}>Не заполняйте это поле</label>
         <input
           id={id("trap")}
@@ -460,6 +466,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
           autoComplete="off"
           value={trap}
           onChange={(event) => setTrap(event.target.value)}
+          className="h-0 w-0 opacity-0"
         />
       </div>
 
@@ -481,16 +488,22 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
       ) : null}
 
       <div className="space-y-2">
-        <div className="flex items-start gap-3">
-          <Checkbox
-            id={id("consent")}
-            required
-            checked={consent}
-            onCheckedChange={(value) => setConsent(value === true)}
-            className="mt-0.5"
-            {...invalid("consent")}
-          />
-          <Label htmlFor={id("consent")} className="block min-w-0 text-sm font-normal leading-relaxed">
+        <div className="flex items-start gap-2">
+          <label
+            htmlFor={id("consent")}
+            data-checkbox-hit=""
+            className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center"
+          >
+            <Checkbox
+              id={id("consent")}
+              aria-label="Согласен на обработку персональных данных"
+              required
+              checked={consent}
+              onCheckedChange={(value) => setConsent(value === true)}
+              {...invalid("consent")}
+            />
+          </label>
+          <Label htmlFor={id("consent")} className="block min-w-0 pt-2.5 text-sm font-normal leading-relaxed">
             Согласен на обработку персональных данных согласно{" "}
             <Link href={INQUIRY_CONSENT.policyHref} target="_blank" className="text-primary underline underline-offset-4">
               политике конфиденциальности
@@ -506,7 +519,7 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
         data-testid="inquiry-submit"
         size="lg"
         className={cn(
-          "w-full bg-primary text-primary-foreground sm:w-auto",
+          "min-h-12 w-full rounded-full bg-primary text-base text-primary-foreground sm:w-auto",
           "disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-60",
         )}
         disabled={submitting || !consent || (!token && !tokenFailed)}
