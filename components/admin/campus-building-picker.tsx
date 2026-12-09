@@ -127,7 +127,9 @@ export function CampusBuildingPicker({
           </div>
 
           <CampusMasterplanScene
+            mode="picker"
             compact
+            focusedSiteKey={siteKey}
             getBuildingState={getBuildingState}
             isBuildingInteractive={() => true}
             isBuildingLifted={(b) => siteKey === b.siteKey || hoveredKey === b.siteKey}

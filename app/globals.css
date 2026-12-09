@@ -697,21 +697,21 @@
   animation: skeleton-delay-reveal 120ms ease-out 300ms forwards;
 }
 
-/* 2.5D-макет квартала: тактильный подъём 3D-корпуса, вуаль контекста, латунный маршрут */
-.masterplan-building-3d {
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+/* Гибридный 3D-макет квартала: цветовая гармония аэрорендера с бумагой #f7f5ef, вуаль-вырез, маршрут */
+.mp-aerial-photo {
+  filter: saturate(0.92) contrast(0.98);
 }
-.masterplan-building-3d[data-lifted='true'] {
-  transform: translateY(-6px);
+
+.masterplan-building-3d {
+  transition: opacity 160ms ease-out;
 }
 
 .mp-veil {
-  background-color: var(--surface-canvas);
   opacity: 0;
   transition: opacity var(--motion-veil) ease-out;
 }
 .mp-veil[data-active='true'] {
-  opacity: 0.55;
+  opacity: 1;
 }
 
 @keyframes mp-route-draw {
@@ -753,11 +753,24 @@
   }
 }
 
-/* Мягкое растворение краёв 3D-макета в бумажный холст на главном экране */
+/* Мягкое растворение левого и нижнего краёв аэрорендера в бумажный холст #f7f5ef на главном экране */
 .mp-hero-mask {
-  mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 100%),
-    linear-gradient(to top, transparent 0%, #000 10%, #000 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 100%),
+    linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.72) 5%, #000 10%, #000 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 100%),
+    linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.72) 5%, #000 10%, #000 100%);
   mask-composite: intersect;
+}
+@media (min-width: 1024px) {
+  .mp-hero-mask {
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 13%, #000 100%),
+      linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.72) 5%, #000 11%, #000 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent 0%, #000 13%, #000 100%),
+      linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.72) 5%, #000 11%, #000 100%);
+    mask-composite: intersect;
+  }
 }
 
 /* Адаптация первого экрана главной под массовый офисный ноутбук 1366×768 @ 125% (1093×614):
@@ -881,7 +894,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .masterplan-building-3d[data-lifted='true'],
   .floor-stack-tier:hover,
   .floor-stack-tier:focus-visible {
     transform: none !important;

@@ -5,15 +5,9 @@ import { Building2, DoorOpen, Lock } from "lucide-react"
 import {
   ESTABLISHING_CAMERA,
   MASTERPLAN_CAMPUS_BUILDINGS,
-  MASTERPLAN_CONTEXT_BUILDINGS,
   MASTERPLAN_LANDMARKS,
   MASTERPLAN_NORTH_ROTATION_DEG,
-  MASTERPLAN_PARK_POLYGONS,
-  MASTERPLAN_PARK_TREES,
-  MASTERPLAN_PARKING_POLYGONS,
-  MASTERPLAN_ROADS,
   MASTERPLAN_SCALE_100M_PX,
-  MASTERPLAN_SCENE_ORDER,
   MASTERPLAN_VIEWBOX,
   getCampusBuildingGeometry,
   type CameraTarget,
@@ -33,98 +27,9 @@ export type BuildingVisualState =
 
 export type MasterplanSceneMode = "interactive" | "hero" | "locator" | "portrait" | "picker"
 
-interface Palette3D {
-  walls: readonly [string, string, string]
-  roof: string
-  roofStroke: string
-  roofStrokeWidth: number
-  parapet: string
-  floorLine: string
-  floorLineOpacity: number
-  skylight: string
-}
-
-/**
- * Палитра 3D-корпусов (DESIGN.md — 0 жёлтого/янтарного).
- * Для выбранного корпуса («selected») сохраняем объём и читаемость этажей:
- * ступенчатые хвойные фасады + светлая бумажная кровля + латунный парапет.
- */
-const PALETTES: Record<BuildingVisualState, Palette3D> = {
-  context: {
-    walls: ["#e9e4d7", "#dcd5c5", "#cac2af"],
-    roof: "#f4f0e6",
-    roofStroke: "#d4cdb9",
-    roofStrokeWidth: 0.7,
-    parapet: "#ebe6d9",
-    floorLine: "#57534a",
-    floorLineOpacity: 0,
-    skylight: "#dce4dd",
-  },
-  selectable: {
-    walls: ["#f3efe4", "#e0d9c8", "#c8c0ac"],
-    roof: "#fbf9f3",
-    roofStroke: "#6b665b",
-    roofStrokeWidth: 1.15,
-    parapet: "#f0ece1",
-    floorLine: "#57534a",
-    floorLineOpacity: 0.22,
-    skylight: "#d8e3da",
-  },
-  occupied: {
-    walls: ["#e8e2d3", "#cfc7b4", "#b2a892"],
-    roof: "#f8f4ea",
-    roofStroke: "#585e53",
-    roofStrokeWidth: 1.35,
-    parapet: "#e5dfd0",
-    floorLine: "#47443c",
-    floorLineOpacity: 0.3,
-    skylight: "#d2ded5",
-  },
-  available: {
-    walls: ["#dce9dd", "#b5ceba", "#88a88f"],
-    roof: "#f1f6f1",
-    roofStroke: "#2c4a33",
-    roofStrokeWidth: 1.5,
-    parapet: "#e4efe5",
-    floorLine: "#2c4a33",
-    floorLineOpacity: 0.36,
-    skylight: "#bad3bf",
-  },
-  office: {
-    walls: ["#f1e5d8", "#dcc3ad", "#bc987c"],
-    roof: "#f7eee5",
-    roofStroke: "#91562f",
-    roofStrokeWidth: 1.45,
-    parapet: "#efe1d3",
-    floorLine: "#91562f",
-    floorLineOpacity: 0.28,
-    skylight: "#e9d4c1",
-  },
-  hovered: {
-    walls: ["#5a8664", "#446c4d", "#2e4f36"],
-    roof: "#f3f7f2",
-    roofStroke: "#91562f",
-    roofStrokeWidth: 1.55,
-    parapet: "#ddeae0",
-    floorLine: "#f3f1e9",
-    floorLineOpacity: 0.4,
-    skylight: "#c3d9c8",
-  },
-  selected: {
-    walls: ["#4e7857", "#3d6647", "#2c4a33"],
-    roof: "#fbfaf6",
-    roofStroke: "#91562f",
-    roofStrokeWidth: 1.7,
-    parapet: "#e6efe7",
-    floorLine: "#f3f1e9",
-    floorLineOpacity: 0.48,
-    skylight: "#c6dccb",
-  },
-}
-
-const TREE_BASE = ["#6b8a6b", "#5c7a5d", "#7a9878"] as const
-const TREE_TOP = ["#9ab797", "#8ca98a", "#aac3a6"] as const
-
+const AERIAL_SRC = "/masterplan/campus-aerial-2x.webp"
+const AERIAL_WIDTH = 1932
+const AERIAL_HEIGHT = 1242
 const CAMERA_EASING = "cubic-bezier(0.45, 0, 0.15, 1)"
 
 interface ComputedCameraTransform {
@@ -165,118 +70,29 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches
 }
 
-function Building3DGroup({
-  building,
-  state,
-  interactive,
-  lifted,
-  onClick,
-  onHover,
-}: {
-  building: CampusBuilding3D
-  state: BuildingVisualState
-  interactive: boolean
-  lifted: boolean
-  onClick?: (siteKey: CampusSiteKey) => void
-  onHover?: (siteKey: CampusSiteKey | null) => void
-}) {
-  const pal = PALETTES[state]
+/**
+ * Набор примитивов (кровля + все грани экструзии), образующий замкнутый 2.5D-силуэт корпуса
+ * строго в координатах MASTERPLAN_VIEWBOX для масок-вырезов и прозрачных хит-зон.
+ */
+function BuildingSilhouettePaths({ building }: { building: CampusBuilding3D }) {
   return (
-    <g
-      data-building-polygon={building.siteKey}
-      data-lifted={lifted ? "true" : "false"}
-      className={cn(
-        "masterplan-building-3d",
-        interactive ? "cursor-pointer" : "pointer-events-none",
-      )}
-      onClick={
-        interactive
-          ? (e) => {
-              e.stopPropagation()
-              onClick?.(building.siteKey)
-            }
-          : undefined
-      }
-      onMouseEnter={interactive ? () => onHover?.(building.siteKey) : undefined}
-      onMouseLeave={interactive ? () => onHover?.(null) : undefined}
-    >
-      {state === "selected" ? (
-        <path
-          d={building.footprintD}
-          fill="none"
-          stroke="#91562f"
-          strokeWidth="2.4"
-          strokeOpacity="0.9"
-        />
-      ) : null}
-
-      {building.walls.map((w, wIdx) => (
-        <g key={wIdx}>
-          <path
-            d={w.d}
-            fill={pal.walls[w.shade]}
-            stroke={
-              w.isBack
-                ? "none"
-                : state === "selected" || state === "hovered"
-                  ? "#1c3121"
-                  : "#b5ae9b"
-            }
-            strokeWidth={w.isBack ? 0 : state === "context" ? 0.45 : 0.65}
-            strokeLinejoin="round"
-          />
-          {!w.isBack && w.floorLinesD && pal.floorLineOpacity > 0 ? (
-            <path
-              d={w.floorLinesD}
-              fill="none"
-              stroke={pal.floorLine}
-              strokeWidth="0.75"
-              strokeOpacity={pal.floorLineOpacity}
-            />
-          ) : null}
-        </g>
+    <>
+      <path d={building.roofD} />
+      {building.walls.map((w, idx) => (
+        <path key={idx} d={w.d} />
       ))}
-
-      <path
-        d={building.roofD}
-        fill={pal.roof}
-        stroke={pal.roofStroke}
-        strokeWidth={pal.roofStrokeWidth}
-        strokeLinejoin="round"
-      />
-      {building.parapetD ? (
-        <path
-          d={building.parapetD}
-          fill={pal.parapet}
-          stroke={pal.roofStroke}
-          strokeOpacity={state === "context" ? 0.3 : 0.48}
-          strokeWidth="0.65"
-          strokeLinejoin="round"
-        />
-      ) : null}
-
-      {building.skylightD ? (
-        <path
-          d={building.skylightD}
-          fill={pal.skylight}
-          stroke={pal.roofStroke}
-          strokeOpacity="0.55"
-          strokeWidth="0.75"
-          strokeLinejoin="round"
-        />
-      ) : null}
-    </g>
+    </>
   )
 }
 
 export interface CampusMasterplanSceneProps {
   /** Визуальное состояние каждого из 11 корпусов квартала */
   getBuildingState: (building: CampusBuilding3D) => BuildingVisualState
-  /** Какие корпуса кликабельны прямо по 3D-полигону */
+  /** Какие корпуса кликабельны прямо по 3D-силуэту */
   isBuildingInteractive: (building: CampusBuilding3D) => boolean
-  /** Какой корпус поднят над макетом (выбран или наведён) */
+  /** Совместимость API: выделенный или наведённый корпус */
   isBuildingLifted: (building: CampusBuilding3D) => boolean
-  /** Выбранный корпус для фокуса камеры, бумажной вуали и слоя маршрута */
+  /** Выбранный корпус для фокуса камеры и SVG-маски с вырезом */
   focusedSiteKey?: CampusSiteKey | null
   /** Явная цель камеры; если не задана — вычисляется из mode + focusedSiteKey */
   cameraTarget?: CameraTarget | null
@@ -284,31 +100,35 @@ export interface CampusMasterplanSceneProps {
   mode?: MasterplanSceneMode
   /** Точка фокуса камеры внутри вьюпорта в долях [fx, fy] */
   focusAnchor?: readonly [number, number]
-  /** Однократный «вдох» камеры (1.32 → establishing) на сессию */
+  /** Однократный «вдох» камеры на сессию */
   enableIntroBreath?: boolean
   onBuildingClick?: (siteKey: CampusSiteKey) => void
   onBuildingHover?: (siteKey: CampusSiteKey | null) => void
-  /** Клик по пустой земле вне корпусов (возврат на общий план) */
+  /** Клик по пустой территории вне корпусов (возврат на общий план) */
   onBackgroundClick?: () => void
-  /** Дополнительные HTML-элементы поверх 3D-макета (пины, поповеры) */
+  /** Дополнительные HTML-элементы поверх сцены (пины, поповеры) */
   children?: React.ReactNode
   /** Компактный режим без фурнитуры (для админ-пикера / портрета / локатора) */
   compact?: boolean
-  /** Скрыть HTML-подписи улиц и парка (например, в мини-локаторе) */
+  /** Скрыть HTML-подписи улиц и парка (например, в мини-локаторе и портрете) */
   hideLandmarks?: boolean
   className?: string
   ariaLabel?: string
 }
 
 /**
- * Архитектурный 2.5D / 3D-макет квартала УК «ЭТРО» с композитной WAAPI-камерой.
+ * Гибридный 3D-макет квартала УК «ЭТРО»:
+ * реалистичный аэрорендер (`/masterplan/campus-aerial-2x.webp`) + прозрачные интерактивные
+ * SVG-маски 11 корпусов и SVG `<mask>` с вырезом выбранного здания внутри единой WAAPI-камеры.
  *
- * Слои камеры:
- * - `.mp-camera`: единый transform (translate3d + scale) на композиторном потоке;
- * - `svg.mp-base`: подоснова, парк, дороги, тени, все 97 зданий (Painter's Algorithm);
- * - `.mp-veil`: мягкая бумажная вуаль `#f7f5ef` (0 → 0.55) при выборе корпуса;
- * - `svg.mp-focus`: чёткая копия выбранного корпуса над вуалью + латунный маршрут + кольцо входа;
- * - `.mp-pins`: HTML-слой подписей и пинов с синхронным обратным масштабом `1/s` (0 `<text>` в SVG).
+ * Слои внутри `.mp-camera` (зуммятся и сдвигаются абсолютно синхронно):
+ * 1. Базовый слой `<img>`: фотореалистичный аэрорендер (`campus-aerial-2x.webp`);
+ * 2. Слой вуали с вырезом (`<svg>` + `<mask>`): при `selected` мягкая бумажная вуаль `#f7f5ef` (0.54)
+ *    приглушает окружение, а реальный корпус вырезан на 100% чёткости с латунной рамкой `#91562f` и тенью акцента;
+ * 3. Интерактивный SVG-слой: в покое полностью прозрачен, при `hover` даёт мягкую подсветку силуэта
+ *    `rgba(44, 74, 51, 0.22)` + чёткий внешний латунный контур `#91562f` (`2px`);
+ * 4. HTML-подписи магистралей и парка с обратным масштабом `1/s` (0 `<text>` в SVG);
+ * 5. Интерактивные HTML-пины и поповеры.
  */
 export function CampusMasterplanScene({
   getBuildingState,
@@ -359,7 +179,8 @@ export function CampusMasterplanScene({
   }, [])
 
   const focusedBuilding = focusedSiteKey ? getCampusBuildingGeometry(focusedSiteKey) : null
-  const isPicker = mode === "picker" || (compact && !focusedSiteKey && !cameraTarget && mode === "interactive")
+  const isPicker =
+    mode === "picker" || (compact && !focusedSiteKey && !cameraTarget && mode === "interactive")
 
   const resolvedTarget: CameraTarget = (() => {
     if (cameraTarget) return cameraTarget
@@ -404,7 +225,6 @@ export function CampusMasterplanScene({
       }
     }
 
-    // Останавливаем незавершённые перелёты при быстром переключении корпусов
     for (const anim of activeAnimRef.current) {
       try {
         anim.cancel()
@@ -422,7 +242,6 @@ export function CampusMasterplanScene({
     const reduced = prefersReducedMotion()
     const canAnimate = typeof camEl.animate === "function" && !reduced && !isPicker
 
-    // Первый вход: статическая установка (плюс однократный «вдох» на hero/витрине)
     if (!prevMatrix || !prevTarget) {
       if (enableIntroBreath && canAnimate && !introPlayedRef.current && !focusedSiteKey) {
         introPlayedRef.current = true
@@ -494,7 +313,12 @@ export function CampusMasterplanScene({
             cy: (prevTarget.cy + resolvedTarget.cy) / 2,
             s: Math.max(1.25, Math.min(prevTarget.s, resolvedTarget.s) * 0.88),
           }
-          const midMatrix = computeCameraTransform(viewportSize.w, viewportSize.h, midTarget, resolvedFocus)
+          const midMatrix = computeCameraTransform(
+            viewportSize.w,
+            viewportSize.h,
+            midTarget,
+            resolvedFocus,
+          )
           return [
             { transform: fromTransform },
             { transform: formatCameraMatrix(midMatrix), offset: 0.5 },
@@ -536,7 +360,17 @@ export function CampusMasterplanScene({
         for (const p of pinAnims) p.cancel()
       })
       .catch(() => {})
-  }, [computed, enableIntroBreath, focusedSiteKey, isPicker, mode, resolvedFocus, resolvedTarget, viewportSize.h, viewportSize.w])
+  }, [
+    computed,
+    enableIntroBreath,
+    focusedSiteKey,
+    isPicker,
+    mode,
+    resolvedFocus,
+    resolvedTarget,
+    viewportSize.h,
+    viewportSize.w,
+  ])
 
   // Фолбэк-трансформация для SSR до первого измерения ResizeObserver
   const ssrStyle = computed
@@ -553,7 +387,13 @@ export function CampusMasterplanScene({
       }
 
   const showChrome = !compact && mode === "interactive"
-  const showVeil = Boolean(focusedBuilding) && !isPicker && mode !== "hero"
+  const showCutoutVeil = Boolean(focusedBuilding) && mode !== "hero"
+  const isPriorityImage = mode === "hero" || mode === "interactive"
+
+  const hoveredBuilding =
+    MASTERPLAN_CAMPUS_BUILDINGS.find(
+      (b) => getBuildingState(b) === "hovered" && b.siteKey !== focusedBuilding?.siteKey,
+    ) ?? null
 
   return (
     <div
@@ -563,10 +403,10 @@ export function CampusMasterplanScene({
       data-focused-site={focusedSiteKey ?? ""}
       onClick={onBackgroundClick}
       className={cn(
-        "relative w-full overflow-hidden bg-surface-sunken",
+        "relative w-full overflow-hidden",
+        mode === "hero" ? "mp-hero-mask h-full min-h-[300px] bg-transparent" : "bg-surface-sunken",
         mode === "interactive" && "aspect-[4/5] max-h-[62svh] md:aspect-[840/540] md:max-h-none",
         mode === "picker" && "aspect-[840/540]",
-        mode === "hero" && "mp-hero-mask h-full min-h-[300px]",
         mode === "locator" && "h-[180px]",
         mode === "portrait" && "aspect-[4/3]",
         className,
@@ -578,245 +418,107 @@ export function CampusMasterplanScene({
         style={ssrStyle}
         className="absolute left-0 top-0 origin-top-left"
       >
-        {/* Слой 1: базовая 2.5D-сцена квартала (0 <text> внутри SVG) */}
-        <svg
-          viewBox={`0 0 ${MASTERPLAN_VIEWBOX.width} ${MASTERPLAN_VIEWBOX.height}`}
-          preserveAspectRatio="none"
-          className="block h-full w-full select-none"
-          role="img"
-          aria-label={ariaLabel}
-        >
-          <defs>
-            <clipPath id={`mp-clip-${uid}`}>
-              <rect width={MASTERPLAN_VIEWBOX.width} height={MASTERPLAN_VIEWBOX.height} />
-            </clipPath>
-            <linearGradient id={`mp-ground-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#f4f1e7" />
-              <stop offset="55%" stopColor="#eee9dc" />
-              <stop offset="100%" stopColor="#e5dfd0" />
-            </linearGradient>
-            <linearGradient id={`mp-park-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#dce7d8" />
-              <stop offset="100%" stopColor="#cadbc6" />
-            </linearGradient>
-            <pattern id={`mp-grid-${uid}`} width="44" height="44" patternUnits="userSpaceOnUse">
-              <path
-                d="M 44 0 L 0 0 0 44"
-                fill="none"
-                stroke="#2c4a33"
-                strokeOpacity="0.04"
-                strokeWidth="0.8"
-              />
-            </pattern>
-          </defs>
-
-          <g clipPath={`url(#mp-clip-${uid})`}>
-            <rect
-              width={MASTERPLAN_VIEWBOX.width}
-              height={MASTERPLAN_VIEWBOX.height}
-              fill={`url(#mp-ground-${uid})`}
-            />
-            <rect
-              width={MASTERPLAN_VIEWBOX.width}
-              height={MASTERPLAN_VIEWBOX.height}
-              fill={`url(#mp-grid-${uid})`}
-            />
-
-            {/* Парк «Берёзовая роща» */}
-            <g>
-              {MASTERPLAN_PARK_POLYGONS.map((d, idx) => (
-                <path
-                  key={`park-${idx}`}
-                  d={d}
-                  fill={`url(#mp-park-${uid})`}
-                  stroke="#9db69b"
-                  strokeWidth="1.2"
-                />
-              ))}
-              {MASTERPLAN_PARK_TREES.map((tree, idx) => (
-                <g key={`tree-${idx}`}>
-                  <ellipse
-                    cx={tree.x + 2.8}
-                    cy={tree.y + 2.4}
-                    rx={tree.r * 0.96}
-                    ry={tree.r * 0.68}
-                    fill="#1f3423"
-                    fillOpacity="0.16"
-                  />
-                  <circle
-                    cx={tree.x}
-                    cy={tree.y}
-                    r={tree.r}
-                    fill={TREE_BASE[tree.shade]}
-                    fillOpacity="0.92"
-                  />
-                  <circle
-                    cx={tree.x - tree.r * 0.24}
-                    cy={tree.y - tree.r * 0.26}
-                    r={tree.r * 0.68}
-                    fill={TREE_TOP[tree.shade]}
-                  />
-                </g>
-              ))}
-            </g>
-
-            {/* Парковки */}
-            <g>
-              {MASTERPLAN_PARKING_POLYGONS.map((d, idx) => (
-                <path
-                  key={`parking-${idx}`}
-                  d={d}
-                  fill="#e2ddd0"
-                  stroke="#cec8b8"
-                  strokeWidth="0.9"
-                />
-              ))}
-            </g>
-
-            {/* Дорожная сеть: слои «обводка → полотно → осевая» для чистых стыков без раздутых стыков-капсул */}
-            <g fill="none" strokeLinecap="butt" strokeLinejoin="round">
-              {/* Слой 1: обводки всех дорог (перекрёстки сливаются бесшовно) */}
-              {MASTERPLAN_ROADS.service.map((d, idx) => (
-                <path key={`srv-c-${idx}`} d={d} stroke="#dad4c6" strokeWidth="6.2" />
-              ))}
-              {MASTERPLAN_ROADS.minor.map((d, idx) => (
-                <path key={`min-c-${idx}`} d={d} stroke="#cfc9b8" strokeWidth="13.6" />
-              ))}
-              {MASTERPLAN_ROADS.major.map((d, idx) => (
-                <path key={`maj-c-${idx}`} d={d} stroke="#c7c0ae" strokeWidth="26" />
-              ))}
-
-              {/* Слой 2: полотна дорог */}
-              {MASTERPLAN_ROADS.service.map((d, idx) => (
-                <path key={`srv-f-${idx}`} d={d} stroke="#f5f2ea" strokeWidth="4.2" />
-              ))}
-              {MASTERPLAN_ROADS.minor.map((d, idx) => (
-                <path key={`min-f-${idx}`} d={d} stroke="#faf8f2" strokeWidth="10.4" />
-              ))}
-              {MASTERPLAN_ROADS.major.map((d, idx) => (
-                <path key={`maj-f-${idx}`} d={d} stroke="#fffefa" strokeWidth="21" />
-              ))}
-
-              {/* Слой 3: разметка осевой линии пр-та Дзержинского */}
-              {MASTERPLAN_ROADS.major.map((d, idx) => (
-                <path
-                  key={`maj-m-${idx}`}
-                  d={d}
-                  stroke="#9c9586"
-                  strokeWidth="1.15"
-                  strokeDasharray="8 6"
-                  strokeOpacity="0.6"
-                />
-              ))}
-            </g>
-
-            {/* Падающие тени */}
-            <g>
-              {MASTERPLAN_CONTEXT_BUILDINGS.map((b) => (
-                <path
-                  key={`ctx-sh-${b.id}`}
-                  d={b.shadowD}
-                  fill="#20251f"
-                  fillOpacity="0.12"
-                  fillRule="nonzero"
-                />
-              ))}
-              {MASTERPLAN_CAMPUS_BUILDINGS.map((b) => {
-                const state = getBuildingState(b)
-                const lifted = isBuildingLifted(b)
-                const isHighlighted = state !== "context"
-                return (
-                  <path
-                    key={`cmp-sh-${b.siteKey}`}
-                    d={b.shadowD}
-                    fill="#1c3121"
-                    fillOpacity={lifted ? 0.3 : isHighlighted ? 0.22 : 0.13}
-                    fillRule="nonzero"
-                  />
-                )
-              })}
-            </g>
-
-            {/* Все 97 зданий (Painter's Algorithm) */}
-            <g>
-              {MASTERPLAN_SCENE_ORDER.map((item) => {
-                if (item.kind === "context") {
-                  const b = MASTERPLAN_CONTEXT_BUILDINGS[item.index]
-                  const pal = PALETTES.context
-                  return (
-                    <g key={`ctx-${b.id}`}>
-                      {b.walls.map((w, wIdx) => (
-                        <path
-                          key={wIdx}
-                          d={w.d}
-                          fill={pal.walls[w.shade]}
-                          stroke={w.isBack ? "none" : "#c5bda9"}
-                          strokeWidth={w.isBack ? 0 : 0.45}
-                          strokeLinejoin="round"
-                        />
-                      ))}
-                      <path
-                        d={b.roofD}
-                        fill={pal.roof}
-                        stroke={pal.roofStroke}
-                        strokeWidth={pal.roofStrokeWidth}
-                        strokeLinejoin="round"
-                      />
-                      {b.parapetD ? (
-                        <path
-                          d={b.parapetD}
-                          fill={pal.parapet}
-                          stroke="#dcd5c4"
-                          strokeWidth="0.45"
-                        />
-                      ) : null}
-                    </g>
-                  )
-                }
-
-                const b = MASTERPLAN_CAMPUS_BUILDINGS[item.index]
-                return (
-                  <Building3DGroup
-                    key={`cmp-${b.siteKey}`}
-                    building={b}
-                    state={getBuildingState(b)}
-                    interactive={isBuildingInteractive(b)}
-                    lifted={isBuildingLifted(b)}
-                    onClick={onBuildingClick}
-                    onHover={onBuildingHover}
-                  />
-                )
-              })}
-            </g>
-          </g>
-        </svg>
-
-        {/* Слой 2: бумажная вуаль приглушения контекста при фокусе на корпусе */}
-        <div
-          aria-hidden="true"
-          data-active={showVeil ? "true" : "false"}
-          className="mp-veil pointer-events-none absolute inset-0"
+        {/* Слой 1: реалистичный аэрорендер квартала (единая система координат 840×540) */}
+        {/* eslint-disable-next-line @next/next/no-img-element -- локальный WebP внутри композитной WAAPI-камеры (.mp-camera) */}
+        <img
+          src={AERIAL_SRC}
+          alt={ariaLabel}
+          width={AERIAL_WIDTH}
+          height={AERIAL_HEIGHT}
+          decoding="async"
+          fetchPriority={isPriorityImage ? "high" : undefined}
+          loading={isPriorityImage ? undefined : "lazy"}
+          draggable={false}
+          className="mp-aerial-photo pointer-events-none block h-full w-full select-none object-cover"
         />
 
-        {/* Слой 3: фокусный слой (выбранный корпус + латунный маршрут + кольцо входа поверх вуали) */}
-        {showVeil && focusedBuilding ? (
+        {/* Слой 2: бумажная вуаль с SVG-маской-вырезом выбранного корпуса + внешний латунный контур */}
+        {showCutoutVeil && focusedBuilding ? (
           <svg
             viewBox={`0 0 ${MASTERPLAN_VIEWBOX.width} ${MASTERPLAN_VIEWBOX.height}`}
             preserveAspectRatio="none"
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 block h-full w-full select-none"
+            data-masterplan-cutout={focusedBuilding.siteKey}
+            className="mp-veil pointer-events-none absolute inset-0 block h-full w-full select-none"
+            data-active="true"
           >
-            {/* Тень выбранного корпуса */}
-            <path
-              d={focusedBuilding.shadowD}
-              fill="#1c3121"
-              fillOpacity="0.28"
-              fillRule="nonzero"
+            <defs>
+              <mask
+                id={`mp-cutout-${uid}`}
+                maskUnits="userSpaceOnUse"
+                x="0"
+                y="0"
+                width={MASTERPLAN_VIEWBOX.width}
+                height={MASTERPLAN_VIEWBOX.height}
+              >
+                <rect
+                  width={MASTERPLAN_VIEWBOX.width}
+                  height={MASTERPLAN_VIEWBOX.height}
+                  fill="white"
+                />
+                <g fill="black" stroke="black" strokeWidth="0.8" strokeLinejoin="round">
+                  <BuildingSilhouettePaths building={focusedBuilding} />
+                </g>
+              </mask>
+              <filter
+                id={`mp-accent-shadow-${uid}`}
+                filterUnits="userSpaceOnUse"
+                x="0"
+                y="0"
+                width={MASTERPLAN_VIEWBOX.width}
+                height={MASTERPLAN_VIEWBOX.height}
+              >
+                <feGaussianBlur in="SourceGraphic" stdDeviation="3" />
+              </filter>
+            </defs>
+
+            {/* Тёплая полупрозрачная бумажная вуаль вокруг вырезанного реального корпуса */}
+            <rect
+              width={MASTERPLAN_VIEWBOX.width}
+              height={MASTERPLAN_VIEWBOX.height}
+              fill="#f7f5ef"
+              fillOpacity={isPicker ? 0.42 : 0.54}
+              mask={`url(#mp-cutout-${uid})`}
             />
 
-            {/* Инфраструктура латунного маршрута (рисуется автоматически при подтверждённых КПП) */}
+            {/* Лёгкая внешняя тень акцента строго снаружи силуэта выбранного здания */}
+            <g
+              mask={`url(#mp-cutout-${uid})`}
+              filter={`url(#mp-accent-shadow-${uid})`}
+              opacity="0.28"
+            >
+              <g
+                fill="none"
+                stroke="#1c3121"
+                strokeWidth="8"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              >
+                <BuildingSilhouettePaths building={focusedBuilding} />
+              </g>
+            </g>
+
+            {/* Чёткая внешняя латунная рамка по силуэту выбранного корпуса (без внутренних швов на окнах) */}
+            <g mask={`url(#mp-cutout-${uid})`}>
+              <g
+                fill="none"
+                stroke="#91562f"
+                strokeWidth="4"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              >
+                <BuildingSilhouettePaths building={focusedBuilding} />
+              </g>
+            </g>
+
+            {/* Инфраструктура латунного маршрута (если подтверждены координаты КПП/въезда) */}
             {focusedBuilding.routeD ? (
-              <g key={`route-${focusedBuilding.siteKey}`} fill="none" strokeLinecap="round" strokeLinejoin="round">
+              <g
+                key={`route-${focusedBuilding.siteKey}`}
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
                 <path
                   d={focusedBuilding.routeD}
                   pathLength={1}
@@ -835,16 +537,6 @@ export function CampusMasterplanScene({
                 />
               </g>
             ) : null}
-
-            {/* Чёткая 3D-копия выбранного корпуса */}
-            <Building3DGroup
-              building={focusedBuilding}
-              state="selected"
-              interactive={isBuildingInteractive(focusedBuilding)}
-              lifted={isBuildingLifted(focusedBuilding)}
-              onClick={onBuildingClick}
-              onHover={onBuildingHover}
-            />
 
             {/* Подтверждённая точка входа корпуса (из OSM или от заказчика) */}
             {focusedBuilding.entrance ? (
@@ -872,7 +564,92 @@ export function CampusMasterplanScene({
           </svg>
         ) : null}
 
-        {/* Слой 4: HTML-подписи магистралей и парка с обратным масштабом (≥ 13px / 14px, 0 <text> в SVG) */}
+        {/* Слой 3: прозрачные интерактивные маски 11 корпусов + hover-подсветка (0 <text> в SVG) */}
+        <svg
+          viewBox={`0 0 ${MASTERPLAN_VIEWBOX.width} ${MASTERPLAN_VIEWBOX.height}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 block h-full w-full select-none"
+        >
+          {hoveredBuilding ? (
+            <defs>
+              <mask
+                id={`mp-hover-outer-${uid}`}
+                maskUnits="userSpaceOnUse"
+                x="0"
+                y="0"
+                width={MASTERPLAN_VIEWBOX.width}
+                height={MASTERPLAN_VIEWBOX.height}
+              >
+                <rect
+                  width={MASTERPLAN_VIEWBOX.width}
+                  height={MASTERPLAN_VIEWBOX.height}
+                  fill="white"
+                />
+                <g fill="black" stroke="black" strokeWidth="0.6" strokeLinejoin="round">
+                  <BuildingSilhouettePaths building={hoveredBuilding} />
+                </g>
+              </mask>
+            </defs>
+          ) : null}
+
+          {MASTERPLAN_CAMPUS_BUILDINGS.map((b) => {
+            const state = getBuildingState(b)
+            const interactive = isBuildingInteractive(b)
+            const lifted = isBuildingLifted(b)
+            const isHovered = hoveredBuilding?.siteKey === b.siteKey
+
+            return (
+              <g
+                key={b.siteKey}
+                data-building-polygon={b.siteKey}
+                data-building-state={state}
+                data-lifted={lifted ? "true" : "false"}
+                className={cn(
+                  "masterplan-building-3d",
+                  interactive ? "pointer-events-auto cursor-pointer" : "pointer-events-none",
+                )}
+                onClick={
+                  interactive
+                    ? (e) => {
+                        e.stopPropagation()
+                        onBuildingClick?.(b.siteKey)
+                      }
+                    : undefined
+                }
+                onMouseEnter={interactive ? () => onBuildingHover?.(b.siteKey) : undefined}
+                onMouseLeave={interactive ? () => onBuildingHover?.(null) : undefined}
+              >
+                {/* Прозрачная кликабельная зона по всему реальному 3D-силуэту корпуса */}
+                <g fill="transparent" stroke="none">
+                  <BuildingSilhouettePaths building={b} />
+                </g>
+
+                {/* При hover: полупрозрачная архитектурная подсветка + чёткий внешний латунный контур 2px */}
+                {isHovered ? (
+                  <>
+                    <g fill="#2c4a33" opacity="0.22" className="pointer-events-none">
+                      <BuildingSilhouettePaths building={b} />
+                    </g>
+                    <g mask={`url(#mp-hover-outer-${uid})`} className="pointer-events-none">
+                      <g
+                        fill="none"
+                        stroke="#91562f"
+                        strokeWidth="4"
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                      >
+                        <BuildingSilhouettePaths building={b} />
+                      </g>
+                    </g>
+                  </>
+                ) : null}
+              </g>
+            )
+          })}
+        </svg>
+
+        {/* Слой 4: HTML-подписи магистралей и парка с обратным масштабом (≥ 13px, 0 <text> в SVG) */}
         {!hideLandmarks ? (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
             {MASTERPLAN_LANDMARKS.map((lm) => (
@@ -883,7 +660,11 @@ export function CampusMasterplanScene({
               >
                 <div
                   data-pin-scaler={isPicker ? undefined : "true"}
-                  style={isPicker ? undefined : { transform: `scale(${(1 / currentScale).toFixed(4)})` }}
+                  style={
+                    isPicker
+                      ? undefined
+                      : { transform: `scale(${(1 / currentScale).toFixed(4)})` }
+                  }
                   className="origin-center"
                 >
                   <span
@@ -892,8 +673,8 @@ export function CampusMasterplanScene({
                     className={cn(
                       "block select-none leading-tight tracking-wide",
                       lm.kind === "park"
-                        ? "w-max max-w-[9.5rem] rounded-lg border border-primary/25 bg-surface-3/95 px-2 py-0.5 text-center text-[13px] font-medium text-primary shadow-xs"
-                        : "whitespace-nowrap rounded-md border border-border/75 bg-surface-3/95 px-2 py-0.5 text-[13px] font-medium text-foreground/85 shadow-2xs",
+                        ? "w-max max-w-[9.5rem] rounded-lg border border-primary/25 bg-surface-3/95 px-2 py-0.5 text-center text-[13px] font-medium text-primary shadow-sm"
+                        : "whitespace-nowrap rounded-md border border-border/80 bg-surface-3/95 px-2 py-0.5 text-[13px] font-medium text-foreground/90 shadow-xs",
                     )}
                   >
                     {lm.label}
@@ -913,7 +694,7 @@ export function CampusMasterplanScene({
         <>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute right-3 top-3 z-20 flex size-10 flex-col items-center justify-center rounded-full border border-border bg-surface-3/95 text-brass shadow-xs"
+            className="pointer-events-none absolute right-3 top-3 z-20 flex size-10 flex-col items-center justify-center rounded-full border border-border bg-surface-3/95 text-brass shadow-sm"
           >
             <svg
               viewBox="0 0 20 20"
@@ -928,7 +709,7 @@ export function CampusMasterplanScene({
 
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-2 left-2.5 z-20 flex items-center gap-2 rounded-lg border border-border/80 bg-surface-3/95 px-2.5 py-1 text-[13px] text-foreground/80 shadow-2xs sm:bottom-3 sm:left-3"
+            className="pointer-events-none absolute bottom-2 left-2.5 z-20 flex items-center gap-2 rounded-lg border border-border/80 bg-surface-3/95 px-2.5 py-1 text-[13px] text-foreground/85 shadow-xs sm:bottom-3 sm:left-3"
           >
             <span
               className="inline-block h-1.5 border-x border-b border-foreground/75"
@@ -939,7 +720,7 @@ export function CampusMasterplanScene({
 
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-3 right-3 z-20 hidden items-center gap-2.5 rounded-lg border border-border/80 bg-surface-3/95 px-2.5 py-1 text-[13px] text-foreground/85 shadow-2xs sm:flex"
+            className="pointer-events-none absolute bottom-3 right-3 z-20 hidden items-center gap-2.5 rounded-lg border border-border/80 bg-surface-3/95 px-2.5 py-1 text-[13px] text-foreground/85 shadow-xs sm:flex"
           >
             <span className="inline-flex items-center gap-1">
               <DoorOpen className="h-3.5 w-3.5 text-primary" />
@@ -955,7 +736,6 @@ export function CampusMasterplanScene({
             </span>
           </div>
 
-          {/* Плашка маршрута, если для выбранного корпуса подтверждён путь от въезда */}
           {focusedBuilding?.routeLengthM ? (
             <div
               role="status"
