@@ -612,44 +612,41 @@ export function CampusMasterplan({
                   </button>
 
                   {/* Раскрывающаяся карточка выбранного корпуса вместо поповера поверх соседей */}
-                  {buildingPremises.length > 0 ? (
-                    <div className="collapsible" data-state={isSelected ? "open" : "closed"}>
-                      <div className="bg-surface-2/80">
-                        <div className="space-y-2 border-t border-border/60 px-4 py-3 sm:px-5">
-                          <ul className="space-y-1.5">
-                            {buildingPremises.slice(0, 3).map((item) => (
-                              <li key={item.id}>
-                                <Link
-                                  href={`/properties/${item.id}`}
-                                  tabIndex={isSelected ? 0 : -1}
-                                  className="group flex min-h-11 items-center justify-between gap-2 rounded-xl border border-border/75 bg-surface-3 px-3 py-2 text-sm transition-[border-color,background-color] duration-150 hover:border-primary/45 hover:bg-accent/35"
-                                >
-                                  <span className="min-w-0 flex-1">
-                                    <span className="block truncate font-medium text-foreground group-hover:text-primary">
-                                      {item.title}
-                                    </span>
-                                    <span className="block text-[13px] text-muted-foreground tabular-nums">
-                                      {formatArea(item.area)} · {floorLabel(item.floor)} ·{" "}
-                                      {propertyStatusBadgeLabel(item)}
-                                    </span>
+                  {isSelected && buildingPremises.length > 0 ? (
+                    <div className="bg-surface-2/80">
+                      <div className="space-y-2 border-t border-border/60 px-4 py-3 sm:px-5">
+                        <ul className="space-y-1.5">
+                          {buildingPremises.slice(0, 3).map((item) => (
+                            <li key={item.id}>
+                              <Link
+                                href={`/properties/${item.id}`}
+                                className="group flex min-h-11 items-center justify-between gap-2 rounded-xl border border-border/75 bg-surface-3 px-3 py-2 text-sm transition-[border-color,background-color] duration-150 hover:border-primary/45 hover:bg-accent/35"
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate font-medium text-foreground group-hover:text-primary">
+                                    {item.title}
                                   </span>
-                                  <span className="flex shrink-0 items-center gap-1.5 font-semibold text-foreground tabular-nums">
-                                    <span>{formatPrice(item.price)} ₽</span>
-                                    <ArrowUpRight
-                                      className="h-4 w-4 text-primary transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                                      aria-hidden="true"
-                                    />
+                                  <span className="block text-[13px] text-muted-foreground tabular-nums">
+                                    {formatArea(item.area)} · {floorLabel(item.floor)} ·{" "}
+                                    {propertyStatusBadgeLabel(item)}
                                   </span>
-                                </Link>
-                              </li>
-                            ))}
-                          </ul>
-                          {buildingPremises.length > 3 ? (
-                            <p className="text-[13px] text-muted-foreground">
-                              Показаны первые 3 из {buildingPremises.length} помещений — весь список в каталоге.
-                            </p>
-                          ) : null}
-                        </div>
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1.5 font-semibold text-foreground tabular-nums">
+                                  <span>{formatPrice(item.price)} ₽</span>
+                                  <ArrowUpRight
+                                    className="h-4 w-4 text-primary transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                                    aria-hidden="true"
+                                  />
+                                </span>
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                        {buildingPremises.length > 3 ? (
+                          <p className="text-[13px] text-muted-foreground">
+                            Показаны первые 3 из {buildingPremises.length} помещений — весь список в каталоге.
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                   ) : null}
