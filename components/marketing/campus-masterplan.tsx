@@ -1,27 +1,54 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import { Building2, List, Map as MapIcon, MapPin, Phone, RotateCcw } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
+import {
+  ArrowUpRight,
+  Building2,
+  DoorOpen,
+  List,
+  Lock,
+  Map as MapIcon,
+  MapPin,
+  Phone,
+  RotateCcw,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   CampusMasterplanScene,
   type BuildingVisualState,
 } from "@/components/marketing/campus-masterplan-scene"
 import {
+  ESTABLISHING_CAMERA,
   MASTERPLAN_CAMPUS_BUILDINGS,
+  getCampusBuildingGeometry,
   type CampusBuilding3D,
   type CampusSiteKey,
 } from "@/lib/campus-masterplan-geometry"
-import type { MasterplanBuildingGroup } from "@/lib/catalog-engineering"
-import { formatArea } from "@/lib/format-ru"
-import { pluralRu } from "@/lib/plural"
+import {
+  sortCatalogProperties,
+  type MasterplanBuildingGroup,
+} from "@/lib/catalog-engineering"
+import { floorLabel, formatArea } from "@/lib/format-ru"
+import { formatPrice, pluralRu } from "@/lib/plural"
+import { propertyStatusBadgeLabel } from "@/lib/property-status"
 import { siteConfig } from "@/lib/site-config"
+import type { Property } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 interface CampusMasterplanProps {
   buildings: MasterplanBuildingGroup[]
+  /** Полный список помещений каталога — для раскрытия до 3 лотов прямо в реестре выбранного корпуса */
+  properties?: readonly Property[]
   selectedSiteKey: string
+  /** Подсветка корпуса при наведении на карточку помещения (без движения камеры) */
+  highlightedSiteKey?: string | null
   onSelectSite: (siteKey: string) => void
+  /** Раскладка: stacked (полноширинная) или split (компактная правая колонка ≥ 1280px) */
+  layout?: "stacked" | "split"
+  /** Однократный «вдох» камеры при первом входе */
+  enableIntroBreath?: boolean
+  className?: string
 }
 
 function buildingStatusLine(building: MasterplanBuildingGroup): string {
@@ -38,23 +65,31 @@ function buildingStatusLine(building: MasterplanBuildingGroup): string {
 }
 
 /**
- * Архитектурный 3D-генплан квартала УК «ЭТРО» (ул. Планетная, 30 / ул. Красина, 69 / пр-т Дзержинского, 1/4).
+ * Архитектурный 3D-генплан квартала УК «ЭТРО» с динамической WAAPI-камерой.
  *
- * Инженерный контракт (DESIGN.md):
- * - 2.5D-аксонометрия на реальных полигонах и этажности OpenStreetMap (0 runtime-запросов).
- * - Ноль <text> внутри SVG — все пины со стойками, названия корпусов, подписи улиц и поповеры в HTML-слое.
- * - Физическая дедупликация: все записи по пр-ту Дзержинского, 1/4 объединены в один корпус и один пин.
- * - Масштабируемость: любой из 11 корпусов квартала, к которому добавят помещения в /admin/properties,
- *   автоматически подсвечивается в 3D и получает пин на генплане без правки кода.
+ * Контракт PR 2 (DESIGN.md):
+ * - Композитный полёт камеры к выбранному корпусу (640ms) + возврат (520ms) + вуаль контекста;
+ * - Пины 40px визуально / 44px хитбокс с обратным масштабом 1/s и иконкой статуса (DoorOpen / Lock);
+ * - Поповер показывается только на наведении (не закрывает соседей при выборе); при выборе
+ *   раскрывается строка реестра с мини-карточками помещений;
+ * - Кнопка «Весь квартал» всегда в потоке (0 px сдвига шапки при клике);
+ * - На смартфонах (< 768px): холст 4:5 + горизонтальная лента корпусов со scroll-snap.
  */
 export function CampusMasterplan({
   buildings,
+  properties = [],
   selectedSiteKey,
+  highlightedSiteKey = null,
   onSelectSite,
+  layout = "stacked",
+  enableIntroBreath = false,
+  className,
 }: CampusMasterplanProps) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
   const [officeOpen, setOfficeOpen] = useState(false)
   const [mobileMode, setMobileMode] = useState<"map" | "list">("map")
+  const snapStripRef = useRef<HTMLDivElement>(null)
+  const snapTimerRef = useRef<number | null>(null)
 
   const groupsByOsmKey = useMemo(() => {
     const map = new Map<CampusSiteKey, MasterplanBuildingGroup>()
@@ -69,14 +104,18 @@ export function CampusMasterplan({
     [buildings, selectedSiteKey],
   )
 
-  const totalAvailableArea = useMemo(
-    () => Math.round(buildings.reduce((sum, item) => sum + item.freeArea, 0) * 10) / 10,
-    [buildings],
-  )
-  const totalAvailableCount = useMemo(
-    () => buildings.reduce((sum, item) => sum + item.availableCount, 0),
-    [buildings],
-  )
+  const premisesBySiteKey = useMemo(() => {
+    const map = new Map<string, Property[]>()
+    for (const group of buildings) {
+      const ids = new Set(group.buildingIds)
+      const list = sortCatalogProperties(
+        properties.filter((p) => (p.buildingId ? ids.has(p.buildingId) : false)),
+        "available-first",
+      )
+      map.set(group.siteKey, list)
+    }
+    return map
+  }, [buildings, properties])
 
   const activeCampusPolygons = useMemo(
     () => MASTERPLAN_CAMPUS_BUILDINGS.filter((item) => groupsByOsmKey.has(item.siteKey)),
@@ -87,10 +126,45 @@ export function CampusMasterplan({
     [],
   )
 
+  const resetSelection = useCallback(() => {
+    setOfficeOpen(false)
+    if (selectedSiteKey !== "all") {
+      onSelectSite("all")
+    }
+  }, [onSelectSite, selectedSiteKey])
+
+  // Escape возвращает камеру на общий план
+  useEffect(() => {
+    if (selectedSiteKey === "all" && !officeOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        resetSelection()
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [officeOpen, resetSelection, selectedSiteKey])
+
+  // Синхронизация мобильной ленты scroll-snap с выбранным корпусом
+  useEffect(() => {
+    const strip = snapStripRef.current
+    if (!strip || selectedSiteKey === "all") return
+    const targetCard = strip.querySelector<HTMLElement>(`[data-snap-site="${selectedSiteKey}"]`)
+    if (targetCard && typeof targetCard.scrollIntoView === "function") {
+      targetCard.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" })
+    }
+  }, [selectedSiteKey])
+
   if (buildings.length === 0) return null
+
+  const effectiveHoveredKey = hoveredKey ?? highlightedSiteKey
+  const focusedSiteKey: CampusSiteKey | null = officeOpen
+    ? "uk-office"
+    : selectedBuilding?.osmSiteKey ?? null
 
   const toggleSite = (siteKey: string) => {
     setOfficeOpen(false)
+    setHoveredKey(null)
     onSelectSite(selectedSiteKey === siteKey ? "all" : siteKey)
   }
 
@@ -108,11 +182,11 @@ export function CampusMasterplan({
     const group = groupsByOsmKey.get(b.siteKey)
     if (group) {
       if (selectedSiteKey === b.siteKey) return "selected"
-      if (hoveredKey === b.siteKey) return "hovered"
+      if (effectiveHoveredKey === b.siteKey) return "hovered"
       return group.availableCount > 0 ? "available" : "occupied"
     }
     if (b.isOffice) {
-      if (officeOpen || hoveredKey === "uk-office") return "hovered"
+      if (officeOpen || effectiveHoveredKey === "uk-office") return "hovered"
       return "office"
     }
     return "context"
@@ -123,63 +197,94 @@ export function CampusMasterplan({
 
   const isBuildingLifted = (b: CampusBuilding3D) => {
     if (groupsByOsmKey.has(b.siteKey)) {
-      return selectedSiteKey === b.siteKey || hoveredKey === b.siteKey
+      return selectedSiteKey === b.siteKey || effectiveHoveredKey === b.siteKey
     }
     if (b.isOffice) {
-      return officeOpen || hoveredKey === "uk-office"
+      return officeOpen || effectiveHoveredKey === "uk-office"
     }
     return false
   }
 
-  const activePopoverKey = officeOpen
-    ? "uk-office"
-    : hoveredKey ?? (selectedSiteKey !== "all" ? selectedSiteKey : null)
+  const focusedGeo = focusedSiteKey ? getCampusBuildingGeometry(focusedSiteKey) : null
+  const currentS = focusedGeo ? focusedGeo.camera.s : ESTABLISHING_CAMERA.desktop.s
+  const liveAnnouncement = selectedBuilding
+    ? `${selectedBuilding.name}: ${buildingStatusLine(selectedBuilding)}, ${formatArea(
+        selectedBuilding.availableCount > 0 ? selectedBuilding.freeArea : selectedBuilding.totalArea,
+      )}${focusedGeo?.routeLengthM ? `. Маршрут от въезда с ул. Планетной — около ${focusedGeo.routeLengthM} м.` : ""}`
+    : officeOpen
+      ? `Офис УК «ЭТРО», ул. Планетная, 30 к1А. Телефон ${siteConfig.phone}.`
+      : ""
+
+  const handleSnapScroll = () => {
+    if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current)
+    snapTimerRef.current = window.setTimeout(() => {
+      const strip = snapStripRef.current
+      if (!strip) return
+      const stripCenter = strip.scrollLeft + strip.clientWidth / 2
+      let closestKey: string | null = null
+      let closestDist = Infinity
+      for (const el of Array.from(strip.querySelectorAll<HTMLElement>("[data-snap-site]"))) {
+        const cardCenter = el.offsetLeft + el.offsetWidth / 2
+        const d = Math.abs(cardCenter - stripCenter)
+        if (d < closestDist) {
+          closestDist = d
+          closestKey = el.dataset.snapSite ?? null
+        }
+      }
+      if (closestKey && closestKey !== selectedSiteKey) {
+        onSelectSite(closestKey)
+      }
+    }, 180)
+  }
+
+  const isSplit = layout === "split"
 
   return (
     <section
       aria-labelledby="campus-masterplan-heading"
       data-testid="building-scheme"
-      className="surface-1 mb-6 overflow-hidden rounded-2xl border border-border"
+      className={cn(
+        "surface-1 overflow-hidden rounded-2xl border border-border",
+        isSplit ? "flex flex-col" : "mb-6",
+        className,
+      )}
     >
-      {/* Шапка генплана */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-surface-2 px-4 py-3 sm:px-6">
+      {/* Объявление для экранных дикторов при перелёте камеры */}
+      <p className="sr-only" aria-live="polite">
+        {liveAnnouncement}
+      </p>
+
+      {/* Шапка генплана — фиксированная высота (0 px скачка при появлении кнопки «Весь квартал») */}
+      <div className="flex items-center justify-between gap-3 border-b border-border/80 bg-surface-2 px-4 py-2.5 sm:px-5">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2
-              id="campus-masterplan-heading"
-              className="font-display text-2xl leading-tight tracking-tight text-foreground"
-            >
-              Генплан квартала
-            </h2>
-            <p className="text-sm text-muted-foreground tabular-nums">
-              <strong className="font-medium text-foreground">{buildings.length}</strong>{" "}
-              {pluralRu(buildings.length, ["корпус", "корпуса", "корпусов"])}
-              {totalAvailableCount > 0 ? (
-                <>
-                  {" · "}свободно{" "}
-                  <strong className="font-medium text-foreground">{totalAvailableCount}</strong>{" "}
-                  ({formatArea(totalAvailableArea)})
-                </>
-              ) : null}
-            </p>
-          </div>
+          <h2
+            id="campus-masterplan-heading"
+            className="font-display text-2xl leading-tight tracking-tight text-foreground"
+          >
+            Генплан квартала
+          </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {selectedBuilding ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11 rounded-full"
-              onClick={() => onSelectSite("all")}
-              data-testid="building-scheme-reset"
-            >
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Все корпуса
-            </Button>
-          ) : null}
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(
+              "min-h-11 rounded-full transition-[opacity,background-color,color] duration-150",
+              selectedBuilding || officeOpen
+                ? "visible opacity-100"
+                : "pointer-events-none invisible opacity-0",
+            )}
+            tabIndex={selectedBuilding || officeOpen ? 0 : -1}
+            aria-hidden={!(selectedBuilding || officeOpen)}
+            onClick={resetSelection}
+            data-testid="building-scheme-reset"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            Весь квартал
+          </Button>
 
-          {/* Компактный переключатель «Генплан / Список» только на смартфонах */}
+          {/* Переключатель «Генплан / Список» на смартфонах */}
           <div
             role="tablist"
             aria-label="Режим отображения корпусов"
@@ -219,8 +324,8 @@ export function CampusMasterplan({
         </div>
       </div>
 
-      {/* Двухколоночная раскладка: слева 2.5D архитектурный макет OSM, справа реестр корпусов */}
-      <div className="grid lg:grid-cols-[1.58fr_1fr]">
+      {/* Сцена + Реестр корпусов */}
+      <div className={cn("grid", isSplit ? "grid-cols-1" : "lg:grid-cols-[1.52fr_1fr]")}>
         <div
           id="campus-masterplan-canvas"
           className={cn(
@@ -229,30 +334,37 @@ export function CampusMasterplan({
           )}
         >
           <CampusMasterplanScene
+            mode="interactive"
+            focusedSiteKey={focusedSiteKey}
+            enableIntroBreath={enableIntroBreath}
             getBuildingState={getBuildingState}
             isBuildingInteractive={isBuildingInteractive}
             isBuildingLifted={isBuildingLifted}
             onBuildingClick={handlePolygonClick}
             onBuildingHover={setHoveredKey}
+            onBackgroundClick={resetSelection}
+            className={isSplit ? "xl:aspect-auto xl:h-[380px] 2xl:h-[430px]" : undefined}
           >
             <div className="pointer-events-none absolute inset-0">
               {activeCampusPolygons.map((poly) => {
                 const group = groupsByOsmKey.get(poly.siteKey)
                 if (!group) return null
                 const isSelected = selectedSiteKey === poly.siteKey
-                const isHovered = hoveredKey === poly.siteKey
+                const isHovered = effectiveHoveredKey === poly.siteKey
                 const hasAvailable = group.availableCount > 0
-                const showPopover = activePopoverKey === poly.siteKey
+                // Поповер только на наведении НЕвыбранного корпуса — чтобы не закрывать соседей после клика
+                const showHoverPopover = hoveredKey === poly.siteKey && !isSelected
 
                 return (
                   <MasterplanPin3D
                     key={poly.siteKey}
                     geometry={poly}
                     group={group}
+                    currentScale={currentS}
                     isSelected={isSelected}
                     isHovered={isHovered}
                     hasAvailable={hasAvailable}
-                    showPopover={showPopover}
+                    showPopover={showHoverPopover}
                     onToggle={() => toggleSite(poly.siteKey)}
                     onHoverStart={() => setHoveredKey(poly.siteKey)}
                     onHoverEnd={() => setHoveredKey((cur) => (cur === poly.siteKey ? null : cur))}
@@ -260,7 +372,7 @@ export function CampusMasterplan({
                 )
               })}
 
-              {/* Ориентир Офиса УК «ЭТРО» (если там нет отдельного пина каталога) */}
+              {/* Ориентир Офиса УК «ЭТРО» */}
               {officePolygon && !groupsByOsmKey.has(officePolygon.siteKey) ? (
                 <div
                   style={{
@@ -268,92 +380,93 @@ export function CampusMasterplan({
                     top: `${officePolygon.pinYPercent}%`,
                   }}
                   className={cn(
-                    "pointer-events-auto absolute -translate-x-1/2 -translate-y-full",
-                    activePopoverKey === "uk-office" ? "z-30" : "z-10",
+                    "pointer-events-auto absolute",
+                    officeOpen || hoveredKey === "uk-office" ? "z-30" : "z-10",
                   )}
                 >
-                  <button
-                    type="button"
-                    aria-label="Офис УК «ЭТРО» — ул. Планетная, 30 к1А"
-                    aria-expanded={officeOpen}
-                    onClick={() => setOfficeOpen((open) => !open)}
-                    onMouseEnter={() => setHoveredKey("uk-office")}
-                    onMouseLeave={() => setHoveredKey((cur) => (cur === "uk-office" ? null : cur))}
-                    className="group relative flex min-h-11 min-w-11 flex-col items-center justify-end outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
+                  <div
+                    data-pin-scaler="true"
+                    style={{ transform: `scale(${(1 / currentS).toFixed(4)})` }}
+                    className="origin-top-left"
                   >
-                    <span
-                      className={cn(
-                        "inline-flex h-6 items-center gap-1 rounded-full border px-1.5 text-[11px] font-semibold shadow-sm transition-[transform,background-color,color] duration-150 sm:h-7 sm:px-2 sm:text-xs",
-                        officeOpen || hoveredKey === "uk-office"
-                          ? "-translate-y-1 border-brass bg-brass text-primary-foreground"
-                          : "border-brass/80 bg-surface-3 text-brass group-hover:bg-brass group-hover:text-primary-foreground",
-                      )}
-                    >
-                      УК
-                    </span>
-                    <span aria-hidden="true" className="h-2.5 w-0.5 bg-brass/80" />
-                    <span aria-hidden="true" className="size-1.5 rounded-full bg-brass" />
-                  </button>
+                    <div className="-translate-x-1/2 -translate-y-full">
+                      <button
+                        type="button"
+                        data-masterplan-pin="uk-office"
+                        aria-label="Офис УК «ЭТРО» — ул. Планетная, 30 к1А"
+                        aria-expanded={officeOpen}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setOfficeOpen((open) => !open)
+                        }}
+                        onMouseEnter={() => setHoveredKey("uk-office")}
+                        onMouseLeave={() => setHoveredKey((cur) => (cur === "uk-office" ? null : cur))}
+                        className="group relative flex min-h-11 min-w-11 flex-col items-center justify-end outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
+                      >
+                        <span
+                          className={cn(
+                            "inline-flex h-8 items-center gap-1 rounded-full border-2 px-2.5 text-[13px] font-semibold shadow-sm transition-[transform,background-color,color] duration-150",
+                            officeOpen || hoveredKey === "uk-office"
+                              ? "-translate-y-1 border-brass bg-brass text-primary-foreground"
+                              : "border-brass/85 bg-surface-3 text-brass group-hover:bg-brass group-hover:text-primary-foreground",
+                          )}
+                        >
+                          <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          УК
+                        </span>
+                        <span aria-hidden="true" className="h-2.5 w-0.5 bg-brass/80" />
+                        <span aria-hidden="true" className="size-1.5 rounded-full bg-brass" />
+                      </button>
 
-                  {activePopoverKey === "uk-office" ? (
-                    <div
-                      role="status"
-                      className="masterplan-popover pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 w-60 -translate-x-1/2 rounded-xl border border-brass/35 bg-surface-3 p-3 text-left shadow-lg"
-                    >
-                      <p className="text-sm font-semibold text-foreground">Офис УК «ЭТРО»</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">ул. Планетная, 30 к1А</p>
-                      <p className="mt-1.5 flex items-center gap-1.5 text-xs text-foreground tabular-nums">
-                        <Phone className="h-3.5 w-3.5 shrink-0 text-brass" aria-hidden="true" />
-                        {siteConfig.phone} · {siteConfig.workHours}
-                      </p>
+                      {hoveredKey === "uk-office" || officeOpen ? (
+                        <div
+                          role="status"
+                          className="masterplan-popover pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 w-64 -translate-x-1/2 rounded-xl border border-brass/35 bg-surface-3 p-3.5 text-left shadow-lg"
+                        >
+                          <p className="text-sm font-semibold text-foreground">Офис УК «ЭТРО»</p>
+                          <p className="mt-0.5 text-[13px] text-muted-foreground">ул. Планетная, 30 к1А</p>
+                          <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-foreground tabular-nums">
+                            <Phone className="h-3.5 w-3.5 shrink-0 text-brass" aria-hidden="true" />
+                            {siteConfig.phone} · {siteConfig.workHours}
+                          </p>
+                        </div>
+                      ) : null}
                     </div>
-                  ) : null}
+                  </div>
                 </div>
               ) : null}
             </div>
           </CampusMasterplanScene>
-        </div>
 
-        {/* 2. Архитектурный реестр корпусов */}
-        <div
-          className={cn(
-            "flex-col justify-between border-t border-border/80 bg-surface-1 lg:border-l lg:border-t-0",
-            mobileMode === "list" ? "flex" : "hidden md:flex",
-          )}
-        >
-          <div className="divide-y divide-border/70">
+          {/* Мобильная лента корпусов со scroll-snap под 3D-макетом */}
+          <div
+            ref={snapStripRef}
+            onScroll={handleSnapScroll}
+            aria-label="Быстрый выбор корпуса"
+            className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto border-t border-border/80 bg-surface-1 px-3 py-3 md:hidden"
+          >
             {buildings.map((building) => {
               const isSelected = selectedSiteKey === building.siteKey
-              const isHovered = hoveredKey === building.siteKey
               const hasAvailable = building.availableCount > 0
-              const areaLabel = hasAvailable
-                ? formatArea(building.freeArea)
-                : formatArea(building.totalArea)
-
+              const areaLabel = hasAvailable ? formatArea(building.freeArea) : formatArea(building.totalArea)
               return (
                 <button
                   key={building.siteKey}
                   type="button"
+                  data-snap-site={building.siteKey}
                   aria-pressed={isSelected}
-                  data-testid={`building-row-${building.siteKey}`}
                   onClick={() => toggleSite(building.siteKey)}
-                  onMouseEnter={() => setHoveredKey(building.siteKey)}
-                  onMouseLeave={() =>
-                    setHoveredKey((cur) => (cur === building.siteKey ? null : cur))
-                  }
                   className={cn(
-                    "flex min-h-14 w-full items-start gap-3.5 px-4 py-3.5 text-left outline-none transition-[background-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5",
+                    "flex min-h-14 w-[82%] shrink-0 snap-center items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-[background-color,border-color,color] duration-150",
                     isSelected
-                      ? "bg-primary text-primary-foreground"
-                      : isHovered
-                        ? "bg-accent/70 text-foreground"
-                        : "bg-transparent text-foreground hover:bg-accent/45",
+                      ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                      : "border-border bg-surface-3 text-foreground",
                   )}
                 >
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-colors duration-150",
+                      "flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums",
                       isSelected
                         ? "bg-primary-foreground text-primary"
                         : hasAvailable
@@ -361,49 +474,167 @@ export function CampusMasterplan({
                           : "border border-border bg-surface-sunken text-muted-foreground",
                     )}
                   >
-                    {building.pinNumber ?? <Building2 className="h-3.5 w-3.5" />}
+                    {building.pinNumber ?? <Building2 className="h-4 w-4" />}
                   </span>
-
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-semibold leading-snug">
-                      {building.name}
-                    </span>
+                    <span className="block truncate text-sm font-semibold">{building.name}</span>
                     <span
                       className={cn(
-                        "mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm leading-snug",
+                        "block truncate text-[13px]",
                         isSelected ? "text-primary-foreground/85" : "text-muted-foreground",
                       )}
                     >
-                      <span>{building.shortAddress}</span>
-                      {building.floors ? (
-                        <span className="tabular-nums">· {building.floors} эт.</span>
-                      ) : null}
-                    </span>
-                  </span>
-
-                  <span className="shrink-0 text-right tabular-nums">
-                    <span
-                      className={cn(
-                        "block text-sm font-semibold",
-                        isSelected
-                          ? "text-primary-foreground"
-                          : hasAvailable
-                            ? "text-primary"
-                            : "text-foreground",
-                      )}
-                    >
-                      {areaLabel}
-                    </span>
-                    <span
-                      className={cn(
-                        "mt-0.5 block text-xs",
-                        isSelected ? "text-primary-foreground/80" : "text-muted-foreground",
-                      )}
-                    >
-                      {buildingStatusLine(building)}
+                      {building.shortAddress} · {areaLabel}
                     </span>
                   </span>
                 </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Реестр корпусов с раскрытием карточки выбранного корпуса */}
+        <div
+          className={cn(
+            "flex-col justify-between border-t border-border/80 bg-surface-1",
+            !isSplit && "lg:border-l lg:border-t-0",
+            mobileMode === "list" ? "flex" : "hidden md:flex",
+          )}
+        >
+          <div className="divide-y divide-border/70">
+            {buildings.map((building) => {
+              const isSelected = selectedSiteKey === building.siteKey
+              const isHovered = effectiveHoveredKey === building.siteKey
+              const hasAvailable = building.availableCount > 0
+              const areaLabel = hasAvailable
+                ? formatArea(building.freeArea)
+                : formatArea(building.totalArea)
+              const buildingPremises = premisesBySiteKey.get(building.siteKey) ?? []
+
+              return (
+                <div key={building.siteKey} className="bg-transparent">
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-expanded={isSelected}
+                    data-testid={`building-row-${building.siteKey}`}
+                    onClick={() => toggleSite(building.siteKey)}
+                    onMouseEnter={() => setHoveredKey(building.siteKey)}
+                    onMouseLeave={() =>
+                      setHoveredKey((cur) => (cur === building.siteKey ? null : cur))
+                    }
+                    className={cn(
+                      "flex min-h-14 w-full items-start gap-3 px-4 py-3 text-left outline-none transition-[background-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5",
+                      isSelected
+                        ? "bg-primary text-primary-foreground"
+                        : isHovered
+                          ? "bg-accent/70 text-foreground"
+                          : "bg-transparent text-foreground hover:bg-accent/45",
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums transition-colors duration-150",
+                        isSelected
+                          ? "bg-primary-foreground text-primary"
+                          : hasAvailable
+                            ? "bg-primary text-primary-foreground"
+                            : "border border-border bg-surface-sunken text-muted-foreground",
+                      )}
+                    >
+                      {building.pinNumber ?? <Building2 className="h-4 w-4" />}
+                    </span>
+
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[15px] font-semibold leading-snug">
+                        {building.name}
+                      </span>
+                      <span
+                        className={cn(
+                          "mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm leading-snug",
+                          isSelected ? "text-primary-foreground/85" : "text-muted-foreground",
+                        )}
+                      >
+                        <span>{building.shortAddress}</span>
+                        {building.floors ? (
+                          <span className="tabular-nums">· {building.floors} эт.</span>
+                        ) : null}
+                      </span>
+                    </span>
+
+                    <span className="shrink-0 text-right tabular-nums">
+                      <span
+                        className={cn(
+                          "block text-sm font-semibold",
+                          isSelected
+                            ? "text-primary-foreground"
+                            : hasAvailable
+                              ? "text-primary"
+                              : "text-foreground",
+                        )}
+                      >
+                        {areaLabel}
+                      </span>
+                      <span
+                        className={cn(
+                          "mt-0.5 inline-flex items-center gap-1 text-[13px]",
+                          isSelected ? "text-primary-foreground/85" : "text-muted-foreground",
+                        )}
+                      >
+                        {hasAvailable ? (
+                          <DoorOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        {buildingStatusLine(building)}
+                      </span>
+                    </span>
+                  </button>
+
+                  {/* Раскрывающаяся карточка выбранного корпуса вместо поповера поверх соседей */}
+                  {buildingPremises.length > 0 ? (
+                    <div className="collapsible" data-state={isSelected ? "open" : "closed"}>
+                      <div className="bg-surface-2/80">
+                        <div className="space-y-2 border-t border-border/60 px-4 py-3 sm:px-5">
+                          <ul className="space-y-1.5">
+                            {buildingPremises.slice(0, 3).map((item) => (
+                              <li key={item.id}>
+                                <Link
+                                  href={`/properties/${item.id}`}
+                                  tabIndex={isSelected ? 0 : -1}
+                                  className="group flex min-h-11 items-center justify-between gap-2 rounded-xl border border-border/75 bg-surface-3 px-3 py-2 text-sm transition-[border-color,background-color] duration-150 hover:border-primary/45 hover:bg-accent/35"
+                                >
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block truncate font-medium text-foreground group-hover:text-primary">
+                                      {item.title}
+                                    </span>
+                                    <span className="block text-[13px] text-muted-foreground tabular-nums">
+                                      {formatArea(item.area)} · {floorLabel(item.floor)} ·{" "}
+                                      {propertyStatusBadgeLabel(item)}
+                                    </span>
+                                  </span>
+                                  <span className="flex shrink-0 items-center gap-1.5 font-semibold text-foreground tabular-nums">
+                                    <span>{formatPrice(item.price)} ₽</span>
+                                    <ArrowUpRight
+                                      className="h-4 w-4 text-primary transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                                      aria-hidden="true"
+                                    />
+                                  </span>
+                                </Link>
+                              </li>
+                            ))}
+                          </ul>
+                          {buildingPremises.length > 3 ? (
+                            <p className="text-[13px] text-muted-foreground">
+                              Показаны первые 3 из {buildingPremises.length} помещений — весь список в каталоге.
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
               )
             })}
           </div>
@@ -423,6 +654,7 @@ export function CampusMasterplan({
 interface MasterplanPin3DProps {
   geometry: CampusBuilding3D
   group: MasterplanBuildingGroup
+  currentScale: number
   isSelected: boolean
   isHovered: boolean
   hasAvailable: boolean
@@ -435,6 +667,7 @@ interface MasterplanPin3DProps {
 function MasterplanPin3D({
   geometry,
   group,
+  currentScale,
   isSelected,
   isHovered,
   hasAvailable,
@@ -444,8 +677,8 @@ function MasterplanPin3D({
   onHoverEnd,
 }: MasterplanPin3DProps) {
   const openBelow = geometry.pinYPercent < 42
-  const alignRight = geometry.pinXPercent > 62
-  const alignLeft = geometry.pinXPercent < 38
+  const alignRight = geometry.pinXPercent > 60
+  const alignLeft = geometry.pinXPercent < 40
   const areaLabel = hasAvailable ? formatArea(group.freeArea) : formatArea(group.totalArea)
   const statusText = buildingStatusLine(group)
   const lifted = isSelected || isHovered
@@ -457,88 +690,123 @@ function MasterplanPin3D({
         top: `${geometry.pinYPercent}%`,
       }}
       className={cn(
-        "pointer-events-auto absolute -translate-x-1/2 -translate-y-full",
+        "pointer-events-auto absolute",
         showPopover ? "z-30" : isSelected ? "z-20" : "z-10",
       )}
     >
-      {/* 3D-булавка со стойкой от кровли здания до парящего медальона */}
-      <button
-        type="button"
-        aria-pressed={isSelected}
-        aria-label={`${group.name}, ${group.shortAddress}: ${statusText}, ${areaLabel}`}
-        data-testid={`building-pin-${group.siteKey}`}
-        onClick={onToggle}
-        onMouseEnter={onHoverStart}
-        onMouseLeave={onHoverEnd}
-        onFocus={onHoverStart}
-        onBlur={onHoverEnd}
-        className="group relative flex min-h-11 min-w-11 flex-col items-center justify-end outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
+      <div
+        data-pin-scaler="true"
+        style={{ transform: `scale(${(1 / currentScale).toFixed(4)})` }}
+        className="origin-top-left"
       >
-        <span
-          className={cn(
-            "relative flex size-7 items-center justify-center rounded-full border-2 text-xs font-semibold tabular-nums shadow-md transition-[transform,background-color,color,border-color] duration-150 sm:size-8 sm:text-sm",
-            isSelected
-              ? "-translate-y-1.5 scale-110 border-brass-light bg-primary text-primary-foreground"
-              : isHovered
-                ? "-translate-y-1 scale-105 border-primary bg-primary text-primary-foreground"
-                : hasAvailable
-                  ? "border-primary bg-surface-3 text-primary"
-                  : "border-line-control bg-surface-3 text-foreground",
-          )}
-        >
-          {group.pinNumber}
-          {hasAvailable && !isSelected ? (
+        <div className="-translate-x-1/2 -translate-y-full">
+          {/* 3D-булавка 40px визуально / 44px хитбокс с иконкой статуса */}
+          <button
+            type="button"
+            data-masterplan-pin={group.siteKey}
+            aria-pressed={isSelected}
+            aria-label={`${group.name}, ${group.shortAddress}: ${statusText}, ${areaLabel}`}
+            data-testid={`building-pin-${group.siteKey}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggle()
+            }}
+            onMouseEnter={onHoverStart}
+            onMouseLeave={onHoverEnd}
+            onFocus={onHoverStart}
+            onBlur={onHoverEnd}
+            className="group relative flex min-h-11 min-w-11 flex-col items-center justify-end outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
+          >
+            <span
+              className={cn(
+                "relative flex size-10 items-center justify-center rounded-full border-2 text-base font-semibold tabular-nums shadow-md transition-[transform,background-color,color,border-color] duration-150",
+                isSelected
+                  ? "-translate-y-1.5 scale-105 border-brass bg-primary text-primary-foreground"
+                  : isHovered
+                    ? "-translate-y-1 scale-105 border-primary bg-primary text-primary-foreground"
+                    : hasAvailable
+                      ? "border-primary bg-surface-3 text-primary"
+                      : "border-line-control bg-surface-3 text-foreground",
+              )}
+            >
+              {group.pinNumber}
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border border-surface-3 shadow-2xs",
+                  hasAvailable
+                    ? "bg-success text-primary-foreground"
+                    : "bg-secondary text-foreground/80",
+                )}
+              >
+                {hasAvailable ? (
+                  <DoorOpen className="h-2.5 w-2.5" />
+                ) : (
+                  <Lock className="h-2.5 w-2.5" />
+                )}
+              </span>
+            </span>
             <span
               aria-hidden="true"
-              className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border border-surface-3 bg-success"
+              className={cn(
+                "w-0.5 transition-[height,background-color] duration-150",
+                lifted
+                  ? "h-3 bg-brass"
+                  : hasAvailable
+                    ? "h-2 bg-primary/80"
+                    : "h-2 bg-foreground/45",
+              )}
             />
-          ) : null}
-        </span>
-        <span
-          aria-hidden="true"
-          className={cn(
-            "w-0.5 transition-[height,background-color] duration-150",
-            lifted ? "h-3.5 bg-brass" : hasAvailable ? "h-2.5 bg-primary/80" : "h-2.5 bg-foreground/45",
-          )}
-        />
-        <span
-          aria-hidden="true"
-          className={cn(
-            "size-1.5 rounded-full shadow-2xs",
-            lifted ? "bg-brass" : hasAvailable ? "bg-primary" : "bg-foreground/55",
-          )}
-        />
-      </button>
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-1.5 rounded-full shadow-2xs",
+                lifted ? "bg-brass" : hasAvailable ? "bg-primary" : "bg-foreground/55",
+              )}
+            />
+          </button>
 
-      {/* Всплывающая HTML-карточка корпуса поверх 3D-макета */}
-      {showPopover ? (
-        <div
-          role="status"
-          data-testid={`building-popover-${group.siteKey}`}
-          className={cn(
-            "masterplan-popover pointer-events-none absolute z-30 w-64 rounded-xl border border-border bg-surface-3 p-3.5 text-left shadow-lg",
-            openBelow ? "top-full mt-1" : "bottom-full mb-1",
-            alignRight
-              ? "right-0"
-              : alignLeft
-                ? "left-0"
-                : "left-1/2 -translate-x-1/2",
-          )}
-        >
-          <p className="text-sm font-semibold leading-snug text-foreground">{group.name}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {group.shortAddress}
-            {group.altAddress ? ` (${group.altAddress})` : ""}
-            {group.floors ? ` · ${group.floors} эт.` : ""}
-          </p>
-          <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-border/70 pt-2 text-xs tabular-nums">
-            <span className={cn("font-medium", hasAvailable ? "text-success" : "text-muted-foreground")}>
-              {statusText}
-            </span>
-            <span className="font-semibold text-foreground">{areaLabel}</span>
-          </div>
+          {/* Hover-подсказка только для невыбранного корпуса (не заслоняет соседей после клика) */}
+          {showPopover ? (
+            <div
+              role="status"
+              data-testid={`building-popover-${group.siteKey}`}
+              className={cn(
+                "masterplan-popover pointer-events-none absolute z-30 w-64 rounded-xl border border-border bg-surface-3 p-3.5 text-left shadow-lg",
+                openBelow ? "top-full mt-1" : "bottom-full mb-1",
+                alignRight
+                  ? "right-0"
+                  : alignLeft
+                    ? "left-0"
+                    : "left-1/2 -translate-x-1/2",
+              )}
+            >
+              <p className="text-sm font-semibold leading-snug text-foreground">{group.name}</p>
+              <p className="mt-0.5 text-[13px] text-muted-foreground">
+                {group.shortAddress}
+                {group.altAddress ? ` (${group.altAddress})` : ""}
+                {group.floors ? ` · ${group.floors} эт.` : ""}
+              </p>
+              <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-border/70 pt-2 text-[13px] tabular-nums">
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 font-medium",
+                    hasAvailable ? "text-success" : "text-muted-foreground",
+                  )}
+                >
+                  {hasAvailable ? (
+                    <DoorOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {statusText}
+                </span>
+                <span className="font-semibold text-foreground">{areaLabel}</span>
+              </div>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
     </div>
   )
 }

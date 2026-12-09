@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useTransition } from "react"
 import { useSearchParams } from "next/navigation"
 import { Search, SlidersHorizontal, LayoutGrid, List, ChevronLeft, ChevronRight, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -28,7 +28,12 @@ import { Footer } from "@/components/marketing/footer"
 import { PropertyCard } from "@/components/marketing/property-card"
 import { CampusMasterplan } from "@/components/marketing/campus-masterplan"
 import { FilterPanel, type FilterBounds } from "@/components/marketing/filter-panel"
-import { groupMasterplanBuildings } from "@/lib/catalog-engineering"
+import {
+  extractEngineeringSpecs,
+  groupMasterplanBuildings,
+  sortCatalogProperties,
+  type CatalogSortBy,
+} from "@/lib/catalog-engineering"
 import { formatArea } from "@/lib/format-ru"
 import { pluralRu } from "@/lib/plural"
 import type { Property } from "@/lib/types"
@@ -86,6 +91,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
 
   const [selectedSiteKey, setSelectedSiteKey] = useState<string>(resolveInitialSiteKey)
   const [search, setSearch] = useState(searchParams.get("q") ?? "")
+  const [purpose, setPurpose] = useState(searchParams.get("purpose") ?? "")
   const [status, setStatus] = useState<string>(() => {
     const value = searchParams.get("status") ?? "all"
     return value === "soon" && !showSoon ? "all" : value
@@ -97,9 +103,10 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
     Number.isNaN(initialPriceMax) ? bounds.maxPrice : Math.min(initialPriceMax, bounds.maxPrice),
   ])
   const [viewMode, setViewMode] = useState<ViewMode>("grid")
-  const [sortBy, setSortBy] = useState("price-asc")
+  const [sortBy, setSortBy] = useState<CatalogSortBy>("available-first")
   const [page, setPage] = useState(1)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [, startFilterTransition] = useTransition()
 
   const selectedGroup = selectedSiteKey !== "all" ? buildingGroupBySiteKey.get(selectedSiteKey) ?? null : null
 
@@ -114,31 +121,32 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
         property.title.toLowerCase().includes(searchTerm) ||
         property.address.toLowerCase().includes(searchTerm) ||
         (property.buildingName ?? "").toLowerCase().includes(searchTerm)
+      const matchesPurpose = (() => {
+        if (!purpose) return true
+        const p = extractEngineeringSpecs(property).purpose.toLowerCase()
+        if (purpose === "office") return p.includes("офис")
+        if (purpose === "retail") return p.includes("торгов")
+        if (purpose === "warehouse") return p.includes("склад") || p.includes("производ")
+        return true
+      })()
       const matchesStatus = status === "all" || property.status === status
       const matchesFloor = floor === "all" || property.floor === Number.parseInt(floor, 10)
       const matchesArea = property.area >= areaRange[0] && property.area <= areaRange[1]
       const matchesPrice = property.price >= priceRange[0] && property.price <= priceRange[1]
 
-      return matchesBuilding && matchesSearch && matchesStatus && matchesFloor && matchesArea && matchesPrice
+      return (
+        matchesBuilding &&
+        matchesSearch &&
+        matchesPurpose &&
+        matchesStatus &&
+        matchesFloor &&
+        matchesArea &&
+        matchesPrice
+      )
     })
 
-    switch (sortBy) {
-      case "price-asc":
-        result.sort((a, b) => a.price - b.price)
-        break
-      case "price-desc":
-        result.sort((a, b) => b.price - a.price)
-        break
-      case "area-asc":
-        result.sort((a, b) => a.area - b.area)
-        break
-      case "area-desc":
-        result.sort((a, b) => b.area - a.area)
-        break
-    }
-
-    return result
-  }, [properties, selectedGroup, search, status, floor, areaRange, priceRange, sortBy])
+    return sortCatalogProperties(result, sortBy)
+  }, [properties, selectedGroup, search, purpose, status, floor, areaRange, priceRange, sortBy])
 
   const count = filteredProperties.length
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE))
@@ -172,13 +180,16 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   }
 
   const handleSiteChange = (siteKey: string) => {
-    setSelectedSiteKey(siteKey)
-    setPage(1)
     syncBuildingUrl(siteKey)
+    startFilterTransition(() => {
+      setSelectedSiteKey(siteKey)
+      setPage(1)
+    })
   }
 
   const activeFiltersCount = [
     selectedSiteKey !== "all",
+    Boolean(purpose),
     status !== "all",
     floor !== "all",
     areaRange[0] > 0 || areaRange[1] < bounds.maxArea,
@@ -188,6 +199,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   const resetFilters = () => {
     setSelectedSiteKey("all")
     syncBuildingUrl("all")
+    setPurpose("")
     setStatus("all")
     setFloor("all")
     setAreaRange([0, bounds.maxArea])
@@ -217,7 +229,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   }
 
   const handleSortChange = (value: string) => {
-    setSortBy(value)
+    setSortBy(value as CatalogSortBy)
     setPage(1)
   }
 
@@ -277,8 +289,10 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
         <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
           <CampusMasterplan
             buildings={buildings}
+            properties={properties}
             selectedSiteKey={selectedSiteKey}
             onSelectSite={handleSiteChange}
+            enableIntroBreath
           />
 
           <div className="lg:grid lg:grid-cols-4 lg:items-start lg:gap-8">
@@ -295,7 +309,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                     <div className="relative max-w-md flex-1">
                       <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                       <Input
-                        placeholder="Название, корпус или улица…"
+                        placeholder="Поиск по названию"
                         aria-label="Поиск по названию или адресу"
                         value={search}
                         onChange={(e) => {
@@ -345,6 +359,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                         <SelectValue placeholder="Сортировка" />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="available-first">Сначала свободные</SelectItem>
                         <SelectItem value="price-asc">Сначала дешевле</SelectItem>
                         <SelectItem value="price-desc">Сначала дороже</SelectItem>
                         <SelectItem value="area-asc">По площади (возр.)</SelectItem>

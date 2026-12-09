@@ -1,11 +1,17 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
+  ESTABLISHING_CAMERA,
+  MASTERPLAN_CAMPUS_BUILDINGS,
+} from "../lib/campus-masterplan-geometry"
+import {
   extractEngineeringSpecs,
+  filterCleanStorefrontPhotos,
   formatAvailabilityHuman,
   formatShortPremiseAddress,
   groupMasterplanBuildings,
   resolveCampusSiteKey,
+  sortCatalogProperties,
   summarizeCatalogBuildings,
 } from "../lib/catalog-engineering"
 import type { Property } from "../lib/types"
@@ -256,4 +262,51 @@ test("formatAvailabilityHuman корректно форматирует все �
   assert.equal(formatAvailabilityHuman({ status: "soon", availableFrom: null }), "Скоро освободится")
   assert.equal(formatAvailabilityHuman({ status: "occupied", availableFrom: null }), "Занято")
   assert.equal(formatAvailabilityHuman({ status: "maintenance", availableFrom: null }), "На ремонте")
+})
+
+test("sortCatalogProperties по умолчанию (available-first) ставит свободные выше занятых независимо от цены", () => {
+  const items = [
+    sampleProperty({ id: "occ-cheap", title: "Цоколь", status: "occupied", price: 106500 }),
+    sampleProperty({ id: "free-mid", title: "Офис", status: "free", price: 920000 }),
+    sampleProperty({ id: "soon-1", title: "Скоро", status: "soon", price: 200000 }),
+    sampleProperty({ id: "free-cheap", title: "Лофт", status: "free", price: 110000 }),
+    sampleProperty({ id: "maint", title: "Ремонт", status: "maintenance", price: 90000 }),
+  ]
+  const sorted = sortCatalogProperties(items, "available-first")
+  assert.deepEqual(
+    sorted.map((x) => x.id),
+    ["free-cheap", "free-mid", "soon-1", "occ-cheap", "maint"],
+  )
+})
+
+test("filterCleanStorefrontPhotos отсекает дублированные стоки, 2ГИС, чужие бренды и жёлтый овал", () => {
+  const mixed = [
+    "/properties/property-1/1.webp",
+    "/properties/property-5/4.webp",
+    "/properties/real/hq-1.webp",
+    "/properties/real/k41-1.webp",
+    "/properties/real/saturn-1.webp",
+    "/properties/real/saturn-2.webp",
+    "/images/uk-etro-planetnaya-30-1a.png",
+    "/api/public/catalog-photos/abcdef0123456789",
+    "/properties/object-1/clean-interior.webp",
+  ]
+  assert.deepEqual(filterCleanStorefrontPhotos(mixed), [
+    "/api/public/catalog-photos/abcdef0123456789",
+    "/properties/object-1/clean-interior.webp",
+  ])
+})
+
+test("геометрия 11 корпусов содержит валидные параметры камер (s ∈ [1.6; 2.6]) и floorPlateD", () => {
+  assert.equal(MASTERPLAN_CAMPUS_BUILDINGS.length, 11)
+  assert.ok(ESTABLISHING_CAMERA.desktop.s >= 1.1 && ESTABLISHING_CAMERA.mobile.s >= 1.1)
+  for (const b of MASTERPLAN_CAMPUS_BUILDINGS) {
+    assert.ok(b.camera.cx > 0 && b.camera.cx < 1, `${b.siteKey} camera.cx`)
+    assert.ok(b.camera.cy > 0 && b.camera.cy < 1, `${b.siteKey} camera.cy`)
+    assert.ok(b.camera.s >= 1.6 && b.camera.s <= 2.6, `${b.siteKey} camera.s=${b.camera.s}`)
+    assert.ok(b.floorPlateD.startsWith("M") && b.floorPlateD.endsWith("Z"), `${b.siteKey} floorPlateD`)
+    if (b.routeD) {
+      assert.ok((b.routeLengthM ?? 0) > 0, `${b.siteKey} routeLengthM`)
+    }
+  }
 })

@@ -22,6 +22,7 @@ interface PropertyRequestDialogProps {
   propertyTitle: string
   propertyAddress: string
   propertyId?: string
+  compact?: boolean
 }
 
 /**
@@ -32,6 +33,7 @@ export function PropertyRequestDialog({
   propertyTitle,
   propertyAddress,
   propertyId,
+  compact = false,
 }: PropertyRequestDialogProps) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
@@ -93,7 +95,7 @@ export function PropertyRequestDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button className="w-full" size="lg">
+        <Button className={compact ? "min-h-12 px-5" : "min-h-14 w-full text-base"} size="lg">
           Оставить заявку
         </Button>
       </DialogTrigger>

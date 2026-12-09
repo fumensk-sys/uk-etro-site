@@ -1,10 +1,10 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import Image from "next/image"
 import { ArrowUpRight, Building2, FileText, MessageSquare, Phone, Mail, MapPin } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
+import { BuildingPortrait } from "@/components/marketing/building-portrait"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import { getCatalogStats } from "@/lib/catalog"
 import { documentsText, feedbackText, getCabinetFeatures, speedText, transparencyText, type CabinetFeatures } from "@/lib/public-cabinet-copy"
@@ -108,16 +108,12 @@ export default async function AboutPage() {
                   </div>
                 </div>
               </div>
-              <div className="relative aspect-[4/5] overflow-hidden rounded-[2rem] sm:rounded-[2.5rem]">
-                <Image
-                  src="/properties/real/hq-1.webp"
-                  alt="Административный корпус на Планетной, 30 — УК ЭТРО"
-                  fill
-                  priority
-                  sizes="(max-width: 1024px) 100vw, 45vw"
-                  className="object-cover"
-                />
-              </div>
+              <BuildingPortrait
+                siteKey="planetnaya-30"
+                subtitle="ул. Планетная, 30 · 9 этажей"
+                aspectClassName="aspect-[4/5]"
+                className="rounded-[2rem] border border-border shadow-md sm:rounded-[2.5rem]"
+              />
             </div>
           </div>
         </section>

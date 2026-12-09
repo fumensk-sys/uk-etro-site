@@ -24,16 +24,15 @@ export function HomeServices({ enabled }: { enabled: boolean }) {
   return (
     <section aria-labelledby="home-services-title" className="py-16 sm:py-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <p className="eyebrow-rule">Сервис</p>
-        <h2 id="home-services-title" className="mt-4 font-display text-3xl tracking-tight sm:text-4xl">
+        <h2 id="home-services-title" className="font-display text-3xl tracking-tight sm:text-4xl">
           Закажите услугу
         </h2>
-        <div className="mt-10 grid gap-6 md:grid-cols-2">
+        <div className="mt-8 grid gap-6 md:grid-cols-2">
           {links.map((link) => (
             <Link
               key={link.href}
               href={link.href}
-              className="group flex items-start justify-between gap-6 rounded-3xl bg-card p-7 ring-1 ring-border transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:shadow-primary/5 sm:p-8"
+              className="group flex items-start justify-between gap-6 rounded-3xl bg-card p-7 ring-1 ring-border transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:shadow-lg sm:p-8"
             >
               <span>
                 <span className="block text-xl font-semibold group-hover:text-primary">{link.title}</span>

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
-import { occupancyStatus, propertyPhotoKey } from "../lib/admin-properties"
+import { occupancyStatus, propertyPhotoKey, serializeAdminProperty } from "../lib/admin-properties"
 import { createAdminPropertyHandlers } from "../lib/admin-properties-route"
 import { buildAdminPropertyUpdateData } from "../lib/admin-properties-production"
 
@@ -89,6 +89,34 @@ function request(path: string, init: { method?: string; role?: string; body?: Bo
 test("occupancy is occupied only when a tenant is bound", () => {
   assert.equal(occupancyStatus(null), "FREE")
   assert.equal(occupancyStatus("t1"), "OCCUPIED")
+})
+
+test("serializeAdminProperty preserves explicit DB status OCCUPIED/MAINTENANCE even without tenantId", () => {
+  const occupiedNoPortalTenant = serializeAdminProperty({
+    id: "p-pr",
+    buildingId: "b-pr",
+    number: "ТЦ-1",
+    title: "Площади в ТЦ «Практика Уюта»",
+    floor: 2,
+    area: 648,
+    status: "OCCUPIED",
+    isArchived: false,
+    tenantId: null,
+  })
+  assert.equal(occupiedNoPortalTenant.status, "OCCUPIED")
+
+  const maintenance = serializeAdminProperty({
+    id: "p-m",
+    buildingId: "b-pr",
+    number: "2",
+    title: "Помещение",
+    floor: 1,
+    area: 50,
+    status: "MAINTENANCE",
+    isArchived: false,
+    tenantId: null,
+  })
+  assert.equal(maintenance.status, "MAINTENANCE")
 })
 
 test("admin properties stay closed when the flag is off", async () => {

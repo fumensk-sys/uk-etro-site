@@ -117,9 +117,21 @@ motion:
     delay: 0ms
     timingFunction: cubic-bezier(0.3, 0, 1, 1)
   view-transition:
-    duration: 240ms
+    duration: 360ms
     delay: 0ms
     timingFunction: cubic-bezier(0.22, 1, 0.36, 1)
+  camera-fly:
+    duration: 640ms
+    delay: 0ms
+    timingFunction: cubic-bezier(0.45, 0, 0.15, 1)
+  camera-back:
+    duration: 520ms
+    delay: 0ms
+    timingFunction: cubic-bezier(0.45, 0, 0.15, 1)
+  route-draw:
+    duration: 700ms
+    delay: 360ms
+    timingFunction: cubic-bezier(0.33, 0, 0.2, 1)
 components:
   button-primary:
     backgroundColor: "{colors.primary}"
@@ -145,7 +157,7 @@ components:
     backgroundColor: "{colors.surface-3}"
     textColor: "{colors.ink}"
     rounded: "{rounded.full}"
-    height: 36px
+    height: 40px
   masterplan-pin-active:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
@@ -243,7 +255,8 @@ components:
 - **Рабочие кабинеты (`/admin`, `/dashboard`, `/employee`):** быстро и инструментально — **`≤ 200ms`** (`{motion.state-change}` 140ms, `{motion.surface-enter}` 200ms). Без scroll-задержек.
 - **Публичная витрина:**
   - Появление секций при прокрутке строится на **прогрессивных CSS Scroll-Driven Animations** (`@supports (animation-timeline: view())` внутри `@media (prefers-reduced-motion: no-preference)`). **Контент всегда виден в покое (`opacity: 1`)** — запрещён JS-паттерн, прячущий секции в `opacity: 0` до срабатывания IntersectionObserver.
-  - Переходы между каталогом `/properties` и карточкой `/properties/[id]` используют **View Transitions API** (`@view-transition { navigation: auto }` / `document.startViewTransition` с безопасным фолбэком).
+  - Переходы между каталогом `/properties` и карточкой `/properties/[id]` используют **View Transitions API** (`experimental.viewTransition` / `<ViewTransition>` с безопасным фолбэком, длительность `360ms`).
+  - **Документированное исключение для 3D-камеры генплана на публичной витрине:** наезд камеры на выбранный корпус (`640ms`), возврат на общий план (`520ms`) и прорисовка латунного маршрута (до `700ms`) допускаются строго на публичной витрине (`/`, `/properties`, `/properties/[id]`) через композитный `transform` (WAAPI); при `@media (prefers-reduced-motion: reduce)` камера сохраняет масштабирование и смену кадра, но выполняется мгновенно (`duration: 0`). Во всех рабочих кабинетах (`/admin`, `/dashboard`, `/employee`) сохраняется строгий лимит `≤ 200ms`.
   - Интерактивные переходы перечисляют явные свойства (`transition-[transform,box-shadow,border-color,background-color,color]`) — **`transition-all` запрещён**.
   - Бесконечные циклические анимации (бегущие маркизы, подпрыгивания, пульсирующие точки «LIVE») запрещены.
 

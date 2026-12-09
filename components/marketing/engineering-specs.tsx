@@ -73,7 +73,7 @@ export function EngineeringSpecs({ property, variant, className }: EngineeringSp
     >
       {cardItems.map(({ key, label, value }) => (
         <div key={key} className="min-w-0">
-          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dt className="text-[13px] text-muted-foreground">{label}</dt>
           <dd className="mt-0.5 font-medium text-foreground tabular-nums">{value}</dd>
         </div>
       ))}
