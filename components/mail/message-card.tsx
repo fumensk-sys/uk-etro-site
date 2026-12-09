@@ -30,10 +30,12 @@ import { MobilePdfPreview } from "@/components/ui/mobile-pdf-preview"
 import { Textarea } from "@/components/ui/textarea"
 import { StatusPill } from "@/components/employee/status-pill"
 import { DeleteEntityButton } from "@/components/admin/delete-entity-button"
+import { ROLE_LABELS, type ProductionRole } from "@/lib/role-policy"
 import { cn } from "@/lib/utils"
 import { LinkDialog, PublishDialog, ReasonDialog } from "./mail-dialogs"
 import { DirectionBadge, TriagePill } from "./mail-parts"
 import {
+  DEPARTMENT_KIND_LABELS,
   PARTICIPANT_LABELS,
   attachmentUnavailable,
   formatDateTime,
@@ -41,10 +43,13 @@ import {
   isImageType,
   isPdfType,
   senderName,
+  staffFullName,
   type MailAttachment,
+  type MailDepartmentLink,
   type MailDetail,
   type MailLinkView,
   type MailPublicationView,
+  type MailStaffLink,
 } from "./mail-shared"
 
 export type MailHotkeyCommand =
@@ -101,6 +106,7 @@ export function MessageCard({
   onChanged,
   onDeleted,
   canDelete = false,
+  canCreateTenantAccount = false,
   hotkeyCommand = null,
 }: {
   messageId: string
@@ -112,6 +118,8 @@ export function MessageCard({
   onDeleted?: () => void
   /** Кнопка полного удаления: только ADMIN. */
   canDelete?: boolean
+  /** Создание учётной записи арендатора из диалога публикации: только ADMIN. */
+  canCreateTenantAccount?: boolean
   /** Команда с клавиатуры от MailWorkspace (1/2/3, D, M, N, P). */
   hotkeyCommand?: MailHotkeyCommand | null
 }) {
@@ -154,9 +162,11 @@ export function MessageCard({
           key={state.message.id}
           message={state.message}
           canDelete={canDelete}
+          canCreateTenantAccount={canCreateTenantAccount || Boolean(state.message.canManageTenantAccounts)}
           hotkeyCommand={hotkeyCommand}
           onDeleted={onDeleted}
           onOpenMessage={onOpenMessage}
+          onReloadOnly={reload}
           onChanged={() => {
             reload()
             onChanged()
@@ -186,16 +196,20 @@ type Action =
 function CardBody({
   message,
   onOpenMessage,
+  onReloadOnly,
   onChanged,
   onDeleted,
   canDelete,
+  canCreateTenantAccount,
   hotkeyCommand,
 }: {
   message: MailDetail
   onOpenMessage: (id: string) => void
+  onReloadOnly: () => void
   onChanged: () => void
   onDeleted?: () => void
   canDelete?: boolean
+  canCreateTenantAccount: boolean
   hotkeyCommand: MailHotkeyCommand | null
 }) {
   const [view, setView] = useState<"text" | "html">(message.html ? "html" : "text")
@@ -215,6 +229,8 @@ function CardBody({
   const srcDoc = useMemo(() => (message.html ? buildSrcDoc(message.html) : null), [message.html])
   const inQueue = message.triageStatus === "AMBIGUOUS" || message.triageStatus === "UNMATCHED" || message.triageStatus === "PENDING"
   const candidates = useMemo(() => message.suggestedCounterparties ?? [], [message.suggestedCounterparties])
+  const staffCandidates = useMemo(() => message.suggestedStaff ?? [], [message.suggestedStaff])
+  const departmentCandidates = useMemo(() => message.suggestedDepartments ?? [], [message.suggestedDepartments])
 
   useEffect(() => {
     let cancelled = false
@@ -252,6 +268,44 @@ function CardBody({
         return
       }
       setNotice(`Письмо связано с «${candidate.name}».`)
+      onChanged()
+    },
+    [message.id, onChanged, quickLinkBusy],
+  )
+
+  const quickLinkStaff = useCallback(
+    async (staff: MailStaffLink) => {
+      if (quickLinkBusy) return
+      setQuickLinkBusy(`staff:${staff.id}`)
+      const result = await requestJson(`/api/mail/messages/${encodeURIComponent(message.id)}/links`, {
+        method: "POST",
+        body: { staffUserId: staff.id },
+      })
+      setQuickLinkBusy(null)
+      if (!result.ok) {
+        setNotice(result.error)
+        return
+      }
+      setNotice(`Письмо привязано к сотруднику УК «${staffFullName(staff)}».`)
+      onChanged()
+    },
+    [message.id, onChanged, quickLinkBusy],
+  )
+
+  const quickLinkDepartment = useCallback(
+    async (department: MailDepartmentLink) => {
+      if (quickLinkBusy) return
+      setQuickLinkBusy(`dept:${department.id}`)
+      const result = await requestJson(`/api/mail/messages/${encodeURIComponent(message.id)}/links`, {
+        method: "POST",
+        body: { departmentId: department.id },
+      })
+      setQuickLinkBusy(null)
+      if (!result.ok) {
+        setNotice(result.error)
+        return
+      }
+      setNotice(`Письмо привязано к подразделению «${department.name}».`)
       onChanged()
     },
     [message.id, onChanged, quickLinkBusy],
@@ -356,12 +410,12 @@ function CardBody({
     <>
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <TriagePill status={message.triageStatus} />
+          <TriagePill status={message.triageStatus} links={message.links} />
           <DirectionBadge direction={message.direction} showLabel />
           {publications.length > 0 ? (
             <StatusBadge status="mail_published" label={`Опубликовано арендатору (${publications.length})`} />
           ) : (
-            <StatusBadge status="mail_internal" label="Внутреннее" />
+            <StatusBadge status="mail_internal" label="Скрыто от арендатора" />
           )}
         </div>
         <h2 className="break-words text-xl font-semibold leading-snug">{message.subject || "Без темы"}</h2>
@@ -557,7 +611,40 @@ function CardBody({
             Связать
           </Button>
         </div>
-        {inQueue && candidates.length > 0 ? (
+        {inQueue && (staffCandidates.length > 0 || departmentCandidates.length > 0) ? (
+          <div className="space-y-1.5 rounded-lg border border-border/70 bg-[var(--surface-sunken)]/45 p-3">
+            <p className="text-xs font-medium text-muted-foreground">Быстрая привязка внутри УК (сотрудники и подразделения из письма):</p>
+            <div className="flex flex-wrap gap-2">
+              {staffCandidates.slice(0, 3).map((staff) => (
+                <Button
+                  key={staff.id}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 gap-2 bg-card"
+                  disabled={quickLinkBusy !== null}
+                  onClick={() => void quickLinkStaff(staff)}
+                >
+                  <span className="max-w-[14rem] truncate">{staffFullName(staff)}</span>
+                </Button>
+              ))}
+              {departmentCandidates.slice(0, 3).map((dept) => (
+                <Button
+                  key={dept.id}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 gap-2 bg-card"
+                  disabled={quickLinkBusy !== null}
+                  onClick={() => void quickLinkDepartment(dept)}
+                >
+                  <span className="max-w-[14rem] truncate">Подразделение: {dept.name}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {inQueue && candidates.length > 0 && message.direction !== "INTERNAL" ? (
           <div className="space-y-1.5 rounded-lg border border-border/70 bg-[var(--surface-sunken)]/45 p-3">
             <p className="text-xs font-medium text-muted-foreground">Быстрая привязка к кандидату (клавиши 1, 2, 3):</p>
             <div className="flex flex-wrap gap-2">
@@ -567,7 +654,7 @@ function CardBody({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="min-h-10 gap-2 bg-card"
+                  className="min-h-11 gap-2 bg-card"
                   disabled={quickLinkBusy !== null}
                   onClick={() => void quickLinkCounterparty(candidate)}
                 >
@@ -585,17 +672,49 @@ function CardBody({
         ) : (
           <ul className="space-y-2">
             {message.links.map((link) => {
-              const name = link.counterparty?.name ?? link.request?.subject ?? "Связь"
+              const name =
+                link.counterparty?.name ??
+                (link.staffUser ? staffFullName(link.staffUser) : null) ??
+                link.department?.name ??
+                link.request?.subject ??
+                "Связь"
+              const kindLabel = link.counterparty
+                ? "Контрагент"
+                : link.staffUser
+                  ? "Сотрудник УК"
+                  : link.department
+                    ? "Подразделение УК"
+                    : "Заявка"
+              const staffRoleLabel = link.staffUser
+                ? ROLE_LABELS[link.staffUser.role as ProductionRole] ?? link.staffUser.role
+                : null
               return (
                 <li key={link.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2 text-sm">
                   <span className="min-w-0">
                     <span className="block text-xs text-muted-foreground">
-                      {link.counterparty ? "Контрагент" : "Заявка"} · {link.method === "AUTO" ? "по почтовому адресу или цепочке" : "вручную"}
+                      {kindLabel} · {link.method === "AUTO" ? "по почтовому адресу или цепочке" : "вручную"}
                     </span>
                     {link.counterparty ? (
                       <Link href={`/admin/counterparties/${link.counterparty.id}`} className="font-medium underline-offset-4 hover:underline">
                         {name}
                       </Link>
+                    ) : link.staffUser ? (
+                      <span className="block">
+                        <span className="font-medium">{name}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {staffRoleLabel}
+                          {link.staffUser.department ? ` · ${link.staffUser.department.name}` : ""}
+                          {link.staffUser.email ? ` · ${link.staffUser.email}` : ""}
+                        </span>
+                      </span>
+                    ) : link.department ? (
+                      <span className="block">
+                        <span className="font-medium">{name}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {DEPARTMENT_KIND_LABELS[link.department.kind] ?? link.department.kind}
+                          {link.department.email ? ` · ${link.department.email}` : ""}
+                        </span>
+                      </span>
                     ) : link.request ? (
                       <span className="inline-flex flex-wrap items-center gap-2">
                         <Link href={`/admin/requests/${link.request.id}`} className="font-medium underline-offset-4 hover:underline">
@@ -761,6 +880,7 @@ function CardBody({
         open={linking}
         onOpenChange={setLinking}
         messageId={message.id}
+        direction={message.direction}
         links={message.links}
         suggestion={message.fromName ?? message.fromAddress}
         onLinked={() => {
@@ -773,7 +893,17 @@ function CardBody({
         open={action?.kind === "unlink"}
         onOpenChange={(open) => !open && setAction(null)}
         title="Отвязать письмо"
-        description={action?.kind === "unlink" ? `Связь с «${action.link.counterparty?.name ?? action.link.request?.subject ?? "объектом"}» будет снята. Письмо без контрагента вернётся в очередь разбора.` : ""}
+        description={
+          action?.kind === "unlink"
+            ? `Связь с «${
+                action.link.counterparty?.name ??
+                (action.link.staffUser ? staffFullName(action.link.staffUser) : null) ??
+                action.link.department?.name ??
+                action.link.request?.subject ??
+                "объектом"
+              }» будет снята. Если у письма не останется других привязок к контрагенту, сотруднику или подразделению УК, оно вернётся в очередь разбора.`
+            : ""
+        }
         confirmLabel="Отвязать"
         destructive
         onConfirm={(reason) => (action?.kind === "unlink" ? runUnlink(action.link, reason) : Promise.resolve(null))}
@@ -805,6 +935,8 @@ function CardBody({
         open={publishing}
         onOpenChange={setPublishing}
         message={message}
+        canCreateTenantAccount={canCreateTenantAccount}
+        onTenantAccountCreated={() => onReloadOnly()}
         onPublished={() => setPubNonce((value) => value + 1)}
       />
       <PreviewDialog attachment={preview} onClose={() => setPreview(null)} />

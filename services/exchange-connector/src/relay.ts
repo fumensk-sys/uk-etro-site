@@ -164,7 +164,12 @@ export async function relayOnce(deps: RelayDeps): Promise<RelayReport> {
     return report
   }
   if (claimed.kind !== "ok") {
-    deps.log("warn", "relay.claim_failed", { kind: claimed.kind })
+    deps.log("warn", "relay.claim_failed", {
+      kind: claimed.kind,
+      ...(claimed.kind === "uncertain" ? { reason: claimed.reason } : {}),
+      ...(claimed.kind === "retry" ? { code: claimed.code, retryAfterMs: claimed.retryAfterMs } : {}),
+      ...(claimed.kind === "rejected" ? { status: claimed.status, code: claimed.code } : {}),
+    })
     return report
   }
   report.claimed = claimed.value.jobs.length

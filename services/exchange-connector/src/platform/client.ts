@@ -69,7 +69,7 @@ export function createPlatformClient(options: PlatformOptions) {
     method: "GET" | "POST" | "PUT",
     path: string,
     schema: S,
-    body?: { json?: unknown; bytes?: Buffer },
+    body?: { json?: unknown; bytes?: Buffer; maxResponseBytes?: number },
   ): Promise<PlatformResult<z.infer<S>>> {
     const headers: Record<string, string> = { Authorization: `Bearer ${options.token}`, Accept: "application/json" }
     let payload: Buffer | undefined
@@ -97,6 +97,7 @@ export function createPlatformClient(options: PlatformOptions) {
         body: payload,
         timeoutMs: options.timeoutMs,
         tls: { caFile: options.caFile, pinSha256: options.tlsPinSha256 },
+        maxResponseBytes: body?.maxResponseBytes,
       })
     } catch (error) {
       if (error instanceof TransportError) return { kind: "uncertain", reason: error.message }
@@ -113,7 +114,12 @@ export function createPlatformClient(options: PlatformOptions) {
     heartbeat: (payload: unknown) => send("POST", "/api/ingest/v1/heartbeat", heartbeatResponseSchema, { json: payload }),
     reportErrors: (payload: unknown) => send("POST", "/api/ingest/v1/errors", errorsResponseSchema, { json: payload }),
     claimEmails: (limit: number) =>
-      send("POST", "/api/connector/v1/email-outbox/claim", relayClaimResponseSchema, { json: { schemaVersion: 1, limit } }),
+      send("POST", "/api/connector/v1/email-outbox/claim", relayClaimResponseSchema, {
+        json: { schemaVersion: 1, limit },
+        // Пакет писем с HTML может превышать 1 МБ (дефолт httpRequest); поднимаем до 16 МБ,
+        // чтобы claim не падал с TransportError («Ответ сервера больше допустимого» → kind: "uncertain").
+        maxResponseBytes: 16 * 1024 * 1024,
+      }),
     reportEmails: (results: unknown[]) =>
       send("POST", "/api/connector/v1/email-outbox/result", relayResultResponseSchema, { json: { schemaVersion: 1, results } }),
   }

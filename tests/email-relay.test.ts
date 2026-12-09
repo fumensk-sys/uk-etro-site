@@ -195,3 +195,38 @@ test("маршруты relay: выключенный режим — 404, нев�
   assert.deepEqual(await result.json(), { schemaVersion: 1, accepted: 1, stale: 0 })
   assert.equal(audits.length, 1, "действие коннектора записано в журнал")
 })
+
+test("relay: зависшее письмо после истечения maxAttempts завершается FAILED, а не зацикливается каждые 10 минут", async () => {
+  const store = memoryStore([row("cmrelaystuck1", { maxAttempts: 2 })])
+  let now = NOW
+  const service = createRelayService({ store, sender, limits: () => DEFAULT_LIMITS, clock: () => now })
+
+  // Попытка 1 и попытка 2 (после истечения 10-минутной аренды RELAY_LOCK_MS) выдаются шлюзу.
+  const first = await service.claim(10, "lan-gw-1")
+  assert.equal(first.length, 1)
+  assert.equal(first[0]!.lease, 1)
+
+  now = new Date(now.getTime() + 10 * 60_000 + 3_000)
+  const second = await service.claim(10, "lan-gw-1")
+  assert.equal(second.length, 1)
+  assert.equal(second[0]!.lease, 2)
+
+  // После ещё 10 минут attempts превышает maxAttempts: запись закрывается FAILED и больше не отдаётся шлюзу.
+  now = new Date(now.getTime() + 10 * 60_000 + 3_000)
+  const third = await service.claim(10, "lan-gw-1")
+  assert.equal(third.length, 0)
+  assert.equal(store.rows[0]!.status, "FAILED")
+  assert.equal(store.rows[0]!.lastError, "RELAY_LEASE_EXHAUSTED")
+})
+
+test("relay: некорректный адрес с обратным слешем не отравляет весь пакет claim", async () => {
+  const store = memoryStore([
+    row("cmrelaybad001", { to: "bad\\addr@example.test" }),
+    row("cmrelaygood01", { to: "ok@example.test" }),
+  ])
+  const service = createRelayService({ store, sender, limits: () => DEFAULT_LIMITS, clock: () => NOW })
+  const jobs = await service.claim(10, "lan-gw-1")
+  assert.deepEqual(jobs.map((job) => job.id), ["cmrelaygood01"])
+  assert.equal(store.rows[0]!.status, "FAILED")
+  assert.equal(store.rows[0]!.lastError, "INVALID_RECIPIENT")
+})

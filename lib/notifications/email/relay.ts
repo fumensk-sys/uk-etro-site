@@ -9,10 +9,12 @@
  */
 import { z } from "zod"
 import { silentLog, type NotificationLogger } from "../log"
-import { isRecipientAllowed, readOutboxLimits, readRelaySender, type OutboxLimits } from "./config"
+import { isRecipientAllowed, isValidEmailAddress, readOutboxLimits, readRelaySender, type OutboxLimits } from "./config"
 import { retryDelayMs, type ClaimedEmail, type OutboxStore } from "./outbox"
 
 export const RELAY_LOCK_MS = 10 * 60_000
+/** Верхняя граница номера аренды в контракте коннектора (`relayJobSchema.lease`). */
+export const RELAY_MAX_LEASE = 1000
 
 export const relayClaimRequestSchema = z.object({ schemaVersion: z.literal(1), limit: z.number().int().min(1).max(50) }).strict()
 
@@ -70,8 +72,20 @@ export function createRelayService(deps: RelayDeps) {
     const jobs: RelayJob[] = []
     const domain = sender.fromAddress.split("@")[1] ?? "uketro.local"
     for (const email of claimed) {
+      // Защита от бесконечного 10-минутного цикла повторной аренды (RELAY_LOCK_MS): если шлюз
+      // не смог принять или отчитаться по письму за maxAttempts попыток (например, обрыв или сбой схемы),
+      // запись завершается как FAILED, а не переарендуется бесконечно (и не упирается в lease > 1000).
+      if (email.attempts > email.maxAttempts || email.attempts > RELAY_MAX_LEASE) {
+        await deps.store.finish(email, { status: "FAILED", now, error: "RELAY_LEASE_EXHAUSTED", delivery: "FAILED" })
+        log.warn("relay.lease_exhausted", { id: email.id, attempts: email.attempts, maxAttempts: email.maxAttempts, connectorId })
+        continue
+      }
       if (email.expiresAt && email.expiresAt.getTime() <= now.getTime()) {
         await deps.store.finish(email, { status: "EXPIRED", now, error: "EXPIRED", delivery: "FAILED" })
+        continue
+      }
+      if (!isValidEmailAddress(email.to)) {
+        await deps.store.finish(email, { status: "FAILED", now, error: "INVALID_RECIPIENT", delivery: "FAILED" })
         continue
       }
       if (!isRecipientAllowed(email.to, limits.allowedRecipients)) {
@@ -82,7 +96,7 @@ export function createRelayService(deps: RelayDeps) {
         id: email.id,
         lease: email.attempts,
         from: sender.fromAddress,
-        fromName: sender.fromName,
+        fromName: sender.fromName ? sender.fromName.slice(0, 200) : null,
         replyTo: sender.replyTo,
         to: [email.to],
         subject: email.subject.replace(/[\r\n]+/g, " ").slice(0, 998),

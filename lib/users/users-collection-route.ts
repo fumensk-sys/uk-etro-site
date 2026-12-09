@@ -8,9 +8,9 @@ import { writeSecurityAudit } from "@/lib/security/audit-log"
 import {
   ForbiddenAccountManagementError,
   assertAdminAccountManager,
-  isCreatableRole,
 } from "@/lib/role-policy"
 import { serializeUser, splitFullName, userRequisiteSelect, type SerializedUser } from "@/lib/user-serializers"
+import { createManagedUserAccount } from "@/lib/users/create-account"
 import { parseUserCreate } from "@/lib/users/user-create"
 import { parseUserListRequest, userListOrderBy, userListWhere } from "@/lib/users/user-list-query"
 import { setPremiseTenant } from "@/lib/premises/tenancy"
@@ -22,10 +22,6 @@ function unauthorized() {
 
 function forbidden() {
   return NextResponse.json({ error: "Доступ запрещен." }, { status: 403 })
-}
-
-function isValidEmail(email: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
 export function activeUsersWhere() {
@@ -111,44 +107,32 @@ export function createUsersCollectionHandlers(deps: {
       return NextResponse.json({ error: parsed.error }, { status: parsed.status })
     }
 
-    const email = parsed.value.email
-    const phone = parsed.value.phone
-    const password = parsed.value.password
-    const role = parsed.value.role
     const derived = splitFullName(parsed.value.name ?? "")
     const firstName = parsed.value.firstName?.trim() || derived.firstName
     const lastName = parsed.value.lastName?.trim() || derived.lastName
 
-    if (!isValidEmail(email) || !phone || firstName.length < 1 || lastName.length < 1) {
-      return NextResponse.json({ error: "Требуются корректные электронная почта, имя, фамилия и телефон." }, { status: 400 })
+    const account = await createManagedUserAccount(
+      currentUser,
+      {
+        email: parsed.value.email,
+        firstName,
+        lastName,
+        phone: parsed.value.phone,
+        role: parsed.value.role,
+        password: parsed.value.password,
+        requirePhoneAndLastName: true,
+      },
+      {
+        findUserByEmail: deps.findUserByEmail,
+        createUser: deps.createUser,
+        writeSecurityAudit: deps.writeSecurityAudit,
+        hashPassword: deps.hashPassword,
+      },
+    )
+    if (!account.ok) {
+      return NextResponse.json({ error: account.error }, { status: account.status })
     }
-    if (!isCreatableRole(role)) {
-      return NextResponse.json({ error: "Недопустимая роль." }, { status: 400 })
-    }
-    if (password.length < 12) {
-      return NextResponse.json({ error: "Пароль должен содержать не менее 12 символов." }, { status: 400 })
-    }
-    if (await deps.findUserByEmail(email)) {
-      return NextResponse.json({ error: "Пользователь с такой электронной почтой уже существует." }, { status: 409 })
-    }
-
-    const passwordHash = await deps.hashPassword(password)
-    const created = await deps.createUser({
-      email,
-      firstName,
-      lastName,
-      phone,
-      role,
-      passwordHash,
-      isActive: true,
-    })
-
-    await deps.writeSecurityAudit({
-      type: "USER_CREATED",
-      success: true,
-      userId: created.id,
-      normalizedEmail: email,
-    })
+    const created = account.user
 
     let premiseId: string | null = null
     if (parsed.value.premiseId) {

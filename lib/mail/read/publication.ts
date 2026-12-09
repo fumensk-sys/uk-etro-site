@@ -88,6 +88,9 @@ export async function publishMail(db: PrismaClient, actor: Actor, messageId: str
   requireStaff(actor)
   const attachmentIds = [...new Set(input.attachmentIds)]
   const excerpt = input.customExcerpt?.trim() || null
+  if (input.includeBody && excerpt) {
+    throw new ApiError(400, "CONFLICTING_PUBLISH_MODE", "Выберите либо текст письма целиком, либо только выдержку.")
+  }
   if (!input.includeBody && !excerpt && attachmentIds.length === 0) {
     throw new ApiError(400, "NOTHING_TO_PUBLISH", "Выберите, что опубликовать: текст, выдержку или вложения.")
   }
@@ -119,12 +122,17 @@ export async function publishMail(db: PrismaClient, actor: Actor, messageId: str
         portalUserId: true,
         emails: true,
         contacts: { where: { isArchived: false }, select: { emails: true } },
-        portalUser: { select: { email: true } },
+        portalUser: { select: { email: true, isActive: true, role: true } },
       },
     })
     if (!counterparty) throw new ApiError(400, "COUNTERPARTY_NOT_FOUND", "Контрагент не найден.")
-    if (!counterparty.portalUserId) {
-      throw new ApiError(409, "TENANT_NOT_REGISTERED", "У контрагента нет учётной записи в кабинете арендатора.")
+    const portalUser = counterparty.portalUser as { email?: string; isActive?: boolean; role?: string } | null | undefined
+    const portalInactive =
+      portalUser != null &&
+      ((typeof portalUser.isActive === "boolean" && !portalUser.isActive) ||
+        (typeof portalUser.role === "string" && portalUser.role !== "TENANT"))
+    if (!counterparty.portalUserId || portalInactive) {
+      throw new ApiError(409, "TENANT_NOT_REGISTERED", "У контрагента нет активной учётной записи в кабинете арендатора.")
     }
 
     const foundAttachments =

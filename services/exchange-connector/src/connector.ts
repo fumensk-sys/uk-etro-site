@@ -236,7 +236,14 @@ export class Connector {
     const open = this.deps.queue.openErrors()
     const status = stopping ? "STOPPING" : counts.failed > 0 || open.length > 0 || this.sendingBlocked ? "DEGRADED" : "OK"
     const heartbeat = await this.deps.platform.heartbeat(this.heartbeatPayload(status))
-    if (heartbeat.kind !== "ok") this.deps.log("warn", "platform.heartbeat_failed", { kind: heartbeat.kind })
+    if (heartbeat.kind !== "ok") {
+      this.deps.log("warn", "platform.heartbeat_failed", {
+        kind: heartbeat.kind,
+        ...(heartbeat.kind === "uncertain" ? { reason: heartbeat.reason } : {}),
+        ...(heartbeat.kind === "retry" ? { code: heartbeat.code, retryAfterMs: heartbeat.retryAfterMs } : {}),
+        ...(heartbeat.kind === "rejected" ? { status: heartbeat.status, code: heartbeat.code } : {}),
+      })
+    }
     if (heartbeat.kind === "unauthorized") return
     const pending = this.deps.queue.unreportedErrors(100)
     if (pending.length === 0) return

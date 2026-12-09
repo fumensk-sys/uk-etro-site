@@ -23,6 +23,7 @@ import {
   type PdfPreviewDeps,
 } from "@/lib/files/pdf-preview"
 import { sanitizeMailHtml } from "@/lib/mail/ingest/sanitize"
+import { STAFF_ROLES, isStaffRole } from "@/lib/role-policy"
 import { externalAddresses, ownDomains } from "./matching"
 import { threadKeyOf } from "./thread"
 
@@ -46,8 +47,10 @@ const notFound = () => new ApiError(404, "NOT_FOUND", "Письмо не най�
 export type MailListQuery = {
   counterpartyId?: string
   requestId?: string
-  /** queue — очередь ручного разбора (AMBIGUOUS + UNMATCHED). */
-  triage?: MailTriageStatus | "queue"
+  staffUserId?: string
+  departmentId?: string
+  /** queue — очередь ручного разбора (AMBIGUOUS + UNMATCHED); internal_staff — привязанные к сотрудникам/подразделениям УК. */
+  triage?: MailTriageStatus | "queue" | "internal_staff"
   direction?: MailDirection
   q?: string
   from?: Date
@@ -60,14 +63,29 @@ const linkSelect = {
   createdAt: true,
   counterparty: { select: { id: true, name: true, inn: true } },
   request: { select: { id: true, subject: true, status: true } },
+  staffUser: {
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      role: true,
+      department: { select: { id: true, name: true } },
+    },
+  },
+  department: { select: { id: true, name: true, kind: true, email: true } },
 } satisfies Prisma.MailLinkSelect
 
 function listWhere(query: MailListQuery): Prisma.MailMessageWhereInput {
   const and: Prisma.MailMessageWhereInput[] = [{ state: "COMPLETE" }]
   if (query.counterpartyId) and.push({ links: { some: { counterpartyId: query.counterpartyId } } })
   if (query.requestId) and.push({ links: { some: { requestId: query.requestId } } })
+  if (query.staffUserId) and.push({ links: { some: { staffUserId: query.staffUserId } } })
+  if (query.departmentId) and.push({ links: { some: { departmentId: query.departmentId } } })
   if (query.triage === "queue") and.push({ triageStatus: { in: TRIAGE_QUEUE } })
-  else if (query.triage) and.push({ triageStatus: query.triage })
+  else if (query.triage === "internal_staff") {
+    and.push({ links: { some: { OR: [{ staffUserId: { not: null } }, { departmentId: { not: null } }] } } })
+  } else if (query.triage) and.push({ triageStatus: query.triage })
   if (query.direction) and.push({ direction: query.direction })
   if (query.from || query.to) and.push({ sentAt: { ...(query.from ? { gte: query.from } : {}), ...(query.to ? { lt: query.to } : {}) } })
   const q = query.q?.trim()
@@ -80,6 +98,9 @@ function listWhere(query: MailListQuery): Prisma.MailMessageWhereInput {
         { fromName: { contains: q, mode: "insensitive" } },
         { participants: { some: { address: { contains: q, mode: "insensitive" } } } },
         { attachments: { some: { fileName: { contains: q, mode: "insensitive" } } } },
+        { links: { some: { staffUser: { firstName: { contains: q, mode: "insensitive" } } } } },
+        { links: { some: { staffUser: { lastName: { contains: q, mode: "insensitive" } } } } },
+        { links: { some: { department: { name: { contains: q, mode: "insensitive" } } } } },
       ],
     })
   }
@@ -136,11 +157,24 @@ const detailLinkSelect = {
       name: true,
       inn: true,
       emails: true,
-      contacts: { where: { isArchived: false }, select: { emails: true } },
-      portalUser: { select: { email: true } },
+      phones: true,
+      portalUserId: true,
+      contacts: { where: { isArchived: false }, select: { fullName: true, emails: true, phones: true } },
+      portalUser: { select: { id: true, email: true, isActive: true, role: true } },
     },
   },
   request: { select: { id: true, subject: true, status: true } },
+  staffUser: {
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      role: true,
+      department: { select: { id: true, name: true } },
+    },
+  },
+  department: { select: { id: true, name: true, kind: true, email: true } },
 } satisfies Prisma.MailLinkSelect
 
 export async function getMail(db: PrismaClient, actor: Actor, id: string) {
@@ -226,31 +260,123 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
     }
   }
 
+  // Кандидаты-сотрудники и подразделения УК для быстрой привязки внутренних писем (@uketro.ru).
+  const allAddresses = [
+    ...new Set(
+      [message.fromAddress, ...message.participants.map((item) => item.address)]
+        .map((address) => address.trim().toLowerCase())
+        .filter((address) => address.includes("@")),
+    ),
+  ]
+  const ownParticipantEmails = allAddresses.filter((address) => {
+    const domain = address.slice(address.lastIndexOf("@") + 1)
+    return domains.some((own) => domain === own || domain.endsWith(`.${own}`))
+  })
+  const linkedStaffIds = new Set(message.links.map((link) => link.staffUser?.id).filter((value): value is string => Boolean(value)))
+  const linkedDepartmentIds = new Set(message.links.map((link) => link.department?.id).filter((value): value is string => Boolean(value)))
+  let suggestedStaff: Array<{
+    id: string
+    firstName: string
+    lastName: string
+    email: string
+    role: string
+    department: { id: string; name: string } | null
+  }> = []
+  let suggestedDepartments: Array<{ id: string; name: string; kind: string; email: string | null }> = []
+  if (message.triageStatus !== "MATCHED" && ownParticipantEmails.length > 0) {
+    if (db.user && typeof db.user.findMany === "function") {
+      suggestedStaff = await db.user.findMany({
+        where: {
+          isActive: true,
+          role: { in: [...STAFF_ROLES] },
+          ...(linkedStaffIds.size > 0 ? { id: { notIn: [...linkedStaffIds] } } : {}),
+          email: { in: ownParticipantEmails, mode: "insensitive" },
+        },
+        orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+        take: 3,
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          role: true,
+          department: { select: { id: true, name: true } },
+        },
+      })
+    }
+    if (db.department && typeof db.department.findMany === "function") {
+      const deptIdsFromStaff = suggestedStaff
+        .map((staff) => staff.department?.id)
+        .filter((value): value is string => typeof value === "string" && !linkedDepartmentIds.has(value))
+      suggestedDepartments = await db.department.findMany({
+        where: {
+          isActive: true,
+          ...(linkedDepartmentIds.size > 0 ? { id: { notIn: [...linkedDepartmentIds] } } : {}),
+          OR: [
+            { email: { in: ownParticipantEmails, mode: "insensitive" } },
+            ...(deptIdsFromStaff.length > 0 ? [{ id: { in: deptIdsFromStaff } }] : []),
+          ],
+        },
+        orderBy: { name: "asc" },
+        take: 3,
+        select: { id: true, name: true, kind: true, email: true },
+      })
+    }
+  }
+
   const { htmlSanitized: _html, inReplyTo: _reply, references: _refs, ...rest } = message
   return {
     ...rest,
-    links: message.links.map((link) => ({
-      id: link.id,
-      method: link.method,
-      createdAt: link.createdAt,
-      request: link.request,
-      counterparty: link.counterparty
-        ? {
-            id: link.counterparty.id,
-            name: link.counterparty.name,
-            inn: link.counterparty.inn,
-            emails: [
-              ...new Set([
-                ...(link.counterparty.emails ?? []),
-                ...(link.counterparty.contacts?.flatMap((contact) => contact.emails ?? []) ?? []),
-                ...(link.counterparty.portalUser?.email ? [link.counterparty.portalUser.email] : []),
-              ]),
-            ],
-          }
-        : null,
-    })),
+    canManageTenantAccounts: actor.role === "ADMIN",
+    links: message.links.map((link) => {
+      const hasActivePortalAccount = Boolean(
+        link.counterparty?.portalUserId &&
+          link.counterparty.portalUser?.isActive &&
+          link.counterparty.portalUser?.role === "TENANT",
+      )
+      return {
+        id: link.id,
+        method: link.method,
+        createdAt: link.createdAt,
+        request: link.request,
+        staffUser: link.staffUser ?? null,
+        department: link.department ?? null,
+        counterparty: link.counterparty
+          ? {
+              id: link.counterparty.id,
+              name: link.counterparty.name,
+              inn: link.counterparty.inn,
+              emails: [
+                ...new Set(
+                  [
+                    ...(link.counterparty.emails ?? []),
+                    ...(link.counterparty.contacts?.flatMap((contact) => contact.emails ?? []) ?? []),
+                    ...(link.counterparty.portalUser?.email ? [link.counterparty.portalUser.email] : []),
+                  ]
+                    .map((email) => email.trim().toLowerCase())
+                    .filter(Boolean),
+                ),
+              ],
+              phones: [
+                ...new Set(
+                  [
+                    ...(link.counterparty.phones ?? []),
+                    ...(link.counterparty.contacts?.flatMap((contact) => contact.phones ?? []) ?? []),
+                  ]
+                    .map((phone) => phone.trim())
+                    .filter(Boolean),
+                ),
+              ],
+              hasActivePortalAccount,
+              portalAccountEmail: hasActivePortalAccount ? (link.counterparty.portalUser?.email ?? null) : null,
+            }
+          : null,
+      }
+    }),
     ownDomains: domains,
     suggestedCounterparties,
+    suggestedStaff,
+    suggestedDepartments,
     html: html?.html ?? null,
     externalImagesBlocked: message.externalImagesBlocked || Boolean(html?.externalImagesBlocked),
     attachments: message.attachments.map((item) => ({
@@ -260,6 +386,63 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
     })),
     thread: thread.filter((item) => item.id !== message.id),
   }
+}
+
+/** Справочник сотрудников и подразделений УК для диалога привязки письма (только MAIL_ROLES, без ПДн арендаторов). */
+export async function listMailLinkTargets(
+  db: PrismaClient,
+  actor: Actor,
+  query: { kind: "staff" | "department"; q?: string },
+) {
+  requireMailRole(actor)
+  const q = query.q?.trim()
+  if (query.kind === "staff") {
+    const items = await db.user.findMany({
+      where: {
+        isActive: true,
+        role: { in: [...STAFF_ROLES] },
+        ...(q
+          ? {
+              OR: [
+                { firstName: { contains: q, mode: "insensitive" } },
+                { lastName: { contains: q, mode: "insensitive" } },
+                { email: { contains: q, mode: "insensitive" } },
+                { department: { name: { contains: q, mode: "insensitive" } } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+      take: 20,
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        role: true,
+        department: { select: { id: true, name: true } },
+      },
+    })
+    return { items }
+  }
+
+  const items = await db.department.findMany({
+    where: {
+      isActive: true,
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: "insensitive" } },
+              { email: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
+    orderBy: { name: "asc" },
+    take: 20,
+    select: { id: true, name: true, kind: true, email: true },
+  })
+  return { items }
 }
 
 function blobPath(storageKey: string): string {
@@ -359,15 +542,31 @@ export async function mailAttachmentResponse(
   })
 }
 
+export type MailLinkInput = {
+  counterpartyId?: string
+  requestId?: string
+  staffUserId?: string
+  departmentId?: string
+}
+
 export async function linkMail(
   db: PrismaClient,
   actor: Actor,
   messageId: string,
-  input: { counterpartyId?: string; requestId?: string },
+  input: MailLinkInput,
   meta: Meta = {},
 ) {
   requireMailRole(actor)
-  if (!input.counterpartyId === !input.requestId) throw new ApiError(400, "VALIDATION_ERROR", "Укажите контрагента или заявку (одно из двух).")
+  const hasCounterparty = Boolean(input.counterpartyId)
+  const hasRequest = Boolean(input.requestId)
+  const hasStaff = Boolean(input.staffUserId)
+  const hasDepartment = Boolean(input.departmentId)
+  const hasInternal = hasStaff || hasDepartment
+  const groupCount = Number(hasCounterparty) + Number(hasRequest) + Number(hasInternal)
+  if (groupCount !== 1) {
+    throw new ApiError(400, "VALIDATION_ERROR", "Укажите контрагента, заявку или сотрудника/подразделение УК.")
+  }
+
   return db.$transaction(async (tx) => {
     const message = await tx.mailMessage.findFirst({ where: { id: messageId, state: "COMPLETE" }, select: { id: true, triageStatus: true } })
     if (!message) throw notFound()
@@ -377,16 +576,70 @@ export async function linkMail(
     if (input.requestId && !(await tx.request.findUnique({ where: { id: input.requestId }, select: { id: true } }))) {
       throw new ApiError(400, "REQUEST_NOT_FOUND", "Заявка не найдена.")
     }
-    const existing = await tx.mailLink.findFirst({
-      where: { messageId, ...(input.counterpartyId ? { counterpartyId: input.counterpartyId } : { requestId: input.requestId }) },
-      select: { id: true },
-    })
-    if (existing) throw new ApiError(409, "ALREADY_LINKED", "Связь уже есть.")
-    const link = await tx.mailLink.create({
-      data: { messageId, counterpartyId: input.counterpartyId ?? null, requestId: input.requestId ?? null, method: "MANUAL", createdById: actor.id },
-      select: linkSelect,
-    })
-    if (input.counterpartyId && message.triageStatus !== "MATCHED") {
+    if (input.staffUserId) {
+      const staff = await tx.user.findUnique({
+        where: { id: input.staffUserId },
+        select: { id: true, role: true, isActive: true },
+      })
+      if (!staff || !staff.isActive) {
+        throw new ApiError(400, "STAFF_NOT_FOUND", "Сотрудник УК не найден или отключён.")
+      }
+      if (!isStaffRole(staff.role)) {
+        throw new ApiError(400, "INVALID_STAFF_ROLE", "К письму можно привязать только сотрудника УК.")
+      }
+    }
+    if (input.departmentId) {
+      const department = await tx.department.findUnique({
+        where: { id: input.departmentId },
+        select: { id: true, isActive: true },
+      })
+      if (!department || !department.isActive) {
+        throw new ApiError(400, "DEPARTMENT_NOT_FOUND", "Подразделение не найдено или отключено.")
+      }
+    }
+
+    const targets: Array<{
+      where: Prisma.MailLinkWhereInput
+      data: { counterpartyId?: string | null; requestId?: string | null; staffUserId?: string | null; departmentId?: string | null }
+    }> = []
+    if (input.counterpartyId) {
+      targets.push({ where: { messageId, counterpartyId: input.counterpartyId }, data: { counterpartyId: input.counterpartyId } })
+    } else if (input.requestId) {
+      targets.push({ where: { messageId, requestId: input.requestId }, data: { requestId: input.requestId } })
+    } else {
+      if (input.staffUserId) {
+        targets.push({ where: { messageId, staffUserId: input.staffUserId }, data: { staffUserId: input.staffUserId } })
+      }
+      if (input.departmentId) {
+        targets.push({ where: { messageId, departmentId: input.departmentId }, data: { departmentId: input.departmentId } })
+      }
+    }
+
+    const toCreate = []
+    for (const target of targets) {
+      const existing = await tx.mailLink.findFirst({ where: target.where, select: { id: true } })
+      if (!existing) toCreate.push(target.data)
+    }
+    if (toCreate.length === 0) throw new ApiError(409, "ALREADY_LINKED", "Связь уже есть.")
+
+    const created = []
+    for (const data of toCreate) {
+      const link = await tx.mailLink.create({
+        data: {
+          messageId,
+          counterpartyId: data.counterpartyId ?? null,
+          requestId: data.requestId ?? null,
+          staffUserId: data.staffUserId ?? null,
+          departmentId: data.departmentId ?? null,
+          method: "MANUAL",
+          createdById: actor.id,
+        },
+        select: linkSelect,
+      })
+      created.push(link)
+    }
+
+    if ((hasCounterparty || hasInternal) && message.triageStatus !== "MATCHED") {
       await tx.mailMessage.update({ where: { id: messageId }, data: { triageStatus: "MATCHED" } })
     }
     await audit(
@@ -396,23 +649,43 @@ export async function linkMail(
         entity: "MailMessage",
         entityId: messageId,
         before: { triageStatus: message.triageStatus },
-        after: { linkId: link.id, counterpartyId: input.counterpartyId ?? null, requestId: input.requestId ?? null },
+        after: {
+          linkId: created[0]!.id,
+          linkIds: created.map((item) => item.id),
+          counterpartyId: input.counterpartyId ?? null,
+          requestId: input.requestId ?? null,
+          staffUserId: input.staffUserId ?? null,
+          departmentId: input.departmentId ?? null,
+        },
         meta,
       },
       tx,
     )
-    return link
+    return created[0]!
   })
 }
 
 export async function unlinkMail(db: PrismaClient, actor: Actor, messageId: string, linkId: string, reason: string, meta: Meta = {}) {
   requireMailRole(actor)
   return db.$transaction(async (tx) => {
-    const link = await tx.mailLink.findFirst({ where: { id: linkId, messageId }, select: { id: true, counterpartyId: true, requestId: true, method: true } })
+    const link = await tx.mailLink.findFirst({
+      where: { id: linkId, messageId },
+      select: { id: true, counterpartyId: true, requestId: true, staffUserId: true, departmentId: true, method: true },
+    })
     if (!link) throw new ApiError(404, "NOT_FOUND", "Связь не найдена.")
     await tx.mailLink.delete({ where: { id: link.id } })
-    const left = await tx.mailLink.count({ where: { messageId, counterpartyId: { not: null } } })
-    const triageStatus: MailTriageStatus | null = link.counterpartyId && left === 0 ? "UNMATCHED" : null
+    const left = await tx.mailLink.count({
+      where: {
+        messageId,
+        OR: [
+          { counterpartyId: { not: null } },
+          { staffUserId: { not: null } },
+          { departmentId: { not: null } },
+        ],
+      },
+    })
+    const resolvesTriage = Boolean(link.counterpartyId || link.staffUserId || link.departmentId)
+    const triageStatus: MailTriageStatus | null = resolvesTriage && left === 0 ? "UNMATCHED" : null
     if (triageStatus) await tx.mailMessage.update({ where: { id: messageId }, data: { triageStatus } })
     await audit({ actorId: actor.id, action: "mail.unlink", entity: "MailMessage", entityId: messageId, before: link, after: triageStatus ? { triageStatus } : null, reason, meta }, tx)
     return { ok: true, triageStatus }

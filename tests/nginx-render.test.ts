@@ -26,6 +26,8 @@ test("nginx renderer accepts only an inventoried loopback port and fills every m
   assert.match(text, /max-age=31536000, immutable/)
   assert.match(text, /server_name uketro\.ru;[\s\S]*\n  client_max_body_size 32m;/)
   assert.match(text, /location \/api\/ingest\/ \{[\s\S]*client_max_body_size 64m;[\s\S]*proxy_pass http:\/\/127\.0\.0\.1:3001;/)
+  assert.match(text, /location \/api\/connector\/ \{[\s\S]*client_max_body_size 1m;[\s\S]*proxy_pass http:\/\/127\.0\.0\.1:3001;/)
+  assert.doesNotMatch(text, /\blimit_req\b/, "nginx не должен резать авторизованный коннектор окном limit_req")
   assert.doesNotMatch(text, /__/)
   assert.ok(dest.startsWith(staging))
 })

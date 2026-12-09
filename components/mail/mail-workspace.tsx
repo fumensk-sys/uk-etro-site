@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
 import { ShortcutsHelpDialog } from "./mail-dialogs"
 import { MessageCard, type MailHotkeyCommand } from "./message-card"
 import { DirectionBadge, TriagePill } from "./mail-parts"
-import { formatDateTime, groupThreads, senderName, type MailDirection, type MailListItem } from "./mail-shared"
+import { formatDateTime, groupThreads, senderName, staffFullName, type MailDirection, type MailListItem } from "./mail-shared"
 import { notifyMailQueueChanged } from "./use-mail-queue-count"
 
 const PAGE_SIZE = 20
@@ -30,12 +30,14 @@ const DIRECTION_FILTERS: Array<{ id: "" | MailDirection; label: string }> = [
   { id: "", label: "Все" },
   { id: "INBOUND", label: "Входящие" },
   { id: "OUTBOUND", label: "Исходящие" },
+  { id: "INTERNAL", label: "Внутри УК" },
 ]
 
 const QUEUE_FILTERS = [
   { id: "queue", label: "Вся очередь" },
   { id: "AMBIGUOUS", label: "Неоднозначные" },
-  { id: "UNMATCHED", label: "Без контрагента" },
+  { id: "UNMATCHED", label: "Без привязки" },
+  { id: "internal_staff", label: "Внутренние УК" },
 ]
 
 /** Список писем и карточка письма: общий для вкладки «Переписка» контрагента и очереди ручного разбора. */
@@ -43,11 +45,14 @@ export function MailWorkspace({
   scope,
   initialMessageId = null,
   canDelete = false,
+  canCreateTenantAccount = false,
 }: {
   scope: MailScope
   initialMessageId?: string | null
   /** Полное удаление письма: только ADMIN (права проверяет сервер). */
   canDelete?: boolean
+  /** Создание учётной записи арендатора из диалога публикации: только ADMIN. */
+  canCreateTenantAccount?: boolean
 }) {
   const queue = scope.kind === "queue"
   const [draftQ, setDraftQ] = useState("")
@@ -227,7 +232,7 @@ export function MailWorkspace({
             <div className="flex gap-2">
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <Input ref={searchInputRef} id="mail-search" className="min-h-11 pl-9" value={draftQ} maxLength={200} onChange={(event) => setDraftQ(event.target.value)} />
+                <Input ref={searchInputRef} id="mail-search" className="min-h-11 pl-9 text-base md:text-base" value={draftQ} maxLength={200} onChange={(event) => setDraftQ(event.target.value)} />
               </div>
               <Button type="submit" className="min-h-11">
                 Найти
@@ -240,7 +245,7 @@ export function MailWorkspace({
               <Input
                 id="mail-from"
                 type="date"
-                className="min-h-11 w-full min-w-0 tabular-nums"
+                className="min-h-11 w-full min-w-0 text-base tabular-nums md:text-base"
                 value={from}
                 max={to || undefined}
                 onChange={(event) => {
@@ -254,7 +259,7 @@ export function MailWorkspace({
               <Input
                 id="mail-to"
                 type="date"
-                className="min-h-11 w-full min-w-0 tabular-nums"
+                className="min-h-11 w-full min-w-0 text-base tabular-nums md:text-base"
                 value={to}
                 min={from || undefined}
                 onChange={(event) => {
@@ -311,12 +316,20 @@ export function MailWorkspace({
               <EmptyMedia variant="icon">
                 <Inbox aria-hidden="true" />
               </EmptyMedia>
-              <EmptyTitle>{queue && !filtersActive ? "Очередь разбора пуста" : "Писем не найдено"}</EmptyTitle>
+              <EmptyTitle>
+                {queue && !filtersActive
+                  ? triage === "internal_staff"
+                    ? "Внутренних писем с привязкой в УК пока нет"
+                    : "Очередь разбора пуста"
+                  : "Писем не найдено"}
+              </EmptyTitle>
               <EmptyDescription>
                 {filtersActive
                   ? "По этим условиям писем нет. Измените запрос или сбросьте фильтры."
                   : queue
-                    ? "Все письма сопоставлены с контрагентами: переписка открывается в карточке контрагента. Новые письма появятся здесь после очередной проверки почты."
+                    ? triage === "internal_staff"
+                      ? "Здесь появятся письма, привязанные к сотрудникам или подразделениям УК."
+                      : "Все письма разобраны: переписка с арендаторами открывается в карточке контрагента, а внутренние письма — на вкладке «Внутренние УК»."
                     : "С этим контрагентом пока не связано ни одного письма."}
               </EmptyDescription>
             </EmptyHeader>
@@ -401,6 +414,7 @@ export function MailWorkspace({
             key={selectedId}
             messageId={selectedId}
             canDelete={canDelete}
+            canCreateTenantAccount={canCreateTenantAccount}
             hotkeyCommand={hotkeyCommand}
             onBack={() => setSelectedId(null)}
             onOpenMessage={setSelectedId}
@@ -475,7 +489,7 @@ function MessageRow({
         </span>
         {item.snippet ? <span className="line-clamp-2 block break-words text-sm text-muted-foreground">{item.snippet}</span> : null}
         <span className="flex flex-wrap items-center gap-2">
-          {showTriage ? <TriagePill status={item.triageStatus} /> : null}
+          {showTriage ? <TriagePill status={item.triageStatus} links={item.links} /> : null}
           {item.attachmentsCount > 0 ? (
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
               <Paperclip className="size-3.5" aria-hidden="true" />
@@ -484,11 +498,17 @@ function MessageRow({
             </span>
           ) : null}
           {(showTriage ? item.links : [])
-            .filter((link) => link.counterparty)
-            .slice(0, 2)
-            .map((link) => (
-              <span key={link.id} className="max-w-[12rem] truncate rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
-                {link.counterparty?.name}
+            .map((link) => {
+              if (link.counterparty) return { id: link.id, label: link.counterparty.name }
+              if (link.staffUser) return { id: link.id, label: staffFullName(link.staffUser) }
+              if (link.department) return { id: link.id, label: link.department.name }
+              return null
+            })
+            .filter((chip): chip is { id: string; label: string } => Boolean(chip))
+            .slice(0, 3)
+            .map((chip) => (
+              <span key={chip.id} className="max-w-[12rem] truncate rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
+                {chip.label}
               </span>
             ))}
         </span>

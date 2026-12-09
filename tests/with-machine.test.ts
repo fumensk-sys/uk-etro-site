@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import { createWithMachine, getMachineMaxBodyBytes, sha256Hex } from "../lib/api/with-machine"
+import { createMemoryRateLimitRepository } from "../lib/security/rate-limit-repository"
+import { RATE_LIMITS, makeRateLimiter } from "../lib/security/request-security"
 
 const TOKEN = "connector-token-for-tests"
 const env = {
@@ -128,4 +130,25 @@ test("proxy matcher leaves /api/ingest/ and /api/connector/ to withMachine and k
   assert.equal(pattern.test("/api/ingest/messages"), false)
   assert.equal(pattern.test("/api/connector/v1/email-outbox/claim"), false)
   assert.equal(pattern.test("/api/connectors"), true)
+})
+
+test("connector claim + heartbeat load (>= 120 req / 10 min) stays well inside machineToken rate limit", async () => {
+  assert.ok(
+    (RATE_LIMITS.machineToken.limit * (10 * 60)) / RATE_LIMITS.machineToken.windowSeconds >= 120,
+    "лимит коннектора должен допускать не менее 120 запросов за 10 минут",
+  )
+  let nowMs = Date.parse("2026-12-08T10:00:00Z")
+  const limiter = makeRateLimiter({
+    repository: createMemoryRateLimitRepository(),
+    clock: () => new Date(nowMs),
+  })
+  const wrap = createWithMachine({ env, consumeRateLimit: limiter.consumeRateLimit })
+  const handler = wrap(echo, { capability: "ingest" })
+
+  // Имитируем 10 минут работы с запасом: 150 запросов (claim + heartbeat) через равные 4-секундные интервалы.
+  for (let i = 0; i < 150; i += 1) {
+    const res = await handler(req({ body: '{"schemaVersion":1,"limit":10}' }), ctx)
+    assert.equal(res.status, 200, `запрос #${i + 1} не должен получать 429`)
+    nowMs += 4_000
+  }
 })

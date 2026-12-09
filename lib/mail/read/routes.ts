@@ -16,7 +16,17 @@ import {
   publishMail,
   revokePublication,
 } from "./publication"
-import { MAIL_ROLES, downloadMailAttachment, getMail, linkMail, listMail, previewMailAttachment, setMailTriage, unlinkMail } from "./service"
+import {
+  MAIL_ROLES,
+  downloadMailAttachment,
+  getMail,
+  linkMail,
+  listMail,
+  listMailLinkTargets,
+  previewMailAttachment,
+  setMailTriage,
+  unlinkMail,
+} from "./service"
 
 export type MailRouteDeps = AuthDeps & { client?: PrismaClient }
 
@@ -29,7 +39,9 @@ const date = z
 const listQuery = z.object({
   counterpartyId: id.optional(),
   requestId: id.optional(),
-  triage: z.enum(["queue", "PENDING", "MATCHED", "AMBIGUOUS", "UNMATCHED", "DISMISSED"]).optional(),
+  staffUserId: id.optional(),
+  departmentId: id.optional(),
+  triage: z.enum(["queue", "internal_staff", "PENDING", "MATCHED", "AMBIGUOUS", "UNMATCHED", "DISMISSED"]).optional(),
   direction: z.enum(["INBOUND", "OUTBOUND", "INTERNAL", "UNKNOWN"]).optional(),
   q: z.string().trim().max(200).optional(),
   from: date.optional(),
@@ -38,7 +50,19 @@ const listQuery = z.object({
   pageSize: z.string().optional(),
 })
 
-const linkBody = z.object({ counterpartyId: id.optional(), requestId: id.optional() }).strict()
+const linkTargetsQuery = z.object({
+  kind: z.enum(["staff", "department"]),
+  q: z.string().trim().max(200).optional(),
+})
+
+const linkBody = z
+  .object({
+    counterpartyId: id.optional(),
+    requestId: id.optional(),
+    staffUserId: id.optional(),
+    departmentId: id.optional(),
+  })
+  .strict()
 const reason = z.string().trim().min(3, "Укажите причину (не меньше 3 символов).").max(1000)
 const unlinkBody = z.object({ reason }).strict()
 // AMBIGUOUS — неоднозначное совпадение: письмо возвращается в очередь разбора с объяснением (п. 5.4 handoff).
@@ -92,6 +116,11 @@ export function createMailRoutes(deps: MailRouteDeps = {}) {
 
     attachmentPreview: withAuth<AttachmentParams>(async ({ request, actor, params }) => {
       return previewMailAttachment(client(), actor, params.id, params.attachmentId, new URL(request.url))
+    }, options),
+
+    linkTargets: withAuth(async ({ request, actor }) => {
+      const query = parseQuery(request, linkTargetsQuery)
+      return Response.json(await listMailLinkTargets(client(), actor, query), { headers: { "Cache-Control": "no-store" } })
     }, options),
 
     link: withAuth<MessageParams>(async ({ request, actor, params }) => {

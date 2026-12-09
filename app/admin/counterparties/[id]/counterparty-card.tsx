@@ -80,7 +80,19 @@ type Counterparty = {
 
 type State = { status: "loading" } | { status: "error"; message: string; notFound: boolean } | { status: "ready"; data: Counterparty }
 
-export function CounterpartyCard({ id, mailEnabled, initialTab }: { id: string; mailEnabled: boolean; initialTab: CounterpartyTab }) {
+export function CounterpartyCard({
+  id,
+  mailEnabled,
+  initialTab,
+  canDeleteMail = false,
+  canCreateTenantAccount = false,
+}: {
+  id: string
+  mailEnabled: boolean
+  initialTab: CounterpartyTab
+  canDeleteMail?: boolean
+  canCreateTenantAccount?: boolean
+}) {
   const [state, setState] = useState<State>({ status: "loading" })
   const [nonce, setNonce] = useState(0)
   const [tab, setTab] = useState<CounterpartyTab>(initialTab)
@@ -169,7 +181,13 @@ export function CounterpartyCard({ id, mailEnabled, initialTab }: { id: string; 
 
       {tab === "details" ? <DetailsTab data={data} /> : null}
       {tab === "contracts" ? <ContractsTab data={data} /> : null}
-      {tab === "mail" && mailEnabled ? <MailWorkspace scope={{ kind: "counterparty", counterpartyId: data.id }} /> : null}
+      {tab === "mail" && mailEnabled ? (
+        <MailWorkspace
+          scope={{ kind: "counterparty", counterpartyId: data.id }}
+          canDelete={canDeleteMail}
+          canCreateTenantAccount={canCreateTenantAccount}
+        />
+      ) : null}
     </div>
   )
 }

@@ -161,3 +161,47 @@ test("подпись HMAC: формат заголовков и золотой �
   assert.match(headers["X-Signature"]!, /^[0-9a-f]{64}$/)
   assert.equal(headers["X-Signature"], GOLDEN.signature)
 })
+
+test("relay.claim_failed логирует диагностическую причину при uncertain и код при retry", async () => {
+  const events: Array<{ level: string; event: string; data?: Record<string, unknown> }> = []
+  const captureLog = (level: "info" | "warn" | "error", event: string, data?: Record<string, unknown>) => {
+    events.push({ level, event, data })
+  }
+  const queue = new Queue(":memory:")
+
+  await relayOnce({
+    platform: {
+      claimEmails: async () => ({ kind: "uncertain", reason: "Ответ платформы не соответствует схеме" }),
+      reportEmails: async () => ({ kind: "ok", value: { schemaVersion: 1, accepted: 0, stale: 0 } }),
+    },
+    queue,
+    senders: [],
+    policy,
+    limiter: new RateLimiter(10),
+    batchSize: 10,
+    log: captureLog,
+  })
+  assert.deepEqual(events.at(-1), {
+    level: "warn",
+    event: "relay.claim_failed",
+    data: { kind: "uncertain", reason: "Ответ платформы не соответствует схеме" },
+  })
+
+  await relayOnce({
+    platform: {
+      claimEmails: async () => ({ kind: "retry", code: "RATE_LIMITED", retryAfterMs: 15_000 }),
+      reportEmails: async () => ({ kind: "ok", value: { schemaVersion: 1, accepted: 0, stale: 0 } }),
+    },
+    queue,
+    senders: [],
+    policy,
+    limiter: new RateLimiter(10),
+    batchSize: 10,
+    log: captureLog,
+  })
+  assert.deepEqual(events.at(-1), {
+    level: "warn",
+    event: "relay.claim_failed",
+    data: { kind: "retry", code: "RATE_LIMITED", retryAfterMs: 15_000 },
+  })
+})

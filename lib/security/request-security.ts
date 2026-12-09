@@ -29,7 +29,8 @@ export const RATE_LIMITS = {
   resetIp: { scope: "reset-ip", limit: 10, windowSeconds: 60 * 60 },
   mutation: { scope: "mutation", limit: 60, windowSeconds: 60 },
   feedbackIp: { scope: "feedback-ip", limit: 5, windowSeconds: 15 * 60 },
-  // machine-поверхность (/api/ingest/*): ключ — sha256 токена, не пользователь и IP.
+  // machine-поверхность (/api/ingest/*, /api/connector/*): ключ — sha256 connectorId/токена, не пользователь и IP.
+  // 600 req/мин (= 6 000 req/10 мин) с большим запасом покрывает claim каждые 20 с (30/10 мин) + heartbeat каждые 60 с (10/10 мин).
   machineToken: { scope: "machine-token", limit: 600, windowSeconds: 60 },
   // Скачивание закрытых файлов: ключ — пользователь и IP; против массовой выгрузки перебором id (3.7).
   fileDownload: { scope: "file-download", limit: 300, windowSeconds: 60 },
