@@ -80,7 +80,7 @@ export function HomeHeroMasterplan({ buildings }: HomeHeroMasterplanProps) {
         isBuildingLifted={(b) => hoveredKey === b.siteKey}
         onBuildingHover={setHoveredKey}
         ariaLabel="Интерактивный 3D-макет делового квартала УК «ЭТРО» на ул. Планетной, 30"
-        className="h-full w-full rounded-2xl border border-border/60 lg:rounded-r-none lg:border-r-0"
+        className="h-full w-full rounded-2xl lg:rounded-r-none"
       >
         <div className="pointer-events-none absolute inset-0">
           {activePolygons.map((poly) => {
