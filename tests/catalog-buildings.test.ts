@@ -3,6 +3,10 @@ import test from "node:test"
 import {
   ESTABLISHING_CAMERA,
   MASTERPLAN_CAMPUS_BUILDINGS,
+  MASTERPLAN_CONTEXT_BUILDINGS,
+  MASTERPLAN_LANDMARKS,
+  MASTERPLAN_ROADS,
+  MASTERPLAN_VIEWBOX,
 } from "../lib/campus-masterplan-geometry"
 import {
   extractEngineeringSpecs,
@@ -186,8 +190,9 @@ test("groupMasterplanBuildings объединяет три записи по п�
   assert.deepEqual(praktika.buildingIds, ["b-pr-uyut", "b-pr-1", "b-pr-2"])
 })
 
-test("новые корпуса квартала (из 11 зданий OSM) автоматически получают последовательные пины 1..N", () => {
-  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к2А"), "planetnaya-30k2a")
+test("новые корпуса квартала (из 11 зданий OSM/2ГИС) автоматически получают последовательные пины 1..N", () => {
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к2А"), "planetnaya-30")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к5"), "planetnaya-30k5")
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к3"), "planetnaya-30k3")
   assert.equal(resolveCampusSiteKey("пр-т Дзержинского, 1/4 к3"), "dzerzhinskogo-1-4k3")
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к41"), "planetnaya-30k41")
@@ -297,16 +302,54 @@ test("filterCleanStorefrontPhotos отсекает дублированные с
   ])
 })
 
-test("геометрия 11 корпусов содержит валидные параметры камер (s ∈ [1.6; 2.6]) и floorPlateD", () => {
+test("геометрия 11 корпусов содержит валидные параметры камер (s ∈ [1.6; 2.6]), замкнутые 2.5D-стены и floorPlateD", () => {
   assert.equal(MASTERPLAN_CAMPUS_BUILDINGS.length, 11)
   assert.ok(ESTABLISHING_CAMERA.desktop.s >= 1.1 && ESTABLISHING_CAMERA.mobile.s >= 1.1)
+
+  // Проверяем, что корпус 30 (planetnaya-30) сидит на way/526343197 (4 эт.), 30 к5 восстановлен (rel/21210484),
+  // пр-т Дзержинского собран в единую ленту, а подпись магистрали не прижата к правому краю.
+  const b30 = MASTERPLAN_CAMPUS_BUILDINGS.find((b) => b.siteKey === "planetnaya-30")!
+  assert.equal(b30.osmWayId, 526343197)
+  assert.equal(b30.floors, 4)
+  const b30k5 = MASTERPLAN_CAMPUS_BUILDINGS.find((b) => b.siteKey === "planetnaya-30k5")!
+  assert.equal(b30k5.osmWayId, 21210484)
+  assert.equal(MASTERPLAN_ROADS.major.length, 1, "пр-т Дзержинского — единая сглаженная осевая без двойных штрихов")
+
+  const dzLandmark = MASTERPLAN_LANDMARKS.find((lm) => lm.id === "dzerzhinskogo")!
+  assert.ok(dzLandmark.xPercent < 72, `подпись пр-т Дзержинского слишком близко к правому краю: ${dzLandmark.xPercent}%`)
+
+  // Замкнутость 2.5D-экструзии: каждая вершина кровли стыкуется с верхним ребром соответствующей стены
+  const parsePathPts = (d: string) =>
+    d
+      .replace(/[MZ]/g, "")
+      .trim()
+      .split(/\s*L\s*/)
+      .map((pair) => pair.trim().split(/\s+/).map(Number))
+
   for (const b of MASTERPLAN_CAMPUS_BUILDINGS) {
     assert.ok(b.camera.cx > 0 && b.camera.cx < 1, `${b.siteKey} camera.cx`)
     assert.ok(b.camera.cy > 0 && b.camera.cy < 1, `${b.siteKey} camera.cy`)
     assert.ok(b.camera.s >= 1.6 && b.camera.s <= 2.6, `${b.siteKey} camera.s=${b.camera.s}`)
     assert.ok(b.floorPlateD.startsWith("M") && b.floorPlateD.endsWith("Z"), `${b.siteKey} floorPlateD`)
+
+    const roofPts = parsePathPts(b.roofD)
+    const roofKeys = new Set(roofPts.map(([x, y]) => `${x},${y}`))
+    assert.equal(b.walls.length, roofPts.length, `${b.siteKey}: число стен равно числу рёбер кровли (без ложного отсечения)`)
+    for (const w of b.walls) {
+      const quad = parsePathPts(w.d)
+      assert.equal(quad.length, 4, `${b.siteKey}: стена — строго четырёхугольник`)
+      assert.ok(roofKeys.has(`${quad[2][0]},${quad[2][1]}`), `${b.siteKey}: верхняя вершина стены стыкуется с кровлей`)
+      assert.ok(roofKeys.has(`${quad[3][0]},${quad[3][1]}`), `${b.siteKey}: верхняя вершина стены стыкуется с кровлей`)
+    }
     if (b.routeD) {
       assert.ok((b.routeLengthM ?? 0) > 0, `${b.siteKey} routeLengthM`)
     }
   }
+
+  // Снесённые постройки из старого OSM не попадают в контекст, а ЖК ГринАрт и 30 к13 присутствуют
+  const ctxIds = new Set(MASTERPLAN_CONTEXT_BUILDINGS.map((c) => c.id))
+  for (const demolishedId of [53275123, 147134319, 53275158, 145016463, 1469128467]) {
+    assert.equal(ctxIds.has(demolishedId), false, `снесённое здание way/${demolishedId} удалено`)
+  }
+  assert.ok(MASTERPLAN_VIEWBOX.width > 0 && MASTERPLAN_CONTEXT_BUILDINGS.length >= 60)
 })

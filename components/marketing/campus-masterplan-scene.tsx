@@ -82,22 +82,22 @@ const PALETTES: Record<BuildingVisualState, Palette3D> = {
   },
   available: {
     walls: ["#dce9dd", "#b5ceba", "#88a88f"],
-    roof: "#fbfcf8",
+    roof: "#f1f6f1",
     roofStroke: "#2c4a33",
-    roofStrokeWidth: 1.6,
-    parapet: "#d9e8db",
+    roofStrokeWidth: 1.5,
+    parapet: "#e4efe5",
     floorLine: "#2c4a33",
     floorLineOpacity: 0.36,
     skylight: "#bad3bf",
   },
   office: {
     walls: ["#f1e5d8", "#dcc3ad", "#bc987c"],
-    roof: "#faf3eb",
+    roof: "#f7eee5",
     roofStroke: "#91562f",
     roofStrokeWidth: 1.45,
-    parapet: "#efe0d1",
+    parapet: "#efe1d3",
     floorLine: "#91562f",
-    floorLineOpacity: 0.26,
+    floorLineOpacity: 0.28,
     skylight: "#e9d4c1",
   },
   hovered: {
@@ -211,25 +211,31 @@ function Building3DGroup({
       ) : null}
 
       {building.walls.map((w, wIdx) => (
-        <path
-          key={wIdx}
-          d={w.d}
-          fill={pal.walls[w.shade]}
-          stroke={state === "selected" || state === "hovered" ? "#1c3121" : "#b5ae9b"}
-          strokeWidth={state === "context" ? 0.45 : 0.65}
-          strokeLinejoin="round"
-        />
+        <g key={wIdx}>
+          <path
+            d={w.d}
+            fill={pal.walls[w.shade]}
+            stroke={
+              w.isBack
+                ? "none"
+                : state === "selected" || state === "hovered"
+                  ? "#1c3121"
+                  : "#b5ae9b"
+            }
+            strokeWidth={w.isBack ? 0 : state === "context" ? 0.45 : 0.65}
+            strokeLinejoin="round"
+          />
+          {!w.isBack && w.floorLinesD && pal.floorLineOpacity > 0 ? (
+            <path
+              d={w.floorLinesD}
+              fill="none"
+              stroke={pal.floorLine}
+              strokeWidth="0.75"
+              strokeOpacity={pal.floorLineOpacity}
+            />
+          ) : null}
+        </g>
       ))}
-
-      {building.floorLinesD && pal.floorLineOpacity > 0 ? (
-        <path
-          d={building.floorLinesD}
-          fill="none"
-          stroke={pal.floorLine}
-          strokeWidth="0.75"
-          strokeOpacity={pal.floorLineOpacity}
-        />
-      ) : null}
 
       <path
         d={building.roofD}
@@ -667,32 +673,40 @@ export function CampusMasterplanScene({
               ))}
             </g>
 
-            {/* Дорожная сеть */}
-            <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            {/* Дорожная сеть: слои «обводка → полотно → осевая» для чистых стыков без раздутых стыков-капсул */}
+            <g fill="none" strokeLinecap="butt" strokeLinejoin="round">
+              {/* Слой 1: обводки всех дорог (перекрёстки сливаются бесшовно) */}
               {MASTERPLAN_ROADS.service.map((d, idx) => (
-                <g key={`srv-${idx}`}>
-                  <path d={d} stroke="#dad4c6" strokeWidth="6.4" />
-                  <path d={d} stroke="#f5f2ea" strokeWidth="4.4" />
-                </g>
+                <path key={`srv-c-${idx}`} d={d} stroke="#dad4c6" strokeWidth="6.2" />
               ))}
               {MASTERPLAN_ROADS.minor.map((d, idx) => (
-                <g key={`min-${idx}`}>
-                  <path d={d} stroke="#cfc9b8" strokeWidth="14.5" />
-                  <path d={d} stroke="#faf8f2" strokeWidth="11.2" />
-                </g>
+                <path key={`min-c-${idx}`} d={d} stroke="#cfc9b8" strokeWidth="13.6" />
               ))}
               {MASTERPLAN_ROADS.major.map((d, idx) => (
-                <g key={`maj-${idx}`}>
-                  <path d={d} stroke="#c7c0ae" strokeWidth="25" />
-                  <path d={d} stroke="#fffefa" strokeWidth="20" />
-                  <path
-                    d={d}
-                    stroke="#9c9586"
-                    strokeWidth="1.1"
-                    strokeDasharray="7 6"
-                    strokeOpacity="0.65"
-                  />
-                </g>
+                <path key={`maj-c-${idx}`} d={d} stroke="#c7c0ae" strokeWidth="26" />
+              ))}
+
+              {/* Слой 2: полотна дорог */}
+              {MASTERPLAN_ROADS.service.map((d, idx) => (
+                <path key={`srv-f-${idx}`} d={d} stroke="#f5f2ea" strokeWidth="4.2" />
+              ))}
+              {MASTERPLAN_ROADS.minor.map((d, idx) => (
+                <path key={`min-f-${idx}`} d={d} stroke="#faf8f2" strokeWidth="10.4" />
+              ))}
+              {MASTERPLAN_ROADS.major.map((d, idx) => (
+                <path key={`maj-f-${idx}`} d={d} stroke="#fffefa" strokeWidth="21" />
+              ))}
+
+              {/* Слой 3: разметка осевой линии пр-та Дзержинского */}
+              {MASTERPLAN_ROADS.major.map((d, idx) => (
+                <path
+                  key={`maj-m-${idx}`}
+                  d={d}
+                  stroke="#9c9586"
+                  strokeWidth="1.15"
+                  strokeDasharray="8 6"
+                  strokeOpacity="0.6"
+                />
               ))}
             </g>
 
@@ -736,8 +750,8 @@ export function CampusMasterplanScene({
                           key={wIdx}
                           d={w.d}
                           fill={pal.walls[w.shade]}
-                          stroke="#c5bda9"
-                          strokeWidth="0.45"
+                          stroke={w.isBack ? "none" : "#c5bda9"}
+                          strokeWidth={w.isBack ? 0 : 0.45}
                           strokeLinejoin="round"
                         />
                       ))}
@@ -873,11 +887,12 @@ export function CampusMasterplanScene({
                   className="origin-center"
                 >
                   <span
+                    data-masterplan-landmark={lm.id}
                     style={{ transform: `translate(-50%, -50%) rotate(${lm.angle}deg)` }}
                     className={cn(
                       "block select-none leading-tight tracking-wide",
                       lm.kind === "park"
-                        ? "w-max max-w-[11rem] rounded-lg border border-primary/25 bg-surface-3/95 px-2.5 py-1 text-center text-sm font-medium text-primary shadow-xs"
+                        ? "w-max max-w-[9.5rem] rounded-lg border border-primary/25 bg-surface-3/95 px-2 py-0.5 text-center text-[13px] font-medium text-primary shadow-xs"
                         : "whitespace-nowrap rounded-md border border-border/75 bg-surface-3/95 px-2 py-0.5 text-[13px] font-medium text-foreground/85 shadow-2xs",
                     )}
                   >

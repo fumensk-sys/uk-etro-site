@@ -44,9 +44,10 @@ test("public contacts use the approved phone and building address", () => {
   assert.match(footer, /Планетная ул., 30, корп. 1А, Новосибирск/)
 })
 
-test("home hero publishes approved legal name and avoids stock/watermark/yellow-sign images", () => {
+test("home hero publishes approved brand name and avoids stock/watermark/yellow-sign images", () => {
   const intro = renderToStaticMarkup(createElement(HomeHeroIntro))
-  assert.match(intro, /ООО &quot;УК Этро&quot;/)
+  assert.match(intro, /УК «ЭТРО»/)
+  assert.doesNotMatch(intro, /ООО &quot;УК Этро&quot;/)
   assert.match(intro, /Планетной, 30/)
   const homePage = read("app/page.tsx")
   const aboutPage = read("app/about/page.tsx")
