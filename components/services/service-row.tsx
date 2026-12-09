@@ -88,7 +88,7 @@ export function ServiceRow({ offer, tone = "default" }: { offer: PublicServiceOf
           ) : null}
           <dl className={cn("grid gap-5 text-sm sm:grid-cols-2", description.length > 0 && "mt-5")}>
             <div>
-              <dt className={cn("eyebrow", forest ? "text-primary-foreground/75" : "text-muted-foreground")}>Условия</dt>
+              <dt className={cn("text-[13px] font-medium", forest ? "text-primary-foreground/75" : "text-muted-foreground")}>Условия</dt>
               <dd className={cn("mt-1.5 space-y-1.5 leading-relaxed", forest && "text-primary-foreground/90")}>
                 {conditions.length > 0 ? (
                   conditions.map((paragraph, index) => <p key={index}>{paragraph}</p>)
@@ -98,7 +98,7 @@ export function ServiceRow({ offer, tone = "default" }: { offer: PublicServiceOf
               </dd>
             </div>
             <div>
-              <dt className={cn("eyebrow", forest ? "text-primary-foreground/75" : "text-muted-foreground")}>Территория</dt>
+              <dt className={cn("text-[13px] font-medium", forest ? "text-primary-foreground/75" : "text-muted-foreground")}>Территория</dt>
               <dd className={cn("mt-1.5 leading-relaxed", forest && "text-primary-foreground/90")}>{territory}</dd>
             </div>
           </dl>

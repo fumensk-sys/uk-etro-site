@@ -52,90 +52,111 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center px-4 py-10">
-      <div className="mb-8">
+    <main className="flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:px-6">
+      <div className="mb-5">
         <Logo />
       </div>
 
-      <div className="w-full max-w-md rounded-3xl bg-card p-8 ring-1 ring-border sm:p-10">
+      <div className="surface-3 w-full max-w-md rounded-2xl border border-border p-6 sm:p-8">
         {view === "accepted" ? (
-          <div className="text-center">
-            <h1 className="font-display text-3xl">Запрос принят</h1>
-            <p className="mt-3 text-muted-foreground">
-              Если восстановление доступно для этой учётной записи, инструкция придёт отдельно.
-              Этот ответ означает только то, что запрос принят.
+          <div className="text-center" role="status">
+            <h1 className="font-display text-3xl leading-tight text-foreground">Запрос принят</h1>
+            <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+              Если восстановление доступно для этой учётной записи, инструкция придёт отдельным письмом.
             </p>
-            <Button className="mt-8 w-full" asChild>
+            <Button className="mt-7 min-h-12 w-full rounded-full text-base" asChild>
               <Link href="/login">Вернуться к входу</Link>
             </Button>
           </div>
         ) : view === "unavailable" ? (
-          <div className="text-center">
-            <h1 className="font-display text-3xl">Сервис временно недоступен</h1>
-            <p className="mt-3 text-muted-foreground">
-              Автоматическая отправка писем сейчас не настроена. Позвоните в УК ЭТРО:
-              {" "}
-              <a href={siteConfig.phoneHref} className="font-medium text-primary">
+          <div className="text-center" role="status">
+            <h1 className="font-display text-3xl leading-tight text-foreground">
+              Сервис временно недоступен
+            </h1>
+            <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+              Автоматическая отправка писем сейчас не настроена. Позвоните в УК «ЭТРО»:{" "}
+              <a href={siteConfig.phoneHref} className="font-medium text-primary tabular-nums">
                 {siteConfig.phone}
               </a>
             </p>
-            <Button className="mt-8 w-full" asChild>
+            <Button className="mt-7 min-h-12 w-full rounded-full text-base" asChild>
               <Link href="/login">Вернуться к входу</Link>
             </Button>
           </div>
         ) : view === "limited" ? (
-          <div className="text-center">
-            <h1 className="font-display text-3xl">Слишком много попыток</h1>
-            <p className="mt-3 text-muted-foreground">Повторите запрос позже.</p>
-            <Button className="mt-8 w-full" asChild>
+          <div className="text-center" role="alert">
+            <h1 className="font-display text-3xl leading-tight text-foreground">
+              Слишком много попыток
+            </h1>
+            <p className="mt-3 text-base text-muted-foreground">Повторите запрос немного позже.</p>
+            <Button className="mt-7 min-h-12 w-full rounded-full text-base" asChild>
               <Link href="/login">Вернуться к входу</Link>
             </Button>
           </div>
         ) : (
           <>
-            <h1 className="font-display text-3xl">Восстановление доступа</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Укажите электронную почту учётной записи. Мы примем запрос и отправим ссылку,
-              если восстановление доступно.
+            <h1 className="font-display text-3xl leading-tight text-foreground">
+              Восстановление доступа
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              Укажите электронную почту учётной записи. Мы примем запрос и отправим ссылку, если
+              восстановление доступно.
             </p>
 
-            <form onSubmit={handleSubmit} className="mt-7 space-y-5">
-              <div className="space-y-2">
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              <div className="space-y-1.5">
                 <Label htmlFor="email">Электронная почта</Label>
                 <Input
                   id="email"
                   type="email"
-                  placeholder="Электронная почта"
+                  placeholder="name@company.ru"
                   required
                   autoComplete="email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
+                  className="h-11 text-base"
                 />
               </div>
 
               {error ? (
-                <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+                <div
+                  role="alert"
+                  className="rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+                >
                   {error}
                 </div>
               ) : null}
 
-              <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
+              <Button
+                type="submit"
+                size="lg"
+                className="min-h-12 w-full rounded-full text-base"
+                disabled={isLoading}
+              >
                 {isLoading ? "Отправка…" : "Отправить запрос"}
               </Button>
             </form>
 
-            <div className="mt-6 text-center">
+            <div className="mt-4 text-center">
               <Link
                 href="/login"
-                className="inline-flex items-center text-sm text-muted-foreground transition-colors hover:text-foreground"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm text-muted-foreground transition-colors hover:text-foreground"
               >
-                <ArrowLeft className="mr-2 h-4 w-4" />
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 Вернуться к входу
               </Link>
             </div>
           </>
         )}
       </div>
-    </div>
+
+      <Link
+        href="/"
+        className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        На главную
+      </Link>
+    </main>
   )
 }

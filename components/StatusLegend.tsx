@@ -2,8 +2,8 @@ const legendItems = [
   { label: "Новые", color: "bg-info" },
   { label: "В работе", color: "bg-warning" },
   { label: "Уточнение", color: "bg-brass" },
-  { label: "Завершенные", color: "bg-success" },
-  { label: "Отклоненные", color: "bg-muted-foreground/60" },
+  { label: "Завершённые", color: "bg-success" },
+  { label: "Отклонённые", color: "bg-muted-foreground/60" },
 ]
 
 export function StatusLegend() {

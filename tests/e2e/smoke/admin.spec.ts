@@ -65,7 +65,7 @@ test.describe("кабинет администратора @smoke", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Заявки")
     // На телефоне виден один статус за раз: колонки переключаются вкладками.
     const phone = (page.viewportSize()?.width ?? 1280) < 768
-    for (const column of ["Новые", "В работе", "Уточнение", "Завершенные", "Отклоненные"]) {
+    for (const column of ["Новые", "В работе", "Уточнение", "Завершённые", "Отклонённые"]) {
       if (phone) await page.getByRole("tab", { name: new RegExp(`^${column}`) }).click()
       await expect(page.getByText(column, { exact: true }).first()).toBeVisible()
     }

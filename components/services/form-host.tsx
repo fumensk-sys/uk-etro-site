@@ -26,14 +26,12 @@ export function FormHost({ scope, choices, idPrefix }: FormHostProps) {
   }, [])
 
   return (
-    <div className="[&_[data-slot=checkbox]]:size-6 [&_input:not([type=checkbox])]:h-11 [&_select]:h-11">
-      <InquiryForm
-        key={choice.version}
-        scope={scope}
-        choices={choices}
-        defaultChoice={choice.value}
-        idPrefix={idPrefix}
-      />
-    </div>
+    <InquiryForm
+      key={choice.version}
+      scope={scope}
+      choices={choices}
+      defaultChoice={choice.value}
+      idPrefix={idPrefix}
+    />
   )
 }

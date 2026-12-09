@@ -128,11 +128,11 @@ function SidebarContent({
   return (
     <>
       <div className="flex h-16 shrink-0 items-center border-b border-sidebar-border px-4">
-        <Link href="/" className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary font-display text-base leading-none text-primary-foreground">
+        <Link href="/" className="flex min-h-11 items-center gap-2.5">
+          <span className="flex size-9 items-center justify-center rounded-full bg-primary font-display text-[22px] leading-none text-primary-foreground">
             Э
           </span>
-          <span className="font-display text-lg tracking-wide">УК ЭТРО</span>
+          <span className="font-display text-[22px] leading-none tracking-wide">УК ЭТРО</span>
         </Link>
       </div>
 
@@ -219,10 +219,10 @@ export function DashboardSidebar({
           <Menu className="h-6 w-6" />
         </Button>
         <Link href="/" className="flex min-h-11 items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary font-display text-sm leading-none text-primary-foreground">
+          <span className="flex size-9 items-center justify-center rounded-full bg-primary font-display text-[22px] leading-none text-primary-foreground">
             Э
           </span>
-          <span className="font-display tracking-wide">УК ЭТРО</span>
+          <span className="font-display text-[22px] leading-none tracking-wide">УК ЭТРО</span>
         </Link>
       </div>
 
@@ -248,17 +248,20 @@ export function DashboardSidebar({
         </div>
       )}
 
-      <aside className="surface-sunken hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:h-dvh lg:w-64 lg:flex-col lg:border-r lg:border-sidebar-border">
-        <SidebarContent
-          navItems={navItems}
-          pathname={pathname}
-          userName={userName}
-          userEmail={userEmail}
-          role={role}
-          roleLabel={roleLabel}
-          onNavigate={() => setIsMobileOpen(false)}
-        />
-      </aside>
+      {/* Десктопный сайдбар: колонка тянется на всю высоту страницы, а меню внутри sticky top-0 h-dvh */}
+      <div className="surface-sunken hidden shrink-0 lg:block lg:w-64 lg:border-r lg:border-sidebar-border">
+        <aside className="sticky top-0 flex h-dvh flex-col">
+          <SidebarContent
+            navItems={navItems}
+            pathname={pathname}
+            userName={userName}
+            userEmail={userEmail}
+            role={role}
+            roleLabel={roleLabel}
+            onNavigate={() => setIsMobileOpen(false)}
+          />
+        </aside>
+      </div>
     </>
   )
 }
