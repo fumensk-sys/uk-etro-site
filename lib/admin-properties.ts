@@ -1,6 +1,11 @@
+import type { CampusSiteKey } from "@/lib/campus-masterplan-geometry"
+import { resolveCampusSiteKey } from "@/lib/catalog-engineering"
+
 export type AdminProperty = {
   id: string
   buildingId: string
+  buildingName: string
+  siteKey: CampusSiteKey | null
   title: string
   address: string
   number: string
@@ -29,14 +34,28 @@ export function serializeAdminProperty(input: {
   monthlyRent?: number
   description?: string | null
   address?: string | null
+  siteKey?: CampusSiteKey | null
   building?: { name?: string | null; address?: string | null } | null
 }): AdminProperty {
   const title = input.title?.trim() || `№${input.number}`
+  const address = input.address ?? input.building?.address ?? ""
+  const buildingName = input.building?.name?.trim() ?? ""
+  const siteKey =
+    input.siteKey !== undefined
+      ? input.siteKey
+      : resolveCampusSiteKey({
+          address,
+          buildingAddress: input.building?.address ?? undefined,
+          buildingName: buildingName || undefined,
+        })
+
   return {
     id: input.id,
     buildingId: input.buildingId,
+    buildingName,
+    siteKey,
     title,
-    address: input.address ?? input.building?.address ?? "",
+    address,
     number: input.number,
     floor: input.floor,
     area: input.area,

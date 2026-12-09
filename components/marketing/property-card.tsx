@@ -4,9 +4,10 @@ import { MapPin, ArrowUpRight } from "lucide-react"
 import { EngineeringSpecs } from "@/components/marketing/engineering-specs"
 import { InteractiveCard } from "@/components/ui/motion"
 import { StatusBadge as UiStatusBadge, type StatusKey } from "@/components/ui/status-badge"
+import { formatShortPremiseAddress } from "@/lib/catalog-engineering"
 import { cn } from "@/lib/utils"
 import { formatPrice } from "@/lib/plural"
-import { PROPERTY_STATUS_BADGE, propertyStatusBadgeLabel } from "@/lib/property-status"
+import { propertyStatusBadgeLabel } from "@/lib/property-status"
 import type { Property } from "@/lib/types"
 
 interface PropertyCardProps {
@@ -22,7 +23,7 @@ const PROPERTY_STATUS_KEYS: Record<Property["status"], StatusKey> = {
   maintenance: "premise_maintenance",
 }
 
-/** Плашка состояния: «Скоро освободится с 01.12.2026» латунью/терракотом, свободно зелёным, занято графитом. */
+/** Плашка состояния: свободно зелёным, скоро освободится — терракотом с датой, занято — графитом. */
 export function StatusBadge({ property, className }: { property: Pick<Property, "status" | "availableFrom">; className?: string }) {
   return (
     <UiStatusBadge
@@ -35,47 +36,65 @@ export function StatusBadge({ property, className }: { property: Pick<Property, 
   )
 }
 
+function pricePerSqm(price: number, area: number): string | null {
+  if (!Number.isFinite(price) || !Number.isFinite(area) || area <= 0 || price <= 0) return null
+  return `${formatPrice(Math.round(price / area))} ₽/м²`
+}
+
 export function PropertyCard({ property, variant = "grid", priority = false }: PropertyCardProps) {
   const cover = property.images[0] ?? "/placeholder.svg"
-  const stripe = PROPERTY_STATUS_BADGE[property.status].stripe
+  const shortAddress = formatShortPremiseAddress(property.address, property.premiseNumber)
+  const sqmRate = pricePerSqm(property.price, property.area)
   const frame =
-    "group relative block overflow-hidden rounded-2xl border border-border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-1.5"
+    "property-card-host group relative block overflow-hidden rounded-2xl border border-border bg-card shadow-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
 
   if (variant === "list") {
     return (
       <InteractiveCard asChild>
-        <Link href={`/properties/${property.id}`} className={cn(frame, stripe)}>
-          <article className="grid sm:grid-cols-[260px_1fr]">
-            <div className="relative aspect-[4/3] overflow-hidden bg-muted sm:aspect-auto sm:min-h-[200px]">
+        <Link href={`/properties/${property.id}`} className={frame}>
+          <article className="grid @[560px]:grid-cols-[280px_1fr]">
+            <div className="relative aspect-[4/3] overflow-hidden bg-muted @[560px]:aspect-auto @[560px]:min-h-[220px]">
               <Image
                 src={cover}
                 alt={property.title}
                 fill
-                sizes="(max-width: 640px) 100vw, 260px"
-                className="object-cover transition-transform duration-[600ms] ease-out group-hover:scale-[1.04]"
+                sizes="(max-width: 640px) 100vw, 280px"
+                className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
               />
-              <div className="absolute left-4 top-3 max-w-[calc(100%-2rem)]">
+              <div className="absolute left-3.5 top-3.5 max-w-[calc(100%-1.75rem)]">
                 <StatusBadge property={property} />
               </div>
             </div>
 
-            <div className="flex flex-col justify-between gap-4 p-6">
+            <div className="flex min-w-0 flex-col justify-between gap-4 p-5 sm:p-6">
               <div>
-                <h3 className="text-lg font-semibold leading-snug transition-colors group-hover:text-primary">{property.title}</h3>
-                <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <MapPin className="h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
-                  {property.address}
+                <h3 className="text-lg font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
+                  {property.title}
+                </h3>
+                <p className="mt-1.5 flex items-start gap-1.5 text-sm text-muted-foreground">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
+                  <span className="min-w-0 break-words">{shortAddress}</span>
                 </p>
-                <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-muted-foreground">{property.description}</p>
+                {property.description ? (
+                  <p className="mt-2.5 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+                    {property.description}
+                  </p>
+                ) : null}
               </div>
 
               <EngineeringSpecs property={property} variant="card" />
 
-              <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border/70 pt-4">
-                <p className="font-display text-2xl tabular-nums text-foreground">
-                  {formatPrice(property.price)} ₽<span className="ml-1 font-sans text-xs text-muted-foreground">/ мес</span>
-                </p>
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground transition-colors duration-300 group-hover:bg-primary group-hover:text-primary-foreground">
+              <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border/70 pt-3.5">
+                <div className="tabular-nums">
+                  <p className="font-display text-2xl leading-none text-foreground">
+                    {formatPrice(property.price)} ₽
+                    <span className="ml-1 font-sans text-xs text-muted-foreground">/ мес</span>
+                  </p>
+                  {sqmRate ? (
+                    <p className="mt-1 text-xs text-muted-foreground">{sqmRate} в месяц</p>
+                  ) : null}
+                </div>
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground transition-[background-color,color] duration-200 group-hover:bg-primary group-hover:text-primary-foreground">
                   <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                 </span>
               </div>
@@ -88,8 +107,8 @@ export function PropertyCard({ property, variant = "grid", priority = false }: P
 
   return (
     <InteractiveCard asChild>
-      <Link href={`/properties/${property.id}`} className={cn(frame, stripe, "h-full")}>
-        <article className="flex h-full flex-col">
+      <Link href={`/properties/${property.id}`} className={cn(frame, "property-card-subgrid h-full")}>
+        <article className="property-card-inner flex h-full flex-col">
           <div className="relative aspect-[4/3] overflow-hidden bg-muted">
             <Image
               src={cover}
@@ -97,27 +116,37 @@ export function PropertyCard({ property, variant = "grid", priority = false }: P
               fill
               priority={priority}
               sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
-              className="object-cover transition-transform duration-[600ms] ease-out group-hover:scale-[1.04]"
+              className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
             />
-            <div className="absolute left-4 top-3 max-w-[calc(100%-2rem)]">
+            <div className="absolute left-3.5 top-3.5 max-w-[calc(100%-1.75rem)]">
               <StatusBadge property={property} />
             </div>
           </div>
 
-          <div className="flex flex-1 flex-col p-6">
-            <h3 className="line-clamp-2 text-lg font-semibold leading-snug transition-colors group-hover:text-primary">{property.title}</h3>
-            <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted-foreground">
-              <MapPin className="h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
-              <span className="truncate">{property.address}</span>
-            </p>
-
-            <EngineeringSpecs property={property} variant="card" className="mb-5 mt-4" />
-
-            <div className="mt-auto flex items-end justify-between gap-3 border-t border-border/70 pt-4">
-              <p className="font-display text-2xl tabular-nums text-foreground">
-                {formatPrice(property.price)} ₽<span className="ml-1 font-sans text-xs text-muted-foreground">/ мес</span>
+          <div className="property-card-body flex flex-1 flex-col gap-4 p-5">
+            <div className="min-w-0">
+              <h3 className="text-lg font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
+                {property.title}
+              </h3>
+              <p className="mt-1.5 flex items-start gap-1.5 text-sm text-muted-foreground">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
+                <span className="min-w-0 break-words">{shortAddress}</span>
               </p>
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground transition-colors duration-300 group-hover:bg-primary group-hover:text-primary-foreground">
+            </div>
+
+            <EngineeringSpecs property={property} variant="card" />
+
+            <div className="mt-auto flex items-end justify-between gap-3 border-t border-border/70 pt-3.5">
+              <div className="tabular-nums">
+                <p className="font-display text-2xl leading-none text-foreground">
+                  {formatPrice(property.price)} ₽
+                  <span className="ml-1 font-sans text-xs text-muted-foreground">/ мес</span>
+                </p>
+                {sqmRate ? (
+                  <p className="mt-1 text-xs text-muted-foreground">{sqmRate} в месяц</p>
+                ) : null}
+              </div>
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground transition-[background-color,color] duration-200 group-hover:bg-primary group-hover:text-primary-foreground">
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
               </span>
             </div>

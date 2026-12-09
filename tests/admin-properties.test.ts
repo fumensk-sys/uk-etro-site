@@ -254,4 +254,56 @@ test("admin properties UI is a live editor not a placeholder", () => {
   assert.match(source, /isArchived|Архив/)
   assert.match(source, /propertyView/)
   assert.match(source, /archived=true/)
+  assert.match(source, /CampusBuildingPicker/)
+})
+
+test("ADMIN can bind a property to a 3D campus corpus via siteKey and invalid siteKey returns 400", async () => {
+  const api = memoryApi()
+  const created = await api.POST(
+    request("/api/admin/properties", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Офис в корпусе 3",
+        siteKey: "planetnaya-30k3",
+        number: "301",
+        floor: 2,
+        area: 95,
+      }),
+    }),
+  )
+  assert.equal(created.status, 201)
+  const createdBody = await created.json()
+  assert.equal(createdBody.property.address, "ул. Планетная, 30 к3")
+  assert.equal(createdBody.property.siteKey, "planetnaya-30k3")
+
+  const moved = await api.PATCH(
+    request(`/api/admin/properties/${createdBody.property.id}`, {
+      method: "PATCH",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ siteKey: "planetnaya-30", address: "ул. Планетная, 30" }),
+    }),
+    { params: Promise.resolve({ id: createdBody.property.id }) },
+  )
+  assert.equal(moved.status, 200)
+  const movedBody = await moved.json()
+  assert.equal(movedBody.property.siteKey, "planetnaya-30")
+
+  const invalid = await api.POST(
+    request("/api/admin/properties", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Неверный корпус",
+        siteKey: "non-existent-building",
+        number: "1",
+        floor: 1,
+        area: 20,
+      }),
+    }),
+  )
+  assert.equal(invalid.status, 400)
 })

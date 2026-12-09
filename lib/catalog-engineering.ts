@@ -1,15 +1,20 @@
+import {
+  MASTERPLAN_CAMPUS_BUILDINGS,
+  type CampusSiteKey,
+} from "@/lib/campus-masterplan-geometry"
 import { floorLabel, formatArea } from "@/lib/format-ru"
 import { PROPERTY_STATUS_CONFIG } from "@/lib/property-status"
 import type { Property } from "@/lib/types"
 
 /**
- * Сводка по корпусам публичного каталога и 6 унифицированных инженерных полей
- * для карточек /properties и страницы объекта /properties/[id].
+ * Сводка по корпусам публичного каталога, привязка к физическим зданиям генплана OSM,
+ * форматирование коротких адресов и 6 инженерных характеристик помещения.
  *
  * Инварианты:
- * - в схеме участвуют только корпуса, у которых есть помещения в публичной выдаче;
+ * - несколько записей Building по одному физическому адресу (напр. пр-т Дзержинского, 1/4)
+ *   объединяются на генплане в один физический корпус без дублирующихся пинов;
  * - неизвестные параметры (мощность, высота потолков) не придумываются («0 кВт» запрещён) —
- *   выводим честное «По запросу», если значение явно не указано в описании/свойствах.
+ *   в карточке каталога опускаются без шума, на странице объекта выводятся как «По запросу».
  */
 
 const MONTHS_GENITIVE = [
@@ -41,8 +46,148 @@ export type CatalogBuildingSummary = {
   totalArea: number
 }
 
+export type CatalogSiteKey = CampusSiteKey
+
+export type MasterplanBuildingGroup = {
+  /** Уникальный ключ физического корпуса (CampusSiteKey для объектов на генплане OSM или buildingId) */
+  siteKey: string
+  /** Ключ реального OSM-полигона на генплане (null для адресов вне квартала Планетной, 30) */
+  osmSiteKey: CampusSiteKey | null
+  /** Порядковый номер пина на генплане (1..N для активных OSM-корпусов в каталоге) */
+  pinNumber: number | null
+  /** Все buildingId из БД, объединённые под этим физическим корпусом */
+  buildingIds: string[]
+  /** Полное читаемое название корпуса (никогда не режется с «…») */
+  name: string
+  /** Короткий адрес корпуса («ул. Планетная, 30», «пр-т Дзержинского, 1/4») */
+  shortAddress: string
+  /** Двойной/второй адрес корпуса, если известен (напр. «ул. Планетная, 30 к2в») */
+  altAddress: string | null
+  floors: number | null
+  totalCount: number
+  freeCount: number
+  soonCount: number
+  availableCount: number
+  freeArea: number
+  totalArea: number
+}
+
+const CATALOG_OSM_META = new Map(
+  MASTERPLAN_CAMPUS_BUILDINGS.map((item) => [item.siteKey, item]),
+)
+
 function roundTenth(value: number): number {
   return Math.round(value * 10) / 10
+}
+
+/**
+ * Превращает громоздкий адрес из БД/1С («Новосибирская обл., Новосибирск, Планетная ул., 30 — помещение »)
+ * в лаконичный и полностью читаемый адрес для карточек («ул. Планетная, 30» или «пр-т Дзержинского, 1/4 · пом. Ц-1»).
+ */
+export function formatShortPremiseAddress(rawAddress: string, premiseNumber?: string): string {
+  const cleaned = rawAddress.replace(/\s+/g, " ").trim()
+  if (!cleaned) return ""
+
+  // Отделяем хвост «— помещение ...» (в JS \b не работает для кириллицы)
+  const dashSplit = cleaned.split(/\s*[—–-]\s*помещение(?![а-яёa-z0-9])/iu)
+  let base = (dashSplit[0] ?? "").trim()
+  const tailRoom = (dashSplit[1] ?? "").trim()
+  const room = (premiseNumber?.trim() || tailRoom).trim()
+
+  // Убираем региональные и городские префиксы, съедающие ширину карточки
+  base = base
+    .replace(/^россия\s*,\s*/iu, "")
+    .replace(/^новосибирская\s+обл\.?\s*,\s*/iu, "")
+    .replace(/^(?:г\.\s*)?новосибирск\s*,\s*/iu, "")
+    .replace(/\s+,/g, ",")
+    .replace(/,\s*$/g, "")
+    .trim()
+
+  // Приводим порядок «Планетная ул., 30» → «ул. Планетная, 30»
+  base = base.replace(/^([А-ЯЁа-яё-]+)\s+ул\.?\s*,/u, "ул. $1,")
+  base = base.replace(/^ул\.\s+/iu, "ул. ")
+  base = base.replace(/^пр-?т\.?\s+/iu, "пр-т ")
+
+  if (!base) base = cleaned
+  return room ? `${base} · пом. ${room}` : base
+}
+
+/**
+ * Определяет, какому физическому корпусу на 3D-генплане квартала (из 11 корпусов OSM)
+ * соответствует помещение или адрес. Учитывает двойную адресацию 2ГИС / Яндекс Карт.
+ */
+export function resolveCampusSiteKey(
+  input: string | Pick<Property, "address" | "buildingAddress" | "buildingName">,
+): CampusSiteKey | null {
+  const addr = (
+    typeof input === "string"
+      ? input
+      : `${input.buildingAddress ?? ""} ${input.address ?? ""}`
+  )
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/\s+/g, " ")
+  const name = (typeof input === "string" ? "" : input.buildingName ?? "")
+    .toLowerCase()
+    .replace(/ё/g, "е")
+
+  // Сначала более специфичные корпуса с литерами/номерами корпусов
+  if (/дзержинского[^0-9]*1\s*\/\s*4[\s,.-]*к(?:орп\.?)?\s*3(?![0-9])/u.test(addr)) {
+    return "dzerzhinskogo-1-4k3"
+  }
+
+  // ТЦ «Практика» / «Практика Уюта» — пр-т Дзержинского, 1/4 (= Планетная, 30 к2в)
+  if (
+    /(?:дзержинского[^0-9]*1\s*\/\s*4(?![0-9]))|(?:планетн[а-я]*[^0-9]*30[\s,.-]*к(?:орп\.?)?\s*2\s*в(?![а-яa-z0-9]))/u.test(addr) ||
+    name.includes("практика")
+  ) {
+    return "dzerzhinskogo-1-4"
+  }
+
+  // Офисное здание — Планетная, 30к2Б (= пр-т Дзержинского, 1/2)
+  if (
+    /(?:30[\s,.-]*к(?:орп\.?)?\s*2\s*б(?![а-яa-z0-9]))|(?:дзержинского[^0-9]*1\s*\/\s*2(?![0-9]))/u.test(addr)
+  ) {
+    return "planetnaya-30k2b"
+  }
+
+  // Корпус 2А — Планетная, 30 к2А
+  if (/30[\s,.-]*к(?:орп\.?)?\s*2\s*а(?![а-яa-z0-9])/u.test(addr)) {
+    return "planetnaya-30k2a"
+  }
+
+  // Офис УК «ЭТРО» — Планетная, 30 к1А
+  if (/30[\s,.-]*к(?:орп\.?)?\s*1\s*а(?![а-яa-z0-9])/u.test(addr)) {
+    return "uk-office"
+  }
+
+  // Торгово-выставочный комплекс — ул. Красина, 69 (= Планетная, 30/1)
+  if (
+    /(?:красин[а-я]*[^0-9]*69(?![0-9]))|(?:планетн[а-я]*[^0-9]*30\s*\/\s*1(?![0-9]))/u.test(addr)
+  ) {
+    return "krasina-69"
+  }
+
+  // Остальные пронумерованные корпуса квартала ул. Планетная, 30 (к41, к3, к8, к7)
+  if (/30[\s,.-]*к(?:орп\.?)?\s*41(?![0-9])/u.test(addr)) {
+    return "planetnaya-30k41"
+  }
+  if (/30[\s,.-]*к(?:орп\.?)?\s*3(?![а-яa-z0-9])/u.test(addr)) {
+    return "planetnaya-30k3"
+  }
+  if (/30[\s,.-]*к(?:орп\.?)?\s*8(?![а-яa-z0-9])/u.test(addr)) {
+    return "planetnaya-30k8"
+  }
+  if (/30[\s,.-]*к(?:орп\.?)?\s*7(?![а-яa-z0-9])/u.test(addr)) {
+    return "planetnaya-30k7"
+  }
+
+  // Бизнес-центр на Планетной — точный адрес Планетная, 30 (без других литер/корпусов)
+  if (/планетн[а-я]*[^0-9]*30(?![\s,./-]*(?:к|корп|стр|\/|\d))/u.test(addr)) {
+    return "planetnaya-30"
+  }
+
+  return null
 }
 
 function deriveBuildingName(property: Property): string {
@@ -67,8 +212,7 @@ function makeShortBuildingLabel(name: string): string {
 }
 
 /**
- * Агрегирует только корпуса, присутствующие в переданной публичной выборке каталога.
- * Для каждого корпуса считает общее число помещений, доступные (свободные + скоро освободятся) и их площадь.
+ * Агрегирует корпуса каталога по buildingId (базовая сводка для совместимости и отчётов).
  */
 export function summarizeCatalogBuildings(properties: readonly Property[]): CatalogBuildingSummary[] {
   const map = new Map<string, CatalogBuildingSummary>()
@@ -118,6 +262,88 @@ export function summarizeCatalogBuildings(properties: readonly Property[]): Cata
 }
 
 /**
+ * Группирует помещения публичного каталога по физическому корпусу/адресу для генплана.
+ * Все записи Building по одному физическому адресу (например, 3 записи пр-та Дзержинского, 1/4)
+ * объединяются в один корпус с общим счётчиком помещений и единым пином на карте.
+ */
+export function groupMasterplanBuildings(properties: readonly Property[]): MasterplanBuildingGroup[] {
+  const map = new Map<string, MasterplanBuildingGroup>()
+
+  for (const property of properties) {
+    const buildingId = property.buildingId
+    if (!buildingId) continue
+
+    const osmSiteKey = resolveCampusSiteKey(property)
+    const key = osmSiteKey ?? buildingId
+    const existing = map.get(key)
+    const isFree = property.status === "free"
+    const isSoon = property.status === "soon"
+    const isAvailable = isFree || isSoon
+
+    if (!existing) {
+      const meta = osmSiteKey ? CATALOG_OSM_META.get(osmSiteKey) : undefined
+      const fallbackAddress = formatShortPremiseAddress(
+        property.buildingAddress?.trim() || property.address,
+      )
+      map.set(key, {
+        siteKey: key,
+        osmSiteKey,
+        pinNumber: meta?.order ?? null,
+        buildingIds: [buildingId],
+        name: meta?.canonicalName ?? deriveBuildingName(property),
+        shortAddress: meta?.shortAddress ?? fallbackAddress,
+        altAddress: meta?.altAddress ?? null,
+        floors:
+          meta?.floors ??
+          (typeof property.buildingFloors === "number" && property.buildingFloors > 0
+            ? property.buildingFloors
+            : null),
+        totalCount: 1,
+        freeCount: isFree ? 1 : 0,
+        soonCount: isSoon ? 1 : 0,
+        availableCount: isAvailable ? 1 : 0,
+        freeArea: isAvailable ? property.area : 0,
+        totalArea: property.area,
+      })
+    } else {
+      if (!existing.buildingIds.includes(buildingId)) {
+        existing.buildingIds.push(buildingId)
+      }
+      existing.totalCount += 1
+      if (isFree) existing.freeCount += 1
+      if (isSoon) existing.soonCount += 1
+      if (isAvailable) {
+        existing.availableCount += 1
+        existing.freeArea += property.area
+      }
+      existing.totalArea += property.area
+    }
+  }
+
+  const sorted = [...map.values()]
+    .map((item) => ({
+      ...item,
+      freeArea: roundTenth(item.freeArea),
+      totalArea: roundTenth(item.totalArea),
+    }))
+    .sort((left, right) => {
+      if (left.pinNumber !== null && right.pinNumber !== null) {
+        return left.pinNumber - right.pinNumber
+      }
+      if (left.pinNumber !== null) return -1
+      if (right.pinNumber !== null) return 1
+      return left.name.localeCompare(right.name, "ru", { numeric: true })
+    })
+
+  // Присваиваем плотную последовательную нумерацию пинов 1..N активным корпусам квартала
+  let nextPin = 1
+  return sorted.map((item) => ({
+    ...item,
+    pinNumber: item.osmSiteKey ? nextPin++ : null,
+  }))
+}
+
+/**
  * Человекочитаемая дата освобождения для статуса «Скоро освободится»:
  * «2027-01-15» → «Освобождается с 15 января» (без риска расхождения часовых поясов).
  */
@@ -157,7 +383,6 @@ function extractCeilingHeightLabel(text: string): string {
     /(?:h\s*=\s*)(\d+(?:[.,]\d+)?)\s*м(?![²2а-яё])/iu.exec(text)
   if (!explicit) return "По запросу"
   const num = Number(explicit[1].replace(",", "."))
-  // Защита от случайных чисел вроде «30 м от входа»
   if (!Number.isFinite(num) || num < 1.8 || num > 25) return "По запросу"
   return `${num.toLocaleString("ru-RU", { maximumFractionDigits: 1 })}\u00A0м`
 }

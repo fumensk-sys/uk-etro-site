@@ -1,13 +1,18 @@
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
-import type { PrismaClient } from "@prisma/client"
+import type { Prisma, PrismaClient } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
 import { getUploadsDirectory } from "@/lib/file-storage"
 import { propertyPhotoKey } from "@/lib/admin-properties"
 import { createAdminPropertyHandlers } from "@/lib/admin-properties-route"
+import {
+  getCampusBuildingGeometry,
+  type CampusSiteKey,
+} from "@/lib/campus-masterplan-geometry"
+import { resolveCampusSiteKey } from "@/lib/catalog-engineering"
 import { tenantChangeData } from "@/lib/premises/availability"
 import { revalidateCatalog } from "@/lib/premises/revalidate"
 import { auditTenantCycleClosed, lockTenancy } from "@/lib/premises/tenancy"
@@ -45,25 +50,111 @@ export function buildAdminPropertyUpdateData(
   }
 }
 
+async function resolveOrCreateCampusBuilding(
+  tx: Prisma.TransactionClient,
+  siteKey: CampusSiteKey,
+  fallback: { area: number; floor?: number },
+) {
+  const geo = getCampusBuildingGeometry(siteKey)
+  if (!geo) {
+    throw new Error(`UNKNOWN_CAMPUS_SITE_KEY:${siteKey}`)
+  }
+
+  const candidates = await tx.building.findMany({
+    select: { id: true, name: true, address: true },
+    orderBy: { id: "asc" },
+  })
+  const existing = candidates.find(
+    (b) =>
+      resolveCampusSiteKey({
+        address: b.address,
+        buildingAddress: b.address,
+        buildingName: b.name,
+      }) === siteKey,
+  )
+  if (existing) {
+    return existing
+  }
+
+  return tx.building.create({
+    data: {
+      name: geo.canonicalName,
+      address: geo.canonicalAddress,
+      totalArea: Math.max(1, fallback.area),
+      floors: Math.max(1, geo.floors || Math.trunc(fallback.floor ?? 1) || 1),
+    },
+    select: { id: true, name: true, address: true },
+  })
+}
+
 /**
  * Изменение помещения из «Объектов»: строка блокируется на время транзакции, смена
  * арендатора с незакрытым циклом готовности пишется в журнал (premise.availabilityChange).
+ * При выборе корпуса на 3D-генплане (`siteKey`) помещение безопасно перепривязывается к нужному
+ * Building без повреждения соседних помещений в старом корпусе.
  */
 export async function updateAdminProperty(
   id: string,
-  patch: PropertyUpdatePatch & { address?: string },
+  patch: PropertyUpdatePatch & { address?: string; siteKey?: CampusSiteKey | null },
   context: { actorId: string | null } = { actorId: null },
   db: PrismaClient = prisma,
 ) {
   return db.$transaction(async (tx) => {
     const current = await lockTenancy(tx, id)
     if (!current) return null
-    if (patch.address) {
-      await tx.building.update({ where: { id: current.buildingId }, data: { address: patch.address } })
+
+    let nextBuildingId: string | undefined
+
+    if (patch.siteKey) {
+      const target = await resolveOrCreateCampusBuilding(tx, patch.siteKey, {
+        area: patch.area ?? 1,
+        floor: patch.floor,
+      })
+      if (target.id !== current.buildingId) {
+        nextBuildingId = target.id
+      }
+    } else if (patch.address) {
+      const resolvedSiteKey = resolveCampusSiteKey(patch.address)
+      const currentBuilding = await tx.building.findUnique({
+        where: { id: current.buildingId },
+        select: { id: true, name: true, address: true, _count: { select: { premises: true } } },
+      })
+      const currentSiteKey = currentBuilding
+        ? resolveCampusSiteKey({
+            address: currentBuilding.address,
+            buildingAddress: currentBuilding.address,
+            buildingName: currentBuilding.name,
+          })
+        : null
+
+      if (resolvedSiteKey && resolvedSiteKey !== currentSiteKey) {
+        const target = await resolveOrCreateCampusBuilding(tx, resolvedSiteKey, {
+          area: patch.area ?? 1,
+          floor: patch.floor,
+        })
+        nextBuildingId = target.id
+      } else if (currentBuilding && currentBuilding._count.premises > 1 && patch.address !== currentBuilding.address) {
+        const created = await tx.building.create({
+          data: {
+            name: patch.title ?? currentBuilding.name,
+            address: patch.address,
+            totalArea: Math.max(1, patch.area ?? 1),
+            floors: Math.max(1, Math.trunc(patch.floor ?? 1) || 1),
+          },
+          select: { id: true },
+        })
+        nextBuildingId = created.id
+      } else {
+        await tx.building.update({ where: { id: current.buildingId }, data: { address: patch.address } })
+      }
     }
+
     const updated = await tx.premise.update({
       where: { id },
-      data: buildAdminPropertyUpdateData(patch, current),
+      data: {
+        ...buildAdminPropertyUpdateData(patch, current),
+        ...(nextBuildingId ? { buildingId: nextBuildingId } : {}),
+      },
       include: { building: { select: { name: true, address: true } } },
     })
     await auditTenantCycleClosed(tx, current, updated, context.actorId)
@@ -95,15 +186,21 @@ export const adminPropertyHandlers = createAdminPropertyHandlers({
       orderBy: { number: "asc" },
     }),
   async createProperty(input) {
-    return prisma.$transaction(async (tx) => {
-      const building = await tx.building.create({
-        data: {
-          name: input.title,
-          address: input.address,
-          totalArea: input.area,
-          floors: Math.max(1, Math.trunc(input.floor) || 1),
-        },
-      })
+    const created = await prisma.$transaction(async (tx) => {
+      const effectiveSiteKey = input.siteKey ?? resolveCampusSiteKey(input.address)
+      const building = effectiveSiteKey
+        ? await resolveOrCreateCampusBuilding(tx, effectiveSiteKey, {
+            area: input.area,
+            floor: input.floor,
+          })
+        : await tx.building.create({
+            data: {
+              name: input.title,
+              address: input.address,
+              totalArea: input.area,
+              floors: Math.max(1, Math.trunc(input.floor) || 1),
+            },
+          })
       return tx.premise.create({
         data: {
           buildingId: building.id,
@@ -117,6 +214,8 @@ export const adminPropertyHandlers = createAdminPropertyHandlers({
         include: { building: { select: { name: true, address: true } } },
       })
     })
+    revalidateCatalog()
+    return created
   },
   async updateProperty(id, patch, context) {
     const updated = await updateAdminProperty(id, patch, { actorId: context?.actorId ?? null })

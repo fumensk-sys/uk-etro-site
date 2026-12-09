@@ -3,6 +3,9 @@ import test from "node:test"
 import {
   extractEngineeringSpecs,
   formatAvailabilityHuman,
+  formatShortPremiseAddress,
+  groupMasterplanBuildings,
+  resolveCampusSiteKey,
   summarizeCatalogBuildings,
 } from "../lib/catalog-engineering"
 import type { Property } from "../lib/types"
@@ -51,6 +54,163 @@ test("summarizeCatalogBuildings группирует только корпуса
   assert.equal(summary[1].id, "b-10")
   assert.equal(summary[1].availableCount, 1)
   assert.equal(summary[1].freeArea, 150.4)
+})
+
+test("formatShortPremiseAddress убирает регион, город и висячий хвост «— помещение»", () => {
+  assert.equal(
+    formatShortPremiseAddress("Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4 — помещение Ц-1", "Ц-1"),
+    "пр-т Дзержинского, 1/4 · пом. Ц-1",
+  )
+  assert.equal(
+    formatShortPremiseAddress("Новосибирская обл., Новосибирск, Планетная ул., 30к2Б — помещение ", ""),
+    "ул. Планетная, 30к2Б",
+  )
+  assert.equal(
+    formatShortPremiseAddress("Новосибирская обл., Новосибирск, Планетная ул., 30 — помещение "),
+    "ул. Планетная, 30",
+  )
+  assert.equal(
+    formatShortPremiseAddress("Новосибирская обл., Новосибирск, ул. Красина, 69 — помещение "),
+    "ул. Красина, 69",
+  )
+})
+
+test("resolveCampusSiteKey сопоставляет основные и двойные адреса корпусов OSM", () => {
+  assert.equal(
+    resolveCampusSiteKey({ address: "Новосибирская обл., Новосибирск, Планетная ул., 30", buildingAddress: "Новосибирская обл., Новосибирск, Планетная ул., 30", buildingName: "Бизнес-центр на Планетной" }),
+    "planetnaya-30",
+  )
+  assert.equal(
+    resolveCampusSiteKey({ address: "Новосибирская обл., Новосибирск, Планетная ул., 30к2Б", buildingAddress: "Новосибирская обл., Новосибирск, Планетная ул., 30к2Б", buildingName: "Офисное здание" }),
+    "planetnaya-30k2b",
+  )
+  assert.equal(
+    resolveCampusSiteKey({ address: "пр-т Дзержинского, 1/2", buildingAddress: "пр-т Дзержинского, 1/2", buildingName: "Офис" }),
+    "planetnaya-30k2b",
+  )
+  assert.equal(
+    resolveCampusSiteKey({ address: "Новосибирская обл., Новосибирск, ул. Красина, 69", buildingAddress: "Новосибирская обл., Новосибирск, ул. Красина, 69", buildingName: "Торгово-выставочный комплекс" }),
+    "krasina-69",
+  )
+  assert.equal(
+    resolveCampusSiteKey({ address: "ул. Планетная, 30/1", buildingAddress: "ул. Планетная, 30/1", buildingName: "ТВК" }),
+    "krasina-69",
+  )
+  assert.equal(
+    resolveCampusSiteKey({ address: "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4", buildingAddress: "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4", buildingName: "ТЦ «Практика»" }),
+    "dzerzhinskogo-1-4",
+  )
+  assert.equal(
+    resolveCampusSiteKey({ address: "ул. Планетная, 30, корп. 2", buildingAddress: "ул. Планетная, 30, корп. 2", buildingName: "Корпус 2" }),
+    null,
+    "другие литеры вроде корп. 2 не склеиваются с Планетной, 30",
+  )
+})
+
+test("groupMasterplanBuildings объединяет три записи по пр-ту Дзержинского, 1/4 в один физический пин", () => {
+  const liveCatalog: Property[] = [
+    sampleProperty({
+      id: "1",
+      buildingId: "b-tvk",
+      buildingName: "Торгово-выставочный комплекс",
+      buildingAddress: "Новосибирская обл., Новосибирск, ул. Красина, 69",
+      address: "Новосибирская обл., Новосибирск, ул. Красина, 69",
+      area: 3961.7,
+      status: "free",
+    }),
+    sampleProperty({
+      id: "2",
+      buildingId: "b-bc",
+      buildingName: "Бизнес-центр на Планетной",
+      buildingAddress: "Новосибирская обл., Новосибирск, Планетная ул., 30",
+      address: "Новосибирская обл., Новосибирск, Планетная ул., 30",
+      area: 800,
+      status: "free",
+    }),
+    sampleProperty({
+      id: "3",
+      buildingId: "b-2b",
+      buildingName: "Офисное здание на Планетной",
+      buildingAddress: "Новосибирская обл., Новосибирск, Планетная ул., 30к2Б",
+      address: "Новосибирская обл., Новосибирск, Планетная ул., 30к2Б",
+      area: 84,
+      status: "free",
+    }),
+    sampleProperty({
+      id: "4",
+      buildingId: "b-pr-uyut",
+      buildingName: "ТЦ «Практика Уюта»",
+      buildingAddress: "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4",
+      address: "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4",
+      area: 648,
+      status: "occupied",
+    }),
+    sampleProperty({
+      id: "5",
+      buildingId: "b-pr-1",
+      buildingName: "ТЦ «Практика»",
+      buildingAddress: "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4",
+      address: "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4 — помещение ТЦ-3",
+      area: 660,
+      status: "occupied",
+    }),
+    sampleProperty({
+      id: "6",
+      buildingId: "b-pr-2",
+      buildingName: "ТЦ «Практика»",
+      buildingAddress: "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4",
+      address: "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4 — помещение Ц-1",
+      area: 213,
+      status: "occupied",
+    }),
+  ]
+
+  const groups = groupMasterplanBuildings(liveCatalog)
+  assert.equal(groups.length, 4, "ровно 4 физических корпуса на генплане без дублей")
+  assert.deepEqual(
+    groups.map((g) => g.siteKey),
+    ["krasina-69", "planetnaya-30", "dzerzhinskogo-1-4", "planetnaya-30k2b"],
+  )
+
+  const praktika = groups.find((g) => g.siteKey === "dzerzhinskogo-1-4")!
+  assert.equal(praktika.name, "ТЦ «Практика Уюта»")
+  assert.equal(praktika.shortAddress, "пр-т Дзержинского, 1/4")
+  assert.equal(praktika.totalCount, 3)
+  assert.equal(praktika.totalArea, 1521)
+  assert.deepEqual(praktika.buildingIds, ["b-pr-uyut", "b-pr-1", "b-pr-2"])
+})
+
+test("новые корпуса квартала (из 11 зданий OSM) автоматически получают последовательные пины 1..N", () => {
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к2А"), "planetnaya-30k2a")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к3"), "planetnaya-30k3")
+  assert.equal(resolveCampusSiteKey("пр-т Дзержинского, 1/4 к3"), "dzerzhinskogo-1-4k3")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к41"), "planetnaya-30k41")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к8"), "planetnaya-30k8")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к7"), "planetnaya-30k7")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к1А"), "uk-office")
+
+  const expanded = [
+    sampleProperty({
+      id: "p-bc",
+      buildingId: "b-bc",
+      buildingAddress: "ул. Планетная, 30",
+      address: "ул. Планетная, 30",
+    }),
+    sampleProperty({
+      id: "p-k3",
+      buildingId: "b-k3",
+      buildingAddress: "ул. Планетная, 30 к3",
+      address: "ул. Планетная, 30 к3",
+    }),
+  ]
+  const groups = groupMasterplanBuildings(expanded)
+  assert.deepEqual(
+    groups.map((g) => ({ siteKey: g.siteKey, pin: g.pinNumber })),
+    [
+      { siteKey: "planetnaya-30", pin: 1 },
+      { siteKey: "planetnaya-30k3", pin: 2 },
+    ],
+  )
 })
 
 test("extractEngineeringSpecs возвращает 6 полей без выдуманных нулей и с русским форматированием", () => {
