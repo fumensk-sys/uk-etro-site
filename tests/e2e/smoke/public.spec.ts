@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 import { IDS, TEXT } from "../../fixtures/data"
-import { expect, expectNoHorizontalScroll, horizontalOverflow, knownDefect, test } from "../../fixtures/test"
+import { expect, expectNoHorizontalScroll, horizontalOverflow, test } from "../../fixtures/test"
 
 /**
  * Smoke Этапа 1: публичный сайт (ТЗ 4.5 — регресс Этапа 1; сценарий 10 — витрина помещений).
@@ -10,12 +10,6 @@ import { expect, expectNoHorizontalScroll, horizontalOverflow, knownDefect, test
 
 /** Публичные страницы, которые проверяются на горизонтальную прокрутку (docs/BROWSER-MATRIX.md, п. 2). */
 const PUBLIC_PAGES = ["/", "/properties", `/properties/${IDS.premiseFree}`, "/about", "/contacts", "/privacy", "/login"]
-
-const LAYOUT_DEFECT =
-  "Страницы шире экрана телефона: сетки без grid-cols-1 растягивают неявную колонку по содержимому. " +
-  "Главная (app/page.tsx:114, 275, 373), контакты (app/contacts/contacts-client.tsx:113) и подпись согласия " +
-  "(components/marketing/lead-form.tsx:141, app/contacts/contacts-client.tsx:209) — чат 2; похожие помещения " +
-  "в карточке (app/properties/[id]/page.tsx:193) — чат 5. Подробности: docs/TEST-PLAN.md, «Известные дефекты»."
 
 test.describe("публичный сайт @smoke", () => {
   test("главная открывается", async ({ page }) => {
@@ -107,7 +101,6 @@ test.describe("ширина публичных страниц (ТЗ 2.2) @smoke"
 
   test("страницы помещаются в экран 320 px", async ({ page }) => {
     test.skip(test.info().project.name !== "mobile-chrome", "ширина задаётся явно, достаточно одного мобильного проекта")
-    knownDefect(LAYOUT_DEFECT)
     await page.setViewportSize({ width: 320, height: 640 })
     await expectPagesFitScreen(page)
   })
