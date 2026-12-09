@@ -180,6 +180,39 @@ test("groupMasterplanBuildings объединяет три записи по п�
   assert.deepEqual(praktika.buildingIds, ["b-pr-uyut", "b-pr-1", "b-pr-2"])
 })
 
+test("новые корпуса квартала (из 11 зданий OSM) автоматически получают последовательные пины 1..N", () => {
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к2А"), "planetnaya-30k2a")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к3"), "planetnaya-30k3")
+  assert.equal(resolveCampusSiteKey("пр-т Дзержинского, 1/4 к3"), "dzerzhinskogo-1-4k3")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к41"), "planetnaya-30k41")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к8"), "planetnaya-30k8")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к7"), "planetnaya-30k7")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к1А"), "uk-office")
+
+  const expanded = [
+    sampleProperty({
+      id: "p-bc",
+      buildingId: "b-bc",
+      buildingAddress: "ул. Планетная, 30",
+      address: "ул. Планетная, 30",
+    }),
+    sampleProperty({
+      id: "p-k3",
+      buildingId: "b-k3",
+      buildingAddress: "ул. Планетная, 30 к3",
+      address: "ул. Планетная, 30 к3",
+    }),
+  ]
+  const groups = groupMasterplanBuildings(expanded)
+  assert.deepEqual(
+    groups.map((g) => ({ siteKey: g.siteKey, pin: g.pinNumber })),
+    [
+      { siteKey: "planetnaya-30", pin: 1 },
+      { siteKey: "planetnaya-30k3", pin: 2 },
+    ],
+  )
+})
+
 test("extractEngineeringSpecs возвращает 6 полей без выдуманных нулей и с русским форматированием", () => {
   const specs = extractEngineeringSpecs(
     sampleProperty({

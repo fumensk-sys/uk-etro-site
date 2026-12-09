@@ -1,5 +1,5 @@
 import {
-  MASTERPLAN_ACTIVE_BUILDINGS,
+  MASTERPLAN_CAMPUS_BUILDINGS,
   type CampusSiteKey,
 } from "@/lib/campus-masterplan-geometry"
 import { floorLabel, formatArea } from "@/lib/format-ru"
@@ -46,14 +46,14 @@ export type CatalogBuildingSummary = {
   totalArea: number
 }
 
-export type CatalogSiteKey = Exclude<CampusSiteKey, "uk-office">
+export type CatalogSiteKey = CampusSiteKey
 
 export type MasterplanBuildingGroup = {
   /** Уникальный ключ физического корпуса (CampusSiteKey для объектов на генплане OSM или buildingId) */
   siteKey: string
   /** Ключ реального OSM-полигона на генплане (null для адресов вне квартала Планетной, 30) */
-  osmSiteKey: CatalogSiteKey | null
-  /** Порядковый номер пина на генплане (1..4 для активных OSM-корпусов) */
+  osmSiteKey: CampusSiteKey | null
+  /** Порядковый номер пина на генплане (1..N для активных OSM-корпусов в каталоге) */
   pinNumber: number | null
   /** Все buildingId из БД, объединённые под этим физическим корпусом */
   buildingIds: string[]
@@ -73,10 +73,7 @@ export type MasterplanBuildingGroup = {
 }
 
 const CATALOG_OSM_META = new Map(
-  MASTERPLAN_ACTIVE_BUILDINGS.filter((item) => item.kind === "catalog").map((item) => [
-    item.siteKey as CatalogSiteKey,
-    item,
-  ]),
+  MASTERPLAN_CAMPUS_BUILDINGS.map((item) => [item.siteKey, item]),
 )
 
 function roundTenth(value: number): number {
@@ -116,42 +113,76 @@ export function formatShortPremiseAddress(rawAddress: string, premiseNumber?: st
 }
 
 /**
- * Определяет, какому физическому корпусу на OSM-генплане квартала соответствует помещение.
- * Учитывает двойную адресацию 2ГИС / Яндекс Карт (Планетная 30к2Б = пр-т Дзержинского 1/2,
- * ул. Красина 69 = Планетная 30/1, пр-т Дзержинского 1/4 = Планетная 30 к2в).
+ * Определяет, какому физическому корпусу на 3D-генплане квартала (из 11 корпусов OSM)
+ * соответствует помещение или адрес. Учитывает двойную адресацию 2ГИС / Яндекс Карт.
  */
 export function resolveCampusSiteKey(
-  property: Pick<Property, "address" | "buildingAddress" | "buildingName">,
-): CatalogSiteKey | null {
-  const addr = `${property.buildingAddress ?? ""} ${property.address ?? ""}`
+  input: string | Pick<Property, "address" | "buildingAddress" | "buildingName">,
+): CampusSiteKey | null {
+  const addr = (
+    typeof input === "string"
+      ? input
+      : `${input.buildingAddress ?? ""} ${input.address ?? ""}`
+  )
     .toLowerCase()
     .replace(/ё/g, "е")
     .replace(/\s+/g, " ")
-  const name = (property.buildingName ?? "").toLowerCase().replace(/ё/g, "е")
+  const name = (typeof input === "string" ? "" : input.buildingName ?? "")
+    .toLowerCase()
+    .replace(/ё/g, "е")
 
-  // 1. ТЦ «Практика» / «Практика Уюта» — пр-т Дзержинского, 1/4 (= Планетная, 30 к2в)
+  // Сначала более специфичные корпуса с литерами/номерами корпусов
+  if (/дзержинского[^0-9]*1\s*\/\s*4[\s,.-]*к(?:орп\.?)?\s*3(?![0-9])/u.test(addr)) {
+    return "dzerzhinskogo-1-4k3"
+  }
+
+  // ТЦ «Практика» / «Практика Уюта» — пр-т Дзержинского, 1/4 (= Планетная, 30 к2в)
   if (
-    /(?:дзержинского[^0-9]*1\s*\/\s*4(?![0-9]))|(?:планетн[а-я]*[^0-9]*30\s*к(?:орп\.?)?\s*2\s*в(?![а-яa-z0-9]))/u.test(addr) ||
+    /(?:дзержинского[^0-9]*1\s*\/\s*4(?![0-9]))|(?:планетн[а-я]*[^0-9]*30[\s,.-]*к(?:орп\.?)?\s*2\s*в(?![а-яa-z0-9]))/u.test(addr) ||
     name.includes("практика")
   ) {
     return "dzerzhinskogo-1-4"
   }
 
-  // 2. Офисное здание — Планетная, 30к2Б (= пр-т Дзержинского, 1/2)
+  // Офисное здание — Планетная, 30к2Б (= пр-т Дзержинского, 1/2)
   if (
-    /(?:30\s*к(?:орп\.?)?\s*2\s*б(?![а-яa-z0-9]))|(?:дзержинского[^0-9]*1\s*\/\s*2(?![0-9]))/u.test(addr)
+    /(?:30[\s,.-]*к(?:орп\.?)?\s*2\s*б(?![а-яa-z0-9]))|(?:дзержинского[^0-9]*1\s*\/\s*2(?![0-9]))/u.test(addr)
   ) {
     return "planetnaya-30k2b"
   }
 
-  // 3. Торгово-выставочный комплекс — ул. Красина, 69 (= Планетная, 30/1)
+  // Корпус 2А — Планетная, 30 к2А
+  if (/30[\s,.-]*к(?:орп\.?)?\s*2\s*а(?![а-яa-z0-9])/u.test(addr)) {
+    return "planetnaya-30k2a"
+  }
+
+  // Офис УК «ЭТРО» — Планетная, 30 к1А
+  if (/30[\s,.-]*к(?:орп\.?)?\s*1\s*а(?![а-яa-z0-9])/u.test(addr)) {
+    return "uk-office"
+  }
+
+  // Торгово-выставочный комплекс — ул. Красина, 69 (= Планетная, 30/1)
   if (
     /(?:красин[а-я]*[^0-9]*69(?![0-9]))|(?:планетн[а-я]*[^0-9]*30\s*\/\s*1(?![0-9]))/u.test(addr)
   ) {
     return "krasina-69"
   }
 
-  // 4. Бизнес-центр на Планетной — точный адрес Планетная, 30 (без других литер/корпусов вроде корп. 2)
+  // Остальные пронумерованные корпуса квартала ул. Планетная, 30 (к41, к3, к8, к7)
+  if (/30[\s,.-]*к(?:орп\.?)?\s*41(?![0-9])/u.test(addr)) {
+    return "planetnaya-30k41"
+  }
+  if (/30[\s,.-]*к(?:орп\.?)?\s*3(?![а-яa-z0-9])/u.test(addr)) {
+    return "planetnaya-30k3"
+  }
+  if (/30[\s,.-]*к(?:орп\.?)?\s*8(?![а-яa-z0-9])/u.test(addr)) {
+    return "planetnaya-30k8"
+  }
+  if (/30[\s,.-]*к(?:орп\.?)?\s*7(?![а-яa-z0-9])/u.test(addr)) {
+    return "planetnaya-30k7"
+  }
+
+  // Бизнес-центр на Планетной — точный адрес Планетная, 30 (без других литер/корпусов)
   if (/планетн[а-я]*[^0-9]*30(?![\s,./-]*(?:к|корп|стр|\/|\d))/u.test(addr)) {
     return "planetnaya-30"
   }
@@ -257,7 +288,7 @@ export function groupMasterplanBuildings(properties: readonly Property[]): Maste
       map.set(key, {
         siteKey: key,
         osmSiteKey,
-        pinNumber: meta?.pinNumber ?? null,
+        pinNumber: meta?.order ?? null,
         buildingIds: [buildingId],
         name: meta?.canonicalName ?? deriveBuildingName(property),
         shortAddress: meta?.shortAddress ?? fallbackAddress,
@@ -289,7 +320,7 @@ export function groupMasterplanBuildings(properties: readonly Property[]): Maste
     }
   }
 
-  return [...map.values()]
+  const sorted = [...map.values()]
     .map((item) => ({
       ...item,
       freeArea: roundTenth(item.freeArea),
@@ -303,6 +334,13 @@ export function groupMasterplanBuildings(properties: readonly Property[]): Maste
       if (right.pinNumber !== null) return 1
       return left.name.localeCompare(right.name, "ru", { numeric: true })
     })
+
+  // Присваиваем плотную последовательную нумерацию пинов 1..N активным корпусам квартала
+  let nextPin = 1
+  return sorted.map((item) => ({
+    ...item,
+    pinNumber: item.osmSiteKey ? nextPin++ : null,
+  }))
 }
 
 /**

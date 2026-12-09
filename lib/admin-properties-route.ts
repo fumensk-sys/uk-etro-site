@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server"
 import { requireCapability } from "@/lib/route-guards"
 import { serializeAdminProperty, type AdminProperty } from "@/lib/admin-properties"
+import {
+  getCampusBuildingGeometry,
+  isCampusSiteKey,
+  type CampusSiteKey,
+} from "@/lib/campus-masterplan-geometry"
 import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
 import { buildContentDisposition } from "@/lib/file-utils"
 
@@ -14,10 +19,28 @@ export function createAdminPropertyHandlers(deps: {
   env?: NodeJS.ProcessEnv | Record<string, string | undefined>
   requireUser: (request: Request) => Promise<Actor>
   listProperties: (isArchived: boolean) => Promise<PropertyRow[]>
-  createProperty: (input: { title: string; address: string; number: string; floor: number; area: number }) => Promise<PropertyRow>
+  createProperty: (input: {
+    title: string
+    address: string
+    number: string
+    floor: number
+    area: number
+    siteKey?: CampusSiteKey | null
+  }) => Promise<PropertyRow>
   updateProperty: (
     id: string,
-    patch: Partial<{ title: string; number: string; floor: number; area: number; isArchived: boolean; address: string; monthlyRent: number; description: string; tenantId: string | null }>,
+    patch: Partial<{
+      title: string
+      number: string
+      floor: number
+      area: number
+      isArchived: boolean
+      address: string
+      siteKey: CampusSiteKey | null
+      monthlyRent: number
+      description: string
+      tenantId: string | null
+    }>,
     context?: { actorId: string },
   ) => Promise<PropertyRow | null>
   findProperty: (id: string) => Promise<PropertyRow | null>
@@ -68,14 +91,20 @@ export function createAdminPropertyHandlers(deps: {
     if (forbidden) return forbidden
     const body = (await request.json()) as Record<string, unknown>
     const title = String(body.title ?? "").trim()
-    const address = String(body.address ?? "").trim()
+    const rawSiteKey = typeof body.siteKey === "string" ? body.siteKey.trim() : ""
+    if (rawSiteKey && !isCampusSiteKey(rawSiteKey)) {
+      return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
+    }
+    const siteKey: CampusSiteKey | null = rawSiteKey ? (rawSiteKey as CampusSiteKey) : null
+    const campusGeo = siteKey ? getCampusBuildingGeometry(siteKey) : null
+    const address = String(body.address ?? "").trim() || campusGeo?.canonicalAddress || ""
     const number = String(body.number ?? "").trim()
     const floor = Number(body.floor)
     const area = Number(body.area)
     if (!title || !address || !number || !Number.isFinite(floor) || !Number.isFinite(area) || area <= 0) {
       return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
     }
-    const row = await deps.createProperty({ title, address, number, floor, area })
+    const row = await deps.createProperty({ title, address, number, floor, area, siteKey })
     return NextResponse.json({ property: serializeAdminProperty(row) }, { status: 201, headers: noStore })
   }
 
@@ -91,6 +120,15 @@ export function createAdminPropertyHandlers(deps: {
     const patch: Parameters<typeof deps.updateProperty>[1] = {}
     if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim()
     if (typeof body.number === "string" && body.number.trim()) patch.number = body.number.trim()
+    if ("siteKey" in body) {
+      if (body.siteKey === null || body.siteKey === "") {
+        patch.siteKey = null
+      } else if (typeof body.siteKey === "string" && isCampusSiteKey(body.siteKey.trim())) {
+        patch.siteKey = body.siteKey.trim() as CampusSiteKey
+      } else {
+        return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
+      }
+    }
     if (typeof body.address === "string" && body.address.trim()) patch.address = body.address.trim()
     if (body.floor !== undefined) {
       const floor = Number(body.floor)

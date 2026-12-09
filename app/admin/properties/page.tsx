@@ -1,16 +1,23 @@
 "use client"
 
 import { ConfirmActionButton } from "@/components/admin/confirm-action-button"
+import { CampusBuildingPicker } from "@/components/admin/campus-building-picker"
 import { useCallback, useEffect, useState } from "react"
+import { MapPin } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
 import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
+import { getCampusBuildingGeometry, type CampusSiteKey } from "@/lib/campus-masterplan-geometry"
+import { resolveCampusSiteKey } from "@/lib/catalog-engineering"
 
 type PropertyCard = {
   id: string
+  buildingId: string
+  buildingName?: string
+  siteKey: CampusSiteKey | null
   title: string
   address: string
   number: string
@@ -24,7 +31,25 @@ type PropertyCard = {
 }
 type PhotoRow = { id: string; storageKey: string; publicSrc?: string }
 
-const emptyForm = { title: "", address: "", number: "", floor: "1", area: "1", monthlyRent: "0", description: "" }
+const emptyForm: {
+  title: string
+  address: string
+  siteKey: CampusSiteKey | null
+  number: string
+  floor: string
+  area: string
+  monthlyRent: string
+  description: string
+} = {
+  title: "",
+  address: "",
+  siteKey: null,
+  number: "",
+  floor: "1",
+  area: "1",
+  monthlyRent: "0",
+  description: "",
+}
 
 export default function AdminPropertiesPage() {
   const [properties, setProperties] = useState<PropertyCard[]>([])
@@ -73,6 +98,7 @@ export default function AdminPropertiesPage() {
       body: JSON.stringify({
         title: form.title,
         address: form.address,
+        siteKey: form.siteKey,
         number: form.number,
         floor: Number(form.floor),
         area: Number(form.area),
@@ -84,7 +110,7 @@ export default function AdminPropertiesPage() {
       return
     }
     setForm(emptyForm)
-    toast.success("Объект создан")
+    toast.success("Объект создан и привязан к корпусу")
     await load(propertyView)
   }
 
@@ -97,6 +123,7 @@ export default function AdminPropertiesPage() {
       body: JSON.stringify({
         title: editing.title,
         address: editing.address,
+        siteKey: editing.siteKey,
         number: editing.number,
         floor: editing.floor,
         area: editing.area,
@@ -196,30 +223,80 @@ export default function AdminPropertiesPage() {
         </div>
       </div>
 
-      {propertyView === "active" ? <form onSubmit={handleCreate} className="grid max-w-xl gap-4 rounded-2xl border border-border p-6">
-        <Label htmlFor="title">Название</Label>
-        <Input id="title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
-        <Label htmlFor="address">Адрес</Label>
-        <Input id="address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} required />
+      {propertyView === "active" ? <form onSubmit={handleCreate} className="grid max-w-2xl gap-4 rounded-2xl border border-border bg-card p-6 shadow-xs">
+        <div className="space-y-1">
+          <h2 className="text-lg font-semibold text-foreground">Новое помещение</h2>
+          <p className="text-sm text-muted-foreground">
+            Выберите корпус на 3D-генплане квартала — адрес подставится автоматически, а объект сразу появится в нужном здании каталога.
+          </p>
+        </div>
+
+        <CampusBuildingPicker
+          idPrefix="create-property"
+          siteKey={form.siteKey}
+          onSelect={(nextKey, canonicalAddress) =>
+            setForm((prev) => ({
+              ...prev,
+              siteKey: nextKey,
+              address: canonicalAddress ?? prev.address,
+            }))
+          }
+        />
+
+        <div className="space-y-1.5">
+          <Label htmlFor="title">Название</Label>
+          <Input id="title" placeholder="например Офис на 4-м этаже с панорамными окнами" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="address">Адрес</Label>
+          <Input
+            id="address"
+            placeholder="ул. Планетная, 30"
+            value={form.address}
+            onChange={(e) => {
+              const nextAddress = e.target.value
+              setForm((prev) => ({
+                ...prev,
+                address: nextAddress,
+                siteKey: resolveCampusSiteKey(nextAddress),
+              }))
+            }}
+            required
+          />
+        </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div><Label htmlFor="number">№</Label><Input id="number" placeholder="например Ц-1" value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value })} required /></div>
           <div><Label htmlFor="floor">Этаж</Label><Input id="floor" placeholder="1" value={form.floor} onChange={(e) => setForm({ ...form, floor: e.target.value })} required /></div>
           <div><Label htmlFor="area">Площадь, м²</Label><Input id="area" placeholder="120" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} required /></div>
         </div>
-        <Button type="submit" className="w-full sm:w-auto">Создать</Button>
+        <Button type="submit" className="min-h-11 w-full sm:w-auto">Создать</Button>
       </form> : null}
 
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
 
       <ul className="space-y-3">
-        {properties.map((property) => (
-          <li key={property.id} className="rounded-xl border border-border px-4 py-3">
+        {properties.map((property) => {
+          const boundGeo = property.siteKey ? getCampusBuildingGeometry(property.siteKey) : null
+          return (
+          <li key={property.id} className="rounded-xl border border-border bg-card px-4 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="font-medium">{property.title}</p>
+              <div className="space-y-1">
+                <p className="font-medium text-foreground">{property.title}</p>
                 <p className="text-sm text-muted-foreground">
                   {property.address} · {property.status === "OCCUPIED" ? "Занято" : "Свободно"}
                   {property.isArchived ? " · Архив" : ""}
+                </p>
+                <p className="inline-flex items-center gap-1.5 text-xs">
+                  <MapPin className={`h-3.5 w-3.5 shrink-0 ${boundGeo ? "text-primary" : "text-warning"}`} aria-hidden="true" />
+                  {boundGeo ? (
+                    <span className="text-primary">
+                      На 3D-генплане: <strong>№{boundGeo.order} · {boundGeo.canonicalName}</strong> ({boundGeo.shortAddress})
+                    </span>
+                  ) : (
+                    <span className="text-warning">
+                      Не привязано к корпусу на 3D-схеме квартала
+                    </span>
+                  )}
                 </p>
               </div>
               <div className="flex gap-2">
@@ -238,11 +315,36 @@ export default function AdminPropertiesPage() {
               </div>
             </div>
             {editing?.id === property.id ? (
-              <div className="mt-4 grid max-w-2xl gap-3">
+              <div className="mt-4 grid max-w-2xl gap-3 border-t border-border/70 pt-4">
+                <CampusBuildingPicker
+                  idPrefix={`edit-property-${property.id}`}
+                  siteKey={editing.siteKey}
+                  onSelect={(nextKey, canonicalAddress) =>
+                    setEditing((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            siteKey: nextKey,
+                            address: canonicalAddress ?? prev.address,
+                          }
+                        : prev,
+                    )
+                  }
+                />
                 <Label>Название</Label>
                 <Input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
                 <Label>Адрес</Label>
-                <Input value={editing.address} onChange={(e) => setEditing({ ...editing, address: e.target.value })} />
+                <Input
+                  value={editing.address}
+                  onChange={(e) => {
+                    const nextAddress = e.target.value
+                    setEditing({
+                      ...editing,
+                      address: nextAddress,
+                      siteKey: resolveCampusSiteKey(nextAddress),
+                    })
+                  }}
+                />
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
                   <div><Label>№</Label><Input value={editing.number} onChange={(e) => setEditing({ ...editing, number: e.target.value })} /></div>
                   <div><Label>Этаж</Label><Input value={String(editing.floor)} onChange={(e) => setEditing({ ...editing, floor: Number(e.target.value) })} /></div>
@@ -300,7 +402,8 @@ export default function AdminPropertiesPage() {
               </div>
             ) : null}
           </li>
-        ))}
+          )
+        })}
       </ul>
       {isLoading && properties.length === 0 ? (
         <ListRowsSkeleton rows={4} label="Загрузка объектов" />

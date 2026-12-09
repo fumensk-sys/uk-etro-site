@@ -1,18 +1,16 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Building2, Compass, List, Map as MapIcon, MapPin, Phone, RotateCcw } from "lucide-react"
+import { Building2, List, Map as MapIcon, MapPin, Phone, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
-  MASTERPLAN_ACTIVE_BUILDINGS,
-  MASTERPLAN_CONTEXT_BUILDINGS,
-  MASTERPLAN_LANDMARKS,
-  MASTERPLAN_PARK_POLYGONS,
-  MASTERPLAN_PARKING_POLYGONS,
-  MASTERPLAN_ROADS,
-  MASTERPLAN_SCALE_100M_PX,
-  MASTERPLAN_VIEWBOX,
-  type CampusActiveBuildingGeometry,
+  CampusMasterplanScene,
+  type BuildingVisualState,
+} from "@/components/marketing/campus-masterplan-scene"
+import {
+  MASTERPLAN_CAMPUS_BUILDINGS,
+  type CampusBuilding3D,
+  type CampusSiteKey,
 } from "@/lib/campus-masterplan-geometry"
 import type { MasterplanBuildingGroup } from "@/lib/catalog-engineering"
 import { formatArea } from "@/lib/format-ru"
@@ -40,13 +38,14 @@ function buildingStatusLine(building: MasterplanBuildingGroup): string {
 }
 
 /**
- * Архитектурный генплан квартала УК «ЭТРО» (ул. Планетная, 30 / ул. Красина, 69 / пр-т Дзержинского, 1/4).
+ * Архитектурный 3D-генплан квартала УК «ЭТРО» (ул. Планетная, 30 / ул. Красина, 69 / пр-т Дзержинского, 1/4).
  *
  * Инженерный контракт (DESIGN.md):
- * - Реальные полигоны зданий, улиц, парка «Берёзовая роща» и парковок из OpenStreetMap (0 runtime-запросов).
- * - Ноль <text> внутри SVG — все пины, названия корпусов, подписи улиц и всплывающие карточки в HTML-слое.
- * - Физическая дедупликация: все записи по пр-ту Дзержинского, 1/4 объединены в один пин.
- * - На смартфонах (< 768px) — компактный переключатель «Генплан / Список» без дублирующего ряда чипсов.
+ * - 2.5D-аксонометрия на реальных полигонах и этажности OpenStreetMap (0 runtime-запросов).
+ * - Ноль <text> внутри SVG — все пины со стойками, названия корпусов, подписи улиц и поповеры в HTML-слое.
+ * - Физическая дедупликация: все записи по пр-ту Дзержинского, 1/4 объединены в один корпус и один пин.
+ * - Масштабируемость: любой из 11 корпусов квартала, к которому добавят помещения в /admin/properties,
+ *   автоматически подсвечивается в 3D и получает пин на генплане без правки кода.
  */
 export function CampusMasterplan({
   buildings,
@@ -58,7 +57,7 @@ export function CampusMasterplan({
   const [mobileMode, setMobileMode] = useState<"map" | "list">("map")
 
   const groupsByOsmKey = useMemo(() => {
-    const map = new Map<string, MasterplanBuildingGroup>()
+    const map = new Map<CampusSiteKey, MasterplanBuildingGroup>()
     for (const item of buildings) {
       if (item.osmSiteKey) map.set(item.osmSiteKey, item)
     }
@@ -79,12 +78,12 @@ export function CampusMasterplan({
     [buildings],
   )
 
-  const catalogPolygons = useMemo(
-    () => MASTERPLAN_ACTIVE_BUILDINGS.filter((item) => item.kind === "catalog"),
-    [],
+  const activeCampusPolygons = useMemo(
+    () => MASTERPLAN_CAMPUS_BUILDINGS.filter((item) => groupsByOsmKey.has(item.siteKey)),
+    [groupsByOsmKey],
   )
   const officePolygon = useMemo(
-    () => MASTERPLAN_ACTIVE_BUILDINGS.find((item) => item.kind === "office") ?? null,
+    () => MASTERPLAN_CAMPUS_BUILDINGS.find((item) => item.isOffice) ?? null,
     [],
   )
 
@@ -95,7 +94,46 @@ export function CampusMasterplan({
     onSelectSite(selectedSiteKey === siteKey ? "all" : siteKey)
   }
 
-  const activePopoverKey = officeOpen ? "uk-office" : hoveredKey ?? (selectedSiteKey !== "all" ? selectedSiteKey : null)
+  const handlePolygonClick = (siteKey: CampusSiteKey) => {
+    if (groupsByOsmKey.has(siteKey)) {
+      toggleSite(siteKey)
+      return
+    }
+    if (siteKey === "uk-office") {
+      setOfficeOpen((open) => !open)
+    }
+  }
+
+  const getBuildingState = (b: CampusBuilding3D): BuildingVisualState => {
+    const group = groupsByOsmKey.get(b.siteKey)
+    if (group) {
+      if (selectedSiteKey === b.siteKey) return "selected"
+      if (hoveredKey === b.siteKey) return "hovered"
+      return group.availableCount > 0 ? "available" : "occupied"
+    }
+    if (b.isOffice) {
+      if (officeOpen || hoveredKey === "uk-office") return "hovered"
+      return "office"
+    }
+    return "context"
+  }
+
+  const isBuildingInteractive = (b: CampusBuilding3D) =>
+    groupsByOsmKey.has(b.siteKey) || b.isOffice
+
+  const isBuildingLifted = (b: CampusBuilding3D) => {
+    if (groupsByOsmKey.has(b.siteKey)) {
+      return selectedSiteKey === b.siteKey || hoveredKey === b.siteKey
+    }
+    if (b.isOffice) {
+      return officeOpen || hoveredKey === "uk-office"
+    }
+    return false
+  }
+
+  const activePopoverKey = officeOpen
+    ? "uk-office"
+    : hoveredKey ?? (selectedSiteKey !== "all" ? selectedSiteKey : null)
 
   return (
     <section
@@ -181,9 +219,8 @@ export function CampusMasterplan({
         </div>
       </div>
 
-      {/* Двухколоночная архитектурная раскладка: слева реальный OSM-чертёж, справа реестр корпусов */}
+      {/* Двухколоночная раскладка: слева 2.5D архитектурный макет OSM, справа реестр корпусов */}
       <div className="grid lg:grid-cols-[1.58fr_1fr]">
-        {/* 1. Векторный кадастровый план OSM + HTML-пины и поповеры */}
         <div
           id="campus-masterplan-canvas"
           className={cn(
@@ -191,232 +228,24 @@ export function CampusMasterplan({
             mobileMode === "map" ? "block" : "hidden md:block",
           )}
         >
-          <div className="relative aspect-[800/540] w-full">
-            <svg
-              viewBox={`0 0 ${MASTERPLAN_VIEWBOX.width} ${MASTERPLAN_VIEWBOX.height}`}
-              className="block h-full w-full select-none"
-              role="img"
-              aria-label="Кадастровый генплан квартала ул. Планетная, 30, ул. Красина, 69 и пр-та Дзержинского, 1/4 в Новосибирске"
-            >
-              <defs>
-                <clipPath id="campus-frame-clip">
-                  <rect width={MASTERPLAN_VIEWBOX.width} height={MASTERPLAN_VIEWBOX.height} />
-                </clipPath>
-                <pattern id="campus-grid-40" width="40" height="40" patternUnits="userSpaceOnUse">
-                  <path
-                    d="M 40 0 L 0 0 0 40"
-                    fill="none"
-                    stroke="#2c4a33"
-                    strokeOpacity="0.045"
-                    strokeWidth="0.75"
-                  />
-                </pattern>
-                <pattern id="park-stipple" width="14" height="14" patternUnits="userSpaceOnUse">
-                  <circle cx="4" cy="4" r="1" fill="#2c4a33" fillOpacity="0.14" />
-                  <circle cx="11" cy="10" r="1.2" fill="#2c4a33" fillOpacity="0.1" />
-                </pattern>
-              </defs>
-
-              <g clipPath="url(#campus-frame-clip)">
-                {/* Базовая подложка архивной бумаги + тонкая координатная сетка */}
-                <rect
-                  width={MASTERPLAN_VIEWBOX.width}
-                  height={MASTERPLAN_VIEWBOX.height}
-                  fill="#f2efe7"
-                />
-                <rect
-                  width={MASTERPLAN_VIEWBOX.width}
-                  height={MASTERPLAN_VIEWBOX.height}
-                  fill="url(#campus-grid-40)"
-                />
-
-                {/* Парк «Берёзовая роща» (реальный multipolygon OSM rel/6234102) */}
-                <g aria-hidden="true">
-                  {MASTERPLAN_PARK_POLYGONS.map((d, idx) => (
-                    <g key={idx}>
-                      <path d={d} fill="#dde6d8" stroke="#99b196" strokeWidth="1.25" />
-                      <path d={d} fill="url(#park-stipple)" />
-                    </g>
-                  ))}
-                </g>
-
-                {/* Парковки квартала (реальные OSM amenity=parking) */}
-                <g aria-hidden="true">
-                  {MASTERPLAN_PARKING_POLYGONS.map((p) => (
-                    <path
-                      key={p.id}
-                      d={p.d}
-                      fill="#e6e2d7"
-                      stroke="#cec7b6"
-                      strokeWidth="0.8"
-                      strokeDasharray="3 2.5"
-                    />
-                  ))}
-                </g>
-
-                {/* Дорожная сеть OSM: внутриквартальные проезды → улицы → магистрали */}
-                <g fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  {MASTERPLAN_ROADS.service.map((r) => (
-                    <path key={`s-c-${r.id}`} d={r.d} stroke="#dcd5c5" strokeWidth="5.2" />
-                  ))}
-                  {MASTERPLAN_ROADS.service.map((r) => (
-                    <path key={`s-f-${r.id}`} d={r.d} stroke="#f7f5ef" strokeWidth="3.6" />
-                  ))}
-
-                  {MASTERPLAN_ROADS.minor.map((r) => (
-                    <path key={`n-c-${r.id}`} d={r.d} stroke="#cbc3b2" strokeWidth="11.5" />
-                  ))}
-                  {MASTERPLAN_ROADS.minor.map((r) => (
-                    <path key={`n-f-${r.id}`} d={r.d} stroke="#faf8f3" strokeWidth="9" />
-                  ))}
-
-                  {MASTERPLAN_ROADS.major.map((r) => (
-                    <path key={`m-c-${r.id}`} d={r.d} stroke="#bfb6a3" strokeWidth="16" />
-                  ))}
-                  {MASTERPLAN_ROADS.major.map((r) => (
-                    <path key={`m-f-${r.id}`} d={r.d} stroke="#fffefa" strokeWidth="13" />
-                  ))}
-                  {MASTERPLAN_ROADS.major.map((r) => (
-                    <path
-                      key={`m-d-${r.id}`}
-                      d={r.d}
-                      stroke="#91562f"
-                      strokeOpacity="0.22"
-                      strokeWidth="0.9"
-                      strokeDasharray="6 6"
-                    />
-                  ))}
-                </g>
-
-                {/* Фоновые здания квартала (спокойный кадастровый контекст #e9e5d8) */}
-                <g aria-hidden="true">
-                  {MASTERPLAN_CONTEXT_BUILDINGS.map((b) => (
-                    <path
-                      key={b.id}
-                      d={b.d}
-                      fill="#e9e5d8"
-                      stroke="#d4cdbc"
-                      strokeWidth="0.85"
-                    />
-                  ))}
-                </g>
-
-                {/* Ориентир: офис УК «ЭТРО» (ул. Планетная, 30 к1А) */}
-                {officePolygon ? (
-                  <g
-                    data-building-polygon="uk-office"
-                    onClick={() => setOfficeOpen((prev) => !prev)}
-                    onMouseEnter={() => setHoveredKey("uk-office")}
-                    onMouseLeave={() => setHoveredKey((cur) => (cur === "uk-office" ? null : cur))}
-                    className="cursor-pointer"
-                  >
-                    <path
-                      d={officePolygon.d}
-                      transform="translate(2 3)"
-                      fill="#20251f"
-                      fillOpacity="0.1"
-                    />
-                    <path
-                      d={officePolygon.d}
-                      fill={officeOpen || hoveredKey === "uk-office" ? "#91562f" : "#f4e9df"}
-                      stroke="#91562f"
-                      strokeWidth={officeOpen || hoveredKey === "uk-office" ? 2.2 : 1.5}
-                      className="transition-[fill,stroke-width] duration-150"
-                    />
-                  </g>
-                ) : null}
-
-                {/* Активные корпуса каталога УК «ЭТРО» (реальные OSM-полигоны, 0 <text>) */}
-                {catalogPolygons.map((poly) => {
-                  const group = groupsByOsmKey.get(poly.siteKey)
-                  const isPresent = Boolean(group)
-                  const isSelected = selectedSiteKey === poly.siteKey
-                  const isHovered = hoveredKey === poly.siteKey
-                  const hasAvailable = (group?.availableCount ?? 0) > 0
-
-                  return (
-                    <g
-                      key={poly.siteKey}
-                      data-building-polygon={poly.siteKey}
-                      onClick={() => {
-                        if (isPresent) toggleSite(poly.siteKey)
-                      }}
-                      onMouseEnter={() => {
-                        if (isPresent) setHoveredKey(poly.siteKey)
-                      }}
-                      onMouseLeave={() =>
-                        setHoveredKey((cur) => (cur === poly.siteKey ? null : cur))
-                      }
-                      className={isPresent ? "cursor-pointer" : "pointer-events-none"}
-                    >
-                      <path
-                        d={poly.d}
-                        transform="translate(2.5 3.5)"
-                        fill="#20251f"
-                        fillOpacity={isSelected ? 0.22 : isHovered ? 0.16 : 0.1}
-                      />
-                      <path
-                        d={poly.d}
-                        fill={
-                          !isPresent
-                            ? "#e9e5d8"
-                            : isSelected
-                              ? "#2c4a33"
-                              : isHovered
-                                ? "#dce7da"
-                                : "#fffefa"
-                        }
-                        stroke={
-                          !isPresent
-                            ? "#cfc8b6"
-                            : isSelected
-                              ? "#b9794a"
-                              : hasAvailable
-                                ? "#2c4a33"
-                                : "#7d776a"
-                        }
-                        strokeWidth={isSelected ? 2.6 : isHovered ? 2.2 : hasAvailable ? 1.7 : 1.3}
-                        className="transition-[fill,stroke,stroke-width] duration-150"
-                      />
-                    </g>
-                  )
-                })}
-              </g>
-            </svg>
-
-            {/* HTML-подписи магистралей и парка «Берёзовая роща» (0 <text> в SVG) */}
-            <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-              {MASTERPLAN_LANDMARKS.map((lm) => (
-                <span
-                  key={lm.id}
-                  style={{
-                    left: `${lm.xPercent}%`,
-                    top: `${lm.yPercent}%`,
-                    transform: `translate(-50%, -50%) rotate(${lm.angle}deg)`,
-                  }}
-                  className={cn(
-                    "absolute whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium tracking-wide sm:text-xs",
-                    lm.kind === "park"
-                      ? "max-w-[7.5rem] whitespace-normal text-center leading-tight text-primary/85 sm:max-w-[9.5rem]"
-                      : "bg-surface-canvas/85 text-muted-foreground shadow-xs",
-                  )}
-                >
-                  {lm.label}
-                </span>
-              ))}
-            </div>
-
-            {/* Интерактивные HTML-пины и якорные карточки поверх карты */}
+          <CampusMasterplanScene
+            getBuildingState={getBuildingState}
+            isBuildingInteractive={isBuildingInteractive}
+            isBuildingLifted={isBuildingLifted}
+            onBuildingClick={handlePolygonClick}
+            onBuildingHover={setHoveredKey}
+          >
             <div className="pointer-events-none absolute inset-0">
-              {catalogPolygons.map((poly) => {
+              {activeCampusPolygons.map((poly) => {
                 const group = groupsByOsmKey.get(poly.siteKey)
                 if (!group) return null
                 const isSelected = selectedSiteKey === poly.siteKey
                 const isHovered = hoveredKey === poly.siteKey
                 const hasAvailable = group.availableCount > 0
                 const showPopover = activePopoverKey === poly.siteKey
+
                 return (
-                  <MasterplanPin
+                  <MasterplanPin3D
                     key={poly.siteKey}
                     geometry={poly}
                     group={group}
@@ -431,13 +260,17 @@ export function CampusMasterplan({
                 )
               })}
 
-              {officePolygon ? (
+              {/* Ориентир Офиса УК «ЭТРО» (если там нет отдельного пина каталога) */}
+              {officePolygon && !groupsByOsmKey.has(officePolygon.siteKey) ? (
                 <div
                   style={{
                     left: `${officePolygon.pinXPercent}%`,
                     top: `${officePolygon.pinYPercent}%`,
                   }}
-                  className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2"
+                  className={cn(
+                    "pointer-events-auto absolute -translate-x-1/2 -translate-y-full",
+                    activePopoverKey === "uk-office" ? "z-30" : "z-10",
+                  )}
                 >
                   <button
                     type="button"
@@ -446,18 +279,20 @@ export function CampusMasterplan({
                     onClick={() => setOfficeOpen((open) => !open)}
                     onMouseEnter={() => setHoveredKey("uk-office")}
                     onMouseLeave={() => setHoveredKey((cur) => (cur === "uk-office" ? null : cur))}
-                    className="group relative flex min-h-11 min-w-11 items-center justify-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
+                    className="group relative flex min-h-11 min-w-11 flex-col items-center justify-end outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
                   >
                     <span
                       className={cn(
                         "inline-flex h-6 items-center gap-1 rounded-full border px-1.5 text-[11px] font-semibold shadow-sm transition-[transform,background-color,color] duration-150 sm:h-7 sm:px-2 sm:text-xs",
                         officeOpen || hoveredKey === "uk-office"
-                          ? "scale-105 border-brass bg-brass text-primary-foreground"
-                          : "border-brass/70 bg-surface-3 text-brass group-hover:bg-brass group-hover:text-primary-foreground",
+                          ? "-translate-y-1 border-brass bg-brass text-primary-foreground"
+                          : "border-brass/80 bg-surface-3 text-brass group-hover:bg-brass group-hover:text-primary-foreground",
                       )}
                     >
                       УК
                     </span>
+                    <span aria-hidden="true" className="h-2.5 w-0.5 bg-brass/80" />
+                    <span aria-hidden="true" className="size-1.5 rounded-full bg-brass" />
                   </button>
 
                   {activePopoverKey === "uk-office" ? (
@@ -476,45 +311,10 @@ export function CampusMasterplan({
                 </div>
               ) : null}
             </div>
-
-            {/* Архитектурная фурнитура карты: север, масштаб 100 м, краткая легенда */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute right-3 top-3 flex size-9 flex-col items-center justify-center rounded-full border border-border bg-surface-3/95 text-brass shadow-xs"
-            >
-              <Compass className="h-3.5 w-3.5" />
-              <span className="text-[10px] font-semibold leading-none">С</span>
-            </div>
-
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute bottom-1.5 left-2 flex items-center gap-2 rounded-lg border border-border/80 bg-surface-3/90 px-2 py-0.5 text-[11px] text-muted-foreground backdrop-blur-xs sm:bottom-2.5 sm:left-3 sm:px-2.5 sm:py-1 sm:text-xs"
-            >
-              <span
-                className="inline-block h-1.5 border-x border-b border-foreground/70"
-                style={{ width: `${Math.round(MASTERPLAN_SCALE_100M_PX * 0.72)}px` }}
-              />
-              <span className="tabular-nums">100 м</span>
-              <span className="hidden text-muted-foreground/70 sm:inline">· © OpenStreetMap</span>
-            </div>
-
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute bottom-2.5 right-3 hidden items-center gap-3 rounded-lg border border-border/80 bg-surface-3/90 px-2.5 py-1 text-xs text-muted-foreground backdrop-blur-xs sm:flex"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-success" />
-                Есть свободные
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-brass" />
-                Офис УК
-              </span>
-            </div>
-          </div>
+          </CampusMasterplanScene>
         </div>
 
-        {/* 2. Архитектурный реестр корпусов (вместо дублирующего ряда чипсов под картой) */}
+        {/* 2. Архитектурный реестр корпусов */}
         <div
           className={cn(
             "flex-col justify-between border-t border-border/80 bg-surface-1 lg:border-l lg:border-t-0",
@@ -620,8 +420,8 @@ export function CampusMasterplan({
   )
 }
 
-interface MasterplanPinProps {
-  geometry: CampusActiveBuildingGeometry
+interface MasterplanPin3DProps {
+  geometry: CampusBuilding3D
   group: MasterplanBuildingGroup
   isSelected: boolean
   isHovered: boolean
@@ -632,7 +432,7 @@ interface MasterplanPinProps {
   onHoverEnd: () => void
 }
 
-function MasterplanPin({
+function MasterplanPin3D({
   geometry,
   group,
   isSelected,
@@ -642,12 +442,13 @@ function MasterplanPin({
   onToggle,
   onHoverStart,
   onHoverEnd,
-}: MasterplanPinProps) {
-  const openBelow = geometry.pinYPercent < 40
-  const alignRight = geometry.pinXPercent > 64
-  const alignLeft = geometry.pinXPercent < 36
+}: MasterplanPin3DProps) {
+  const openBelow = geometry.pinYPercent < 42
+  const alignRight = geometry.pinXPercent > 62
+  const alignLeft = geometry.pinXPercent < 38
   const areaLabel = hasAvailable ? formatArea(group.freeArea) : formatArea(group.totalArea)
   const statusText = buildingStatusLine(group)
+  const lifted = isSelected || isHovered
 
   return (
     <div
@@ -656,10 +457,11 @@ function MasterplanPin({
         top: `${geometry.pinYPercent}%`,
       }}
       className={cn(
-        "pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2",
+        "pointer-events-auto absolute -translate-x-1/2 -translate-y-full",
         showPopover ? "z-30" : isSelected ? "z-20" : "z-10",
       )}
     >
+      {/* 3D-булавка со стойкой от кровли здания до парящего медальона */}
       <button
         type="button"
         aria-pressed={isSelected}
@@ -670,21 +472,21 @@ function MasterplanPin({
         onMouseLeave={onHoverEnd}
         onFocus={onHoverStart}
         onBlur={onHoverEnd}
-        className="group relative flex min-h-11 min-w-11 items-center justify-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
+        className="group relative flex min-h-11 min-w-11 flex-col items-center justify-end outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
       >
         <span
           className={cn(
             "relative flex size-7 items-center justify-center rounded-full border-2 text-xs font-semibold tabular-nums shadow-md transition-[transform,background-color,color,border-color] duration-150 sm:size-8 sm:text-sm",
             isSelected
-              ? "scale-110 border-brass-light bg-primary text-primary-foreground"
+              ? "-translate-y-1.5 scale-110 border-brass-light bg-primary text-primary-foreground"
               : isHovered
-                ? "scale-105 border-primary bg-primary text-primary-foreground"
+                ? "-translate-y-1 scale-105 border-primary bg-primary text-primary-foreground"
                 : hasAvailable
                   ? "border-primary bg-surface-3 text-primary"
                   : "border-line-control bg-surface-3 text-foreground",
           )}
         >
-          {geometry.pinNumber}
+          {group.pinNumber}
           {hasAvailable && !isSelected ? (
             <span
               aria-hidden="true"
@@ -692,9 +494,23 @@ function MasterplanPin({
             />
           ) : null}
         </span>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "w-0.5 transition-[height,background-color] duration-150",
+            lifted ? "h-3.5 bg-brass" : hasAvailable ? "h-2.5 bg-primary/80" : "h-2.5 bg-foreground/45",
+          )}
+        />
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-1.5 rounded-full shadow-2xs",
+            lifted ? "bg-brass" : hasAvailable ? "bg-primary" : "bg-foreground/55",
+          )}
+        />
       </button>
 
-      {/* Всплывающая HTML-карточка корпуса поверх карты (не обрезается и не перекрывает SVG) */}
+      {/* Всплывающая HTML-карточка корпуса поверх 3D-макета */}
       {showPopover ? (
         <div
           role="status"
@@ -713,6 +529,7 @@ function MasterplanPin({
           <p className="mt-0.5 text-xs text-muted-foreground">
             {group.shortAddress}
             {group.altAddress ? ` (${group.altAddress})` : ""}
+            {group.floors ? ` · ${group.floors} эт.` : ""}
           </p>
           <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-border/70 pt-2 text-xs tabular-nums">
             <span className={cn("font-medium", hasAvailable ? "text-success" : "text-muted-foreground")}>
