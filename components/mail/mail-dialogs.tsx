@@ -66,7 +66,12 @@ export type ReasonDialogProps = {
 export function ReasonDialog({ open, onOpenChange, ...rest }: ReasonDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false}>{open ? <ReasonForm {...rest} onCancel={() => onOpenChange(false)} /> : null}</DialogContent>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[min(88dvh,740px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+      >
+        {open ? <ReasonForm {...rest} onCancel={() => onOpenChange(false)} /> : null}
+      </DialogContent>
     </Dialog>
   )
 }
@@ -97,12 +102,15 @@ function ReasonForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-4">
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
-      <div className="space-y-1.5">
+    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="shrink-0 min-w-0 border-b border-border/70 px-5 pt-5 pb-4 sm:px-6 sm:pt-6">
+        <DialogHeader className="text-left">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+      </div>
+
+      <div className="relative min-h-0 min-w-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
         <Label htmlFor={fieldId}>Причина (не меньше 3 символов)</Label>
         <Textarea
           id={fieldId}
@@ -116,19 +124,22 @@ function ReasonForm({
         />
         <p className="text-xs text-muted-foreground">Причина попадёт в журнал действий.</p>
       </div>
-      {error ? (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <DialogFooter>
-        <Button type="button" variant="outline" className="min-h-11" onClick={onCancel} disabled={pending}>
-          Отмена
-        </Button>
-        <Button type="submit" variant={destructive ? "destructive" : "default"} className="min-h-11" disabled={!valid || pending}>
-          {pending ? "Сохраняю…" : confirmLabel}
-        </Button>
-      </DialogFooter>
+
+      <div className="shrink-0 min-w-0 space-y-3 border-t border-border bg-popover px-5 py-3.5 sm:px-6">
+        {error ? (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button type="button" variant="outline" className="min-h-11" onClick={onCancel} disabled={pending}>
+            Отмена
+          </Button>
+          <Button type="submit" variant={destructive ? "destructive" : "default"} className="min-h-11" disabled={!valid || pending}>
+            {pending ? "Сохраняю…" : confirmLabel}
+          </Button>
+        </DialogFooter>
+      </div>
     </form>
   )
 }
@@ -159,7 +170,10 @@ export function LinkDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[min(88dvh,740px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+      >
         {open ? (
           <LinkForm
             messageId={messageId}
@@ -306,65 +320,72 @@ function LinkForm({
           : requests.length
 
   return (
-    <form onSubmit={submit} className="grid gap-4">
-      <DialogHeader>
-        <DialogTitle>Связать письмо</DialogTitle>
-        <DialogDescription>
-          Связь с контрагентом, сотрудником или подразделением УК выводит письмо из очереди разбора. Связь не публикует письмо в кабинете арендатора.
-        </DialogDescription>
-      </DialogHeader>
-      <SlidingTabs
-        ariaCurrent="true"
-        activeId={kind}
-        items={[
-          { id: "counterparty", label: "Контрагент" },
-          { id: "staff", label: "Сотрудник УК" },
-          { id: "department", label: "Подразделение" },
-          { id: "request", label: "Заявка" },
-        ]}
-        onSelect={(id) => {
-          setKind(id as LinkTargetKind)
-          setSelected(null)
-          setQuery("")
-          setError("")
-        }}
-      />
-      <div className="space-y-1.5">
-        <Label htmlFor={searchId}>{searchLabel}</Label>
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            id={searchId}
-            className="min-h-11 pl-9 text-base md:text-base"
-            value={query}
-            placeholder={(kind === "counterparty" || kind === "staff") && suggestion ? suggestion : undefined}
-            onChange={(event) => setQuery(event.target.value)}
-          />
+    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="mail-link-dialog-form">
+      <div className="shrink-0 min-w-0 space-y-3 border-b border-border/70 px-5 pt-5 pb-3.5 sm:px-6 sm:pt-6">
+        <DialogHeader className="text-left">
+          <DialogTitle>Связать письмо</DialogTitle>
+          <DialogDescription>
+            Привязка упорядочивает письмо внутри УК и не публикует его в кабинете арендатора.
+          </DialogDescription>
+        </DialogHeader>
+        <SlidingTabs
+          ariaCurrent="true"
+          activeId={kind}
+          items={[
+            { id: "counterparty", label: "Контрагент" },
+            { id: "staff", label: "Сотрудник УК" },
+            { id: "department", label: "Подразделение" },
+            { id: "request", label: "Заявка" },
+          ]}
+          onSelect={(id) => {
+            setKind(id as LinkTargetKind)
+            setSelected(null)
+            setQuery("")
+            setError("")
+          }}
+        />
+        <div className="space-y-1.5">
+          <Label htmlFor={searchId}>{searchLabel}</Label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              id={searchId}
+              className="min-h-11 pl-9 text-base md:text-base"
+              value={query}
+              placeholder={(kind === "counterparty" || kind === "staff") && suggestion ? suggestion : undefined}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </div>
         </div>
+        {kind === "counterparty" ? (
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 shrink-0 accent-primary"
+              checked={includeArchived}
+              onChange={(event) => {
+                setIncludeArchived(event.target.checked)
+                setSelected(null)
+              }}
+            />
+            <span className="min-w-0 flex-1 break-words">Искать и в архивных контрагентах</span>
+          </label>
+        ) : null}
       </div>
-      {kind === "counterparty" ? (
-        <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="size-4 accent-primary"
-            checked={includeArchived}
-            onChange={(event) => {
-              setIncludeArchived(event.target.checked)
-              setSelected(null)
-            }}
-          />
-          Искать и в архивных контрагентах
-        </label>
-      ) : null}
-      <div className="min-h-[8rem]" aria-live="polite">
+
+      <div
+        className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-3.5 sm:px-6"
+        aria-live="polite"
+        data-testid="mail-link-dialog-list"
+      >
         {searchError ? (
           <p className="text-sm text-destructive" role="alert">
             {searchError}
           </p>
         ) : searching && rowsCount === 0 ? (
-          <p className="text-sm text-muted-foreground">Ищу…</p>
+          <p className="py-2 text-sm text-muted-foreground">Ищу…</p>
         ) : rowsCount === 0 ? (
-          <p className="text-sm text-muted-foreground">Ничего не найдено. Измените запрос.</p>
+          <p className="py-2 text-sm text-muted-foreground">Ничего не найдено. Измените запрос.</p>
         ) : (
           <ul className="space-y-2" aria-label="Результаты поиска">
             {kind === "counterparty"
@@ -372,20 +393,20 @@ function LinkForm({
                   const already = linkedCounterparties.has(row.id)
                   const active = selected === row.id
                   return (
-                    <li key={row.id}>
+                    <li key={row.id} className="min-w-0">
                       <button
                         type="button"
                         disabled={already}
                         aria-pressed={active}
                         onClick={() => setSelected(row.id)}
                         className={cn(
-                          "flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60",
+                          "flex min-h-11 w-full min-w-0 items-center justify-between gap-3 overflow-hidden rounded-xl border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60",
                           active ? "border-primary bg-accent" : "border-border bg-card hover:bg-accent/60",
                         )}
                       >
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">{row.name}</span>
-                          <span className="block truncate text-xs text-muted-foreground">
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words [overflow-wrap:anywhere] font-medium">{row.name}</span>
+                          <span className="block break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
                             {`${row.inn ? `ИНН ${row.inn}` : "ИНН не указан"} · договоров: ${row.contractsCount}${row.isArchived ? " · архив" : ""}`}
                           </span>
                         </span>
@@ -406,22 +427,22 @@ function LinkForm({
                   const active = selected === row.id
                   const roleLabel = ROLE_LABELS[row.role as ProductionRole] ?? row.role
                   return (
-                    <li key={row.id}>
+                    <li key={row.id} className="min-w-0">
                       <button
                         type="button"
                         disabled={already}
                         aria-pressed={active}
                         onClick={() => setSelected(row.id)}
                         className={cn(
-                          "flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60",
+                          "flex min-h-11 w-full min-w-0 items-center justify-between gap-3 overflow-hidden rounded-xl border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60",
                           active ? "border-primary bg-accent" : "border-border bg-card hover:bg-accent/60",
                         )}
                       >
-                        <span className="flex min-w-0 items-start gap-2.5">
+                        <span className="flex min-w-0 flex-1 items-start gap-2.5">
                           <UserCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                          <span className="min-w-0">
-                            <span className="block truncate font-medium">{staffFullName(row)}</span>
-                            <span className="block truncate text-xs text-muted-foreground">
+                          <span className="min-w-0 flex-1">
+                            <span className="block break-words [overflow-wrap:anywhere] font-medium">{staffFullName(row)}</span>
+                            <span className="block break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
                               {roleLabel}
                               {row.department ? ` · ${row.department.name}` : ""}
                               {` · ${row.email}`}
@@ -444,22 +465,22 @@ function LinkForm({
                   const already = linkedDepartments.has(row.id)
                   const active = selected === row.id
                   return (
-                    <li key={row.id}>
+                    <li key={row.id} className="min-w-0">
                       <button
                         type="button"
                         disabled={already}
                         aria-pressed={active}
                         onClick={() => setSelected(row.id)}
                         className={cn(
-                          "flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60",
+                          "flex min-h-11 w-full min-w-0 items-center justify-between gap-3 overflow-hidden rounded-xl border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60",
                           active ? "border-primary bg-accent" : "border-border bg-card hover:bg-accent/60",
                         )}
                       >
-                        <span className="flex min-w-0 items-start gap-2.5">
+                        <span className="flex min-w-0 flex-1 items-start gap-2.5">
                           <Building2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                          <span className="min-w-0">
-                            <span className="block truncate font-medium">{row.name}</span>
-                            <span className="block truncate text-xs text-muted-foreground">
+                          <span className="min-w-0 flex-1">
+                            <span className="block break-words [overflow-wrap:anywhere] font-medium">{row.name}</span>
+                            <span className="block break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
                               {DEPARTMENT_KIND_LABELS[row.kind] ?? row.kind}
                               {row.email ? ` · ${row.email}` : ""}
                             </span>
@@ -481,20 +502,20 @@ function LinkForm({
                   const already = linkedRequests.has(row.id)
                   const active = selected === row.id
                   return (
-                    <li key={row.id}>
+                    <li key={row.id} className="min-w-0">
                       <button
                         type="button"
                         disabled={already}
                         aria-pressed={active}
                         onClick={() => setSelected(row.id)}
                         className={cn(
-                          "flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60",
+                          "flex min-h-11 w-full min-w-0 items-center justify-between gap-3 overflow-hidden rounded-xl border px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60",
                           active ? "border-primary bg-accent" : "border-border bg-card hover:bg-accent/60",
                         )}
                       >
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">{row.subject}</span>
-                          <span className="block truncate text-xs text-muted-foreground">
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words [overflow-wrap:anywhere] font-medium">{row.subject}</span>
+                          <span className="block break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
                             {row.premise?.number ? `Помещение ${row.premise.number}` : "Внешний объект"}
                           </span>
                         </span>
@@ -512,31 +533,39 @@ function LinkForm({
         )}
       </div>
 
-      {canAlsoLinkDepartment && selectedStaffObj?.department ? (
-        <label className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-[var(--surface-sunken)]/50 px-3 py-2 text-sm">
-          <input
-            type="checkbox"
-            className="size-4 accent-primary"
-            checked={alsoLinkDepartment}
-            onChange={(event) => setAlsoLinkDepartment(event.target.checked)}
-          />
-          <span>Также привязать к подразделению «{selectedStaffObj.department.name}»</span>
-        </label>
-      ) : null}
+      <div
+        className="shrink-0 min-w-0 space-y-3 border-t border-border bg-popover px-5 py-3.5 sm:px-6"
+        data-testid="mail-link-dialog-footer"
+      >
+        {canAlsoLinkDepartment && selectedStaffObj?.department ? (
+          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-[var(--surface-sunken)]/50 px-3 py-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 shrink-0 accent-primary"
+              checked={alsoLinkDepartment}
+              onChange={(event) => setAlsoLinkDepartment(event.target.checked)}
+            />
+            <span className="min-w-0 flex-1 break-words">
+              Также привязать к подразделению «{selectedStaffObj.department.name}»
+            </span>
+          </label>
+        ) : null}
 
-      {error ? (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <DialogFooter>
-        <Button type="button" variant="outline" className="min-h-11" onClick={onCancel} disabled={pending}>
-          Отмена
-        </Button>
-        <Button type="submit" className="min-h-11" disabled={!selected || pending}>
-          {pending ? "Связываю…" : "Связать"}
-        </Button>
-      </DialogFooter>
+        {error ? (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <DialogFooter>
+          <Button type="button" variant="outline" className="min-h-11" onClick={onCancel} disabled={pending}>
+            Отмена
+          </Button>
+          <Button type="submit" className="min-h-11" disabled={!selected || pending}>
+            {pending ? "Связываю…" : "Связать"}
+          </Button>
+        </DialogFooter>
+      </div>
     </form>
   )
 }
@@ -569,7 +598,7 @@ export function PublishDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+        className="flex max-h-[min(88dvh,740px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           keepInternalRef.current?.focus()
@@ -782,17 +811,23 @@ function PublishForm({
   const foreignSet = new Set(guard.foreignAddresses)
 
   return (
-    <div className="grid gap-4">
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2">
-          <Eye className="size-5 text-brass" aria-hidden="true" />
-          Опубликовать арендатору
-        </DialogTitle>
-        <DialogDescription>
-          По умолчанию ничего не публикуется и все вложения сняты. Проверьте получателя, содержимое и предупреждения перед публикацией.
-        </DialogDescription>
-      </DialogHeader>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="shrink-0 min-w-0 border-b border-border/70 px-5 pt-5 pb-3.5 sm:px-6 sm:pt-6">
+        <DialogHeader className="text-left">
+          <DialogTitle className="flex items-center gap-2">
+            <Eye className="size-5 shrink-0 text-brass" aria-hidden="true" />
+            Опубликовать арендатору
+          </DialogTitle>
+          <DialogDescription>
+            По умолчанию ничего не публикуется и все вложения сняты. Проверьте получателя, содержимое и предупреждения перед публикацией.
+          </DialogDescription>
+        </DialogHeader>
+      </div>
 
+      <div
+        className="relative min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6"
+        data-testid="publish-dialog-body"
+      >
       <div className="space-y-2 rounded-xl border border-border bg-[var(--surface-sunken)]/60 p-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-medium text-foreground">Получатель в кабинете арендатора</p>
@@ -844,7 +879,7 @@ function PublishForm({
                   <li
                     key={`${person.role}-${person.address}-${index}`}
                     className={cn(
-                      "rounded-full border px-2 py-0.5 text-xs tabular-nums",
+                      "max-w-full break-all rounded-full border px-2 py-0.5 text-xs tabular-nums",
                       isForeign
                         ? "border-destructive/40 bg-destructive/10 font-medium text-destructive"
                         : "border-border bg-card text-muted-foreground",
@@ -971,7 +1006,12 @@ function PublishForm({
         </div>
       ) : null}
 
-      <form id={publishFormId} onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid="publish-dialog-form">
+      <form
+        id={publishFormId}
+        onSubmit={(event) => void submit(event)}
+        className="flex min-w-0 flex-col gap-4"
+        data-testid="publish-dialog-form"
+      >
         {/* Предупреждения publish-guard: суммы, «внутреннее», посторонний домен */}
         {guard.warnings.length > 0 ? (
           <div className="space-y-2" data-testid="publish-guard-warnings">
@@ -992,32 +1032,32 @@ function PublishForm({
                 ) : (
                   <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 )}
-                <div className="min-w-0 space-y-0.5">
-                  <p className="font-semibold">{warning.title}</p>
-                  <p className="text-foreground/90">{warning.detail}</p>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="break-words font-semibold">{warning.title}</p>
+                  <p className="break-words [overflow-wrap:anywhere] text-foreground/90">{warning.detail}</p>
                 </div>
               </div>
             ))}
           </div>
         ) : null}
 
-        <fieldset className="space-y-2.5">
+        <fieldset className="min-w-0 space-y-2.5">
           <legend className="mb-1 text-sm font-medium">Текст письма для арендатора</legend>
           <RadioGroup
             value={textMode}
             onValueChange={(value) => setTextMode(value as PublishTextMode)}
-            className="grid gap-2"
+            className="grid min-w-0 gap-2"
             aria-label="Режим публикации текста письма"
           >
             <label
               htmlFor={modeNoneId}
               className={cn(
-                "flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors",
+                "flex min-h-11 min-w-0 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors",
                 textMode === "none" ? "border-primary bg-accent/60" : "border-border bg-card hover:bg-accent/40",
               )}
             >
-              <RadioGroupItem id={modeNoneId} value="none" className="mt-0.5" data-testid="publish-mode-none" />
-              <span>
+              <RadioGroupItem id={modeNoneId} value="none" className="mt-0.5 shrink-0" data-testid="publish-mode-none" />
+              <span className="min-w-0 flex-1">
                 <span className="font-medium text-foreground">Без текста</span>
                 <span className="block text-xs text-muted-foreground">Опубликовать только отмеченные вложения</span>
               </span>
@@ -1026,12 +1066,12 @@ function PublishForm({
             <label
               htmlFor={modeFullId}
               className={cn(
-                "flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors",
+                "flex min-h-11 min-w-0 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors",
                 textMode === "full" ? "border-primary bg-accent/60" : "border-border bg-card hover:bg-accent/40",
               )}
             >
-              <RadioGroupItem id={modeFullId} value="full" className="mt-0.5" data-testid="publish-mode-full" />
-              <span>
+              <RadioGroupItem id={modeFullId} value="full" className="mt-0.5 shrink-0" data-testid="publish-mode-full" />
+              <span className="min-w-0 flex-1">
                 <span className="font-medium text-foreground">Текст письма целиком</span>
                 <span className="block text-xs text-muted-foreground">Арендатор увидит весь основной текст этого письма</span>
               </span>
@@ -1039,13 +1079,13 @@ function PublishForm({
 
             <div
               className={cn(
-                "space-y-2 rounded-xl border px-3 py-2.5 text-sm transition-colors",
+                "min-w-0 space-y-2 rounded-xl border px-3 py-2.5 text-sm transition-colors",
                 textMode === "excerpt" ? "border-primary bg-accent/60" : "border-border bg-card hover:bg-accent/40",
               )}
             >
-              <label htmlFor={modeExcerptId} className="flex min-h-11 cursor-pointer items-start gap-3">
-                <RadioGroupItem id={modeExcerptId} value="excerpt" className="mt-0.5" data-testid="publish-mode-excerpt" />
-                <span>
+              <label htmlFor={modeExcerptId} className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3">
+                <RadioGroupItem id={modeExcerptId} value="excerpt" className="mt-0.5 shrink-0" data-testid="publish-mode-excerpt" />
+                <span className="min-w-0 flex-1">
                   <span className="font-medium text-foreground">Только выдержка</span>
                   <span className="block text-xs text-muted-foreground">Арендатор увидит только текст, введённый ниже</span>
                 </span>
@@ -1093,7 +1133,7 @@ function PublishForm({
                       onChange={(event) => toggle(attachment, event.target.checked)}
                     />
                     <span className="min-w-0 flex-1 space-y-1">
-                      <span className="block break-words font-medium">{attachment.fileName}</span>
+                      <span className="block break-words [overflow-wrap:anywhere] font-medium">{attachment.fileName}</span>
                       <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
                         <span>{formatFileSize(attachment.size)}</span>
                         {blocked ? (
@@ -1140,7 +1180,7 @@ function PublishForm({
               checked={allowForeignDomain}
               onChange={(event) => setAllowForeignDomain(event.target.checked)}
             />
-            <span>
+            <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
               Подтверждаю публикацию, несмотря на посторонние домены ({guard.foreignDomains.join(", ")}) в переписке
             </span>
           </label>
@@ -1166,12 +1206,12 @@ function PublishForm({
                   key={item.id}
                   className="flex items-center justify-between gap-3 rounded-xl border border-l-4 border-l-[var(--brass)] bg-card px-3 py-2"
                 >
-                  <span className="min-w-0 break-words">
+                  <span className="min-w-0 flex-1 break-words">
                     {item.counterpartyName}: {item.hasExcerpt ? "выдержка" : item.includeBody ? "текст" : "без текста"}, вложений:{" "}
                     {item.attachmentIds.length}
                     <span className="block text-xs text-muted-foreground tabular-nums">{formatDateTime(item.publishedAt)}</span>
                   </span>
-                  <Button type="button" variant="outline" className="min-h-11" onClick={() => void revoke(item.id)}>
+                  <Button type="button" variant="outline" className="min-h-11 shrink-0" onClick={() => void revoke(item.id)}>
                     Отозвать
                   </Button>
                 </li>
@@ -1179,7 +1219,13 @@ function PublishForm({
             </ul>
           </div>
         ) : null}
+      </form>
+      </div>
 
+      <div
+        className="shrink-0 min-w-0 space-y-2.5 border-t border-border bg-popover px-5 py-3.5 sm:px-6"
+        data-testid="publish-dialog-footer"
+      >
         {error ? (
           <p className="text-sm text-destructive" role="alert">
             {error}
@@ -1187,7 +1233,7 @@ function PublishForm({
         ) : null}
         {done ? (
           <p className="flex items-center gap-2 text-sm text-success" role="status">
-            <Check className="size-4" aria-hidden="true" />
+            <Check className="size-4 shrink-0" aria-hidden="true" />
             {done}
           </p>
         ) : null}
@@ -1204,12 +1250,12 @@ function PublishForm({
             <Lock className="size-4" aria-hidden="true" />
             Оставить внутренним
           </Button>
-          <Button type="submit" className="min-h-11" disabled={!formReady} data-testid="publish-submit">
+          <Button type="submit" form={publishFormId} className="min-h-11" disabled={!formReady} data-testid="publish-submit">
             <Eye className="size-4" aria-hidden="true" />
             {pending ? "Публикую…" : "Опубликовать арендатору"}
           </Button>
         </DialogFooter>
-      </form>
+      </div>
     </div>
   )
 }
@@ -1366,32 +1412,32 @@ function InlineTenantCreateForm({
         </div>
       </div>
 
-      <fieldset className="space-y-2">
+      <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-medium">Временный пароль</legend>
         <RadioGroup
           value={passwordMode}
           onValueChange={(value) => setPasswordMode(value as "generate" | "manual")}
-          className="grid gap-2"
+          className="grid min-w-0 gap-2"
         >
           <label
             htmlFor={passGenId}
             className={cn(
-              "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm",
+              "flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm",
               passwordMode === "generate" ? "border-primary bg-accent/50" : "border-border bg-card",
             )}
           >
-            <RadioGroupItem id={passGenId} value="generate" />
-            <span>Сгенерировать автоматически (покажем один раз с кнопкой копирования)</span>
+            <RadioGroupItem id={passGenId} value="generate" className="shrink-0" />
+            <span className="min-w-0 flex-1 break-words">Сгенерировать автоматически (покажем один раз с кнопкой копирования)</span>
           </label>
           <label
             htmlFor={passManualId}
             className={cn(
-              "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm",
+              "flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm",
               passwordMode === "manual" ? "border-primary bg-accent/50" : "border-border bg-card",
             )}
           >
-            <RadioGroupItem id={passManualId} value="manual" />
-            <span>Задать вручную (не менее 12 символов)</span>
+            <RadioGroupItem id={passManualId} value="manual" className="shrink-0" />
+            <span className="min-w-0 flex-1 break-words">Задать вручную (не менее 12 символов)</span>
           </label>
         </RadioGroup>
 
@@ -1471,38 +1517,48 @@ const MAIL_SHORTCUTS: Array<{ keys: string[]; label: string }> = [
 export function ShortcutsHelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="sm:max-w-md" data-testid="mail-shortcuts-dialog">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Keyboard className="size-5 text-primary" aria-hidden="true" />
-            Горячие клавиши разбора почты
-          </DialogTitle>
-          <DialogDescription>
-            Работают в русской и английской раскладке и автоматически отключаются при вводе текста в полях.
-          </DialogDescription>
-        </DialogHeader>
-        <dl className="divide-y divide-border/70 text-sm">
-          {MAIL_SHORTCUTS.map((item) => (
-            <div key={item.label} className="flex items-center justify-between gap-4 py-2.5">
-              <dt className="text-foreground">{item.label}</dt>
-              <dd className="flex shrink-0 items-center gap-1">
-                {item.keys.map((key) => (
-                  <kbd
-                    key={key}
-                    className="inline-flex min-w-7 items-center justify-center rounded-md border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-xs font-semibold text-foreground"
-                  >
-                    {key}
-                  </kbd>
-                ))}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <DialogFooter>
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => onOpenChange(false)}>
-            Закрыть
-          </Button>
-        </DialogFooter>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[min(88dvh,740px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
+        data-testid="mail-shortcuts-dialog"
+      >
+        <div className="shrink-0 min-w-0 border-b border-border/70 px-5 pt-5 pb-4 sm:px-6 sm:pt-6">
+          <DialogHeader className="text-left">
+            <DialogTitle className="flex items-center gap-2">
+              <Keyboard className="size-5 shrink-0 text-primary" aria-hidden="true" />
+              Горячие клавиши разбора почты
+            </DialogTitle>
+            <DialogDescription>
+              Работают в русской и английской раскладке и автоматически отключаются при вводе текста в полях.
+            </DialogDescription>
+          </DialogHeader>
+        </div>
+        <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-2 sm:px-6">
+          <dl className="divide-y divide-border/70 text-sm">
+            {MAIL_SHORTCUTS.map((item) => (
+              <div key={item.label} className="flex items-center justify-between gap-4 py-2.5">
+                <dt className="min-w-0 flex-1 break-words text-foreground">{item.label}</dt>
+                <dd className="flex shrink-0 items-center gap-1">
+                  {item.keys.map((key) => (
+                    <kbd
+                      key={key}
+                      className="inline-flex min-w-7 items-center justify-center rounded-md border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-xs font-semibold text-foreground"
+                    >
+                      {key}
+                    </kbd>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className="shrink-0 min-w-0 border-t border-border bg-popover px-5 py-3.5 sm:px-6">
+          <DialogFooter>
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => onOpenChange(false)}>
+              Закрыть
+            </Button>
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   )
