@@ -26,7 +26,7 @@ export function Logo({ className, tone = "default" }: { className?: string; tone
     <Link href="/" className={cn("group flex min-h-11 shrink-0 items-center gap-2.5", className)}>
       <span
         className={cn(
-          "flex h-9 w-9 items-center justify-center rounded-full font-display text-lg leading-none transition-transform duration-300 group-hover:rotate-[8deg] group-hover:scale-105",
+          "flex size-10 items-center justify-center rounded-full font-display text-[22px] leading-none transition-transform duration-200 group-hover:rotate-[6deg] group-hover:scale-105",
           tone === "invert"
             ? "bg-primary-foreground text-primary"
             : "bg-primary text-primary-foreground",
@@ -34,42 +34,48 @@ export function Logo({ className, tone = "default" }: { className?: string; tone
       >
         Э
       </span>
-      <span className="whitespace-nowrap font-display text-xl tracking-wide">{siteConfig.shortName}</span>
+      <span className="whitespace-nowrap font-display text-[22px] leading-none tracking-wide">
+        {siteConfig.shortName}
+      </span>
     </Link>
   )
 }
 
-export function Header() {
+export function Header({ transparentOnTop = false }: { transparentOnTop?: boolean }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const pathname = usePathname()
   const navItems = getMarketingNavItems(usePublicFeatures())
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 16)
+    const onScroll = () => setScrolled(window.scrollY > 20)
     onScroll()
     window.addEventListener("scroll", onScroll, { passive: true })
     return () => window.removeEventListener("scroll", onScroll)
   }, [])
 
+  const solidHeader = scrolled || !transparentOnTop
+
   return (
     <header
+      data-scrolled={scrolled ? "true" : "false"}
+      data-transparent-top={transparentOnTop ? "true" : "false"}
       className={cn(
-        "sticky top-0 z-50 pt-[env(safe-area-inset-top)] transition-all duration-300",
-        scrolled
-          ? "border-b border-border/70 bg-background/85 shadow-[0_1px_0_rgba(44,40,28,0.04)] backdrop-blur-md"
-          : "border-b border-transparent bg-background/0",
+        "sticky top-0 z-50 pt-[env(safe-area-inset-top)] transition-[background-color,border-color,box-shadow] duration-200",
+        solidHeader
+          ? "border-b border-border/75 bg-background/92 shadow-[0_1px_0_rgba(44,40,28,0.05)] backdrop-blur-md"
+          : "border-b border-transparent bg-transparent",
       )}
     >
       <div
         className={cn(
-          "mx-auto flex max-w-7xl items-center justify-between px-4 transition-all duration-300 sm:px-6 lg:px-8",
-          scrolled ? "h-16" : "h-[4.75rem]",
+          "mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 transition-[height] duration-200 sm:px-6 lg:px-8",
+          scrolled ? "h-16" : "h-16 lg:h-[4.5rem]",
         )}
       >
         <Logo />
 
-        <nav className="hidden items-center gap-1 lg:flex">
+        <nav className="hidden items-center gap-0.5 lg:flex">
           {navItems.map((item) => {
             const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
             return (
@@ -77,7 +83,7 @@ export function Header() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative whitespace-nowrap rounded-full px-2.5 py-2 text-sm font-medium transition-colors lg:px-4",
+                  "relative inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3 text-sm font-medium transition-colors xl:px-4",
                   isActive
                     ? "text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -86,7 +92,7 @@ export function Header() {
                 {item.label}
                 <span
                   className={cn(
-                    "absolute inset-x-2.5 -bottom-0.5 h-px origin-left bg-brass transition-transform duration-300 lg:inset-x-4",
+                    "absolute inset-x-3 bottom-1.5 h-px origin-left bg-brass transition-transform duration-200 xl:inset-x-4",
                     isActive ? "scale-x-100" : "scale-x-0",
                   )}
                 />
@@ -98,29 +104,43 @@ export function Header() {
         <div className="hidden items-center gap-2 lg:flex">
           <a
             href={siteConfig.phoneHref}
-            className="mr-2 hidden items-center gap-2 text-sm font-medium text-foreground transition-colors hover:text-primary xl:flex"
+            data-testid="header-phone"
+            className="mr-1 inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-sm font-medium text-foreground tabular-nums transition-colors hover:bg-accent/60 hover:text-primary"
           >
-            <Phone className="h-4 w-4 text-brass" />
-            {siteConfig.phone}
+            <Phone className="h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
+            <span>{siteConfig.phone}</span>
           </a>
-          <Button asChild variant="ghost">
+          <Button asChild variant="ghost" className="min-h-11 px-3">
             <Link href="/login">Войти</Link>
           </Button>
-          <Button asChild className="group/cta">
+          <Button asChild className="group/cta min-h-11 px-4 xl:px-5">
             <Link href="/properties">
               Подобрать помещение
-              <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover/cta:translate-x-0.5 group-hover/cta:-translate-y-0.5" />
+              <ArrowUpRight
+                className="h-4 w-4 transition-transform duration-200 group-hover/cta:translate-x-0.5 group-hover/cta:-translate-y-0.5"
+                aria-hidden="true"
+              />
             </Link>
           </Button>
         </div>
 
-        <button
-          className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-accent lg:hidden"
-          onClick={() => setIsMobileMenuOpen(true)}
-          aria-label="Открыть меню"
-        >
-          <Menu className="h-6 w-6" />
-        </button>
+        <div className="flex items-center gap-1.5 lg:hidden">
+          <a
+            href={siteConfig.phoneHref}
+            aria-label={`Позвонить ${siteConfig.phone}`}
+            className="inline-flex size-11 items-center justify-center rounded-full text-foreground hover:bg-accent"
+          >
+            <Phone className="h-5 w-5 text-brass" aria-hidden="true" />
+          </a>
+          <button
+            type="button"
+            className="inline-flex size-11 items-center justify-center rounded-full text-foreground hover:bg-accent"
+            onClick={() => setIsMobileMenuOpen(true)}
+            aria-label="Открыть меню"
+          >
+            <Menu className="h-6 w-6" />
+          </button>
+        </div>
       </div>
 
       {isMobileMenuOpen && (
@@ -133,7 +153,8 @@ export function Header() {
             <div className="flex items-center justify-between border-b border-border/70 px-5 py-4">
               <Logo />
               <button
-                className="rounded-full p-2 hover:bg-accent"
+                type="button"
+                className="inline-flex size-11 items-center justify-center rounded-full hover:bg-accent"
                 onClick={() => setIsMobileMenuOpen(false)}
                 aria-label="Закрыть меню"
               >
@@ -158,17 +179,17 @@ export function Header() {
             <div className="mt-auto space-y-3 border-t border-border/70 px-5 py-6">
               <a
                 href={siteConfig.phoneHref}
-                className="flex items-center gap-2 text-sm font-medium"
+                className="flex min-h-11 items-center gap-2 text-base font-medium tabular-nums"
               >
-                <Phone className="h-4 w-4 text-brass" />
+                <Phone className="h-4 w-4 text-brass" aria-hidden="true" />
                 {siteConfig.phone}
               </a>
-              <Button asChild className="w-full" variant="outline">
+              <Button asChild className="min-h-11 w-full" variant="outline">
                 <Link href="/login" onClick={() => setIsMobileMenuOpen(false)}>
                   Войти в кабинет
                 </Link>
               </Button>
-              <Button asChild className="w-full">
+              <Button asChild className="min-h-11 w-full">
                 <Link href="/properties" onClick={() => setIsMobileMenuOpen(false)}>
                   Подобрать помещение
                 </Link>

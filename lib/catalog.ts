@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { DEFAULT_DISPLAY_RULE, isListed, publicAvailability, type DisplayRule, type Visibility } from "@/lib/premises/availability"
 import { readDisplayRule } from "@/lib/premises/settings"
 import type { Property } from "@/lib/types"
+import { filterCleanStorefrontPhotos, sortCatalogProperties } from "@/lib/catalog-engineering"
 import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
 
 /**
@@ -100,7 +101,7 @@ function toProperty(premise: PremiseWithRelations, context: CatalogContext): Pro
     status: availability.status,
     availableFrom: availability.availableFrom,
     description: premise.description,
-    images: premise.photos.map((photo) => publicCatalogPhotoPath(photo.url)),
+    images: filterCleanStorefrontPhotos(premise.photos.map((photo) => publicCatalogPhotoPath(photo.url))),
     features: [],
     buildingId: premise.buildingId,
     buildingName: premise.building.name,
@@ -123,10 +124,13 @@ export async function getCatalog(): Promise<Property[]> {
     orderBy: [{ building: { name: "asc" } }, { number: "asc" }],
   })
 
-  return filterPublicCatalog(
-    premises
-      .filter((premise) => isCatalogListed(premise, context))
-      .map((premise) => toProperty(premise as PremiseWithRelations, context)),
+  return sortCatalogProperties(
+    filterPublicCatalog(
+      premises
+        .filter((premise) => isCatalogListed(premise, context))
+        .map((premise) => toProperty(premise as PremiseWithRelations, context)),
+    ),
+    "available-first",
   )
 }
 
@@ -200,12 +204,14 @@ export async function getCatalogStats() {
   )
   const buildings = new Set(allowed.map((premise) => premise.buildingId))
 
+  const freePremises = allowed.filter((premise) => premise.status === "FREE" && isCatalogListed(premise, context))
   const tenants = await prisma.user.count({ where: { role: "TENANT", isActive: true } })
   return {
     buildings: buildings.size,
     premises: allowed.length,
     totalArea: Math.round(allowed.reduce((sum, premise) => sum + premise.area, 0)),
-    freeCount: allowed.filter((premise) => premise.status === "FREE" && isCatalogListed(premise, context)).length,
+    freeCount: freePremises.length,
+    freeArea: Math.round(freePremises.reduce((sum, premise) => sum + premise.area, 0) * 10) / 10,
     tenants,
   }
 }

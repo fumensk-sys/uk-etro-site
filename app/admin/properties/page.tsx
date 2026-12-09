@@ -25,7 +25,7 @@ type PropertyCard = {
   area: number
   monthlyRent: number
   description: string
-  status: "FREE" | "OCCUPIED"
+  status: "FREE" | "OCCUPIED" | "MAINTENANCE"
   isArchived: boolean
   tenantId: string | null
 }
@@ -283,7 +283,12 @@ export default function AdminPropertiesPage() {
               <div className="space-y-1">
                 <p className="font-medium text-foreground">{property.title}</p>
                 <p className="text-sm text-muted-foreground">
-                  {property.address} · {property.status === "OCCUPIED" ? "Занято" : "Свободно"}
+                  {property.address} ·{" "}
+                  {property.status === "OCCUPIED"
+                    ? "Занято"
+                    : property.status === "MAINTENANCE"
+                      ? "На ремонте"
+                      : "Свободно"}
                   {property.isArchived ? " · Архив" : ""}
                 </p>
                 <p className="inline-flex items-center gap-1.5 text-xs">

@@ -5,27 +5,10 @@ type BuildingWithRelations = Building & {
   premises?: Premise[]
 }
 
-const buildingImageSets = [
-  [
-    "/properties/real/hq-1.webp",
-    "/properties/real/hq-2.webp",
-    "/properties/property-1/1.webp",
-  ],
-  [
-    "/properties/real/k41-1.webp",
-    "/properties/property-1/1.webp",
-    "/properties/property-1/3.webp",
-  ],
-  [
-    "/properties/real/saturn-1.webp",
-    "/properties/real/saturn-2.webp",
-    "/properties/property-1/1.webp",
-  ],
-]
-
-function getBuildingImages(buildingId: string) {
-  const hash = Array.from(buildingId).reduce((sum, character) => sum + character.charCodeAt(0), 0)
-  return buildingImageSets[hash % buildingImageSets.length]
+function getBuildingImages(_buildingId: string): string[] {
+  // Стоковые рендеры и кадры с водяным знаком 2ГИС / чужими брендами сняты с выдачи;
+  // реальные фотографии корпусов загружаются через кабинет администратора.
+  return []
 }
 
 export function serializePremise(premise: Premise) {

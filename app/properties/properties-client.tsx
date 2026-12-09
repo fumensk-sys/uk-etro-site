@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useTransition } from "react"
 import { useSearchParams } from "next/navigation"
 import { Search, SlidersHorizontal, LayoutGrid, List, ChevronLeft, ChevronRight, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -28,7 +28,13 @@ import { Footer } from "@/components/marketing/footer"
 import { PropertyCard } from "@/components/marketing/property-card"
 import { CampusMasterplan } from "@/components/marketing/campus-masterplan"
 import { FilterPanel, type FilterBounds } from "@/components/marketing/filter-panel"
-import { groupMasterplanBuildings } from "@/lib/catalog-engineering"
+import type { CampusSiteKey } from "@/lib/campus-masterplan-geometry"
+import {
+  extractEngineeringSpecs,
+  groupMasterplanBuildings,
+  sortCatalogProperties,
+  type CatalogSortBy,
+} from "@/lib/catalog-engineering"
 import { formatArea } from "@/lib/format-ru"
 import { pluralRu } from "@/lib/plural"
 import type { Property } from "@/lib/types"
@@ -85,7 +91,9 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   const initialPriceMax = Number.parseInt(searchParams.get("priceMax") ?? "", 10)
 
   const [selectedSiteKey, setSelectedSiteKey] = useState<string>(resolveInitialSiteKey)
+  const [hoveredCardSiteKey, setHoveredCardSiteKey] = useState<CampusSiteKey | null>(null)
   const [search, setSearch] = useState(searchParams.get("q") ?? "")
+  const [purpose, setPurpose] = useState(searchParams.get("purpose") ?? "")
   const [status, setStatus] = useState<string>(() => {
     const value = searchParams.get("status") ?? "all"
     return value === "soon" && !showSoon ? "all" : value
@@ -97,9 +105,10 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
     Number.isNaN(initialPriceMax) ? bounds.maxPrice : Math.min(initialPriceMax, bounds.maxPrice),
   ])
   const [viewMode, setViewMode] = useState<ViewMode>("grid")
-  const [sortBy, setSortBy] = useState("price-asc")
+  const [sortBy, setSortBy] = useState<CatalogSortBy>("available-first")
   const [page, setPage] = useState(1)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [, startFilterTransition] = useTransition()
 
   const selectedGroup = selectedSiteKey !== "all" ? buildingGroupBySiteKey.get(selectedSiteKey) ?? null : null
 
@@ -114,31 +123,32 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
         property.title.toLowerCase().includes(searchTerm) ||
         property.address.toLowerCase().includes(searchTerm) ||
         (property.buildingName ?? "").toLowerCase().includes(searchTerm)
+      const matchesPurpose = (() => {
+        if (!purpose) return true
+        const p = extractEngineeringSpecs(property).purpose.toLowerCase()
+        if (purpose === "office") return p.includes("офис")
+        if (purpose === "retail") return p.includes("торгов")
+        if (purpose === "warehouse") return p.includes("склад") || p.includes("производ")
+        return true
+      })()
       const matchesStatus = status === "all" || property.status === status
       const matchesFloor = floor === "all" || property.floor === Number.parseInt(floor, 10)
       const matchesArea = property.area >= areaRange[0] && property.area <= areaRange[1]
       const matchesPrice = property.price >= priceRange[0] && property.price <= priceRange[1]
 
-      return matchesBuilding && matchesSearch && matchesStatus && matchesFloor && matchesArea && matchesPrice
+      return (
+        matchesBuilding &&
+        matchesSearch &&
+        matchesPurpose &&
+        matchesStatus &&
+        matchesFloor &&
+        matchesArea &&
+        matchesPrice
+      )
     })
 
-    switch (sortBy) {
-      case "price-asc":
-        result.sort((a, b) => a.price - b.price)
-        break
-      case "price-desc":
-        result.sort((a, b) => b.price - a.price)
-        break
-      case "area-asc":
-        result.sort((a, b) => a.area - b.area)
-        break
-      case "area-desc":
-        result.sort((a, b) => b.area - a.area)
-        break
-    }
-
-    return result
-  }, [properties, selectedGroup, search, status, floor, areaRange, priceRange, sortBy])
+    return sortCatalogProperties(result, sortBy)
+  }, [properties, selectedGroup, search, purpose, status, floor, areaRange, priceRange, sortBy])
 
   const count = filteredProperties.length
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE))
@@ -172,13 +182,16 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   }
 
   const handleSiteChange = (siteKey: string) => {
-    setSelectedSiteKey(siteKey)
-    setPage(1)
     syncBuildingUrl(siteKey)
+    startFilterTransition(() => {
+      setSelectedSiteKey(siteKey)
+      setPage(1)
+    })
   }
 
   const activeFiltersCount = [
     selectedSiteKey !== "all",
+    Boolean(purpose),
     status !== "all",
     floor !== "all",
     areaRange[0] > 0 || areaRange[1] < bounds.maxArea,
@@ -188,6 +201,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   const resetFilters = () => {
     setSelectedSiteKey("all")
     syncBuildingUrl("all")
+    setPurpose("")
     setStatus("all")
     setFloor("all")
     setAreaRange([0, bounds.maxArea])
@@ -217,7 +231,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   }
 
   const handleSortChange = (value: string) => {
-    setSortBy(value)
+    setSortBy(value as CatalogSortBy)
     setPage(1)
   }
 
@@ -248,9 +262,9 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
       <Header />
 
       <main className="flex-1">
-        {/* Компактная архитектурная шапка каталога без плоской 250px зелёной полосы */}
+        {/* Компактная архитектурная шапка каталога (единая сводка — без дублей в генплане) */}
         <section className="border-b border-border/70 bg-surface-1/70">
-          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-4 sm:px-6 md:flex-row md:items-end md:justify-between lg:px-8 lg:py-5">
+          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-3.5 sm:px-6 md:flex-row md:items-end md:justify-between lg:px-8 lg:py-4">
             <div className="min-w-0">
               <h1 className="font-display text-3xl leading-tight tracking-tight text-foreground sm:text-4xl">
                 Помещения в аренду
@@ -274,28 +288,35 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
           </div>
         </section>
 
-        <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
-          <CampusMasterplan
-            buildings={buildings}
-            selectedSiteKey={selectedSiteKey}
-            onSelectSite={handleSiteChange}
-          />
+        {/* Адаптивный сплит: на ≥ 1280px (xl) выдача слева (7 кол.) + липкий 3D-генплан справа (5 кол.);
+            ниже 1280px — единый генплан сверху (order-1) и каталог под ним (order-2). */}
+        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
+            {/* 3D-генплан квартала (сверху на < 1280px, липкий справа на ≥ 1280px) */}
+            <div className="order-1 min-w-0 xl:sticky xl:top-20 xl:order-2 xl:col-span-5 xl:max-h-[calc(100svh-5.75rem)] xl:overflow-y-auto">
+              <CampusMasterplan
+                layout="responsive-split"
+                buildings={buildings}
+                properties={properties}
+                selectedSiteKey={selectedSiteKey}
+                highlightedSiteKey={hoveredCardSiteKey}
+                onSelectSite={handleSiteChange}
+                enableIntroBreath
+              />
+            </div>
 
-          <div className="lg:grid lg:grid-cols-4 lg:items-start lg:gap-8">
-            <aside className="hidden lg:block">
-              <div className="sticky top-24 rounded-2xl border border-border bg-card p-6 shadow-sm">
-                <FilterPanel {...panelProps} idPrefix="filters-side" />
-              </div>
-            </aside>
-
-            <div className="lg:col-span-3">
-              <div className="sticky top-16 z-30 -mx-4 mb-5 border-b border-border/60 bg-background/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:static lg:z-auto lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex flex-1 items-center gap-3">
-                    <div className="relative max-w-md flex-1">
-                      <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            {/* Выдача и компактная панель фильтров (слева на ≥ 1280px — минимум 2 карточки с ценами выше сгиба) */}
+            <div id="catalog-results" className="order-2 min-w-0 xl:order-1 xl:col-span-7">
+              <div className="sticky top-16 z-30 -mx-4 mb-4 border-b border-border/60 bg-background/92 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 xl:static xl:z-auto xl:mx-0 xl:border-0 xl:bg-transparent xl:p-0 xl:backdrop-blur-none">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-1 items-center gap-2.5">
+                    <div className="relative flex-1">
+                      <Search
+                        className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                       <Input
-                        placeholder="Название, корпус или улица…"
+                        placeholder="Поиск по названию"
                         aria-label="Поиск по названию или адресу"
                         value={search}
                         onChange={(e) => {
@@ -308,7 +329,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
 
                     <Drawer open={filtersOpen} onOpenChange={setFiltersOpen}>
                       <DrawerTrigger asChild>
-                        <Button variant="outline" className="relative min-h-11 shrink-0 lg:hidden">
+                        <Button variant="outline" className="relative min-h-11 shrink-0">
                           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                           Фильтры
                           {activeFiltersCount > 0 && (
@@ -324,12 +345,12 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                           <DrawerTitle>Фильтры</DrawerTitle>
                           <DrawerDescription>Статус, этаж, площадь и цена помещений</DrawerDescription>
                         </DrawerHeader>
-                        <div className="overflow-y-auto px-4 pb-4 pt-2">
+                        <div className="mx-auto w-full max-w-xl overflow-y-auto px-4 pb-4 pt-2">
                           <FilterPanel {...panelProps} idPrefix="filters-drawer" />
                         </div>
-                        <DrawerFooter className="border-t border-border/70">
+                        <DrawerFooter className="mx-auto w-full max-w-xl border-t border-border/70">
                           <DrawerClose asChild>
-                            <Button size="lg" className="w-full">
+                            <Button size="lg" className="min-h-12 w-full">
                               Показать <span className="tabular-nums">{count}</span>{" "}
                               {pluralRu(count, ["помещение", "помещения", "помещений"])}
                             </Button>
@@ -339,12 +360,16 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                     </Drawer>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2">
                     <Select value={sortBy} onValueChange={handleSortChange}>
-                      <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[200px]" aria-label="Сортировка">
+                      <SelectTrigger
+                        className="w-full min-w-0 data-[size=default]:h-11 sm:w-[210px]"
+                        aria-label="Сортировка"
+                      >
                         <SelectValue placeholder="Сортировка" />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="available-first">Сначала свободные</SelectItem>
                         <SelectItem value="price-asc">Сначала дешевле</SelectItem>
                         <SelectItem value="price-desc">Сначала дороже</SelectItem>
                         <SelectItem value="area-asc">По площади (возр.)</SelectItem>
@@ -378,21 +403,42 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                 </div>
               </div>
 
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm tabular-nums text-muted-foreground" aria-live="polite">
                   Найдено {count} {pluralRu(count, ["помещение", "помещения", "помещений"])}
                   {selectedGroup ? ` · корпус: ${selectedGroup.name}` : ""}
                 </p>
-                {selectedGroup ? (
-                  <button
-                    type="button"
-                    onClick={() => handleSiteChange("all")}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3.5 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
-                  >
-                    <span>{selectedGroup.shortAddress}</span>
-                    <X className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                  </button>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedGroup ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSiteChange("all")}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3.5 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
+                    >
+                      <span>{selectedGroup.shortAddress}</span>
+                      <X className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                  {purpose ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPurpose("")
+                        setPage(1)
+                      }}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3.5 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
+                    >
+                      <span>
+                        {purpose === "office"
+                          ? "Офисы"
+                          : purpose === "retail"
+                            ? "Торговые"
+                            : "Склады"}
+                      </span>
+                      <X className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               {count > 0 ? (
@@ -401,7 +447,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                     trigger="mount"
                     className={
                       viewMode === "grid"
-                        ? "property-grid-subgrid grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3"
+                        ? "property-grid-subgrid grid grid-cols-1 gap-5 sm:grid-cols-2"
                         : "space-y-5"
                     }
                   >
@@ -410,7 +456,9 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                         key={property.id}
                         property={property}
                         variant={viewMode}
-                        priority={currentPage === 1 && index < 3}
+                        priority={currentPage === 1 && index < 2}
+                        enableViewTransition
+                        onHoverSite={setHoveredCardSiteKey}
                       />
                     ))}
                   </StaggerList>

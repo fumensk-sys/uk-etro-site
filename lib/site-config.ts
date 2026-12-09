@@ -35,9 +35,4 @@ export const siteConfig = {
 
   mapCoords: { lon: mapLon, lat: mapLat },
   mapEmbedUrl: `https://yandex.ru/map-widget/v1/?ll=${mapLon}%2C${mapLat}&z=17&pt=${mapLon}%2C${mapLat}%2Cpm2dgl`,
-
-  heroImage: "/images/uk-etro-planetnaya-30-1a.png",
-  heroImageWidth: 1672,
-  heroImageHeight: 941,
-  heroImageAlt: 'Здание ООО "УК Этро" на Планетной ул., 30, корп. 1А, Новосибирск',
 } as const

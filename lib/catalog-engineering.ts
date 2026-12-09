@@ -423,3 +423,74 @@ export function extractEngineeringSpecs(
     availability: formatAvailabilityHuman(property),
   }
 }
+
+export type CatalogSortBy =
+  | "available-first"
+  | "price-asc"
+  | "price-desc"
+  | "area-asc"
+  | "area-desc"
+
+const AVAILABILITY_SORT_RANK: Record<Property["status"], number> = {
+  free: 0,
+  soon: 1,
+  occupied: 2,
+  maintenance: 3,
+}
+
+/**
+ * Единая сортировка выдачи каталога для сервера и клиента.
+ * По умолчанию («available-first»): сначала свободные, затем «скоро освободится»,
+ * далее занятые и на ремонте; внутри каждой группы — по возрастанию ставки.
+ */
+export function sortCatalogProperties<T extends Pick<Property, "status" | "price" | "area" | "title">>(
+  items: readonly T[],
+  sortBy: CatalogSortBy = "available-first",
+): T[] {
+  const copy = [...items]
+  switch (sortBy) {
+    case "available-first":
+      copy.sort((a, b) => {
+        const rankDiff = AVAILABILITY_SORT_RANK[a.status] - AVAILABILITY_SORT_RANK[b.status]
+        if (rankDiff !== 0) return rankDiff
+        const priceDiff = a.price - b.price
+        if (priceDiff !== 0) return priceDiff
+        return a.title.localeCompare(b.title, "ru", { numeric: true })
+      })
+      break
+    case "price-asc":
+      copy.sort((a, b) => a.price - b.price || AVAILABILITY_SORT_RANK[a.status] - AVAILABILITY_SORT_RANK[b.status])
+      break
+    case "price-desc":
+      copy.sort((a, b) => b.price - a.price || AVAILABILITY_SORT_RANK[a.status] - AVAILABILITY_SORT_RANK[b.status])
+      break
+    case "area-asc":
+      copy.sort((a, b) => a.area - b.area || AVAILABILITY_SORT_RANK[a.status] - AVAILABILITY_SORT_RANK[b.status])
+      break
+    case "area-desc":
+      copy.sort((a, b) => b.area - a.area || AVAILABILITY_SORT_RANK[a.status] - AVAILABILITY_SORT_RANK[b.status])
+      break
+  }
+  return copy
+}
+
+const DISALLOWED_STOREFRONT_PHOTO_PATTERNS: readonly RegExp[] = [
+  /^\/properties\/property-[1-5]\//i,
+  /^\/properties\/real\/(?:hq-1|k41-1|saturn-1|saturn-2)\.webp$/i,
+  /^\/images\/uk-etro-planetnaya-30-1a\.png$/i,
+]
+
+/**
+ * Фото-политика PR 2 (DESIGN.md): не допускаем на витрину дублированные стоковые
+ * рендеры, кадры с водяным знаком 2ГИС, чужие бренды и старую вывеску с жёлтым овалом.
+ * Для карточек без чистых фотографий витрина честно рендерит 3D-портрет корпуса.
+ */
+export function isDisallowedStorefrontPhoto(url: string): boolean {
+  const normalized = url.trim().split("?")[0] ?? ""
+  if (!normalized) return true
+  return DISALLOWED_STOREFRONT_PHOTO_PATTERNS.some((pattern) => pattern.test(normalized))
+}
+
+export function filterCleanStorefrontPhotos(urls: readonly string[]): string[] {
+  return urls.filter((url) => !isDisallowedStorefrontPhoto(url))
+}

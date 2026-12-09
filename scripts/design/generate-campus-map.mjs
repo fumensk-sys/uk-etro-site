@@ -214,6 +214,64 @@ function projectGround(lat, lon) {
   return [r1(x), r1(y)]
 }
 
+function normalizeFloorPlate(groundRing, boxW = 240, boxH = 120, padX = 24, padY = 18) {
+  const ring = ensureClockwise(groundRing)
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const [x, y] of ring) {
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+  const w = Math.max(1, maxX - minX)
+  const h = Math.max(1, maxY - minY)
+  const scale = Math.min((boxW - padX * 2) / w, (boxH - padY * 2) / h)
+  const cx = (minX + maxX) / 2
+  const cy = (minY + maxY) / 2
+  const pts = ring.map(([x, y]) => [
+    r1(boxW / 2 + (x - cx) * scale),
+    r1(boxH / 2 + (y - cy) * scale),
+  ])
+  return pointsToSvgPath(pts, true)
+}
+
+function computeBuildingCamera(groundRing, heightPx) {
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  const shadowDx = heightPx * 0.58
+  const shadowDy = heightPx * 0.34
+  for (const [x, y] of groundRing) {
+    minX = Math.min(minX, x)
+    maxX = Math.max(maxX, x + shadowDx)
+    minY = Math.min(minY, y - heightPx)
+    maxY = Math.max(maxY, y + shadowDy)
+  }
+  const bw = Math.max(24, maxX - minX)
+  const bh = Math.max(24, maxY - minY)
+  const cx = Number((((minX + maxX) / 2) / VIEWBOX.width).toFixed(4))
+  const cy = Number((((minY + maxY) / 2) / VIEWBOX.height).toFixed(4))
+  const rawScale = Math.min((0.38 * VIEWBOX.width) / bw, (0.42 * VIEWBOX.height) / bh)
+  const s = Number(Math.max(1.6, Math.min(2.6, rawScale)).toFixed(2))
+  return { cx, cy, s }
+}
+
+function geoPolylineMeters(latLonPts) {
+  let meters = 0
+  for (let i = 1; i < latLonPts.length; i += 1) {
+    const [lat1, lon1] = latLonPts[i - 1]
+    const [lat2, lon2] = latLonPts[i]
+    const dx = (lon2 - lon1) * METERS_PER_DEG_LON
+    const dy = (lat2 - lat1) * METERS_PER_DEG_LAT
+    meters += Math.hypot(dx, dy)
+  }
+  return Math.round(meters)
+}
+
 function pointsToSvgPath(points, close = false) {
   if (points.length < 2) return ""
   const parts = [`M${r1(points[0][0])} ${r1(points[0][1])}`]
@@ -563,9 +621,13 @@ async function main() {
   const { osmData, parkData } = await loadOsmSources(process.argv.slice(2))
 
   const nodeMap = new Map()
+  const nodeTagMap = new Map()
   const wayMap = new Map()
   for (const el of osmData.elements || []) {
-    if (el.type === "node") nodeMap.set(el.id, [el.lat, el.lon])
+    if (el.type === "node") {
+      nodeMap.set(el.id, [el.lat, el.lon])
+      if (el.tags) nodeTagMap.set(el.id, el.tags)
+    }
     if (el.type === "way") wayMap.set(el.id, el)
   }
 
@@ -644,6 +706,36 @@ async function main() {
     const roofPinX = basePinX
     const roofPinY = r1(basePinY - mesh.heightPx)
 
+    // Точка входа из OSM (если тег entrance подтверждён на контуре здания)
+    let entrance = null
+    for (const nodeId of way.nodes || []) {
+      const tags = nodeTagMap.get(nodeId)
+      if (tags?.entrance) {
+        const coords = nodeMap.get(nodeId)
+        if (coords) {
+          const [ex, ey] = projectGround(coords[0], coords[1])
+          entrance = { x: ex, y: ey }
+          break
+        }
+      }
+    }
+
+    // Латунный маршрут строится только при подтверждённых координатах КПП/въезда (cfg.routeLatLon)
+    let routeD = null
+    let routeLengthM = null
+    if (Array.isArray(cfg.routeLatLon) && cfg.routeLatLon.length >= 2) {
+      const projectedRoute = cfg.routeLatLon.map(([lat, lon]) => projectGround(lat, lon))
+      routeD = pointsToSvgPath(projectedRoute, false)
+      routeLengthM = geoPolylineMeters(cfg.routeLatLon)
+      if (!entrance) {
+        const last = projectedRoute[projectedRoute.length - 1]
+        entrance = { x: last[0], y: last[1] }
+      }
+    }
+
+    const camera = computeBuildingCamera(groundRing, mesh.heightPx)
+    const floorPlateD = normalizeFloorPlate(groundRing)
+
     campusBuildings.push({
       siteKey: cfg.siteKey,
       osmWayId: cfg.osmWayId,
@@ -659,6 +751,11 @@ async function main() {
       roofPinY,
       pinXPercent: Number(((roofPinX / VIEWBOX.width) * 100).toFixed(2)),
       pinYPercent: Number(((roofPinY / VIEWBOX.height) * 100).toFixed(2)),
+      camera,
+      floorPlateD,
+      entrance,
+      routeD,
+      routeLengthM,
     })
   }
 
@@ -740,6 +837,14 @@ async function main() {
     angle: lm.angle,
   }))
 
+  // Общий план камеры квартала по реальной рамке 4 активных корпусов, офиса УК и парка
+  const establishingCamera = {
+    desktop: { cx: 0.535, cy: 0.57, s: 1.32 },
+    laptop: { cx: 0.535, cy: 0.57, s: 1.38 },
+    mobile: { cx: 0.54, cy: 0.57, s: 1.28 },
+    hero: { cx: 0.52, cy: 0.56, s: 1.28 },
+  }
+
   const tsContent = `/**
  * Автоматически сгенерированная статическая 2.5D-аксонометрическая геометрия (3D-макет)
  * генплана квартала УК «ЭТРО».
@@ -766,6 +871,20 @@ export interface ExtrudedWallFace {
   shade: 0 | 1 | 2
 }
 
+export interface CameraTarget {
+  /** Нормированный центр фокуса по оси X (0..1 от MASTERPLAN_VIEWBOX.width) */
+  cx: number
+  /** Нормированный центр фокуса по оси Y (0..1 от MASTERPLAN_VIEWBOX.height) */
+  cy: number
+  /** Масштаб камеры относительно базового вписанного вида */
+  s: number
+}
+
+export interface ScenePoint {
+  x: number
+  y: number
+}
+
 export interface CampusBuilding3D {
   siteKey: CampusSiteKey
   osmWayId: number
@@ -789,6 +908,15 @@ export interface CampusBuilding3D {
   roofPinY: number
   pinXPercent: number
   pinYPercent: number
+  camera: CameraTarget
+  /** Нормированный контур реального корпуса в боксе 240×120 для «стопки этажей» */
+  floorPlateD: string
+  /** Подтверждённая точка входа корпуса в координатах viewBox (из OSM или от заказчика) */
+  entrance: ScenePoint | null
+  /** Латунный маршрут от въезда до входа корпуса (null до подтверждения КПП заказчиком) */
+  routeD: string | null
+  /** Длина маршрута в метрах (null если routeD не задан) */
+  routeLengthM: number | null
 }
 
 export interface ContextBuilding3D {
@@ -823,8 +951,10 @@ export interface CampusLandmark {
 }
 
 export const MASTERPLAN_VIEWBOX = ${JSON.stringify(VIEWBOX)} as const
+export const FLOOR_PLATE_VIEWBOX = { width: 240, height: 120 } as const
 export const MASTERPLAN_NORTH_ROTATION_DEG = ${ROT_DEG} as const
 export const MASTERPLAN_SCALE_100M_PX = ${Math.round(PX_PER_METER * 100)} as const
+export const ESTABLISHING_CAMERA = ${JSON.stringify(establishingCamera, null, 2)} as const
 
 export const MASTERPLAN_PARK_POLYGONS: readonly string[] = ${JSON.stringify(parkPolygons, null, 2)}
 
@@ -865,7 +995,7 @@ export function isCampusSiteKey(value: string): value is CampusSiteKey {
   )
   for (const b of campusBuildings) {
     console.log(
-      `  #${b.order} ${b.siteKey} (${b.floors} эт., h=${b.heightPx}px): pin=[${b.pinXPercent}%, ${b.pinYPercent}%], walls=${b.walls.length}`,
+      `  #${b.order} ${b.siteKey} (${b.floors} эт., h=${b.heightPx}px): pin=[${b.pinXPercent}%, ${b.pinYPercent}%], cam=(${b.camera.cx}, ${b.camera.cy}, s=${b.camera.s}), entrance=${b.entrance ? `${b.entrance.x},${b.entrance.y}` : "null"}`,
     )
   }
   for (const lm of landmarks) {

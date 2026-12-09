@@ -99,6 +99,7 @@ export function LeadForm({ source, idPrefix = "lead" }: LeadFormProps) {
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
+            className="h-11 text-base"
           />
         </div>
         <div className="space-y-2">
@@ -108,6 +109,7 @@ export function LeadForm({ source, idPrefix = "lead" }: LeadFormProps) {
             required
             value={phone}
             onChange={setPhone}
+            className="h-11 text-base"
           />
         </div>
       </div>
@@ -129,15 +131,21 @@ export function LeadForm({ source, idPrefix = "lead" }: LeadFormProps) {
         </div>
       )}
 
-      <div className="flex items-start gap-3">
-        <Checkbox
-          id={`${idPrefix}-consent`}
-          required
-          checked={consent}
-          onCheckedChange={(value) => setConsent(value === true)}
-          className="mt-0.5"
-        />
-        <Label htmlFor={`${idPrefix}-consent`} className="block min-w-0 text-sm font-normal leading-relaxed">
+      <div className="flex items-start gap-2">
+        <label
+          htmlFor={`${idPrefix}-consent`}
+          data-checkbox-hit=""
+          className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center"
+        >
+          <Checkbox
+            id={`${idPrefix}-consent`}
+            aria-label="Согласен на обработку персональных данных"
+            required
+            checked={consent}
+            onCheckedChange={(value) => setConsent(value === true)}
+          />
+        </label>
+        <Label htmlFor={`${idPrefix}-consent`} className="block min-w-0 pt-2.5 text-sm font-normal leading-relaxed">
           Согласен на обработку персональных данных согласно{" "}
           <Link href="/privacy" target="_blank" className="text-primary underline underline-offset-4">
             политике конфиденциальности
@@ -146,7 +154,7 @@ export function LeadForm({ source, idPrefix = "lead" }: LeadFormProps) {
         </Label>
       </div>
 
-      <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={isLoading || !consent}>
+      <Button type="submit" size="lg" className="min-h-12 w-full sm:w-auto" disabled={isLoading || !consent}>
         {isLoading ? (
           "Отправка…"
         ) : (

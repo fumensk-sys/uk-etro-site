@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
@@ -8,7 +7,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { Footer } from "../components/marketing/footer"
 import { Logo } from "../components/marketing/header"
-import { HomeHeroImage, HomeHeroIntro } from "../components/marketing/home-hero-brand"
+import { HomeHeroIntro } from "../components/marketing/home-hero-brand"
 import { HomeServices } from "../components/marketing/home-services"
 import { siteConfig } from "../lib/site-config"
 import { filterPublicCatalog } from "../lib/catalog"
@@ -45,19 +44,18 @@ test("public contacts use the approved phone and building address", () => {
   assert.match(footer, /Планетная ул., 30, корп. 1А, Новосибирск/)
 })
 
-test("home hero publishes the approved legal name address and exact image", () => {
+test("home hero publishes approved legal name and avoids stock/watermark/yellow-sign images", () => {
   const intro = renderToStaticMarkup(createElement(HomeHeroIntro))
-  const image = renderToStaticMarkup(createElement(HomeHeroImage))
   assert.match(intro, /ООО &quot;УК Этро&quot;/)
-  assert.match(intro, /Планетная ул., 30, корп. 1А, Новосибирск/)
-  assert.match(image, /uk-etro-planetnaya-30-1a\.png/)
-  const imagePath = join(root, "public", "images", "uk-etro-planetnaya-30-1a.png")
-  assert.equal(existsSync(imagePath), true)
-  const imageBytes = readFileSync(imagePath)
-  assert.equal(
-    createHash("sha256").update(imageBytes).digest("hex"),
-    "22a3441c70585f5d2a7764e5e6b4205f3190447b9382c9168e10559d80b62ef8",
-  )
+  assert.match(intro, /Планетной, 30/)
+  const homePage = read("app/page.tsx")
+  const aboutPage = read("app/about/page.tsx")
+  const siteCfg = read("lib/site-config.ts")
+  for (const src of [homePage, aboutPage, siteCfg]) {
+    assert.doesNotMatch(src, /uk-etro-planetnaya-30-1a\.png/)
+    assert.doesNotMatch(src, /\/properties\/property-[1-5]\//)
+    assert.doesNotMatch(src, /\/properties\/real\/(?:hq-1|k41-1|saturn-1|saturn-2)\.webp/)
+  }
 })
 
 test("home about and footer do not promise disabled next-stage modules", () => {

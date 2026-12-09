@@ -102,10 +102,18 @@
   --tex-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M24 20v8M20 24h8' stroke='%2391562f' stroke-opacity='.22'/%3E%3C/svg%3E");
   --tex-hatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M-2 2l4-4M0 8l8-8M6 10l4-4' stroke='%233a3834' stroke-opacity='.18'/%3E%3C/svg%3E");
 
-  /* Движение: одна кривая и три длительности на весь сайт (см. DESIGN.md, «Движение и глубина») */
+  /* Движение: базовые токены (кабинеты <= 200ms) + исключение для 3D-камеры генплана витрины */
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  --ease-camera: cubic-bezier(0.45, 0, 0.15, 1);
+  --ease-route: cubic-bezier(0.33, 0, 0.2, 1);
   --motion-fast: 160ms;
   --motion-base: 240ms;
+  --motion-veil: 320ms;
+  --motion-morph: 360ms;
+  --motion-camera: 640ms;
+  --motion-camera-back: 520ms;
+  --motion-route: 700ms;
 }
 
 @theme inline {
@@ -689,7 +697,7 @@
   animation: skeleton-delay-reveal 120ms ease-out 300ms forwards;
 }
 
-/* 2.5D-макет квартала: тактильный подъём 3D-корпуса при наведении и выборе */
+/* 2.5D-макет квартала: тактильный подъём 3D-корпуса, вуаль контекста, латунный маршрут */
 .masterplan-building-3d {
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -697,9 +705,198 @@
   transform: translateY(-6px);
 }
 
+.mp-veil {
+  background-color: var(--surface-canvas);
+  opacity: 0;
+  transition: opacity var(--motion-veil) ease-out;
+}
+.mp-veil[data-active='true'] {
+  opacity: 0.55;
+}
+
+@keyframes mp-route-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes mp-entrance-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.mp-route-path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+.mp-entrance-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mp-route-path[data-draw='true'] {
+    animation: mp-route-draw var(--motion-route) var(--ease-route) 360ms both;
+  }
+  .mp-entrance-ring[data-draw='true'] {
+    animation: mp-entrance-pop 160ms var(--ease-soft) 900ms both;
+  }
+}
+
+/* Мягкое растворение краёв 3D-макета в бумажный холст на главном экране */
+.mp-hero-mask {
+  mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 100%),
+    linear-gradient(to top, transparent 0%, #000 10%, #000 100%);
+  mask-composite: intersect;
+}
+
+/* Адаптация первого экрана главной под массовый офисный ноутбук 1366×768 @ 125% (1093×614):
+   заголовок, действия, телефон и быстрый подбор помещаются выше сгиба без прокрутки */
+@media (min-width: 1024px) and (max-height: 700px) {
+  .home-hero-grid {
+    padding-top: 1.25rem !important;
+    padding-bottom: 1.25rem !important;
+    gap: 1.5rem !important;
+  }
+  .home-hero-title {
+    font-size: 2.5rem !important;
+    line-height: 1.05 !important;
+  }
+  .home-hero-lead {
+    margin-top: 0.75rem !important;
+    font-size: 1rem !important;
+    line-height: 1.4 !important;
+  }
+  .home-hero-actions {
+    margin-top: 1rem !important;
+  }
+  .home-hero-facts {
+    display: none !important;
+  }
+  .home-hero-stage {
+    height: 360px !important;
+  }
+  .home-hero-finder {
+    margin-top: 0.75rem !important;
+  }
+}
+
+/* Стопка этажей: выдвижение этажа вправо при наведении или фокусе */
+.floor-stack-tier {
+  transition:
+    transform 180ms var(--ease-soft),
+    opacity 140ms ease;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .floor-stack-tier:hover,
+  .floor-stack-tier:focus-visible {
+    transform: translateX(16px);
+  }
+}
+
+/* Сцена «От заявки до ключей» на главной: латунная линия рисуется прокруткой (progressive enhancement) */
+.tenant-route-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+@keyframes tenant-route-progress {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+    .tenant-route-section {
+      view-timeline: --tenant-route block;
+    }
+    .tenant-route-line {
+      animation: tenant-route-progress linear both;
+      animation-timeline: --tenant-route;
+      animation-range: entry 20% cover 55%;
+    }
+  }
+}
+
+/* Бесшовная шапка на главной: переход прозрачного фона в бумажный при скролле (Scroll-Driven + JS fallback) */
+@keyframes header-paper-reveal {
+  from {
+    background-color: transparent;
+    border-bottom-color: transparent;
+    box-shadow: none;
+  }
+  to {
+    background-color: color-mix(in oklab, var(--background) 92%, transparent);
+    border-bottom-color: color-mix(in oklab, var(--border) 75%, transparent);
+    box-shadow: 0 1px 0 rgba(44, 40, 28, 0.05);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+    header[data-transparent-top='true'] {
+      animation: header-paper-reveal linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0px 40px;
+    }
+  }
+}
+
+/* View Transitions API: бесшовный морф фото, заголовка и 3D-локатора между /properties и /properties/[id] */
+::view-transition-group(*) {
+  animation-duration: var(--motion-morph);
+  animation-timing-function: var(--ease-soft);
+}
+::view-transition-old(root) {
+  animation-duration: 160ms;
+}
+::view-transition-new(root) {
+  animation-duration: 200ms;
+  animation-delay: 60ms;
+}
+::view-transition-old(campus-locator),
+::view-transition-new(campus-locator) {
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Единая внутренняя фото-кайма «вклеенного отпечатка» и приглушение занятых лотов */
+.photo-print-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgb(32 37 31 / 0.08);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .masterplan-building-3d[data-lifted='true'] {
+  .masterplan-building-3d[data-lifted='true'],
+  .floor-stack-tier:hover,
+  .floor-stack-tier:focus-visible {
     transform: none !important;
+  }
+  .mp-route-path,
+  .mp-entrance-ring,
+  .tenant-route-line {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
   html {
     scroll-behavior: auto;

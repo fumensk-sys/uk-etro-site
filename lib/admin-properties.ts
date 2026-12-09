@@ -1,6 +1,8 @@
 import type { CampusSiteKey } from "@/lib/campus-masterplan-geometry"
 import { resolveCampusSiteKey } from "@/lib/catalog-engineering"
 
+export type AdminPropertyStatus = "FREE" | "OCCUPIED" | "MAINTENANCE"
+
 export type AdminProperty = {
   id: string
   buildingId: string
@@ -11,7 +13,7 @@ export type AdminProperty = {
   number: string
   floor: number
   area: number
-  status: "FREE" | "OCCUPIED"
+  status: AdminPropertyStatus
   isArchived: boolean
   tenantId: string | null
   monthlyRent: number
@@ -29,6 +31,7 @@ export function serializeAdminProperty(input: {
   title?: string | null
   floor: number
   area: number
+  status?: AdminPropertyStatus | null
   isArchived: boolean
   tenantId?: string | null
   monthlyRent?: number
@@ -59,7 +62,7 @@ export function serializeAdminProperty(input: {
     number: input.number,
     floor: input.floor,
     area: input.area,
-    status: occupancyStatus(input.tenantId),
+    status: input.status ?? occupancyStatus(input.tenantId),
     isArchived: input.isArchived,
     tenantId: input.tenantId ?? null,
     monthlyRent: input.monthlyRent ?? 0,

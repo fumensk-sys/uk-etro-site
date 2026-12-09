@@ -1,398 +1,453 @@
 import Link from "next/link"
-import Image from "next/image"
 import {
   ArrowRight,
   ArrowUpRight,
-  Search,
-  Wrench,
-  MessageSquare,
+  Building2,
+  CheckCircle2,
+  ClipboardCheck,
   FileSignature,
-  BarChart3,
+  KeyRound,
+  MessageSquare,
+  Phone,
   ShieldCheck,
+  Wrench,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
+import { BuildingPortrait } from "@/components/marketing/building-portrait"
 import { PropertyCard } from "@/components/marketing/property-card"
 import { LeadForm } from "@/components/marketing/lead-form"
-import { Reveal } from "@/components/marketing/reveal"
-import { HomeHeroImage, HomeHeroIntro } from "@/components/marketing/home-hero-brand"
+import { HomeHeroIntro } from "@/components/marketing/home-hero-brand"
+import {
+  HomeHeroMasterplan,
+  HomeQuickFinder,
+  type HeroCatalogItem,
+} from "@/components/marketing/home-hero-client"
 import { HomeServices } from "@/components/marketing/home-services"
+import { MASTERPLAN_CAMPUS_BUILDINGS } from "@/lib/campus-masterplan-geometry"
 import { getCapability } from "@/lib/capabilities"
-import { documentsText, feedbackText, getCabinetFeatures, moveInStepText, type CabinetFeatures } from "@/lib/public-cabinet-copy"
-import { getCatalogStats, getFeaturedPremises } from "@/lib/catalog"
-import { siteConfig } from "@/lib/site-config"
+import { getCatalog, getCatalogStats, getFeaturedPremises } from "@/lib/catalog"
+import {
+  extractEngineeringSpecs,
+  groupMasterplanBuildings,
+} from "@/lib/catalog-engineering"
+import { formatArea } from "@/lib/format-ru"
+import {
+  documentsText,
+  feedbackText,
+  getCabinetFeatures,
+  moveInStepText,
+  type CabinetFeatures,
+} from "@/lib/public-cabinet-copy"
 import { pluralRu } from "@/lib/plural"
+import { siteConfig } from "@/lib/site-config"
 
 // Каталог наполняется администратором через ЛК — страница перерендеривается раз в 2 минуты
 export const revalidate = 120
 
-// Тексты о кабинете зависят от включённых модулей (lib/public-cabinet-copy.ts).
 const servicesFor = (cabinet: CabinetFeatures) => [
   {
     icon: Wrench,
-    title: "Эксплуатация под ключ",
+    title: "Собственная служба эксплуатации",
     description:
-      "Инженерные системы, клининг, охрана и мелкий ремонт — обслуживаем помещения, чтобы вы занимались делом.",
+      "Инженерные системы, уборка, охрана и текущий ремонт на территории квартала без привлечения сторонних посредников.",
   },
   {
     icon: MessageSquare,
-    title: "Обратная связь",
+    title: "Прямая связь с управляющей компанией",
     description: feedbackText(cabinet, "home"),
   },
   {
     icon: FileSignature,
-    title: "Договор при заезде",
+    title: "Прозрачный договор аренды",
     description: documentsText(cabinet),
   },
   {
-    icon: BarChart3,
-    title: "Содержание объектов",
+    icon: ShieldCheck,
+    title: "Содержание территории и зданий",
     description:
-      "Следим за состоянием помещений. Кабинет собственника запланирован на следующий этап.",
+      "Регулярный технический контроль инженерных сетей, парковки, пропускного режима и общих зон всех корпусов.",
   },
 ]
 
 const stepsFor = (cabinet: CabinetFeatures) => [
   {
-    number: "01",
-    title: "Заявка или звонок",
-    description: "Расскажите о задаче — подберём варианты по площади, бюджету и расположению.",
+    icon: ClipboardCheck,
+    title: "Заявка и подбор",
+    artifact: "Подборка по площади и ставке",
+    description: "Уточняем задачу и сразу предлагаем подходящие помещения в корпусах квартала.",
   },
   {
-    number: "02",
-    title: "Просмотр помещения",
-    description: "Покажем объект вживую или онлайн, ответим на вопросы по условиям и обслуживанию.",
+    icon: Building2,
+    title: "Просмотр на месте",
+    artifact: "Показ в удобное время",
+    description: "Менеджер показывает помещение, инженерные сети, подъезд и парковку.",
   },
   {
-    number: "03",
-    title: "Договор и заезд",
+    icon: FileSignature,
+    title: "Прямой договор",
+    artifact: "Договор и акт приёма-передачи",
+    description: "Оформляем аренду напрямую с управляющей компанией — без комиссий и посредников.",
+  },
+  {
+    icon: KeyRound,
+    title: "Заезд и обслуживание",
+    artifact: "Ключи и поддержка эксплуатации",
     description: moveInStepText(cabinet),
   },
-]
-
-const marqueeItems = [
-  "Офисы класса B+",
-  "Тёплые склады",
-  "Торговые площади",
-  "Планетная, 30",
-  "Сервис 24/7",
-  "Прямые договоры",
-  "Охрана и пропуск",
-  "Парковка",
 ]
 
 export default async function HomePage() {
   const cabinet = getCabinetFeatures()
   const services = servicesFor(cabinet)
   const steps = stepsFor(cabinet)
-  const [stats, featuredProperties] = await Promise.all([
+
+  const [stats, featuredProperties, catalog] = await Promise.all([
     getCatalogStats(),
     getFeaturedPremises(3),
+    getCatalog(),
   ])
 
-  const statCards = [
-    {
-      value: String(stats.buildings),
-      label: pluralRu(stats.buildings, ["объект под управлением", "объекта под управлением", "объектов под управлением"]),
-    },
-    {
-      value: String(stats.tenants),
-      label: pluralRu(stats.tenants, ["арендатор", "арендатора", "арендаторов"]),
-    },
-    {
-      value: String(siteConfig.marketSince),
-      label: "на рынке с 2020 года",
-    },
-    { value: stats.totalArea.toLocaleString("ru-RU"), label: "м² коммерческих площадей" },
+  const masterplanBuildings = groupMasterplanBuildings(catalog)
+  const finderItems: HeroCatalogItem[] = catalog.map((item) => ({
+    id: item.id,
+    area: item.area,
+    price: item.price,
+    status: item.status,
+    purpose: extractEngineeringSpecs(item).purpose,
+  }))
+
+  const campusCount = MASTERPLAN_CAMPUS_BUILDINGS.length
+
+  const verifiedFacts = [
+    stats.freeCount > 0
+      ? `Свободно: ${stats.freeCount} ${pluralRu(stats.freeCount, ["помещение", "помещения", "помещений"])} (${formatArea(stats.freeArea)})`
+      : `В каталоге: ${stats.premises} ${pluralRu(stats.premises, ["помещение", "помещения", "помещений"])}`,
+    `${campusCount} корпусов делового квартала`,
+    `На рынке с ${siteConfig.marketSince} года · прямая аренда без комиссии`,
+    "Собственная служба эксплуатации",
   ]
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <Header />
+      <Header transparentOnTop />
 
       <main className="flex-1">
-        {/* Hero */}
-        <section className="relative overflow-hidden">
-          <div className="aurora" aria-hidden="true" />
-          <div className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-6 sm:pt-14 lg:px-8 lg:pb-24">
-            <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_1fr]">
-              <div>
-                <Reveal>
-                  <p className="eyebrow-rule">Управляющая компания · Новосибирск</p>
-                </Reveal>
-                <Reveal delay={80}>
-                  <h1 className="mt-6 font-display text-[2.85rem] leading-[1.04] tracking-tight text-balance sm:text-6xl xl:text-[4.6rem]">
-                    Пространства, где <span className="text-brass">бизнес растёт</span>
-                  </h1>
-                </Reveal>
-                <Reveal delay={160}>
-                  <HomeHeroIntro />
-                </Reveal>
-                <Reveal delay={240}>
-                  <div className="mt-9 flex flex-wrap items-center gap-4">
-                    <Button size="lg" asChild className="group/cta">
-                      <Link href="/properties">
-                        Смотреть помещения
-                        <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover/cta:translate-x-1" />
-                      </Link>
-                    </Button>
-                    <Button size="lg" variant="ghost" asChild>
-                      <Link href="#how">Как мы работаем</Link>
-                    </Button>
-                  </div>
-                </Reveal>
-                <Reveal delay={320}>
-                  <div className="mt-8 flex items-center gap-2.5 text-sm text-muted-foreground">
-                    <ShieldCheck className="h-4 w-4 text-success" />
-                    Прямой собственник · без посредников и комиссий
-                  </div>
-                </Reveal>
+        {/* Первый экран: живой 3D-макет квартала справа + быстрый подбор выше сгиба */}
+        <section className="relative overflow-x-clip border-b border-border/70 bg-background">
+          <div className="mx-auto max-w-7xl px-4 pb-10 pt-5 sm:px-6 sm:pt-8 lg:px-8 lg:pb-14 lg:pt-6">
+            <div className="home-hero-grid grid items-center gap-8 lg:grid-cols-12 lg:gap-6">
+              <div className="min-w-0 lg:col-span-5">
+                <h1 className="home-hero-title font-display text-[2.35rem] leading-[1.06] tracking-tight text-balance text-foreground sm:text-5xl xl:text-[3.75rem]">
+                  Пространства, где <span className="text-brass">бизнес растёт</span>
+                </h1>
+
+                <HomeHeroIntro />
+
+                <div className="home-hero-actions mt-6 flex flex-wrap items-center gap-3">
+                  <Button
+                    size="lg"
+                    asChild
+                    data-testid="home-hero-cta"
+                    className="group/cta min-h-[52px] w-full rounded-full px-6 text-base sm:w-auto"
+                  >
+                    <Link href="/properties">
+                      Подобрать помещение
+                      <ArrowRight
+                        className="h-4 w-4 transition-transform duration-200 group-hover/cta:translate-x-1"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </Button>
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    asChild
+                    className="min-h-[52px] w-full rounded-full px-5 text-base tabular-nums sm:w-auto"
+                  >
+                    <a href={siteConfig.phoneHref}>
+                      <Phone className="h-4 w-4 text-brass" aria-hidden="true" />
+                      {siteConfig.phone}
+                    </a>
+                  </Button>
+                </div>
+
+                {/* Проверенные факты комплекса (без User.count и без выдуманных сроков) */}
+                <ul className="home-hero-facts mt-6 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-1">
+                  {verifiedFacts.map((fact) => (
+                    <li key={fact} className="flex items-center gap-2 tabular-nums">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                      <span>{fact}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
 
-              <Reveal delay={200} className="relative">
-                {/* матовая «рамка» под фото — эффект напечатанного снимка */}
-                <div
-                  className="absolute -inset-3 -z-10 rounded-[2.4rem] border border-brass/25 sm:-inset-4"
-                  aria-hidden="true"
-                />
-                <div className="relative aspect-[5/4] overflow-hidden rounded-[2rem] shadow-[var(--shadow-xl)] sm:rounded-[2.25rem]">
-                  <HomeHeroImage />
-                  <div className="absolute inset-0 bg-gradient-to-t from-primary/25 via-transparent to-transparent" />
-                </div>
-
-                <div className="absolute -bottom-5 left-6 flex items-center gap-3 rounded-2xl bg-card/95 px-5 py-4 shadow-[var(--shadow-lg)] ring-1 ring-border backdrop-blur-sm sm:left-10">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-foreground">
-                    <Search className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="font-display text-lg leading-none">
-                      {stats.freeCount}{" "}
-                      {pluralRu(stats.freeCount, ["помещение", "помещения", "помещений"])}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">свободно прямо сейчас</p>
-                  </div>
-                </div>
-
-                <div className="absolute -right-3 -top-3 hidden rotate-3 rounded-full bg-primary px-4 py-2 text-xs font-semibold uppercase tracking-wider text-primary-foreground shadow-[var(--shadow-md)] sm:block">
-                  Планетная 30
-                </div>
-              </Reveal>
+              <div className="min-w-0 lg:col-span-7 lg:-mr-8 xl:-mr-16">
+                <HomeHeroMasterplan buildings={masterplanBuildings} />
+              </div>
             </div>
 
-            {/* Поисковая панель */}
-            <Reveal delay={380}>
-              <form
-                action="/properties"
-                method="GET"
-                className="mt-16 grid gap-3 rounded-3xl bg-card p-4 shadow-[var(--shadow-lg)] ring-1 ring-border sm:mt-20 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_auto]"
-              >
-                <label className="relative block">
-                  <span className="sr-only">Поиск по названию или адресу</span>
-                  <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <input
-                    type="text"
-                    name="q"
-                    placeholder="Название или адрес…"
-                    className="h-12 w-full rounded-2xl border border-input bg-background/60 pl-11 pr-4 text-sm outline-none transition-shadow placeholder:text-muted-foreground/80 focus-visible:ring-[3px] focus-visible:ring-ring/40"
+            <HomeQuickFinder items={finderItems} />
+          </div>
+        </section>
+
+        {/* Свободные помещения */}
+        <section className="py-14 sm:py-20" data-scroll-reveal="">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+              <div>
+                <h2 className="font-display text-3xl tracking-tight text-foreground sm:text-4xl">
+                  Свободные помещения
+                </h2>
+                <p className="mt-2 text-base text-muted-foreground tabular-nums">
+                  {stats.freeCount > 0
+                    ? `Доступны к просмотру и заезду: ${stats.freeCount} ${pluralRu(stats.freeCount, ["помещение", "помещения", "помещений"])} общей площадью ${formatArea(stats.freeArea)}.`
+                    : "Актуальные помещения в квартале на ул. Планетной, 30 и ул. Красина, 69."}
+                </p>
+              </div>
+              <Button variant="outline" asChild className="group/all min-h-11 rounded-full">
+                <Link href="/properties">
+                  Все помещения
+                  <ArrowUpRight
+                    className="h-4 w-4 transition-transform duration-200 group-hover/all:translate-x-0.5 group-hover/all:-translate-y-0.5"
+                    aria-hidden="true"
                   />
-                </label>
-                <label className="block">
-                  <span className="sr-only">Площадь</span>
-                  <select
-                    name="area"
-                    defaultValue=""
-                    className="h-12 w-full rounded-2xl border border-input bg-background/60 px-4 text-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
-                  >
-                    <option value="">Любая площадь</option>
-                    <option value="0-100">До 100 м²</option>
-                    <option value="100-500">100–500 м²</option>
-                    <option value="500-2000">500 м² и больше</option>
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="sr-only">Бюджет</span>
-                  <select
-                    name="priceMax"
-                    defaultValue=""
-                    className="h-12 w-full rounded-2xl border border-input bg-background/60 px-4 text-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
-                  >
-                    <option value="">Любой бюджет</option>
-                    <option value="50000">До 50 000 ₽/мес</option>
-                    <option value="150000">До 150 000 ₽/мес</option>
-                    <option value="300000">До 300 000 ₽/мес</option>
-                  </select>
-                </label>
-                <Button type="submit" size="lg" className="h-12 sm:col-span-2 lg:col-span-1">
-                  Найти
-                </Button>
-              </form>
-            </Reveal>
-          </div>
-
-          {/* Лента-маркиза */}
-          <div className="border-y border-border/70 bg-primary py-4 text-primary-foreground">
-            <div className="marquee-track gap-10">
-              {[...marqueeItems, ...marqueeItems].map((item, index) => (
-                <span
-                  key={index}
-                  className="flex items-center gap-10 whitespace-nowrap font-display text-lg tracking-wide text-primary-foreground/80"
-                >
-                  {item}
-                  <span className="h-1.5 w-1.5 rounded-full bg-brass-light" />
-                </span>
-              ))}
+                </Link>
+              </Button>
             </div>
+
+            {featuredProperties.length > 0 ? (
+              <div className="property-grid-subgrid mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {featuredProperties.map((property) => (
+                  <PropertyCard key={property.id} property={property} />
+                ))}
+              </div>
+            ) : (
+              <div className="surface-1 mt-8 rounded-2xl border border-border p-8 text-center">
+                <p className="text-base text-muted-foreground">
+                  Все помещения сейчас заняты — посмотрите полный каталог или оставьте заявку на подбор.
+                </p>
+                <Button variant="outline" asChild className="mt-4 min-h-11 rounded-full">
+                  <Link href="/properties">Открыть каталог</Link>
+                </Button>
+              </div>
+            )}
           </div>
         </section>
 
-        {/* Цифры — считаются из каталога в БД */}
-        <section className="bg-background-secondary">
-          <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-6 gap-y-10 px-4 py-14 sm:px-6 lg:grid-cols-4 lg:px-8">
-            {statCards.map((stat, index) => (
-              <Reveal key={stat.label} delay={index * 90}>
-                <p className="font-display text-4xl text-primary sm:text-5xl">{stat.value}</p>
-                <p className="mt-2 text-sm text-muted-foreground">{stat.label}</p>
-              </Reveal>
-            ))}
-          </div>
-        </section>
+        {/* Корпуса квартала — редакционные портреты активных зданий с переходом на 3D-генплан */}
+        {masterplanBuildings.length > 0 ? (
+          <section className="border-t border-border/70 bg-surface-1/60 py-14 sm:py-20" data-scroll-reveal="">
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+                <div className="max-w-2xl">
+                  <h2 className="font-display text-3xl tracking-tight text-foreground sm:text-4xl">
+                    Корпуса делового квартала
+                  </h2>
+                  <p className="mt-2 text-base text-muted-foreground">
+                    Единая территория у парка «Берёзовая роща»: выберите корпус и откройте его на
+                    интерактивном 3D-генплане.
+                  </p>
+                </div>
+                <Button variant="outline" asChild className="min-h-11 rounded-full">
+                  <Link href="/properties">
+                    Открыть 3D-генплан
+                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                </Button>
+              </div>
+
+              <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                {masterplanBuildings.slice(0, 4).map((building) => {
+                  const hasAvailable = building.availableCount > 0
+                  const areaLabel = hasAvailable
+                    ? formatArea(building.freeArea)
+                    : formatArea(building.totalArea)
+                  return (
+                    <article
+                      key={building.siteKey}
+                      className="surface-3 flex flex-col overflow-hidden rounded-2xl border border-border transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:border-primary/40 hover:shadow-md"
+                    >
+                      <BuildingPortrait
+                        siteKey={building.osmSiteKey}
+                        title={building.name}
+                        subtitle={building.shortAddress}
+                        showCaption={false}
+                      />
+                      <div className="flex flex-1 flex-col p-5">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-lg font-semibold leading-snug text-foreground">
+                            {building.name}
+                          </h3>
+                          {building.pinNumber ? (
+                            <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground tabular-nums">
+                              {building.pinNumber}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-1 text-sm text-muted-foreground tabular-nums">
+                          {building.shortAddress}
+                          {building.floors ? ` · ${building.floors} эт.` : ""}
+                        </p>
+                        <p className="mt-3 text-sm font-medium text-foreground tabular-nums">
+                          {hasAvailable
+                            ? `Свободно ${building.availableCount} (${areaLabel})`
+                            : `${building.totalCount} ${pluralRu(building.totalCount, ["помещение", "помещения", "помещений"])} (${areaLabel})`}
+                        </p>
+                        <div className="mt-auto pt-4">
+                          <Link
+                            href={`/properties?building=${building.siteKey}`}
+                            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
+                          >
+                            <span>Показать на генплане</span>
+                            <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                          </Link>
+                        </div>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            </div>
+          </section>
+        ) : null}
 
         {/* Переходы к витрине услуг ТЗ 3.1.1 */}
         <HomeServices enabled={getCapability("services").enabled} />
 
-        {/* Свободные помещения */}
-        <section className="py-20 sm:py-28">
+        {/* От заявки до ключей — 4 станции маршрута арендатора */}
+        <section
+          id="how"
+          className="tenant-route-section border-y border-border/70 bg-background-secondary py-14 sm:py-20"
+          data-scroll-reveal=""
+        >
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-end">
-              <Reveal>
-                <p className="eyebrow-rule">Каталог</p>
-                <h2 className="mt-4 font-display text-3xl tracking-tight sm:text-5xl">
-                  Свободные помещения
-                </h2>
-              </Reveal>
-              <Reveal delay={120}>
-                <Button variant="outline" asChild className="group/all">
-                  <Link href="/properties">
-                    Все помещения
-                    <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover/all:translate-x-0.5 group-hover/all:-translate-y-0.5" />
-                  </Link>
-                </Button>
-              </Reveal>
-            </div>
-            <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {featuredProperties.map((property, index) => (
-                <Reveal key={property.id} delay={index * 110}>
-                  <PropertyCard property={property} />
-                </Reveal>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Как мы работаем */}
-        <section id="how" className="border-y border-border/70 bg-background-secondary py-20 sm:py-28">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <Reveal className="max-w-2xl">
-              <p className="eyebrow-rule">Три шага</p>
-              <h2 className="mt-4 font-display text-3xl tracking-tight sm:text-5xl">
+            <div className="max-w-2xl">
+              <h2 className="font-display text-3xl tracking-tight text-foreground sm:text-4xl">
                 От заявки до ключей
               </h2>
-            </Reveal>
-            <div className="mt-14 grid gap-10 md:grid-cols-3">
-              {steps.map((step, index) => (
-                <Reveal key={step.number} delay={index * 120} className="relative">
-                  <p className="font-display text-7xl text-brass/80" aria-hidden="true">{step.number}</p>
-                  <h3 className="mt-4 text-xl font-semibold">{step.title}</h3>
-                  <p className="mt-3 leading-relaxed text-muted-foreground">{step.description}</p>
-                </Reveal>
-              ))}
+              <p className="mt-2.5 text-base text-muted-foreground">
+                Четыре прозрачных этапа от первого обращения до передачи ключей и сопровождения.
+              </p>
             </div>
-          </div>
-        </section>
 
-        {/* Услуги */}
-        <section className="py-20 sm:py-28">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <Reveal className="max-w-2xl">
-              <p className="eyebrow-rule">Сервис</p>
-              <h2 className="mt-4 font-display text-3xl tracking-tight text-balance sm:text-5xl">
-                Что мы берём на себя
-              </h2>
-            </Reveal>
-            <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {services.map((service, index) => (
-                <Reveal key={service.title} delay={index * 90}>
-                  <div className="group h-full rounded-3xl bg-card p-7 ring-1 ring-border transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[var(--shadow-lg)]">
-                    <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-accent-foreground transition-colors duration-300 group-hover:bg-primary group-hover:text-primary-foreground">
-                      <service.icon className="h-5 w-5" />
+            <div className="relative mt-10">
+              {/* Горизонтальная латунная линия маршрута (прорисовывается скроллом на десктопе) */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 1000 8"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute left-6 right-6 top-6 hidden h-2 w-[calc(100%-3rem)] lg:block"
+              >
+                <line
+                  x1="0"
+                  y1="4"
+                  x2="1000"
+                  y2="4"
+                  stroke="#d8d1c2"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="0"
+                  y1="4"
+                  x2="1000"
+                  y2="4"
+                  pathLength={1}
+                  stroke="#91562f"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  className="tenant-route-line"
+                />
+              </svg>
+
+              <ol className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                {steps.map((step) => (
+                  <li key={step.title} className="relative flex flex-col">
+                    <span className="relative z-10 inline-flex size-12 items-center justify-center rounded-full border-2 border-brass bg-surface-3 text-primary shadow-xs">
+                      <step.icon className="h-5 w-5" aria-hidden="true" />
                     </span>
-                    <h3 className="mt-5 text-lg font-semibold">{service.title}</h3>
-                    <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-                      {service.description}
+                    <h3 className="mt-4 text-lg font-semibold text-foreground">{step.title}</h3>
+                    <p className="mt-1 text-sm font-medium text-brass">{step.artifact}</p>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                      {step.description}
                     </p>
-                  </div>
-                </Reveal>
-              ))}
+                  </li>
+                ))}
+              </ol>
             </div>
           </div>
         </section>
 
-        {/* Редакционная вставка */}
-        <section className="relative overflow-hidden bg-primary py-20 text-primary-foreground sm:py-28">
+        {/* Эксплуатация и сервис */}
+        <section className="py-14 sm:py-20" data-scroll-reveal="">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid items-center gap-12 lg:grid-cols-[1.2fr_1fr]">
-              <Reveal>
-                <p className="eyebrow-rule text-primary-foreground/85">Наш подход</p>
-                <p className="mt-6 font-display text-3xl leading-snug text-balance sm:text-4xl xl:text-5xl">
-                  Мы управляем помещениями так, как будто наша команда работает в них сама.
+            <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+              <div className="max-w-2xl">
+                <h2 className="font-display text-3xl tracking-tight text-foreground sm:text-4xl">
+                  Что мы берём на себя
+                </h2>
+                <p className="mt-2 text-base text-muted-foreground">
+                  Управляющая компания отвечает за инженерию, порядок и безаварийную работу всего квартала.
                 </p>
-                <div className="mt-10">
-                  <Button
-                    size="lg"
-                    asChild
-                    className="bg-primary-foreground text-primary hover:bg-primary-foreground/90"
-                  >
-                    <Link href="/about">
-                      О компании
-                      <ArrowUpRight className="h-4 w-4" />
-                    </Link>
-                  </Button>
+              </div>
+              <Button variant="outline" asChild className="min-h-11 rounded-full">
+                <Link href="/about">
+                  О компании
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </Button>
+            </div>
+
+            <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {services.map((service) => (
+                <div
+                  key={service.title}
+                  className="surface-1 group flex h-full flex-col rounded-2xl border border-border p-6 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:border-primary/35 hover:shadow-md"
+                >
+                  <span className="inline-flex size-11 items-center justify-center rounded-xl bg-accent text-accent-foreground transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground">
+                    <service.icon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <h3 className="mt-4 text-lg font-semibold leading-snug text-foreground">
+                    {service.title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                    {service.description}
+                  </p>
                 </div>
-              </Reveal>
-              <Reveal delay={150} className="relative hidden lg:block">
-                <div className="relative aspect-[4/3] overflow-hidden rounded-[2rem] shadow-[var(--shadow-xl)]">
-                  <Image
-                    src="/properties/property-1/4.webp"
-                    alt="Офисное пространство под управлением УК ЭТРО"
-                    fill
-                    sizes="(max-width: 1024px) 0px, 40vw"
-                    className="object-cover"
-                  />
-                </div>
-              </Reveal>
+              ))}
             </div>
           </div>
         </section>
 
         {/* Форма обратной связи (ТЗ 3.1) */}
-        <section className="py-20 sm:py-28">
+        <section className="pb-16 pt-4 sm:pb-24" data-scroll-reveal="">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <Reveal className="grid gap-12 rounded-[2.5rem] bg-secondary px-6 py-14 ring-1 ring-border/60 sm:px-12 sm:py-16 lg:grid-cols-[1fr_1.2fr] lg:items-center [&>*]:min-w-0">
+            <div className="grid items-start gap-10 rounded-3xl border border-border/80 bg-secondary px-6 py-10 sm:px-10 sm:py-14 lg:grid-cols-[1fr_1.2fr] [&>*]:min-w-0">
               <div>
-                <p className="eyebrow-rule">Свяжитесь с нами</p>
-                <h2 className="mt-4 font-display text-3xl tracking-tight text-balance sm:text-4xl">
+                <h2 className="font-display text-3xl tracking-tight text-balance text-foreground sm:text-4xl">
                   Подберём помещение под вашу задачу
                 </h2>
-                <p className="mt-5 max-w-md text-lg leading-relaxed text-muted-foreground">
-                  Оставьте контакты — менеджер перезвонит, уточнит требования и предложит
-                  варианты с просмотром.
+                <p className="mt-4 max-w-md text-base leading-relaxed text-muted-foreground sm:text-lg">
+                  Оставьте контакты — менеджер свяжется в рабочее время, уточнит требования по
+                  площади и предложит варианты с просмотром на месте.
                 </p>
+                <div className="mt-6 flex flex-col gap-2 text-sm text-foreground tabular-nums">
+                  <a
+                    href={siteConfig.phoneHref}
+                    className="inline-flex min-h-11 w-fit items-center gap-2 font-medium hover:text-primary"
+                  >
+                    <Phone className="h-4 w-4 text-brass" aria-hidden="true" />
+                    {siteConfig.phone} · {siteConfig.workHours}
+                  </a>
+                </div>
               </div>
-              <div className="rounded-3xl bg-card p-7 shadow-[var(--shadow-md)] ring-1 ring-border sm:p-9">
+              <div className="surface-3 rounded-2xl border border-border p-6 sm:p-8">
                 <LeadForm source="home" idPrefix="home-lead" />
               </div>
-            </Reveal>
+            </div>
           </div>
         </section>
       </main>

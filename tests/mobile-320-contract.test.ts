@@ -59,5 +59,5 @@ test("images are globally capped and property gallery is 2-col on mobile", () =>
 
 test("public catalog grid constrains its implicit track at 320px", () => {
   const catalog = readFileSync(join(process.cwd(), "app/properties/properties-client.tsx"), "utf8")
-  assert.match(catalog, /grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3/)
+  assert.match(catalog, /grid grid-cols-1 gap-(?:5|6) sm:grid-cols-2/)
 })

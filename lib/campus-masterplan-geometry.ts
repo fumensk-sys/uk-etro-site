@@ -24,6 +24,20 @@ export interface ExtrudedWallFace {
   shade: 0 | 1 | 2
 }
 
+export interface CameraTarget {
+  /** Нормированный центр фокуса по оси X (0..1 от MASTERPLAN_VIEWBOX.width) */
+  cx: number
+  /** Нормированный центр фокуса по оси Y (0..1 от MASTERPLAN_VIEWBOX.height) */
+  cy: number
+  /** Масштаб камеры относительно базового вписанного вида */
+  s: number
+}
+
+export interface ScenePoint {
+  x: number
+  y: number
+}
+
 export interface CampusBuilding3D {
   siteKey: CampusSiteKey
   osmWayId: number
@@ -47,6 +61,15 @@ export interface CampusBuilding3D {
   roofPinY: number
   pinXPercent: number
   pinYPercent: number
+  camera: CameraTarget
+  /** Нормированный контур реального корпуса в боксе 240×120 для «стопки этажей» */
+  floorPlateD: string
+  /** Подтверждённая точка входа корпуса в координатах viewBox (из OSM или от заказчика) */
+  entrance: ScenePoint | null
+  /** Латунный маршрут от въезда до входа корпуса (null до подтверждения КПП заказчиком) */
+  routeD: string | null
+  /** Длина маршрута в метрах (null если routeD не задан) */
+  routeLengthM: number | null
 }
 
 export interface ContextBuilding3D {
@@ -81,8 +104,31 @@ export interface CampusLandmark {
 }
 
 export const MASTERPLAN_VIEWBOX = {"width":840,"height":540} as const
+export const FLOOR_PLATE_VIEWBOX = { width: 240, height: 120 } as const
 export const MASTERPLAN_NORTH_ROTATION_DEG = -14 as const
 export const MASTERPLAN_SCALE_100M_PX = 94 as const
+export const ESTABLISHING_CAMERA = {
+  "desktop": {
+    "cx": 0.535,
+    "cy": 0.57,
+    "s": 1.32
+  },
+  "laptop": {
+    "cx": 0.535,
+    "cy": 0.57,
+    "s": 1.38
+  },
+  "mobile": {
+    "cx": 0.54,
+    "cy": 0.57,
+    "s": 1.28
+  },
+  "hero": {
+    "cx": 0.52,
+    "cy": 0.56,
+    "s": 1.28
+  }
+} as const
 
 export const MASTERPLAN_PARK_POLYGONS: readonly string[] = [
   "M0.6 759.7 L98.1 765 L97 757.8 L93.2 744.8 L122.9 738.9 L132.5 743.5 L148.2 730.9 L166.5 737.6 L156.5 751 L159.8 754 L177 739.7 L171.9 736.8 L176.6 733.2 L180.3 730.8 L184.9 732.2 L195.5 723.1 L242.8 682.1 L308.3 621.9 L362.6 563.3 L373.4 551 L401.7 521.7 L394.4 510.7 L362.2 462.4 L338.2 425.9 L321.8 399.9 L313.5 388.2 L291.5 375.4 L164.1 408.7 L160.7 409.6 L61.6 436.8 L14.3 474.9 L-69.4 542.2 L-72 563.4 L-102 582.3 L-122.1 596 L-124.6 600.6 L-127.9 605.8 L-136.9 611.1 L-154.2 616.7 L-163.7 616.2 L-171.7 612.7 L-179.2 614 L-183.4 617.2 L-138.6 687.2 L-118.7 684.8 L-93.1 723.5 L-110.9 733 L-102.3 753.3 L-52 755.8 L-30 750.6 L-28.1 750.1 L-23.2 748.8 L-21.6 752.5 L-20.2 755 L-21.9 757.1 L0.6 759.7 Z"
@@ -244,7 +290,19 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 414.8,
     "roofPinY": 201,
     "pinXPercent": 49.38,
-    "pinYPercent": 37.22
+    "pinYPercent": 37.22,
+    "camera": {
+      "cx": 0.483,
+      "cy": 0.3641,
+      "s": 1.6
+    },
+    "floorPlateD": "M83.2 23.4 L102.4 18 L142.6 76.6 L144.3 76.1 L146.1 78.7 L148 81.5 L146.7 81.8 L156.8 96.5 L137.3 102 Z",
+    "entrance": {
+      "x": 458,
+      "y": 241.6
+    },
+    "routeD": null,
+    "routeLengthM": null
   },
   {
     "siteKey": "planetnaya-30",
@@ -297,7 +355,16 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 542.6,
     "roofPinY": 278.4,
     "pinXPercent": 64.6,
-    "pinYPercent": 51.56
+    "pinYPercent": 51.56,
+    "camera": {
+      "cx": 0.6584,
+      "cy": 0.568,
+      "s": 1.89
+    },
+    "floorPlateD": "M109.6 18 L150 74.2 L142 76.2 L143.5 78.9 L145.1 85.2 L145.5 92.8 L143.5 97.1 L138.6 102 L126 97.1 L129.1 94.1 L132.1 89.1 L131.7 84.9 L129.9 79 L90 23.9 Z",
+    "entrance": null,
+    "routeD": null,
+    "routeLengthM": null
   },
   {
     "siteKey": "dzerzhinskogo-1-4",
@@ -330,7 +397,16 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 507.7,
     "roofPinY": 366.8,
     "pinXPercent": 60.44,
-    "pinYPercent": 67.93
+    "pinYPercent": 67.93,
+    "camera": {
+      "cx": 0.609,
+      "cy": 0.7089,
+      "s": 1.86
+    },
+    "floorPlateD": "M76.8 97.4 L151.4 18 L153.8 18.9 L160.7 21.6 L163.2 22.5 L88.6 102 Z",
+    "entrance": null,
+    "routeD": null,
+    "routeLengthM": null
   },
   {
     "siteKey": "planetnaya-30k2b",
@@ -395,7 +471,16 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 421.2,
     "roofPinY": 430.3,
     "pinXPercent": 50.14,
-    "pinYPercent": 79.69
+    "pinYPercent": 79.69,
+    "camera": {
+      "cx": 0.5153,
+      "cy": 0.8186,
+      "s": 2.6
+    },
+    "floorPlateD": "M24 35.1 L60.1 25.8 L89.5 73.5 L135.9 76.5 L187.9 20.5 L216 31.3 L165.5 85.6 L147.1 96.3 L135.5 99.5 L123.5 98.7 L109.5 97.6 L96 96.3 L82.7 94.9 L65.6 92.7 L55 86 Z",
+    "entrance": null,
+    "routeD": null,
+    "routeLengthM": null
   },
   {
     "siteKey": "uk-office",
@@ -428,7 +513,16 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 461.7,
     "roofPinY": 277,
     "pinXPercent": 54.96,
-    "pinYPercent": 51.3
+    "pinYPercent": 51.3,
+    "camera": {
+      "cx": 0.5599,
+      "cy": 0.53,
+      "s": 2.6
+    },
+    "floorPlateD": "M24 71.9 L197.1 21.4 L216 48.5 L43.3 98.6 Z",
+    "entrance": null,
+    "routeD": null,
+    "routeLengthM": null
   },
   {
     "siteKey": "planetnaya-30k2a",
@@ -461,7 +555,16 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 382.3,
     "roofPinY": 398.5,
     "pinXPercent": 45.51,
-    "pinYPercent": 73.8
+    "pinYPercent": 73.8,
+    "camera": {
+      "cx": 0.4588,
+      "cy": 0.7615,
+      "s": 2.6
+    },
+    "floorPlateD": "M162.2 92.3 L124.5 102 L77.8 27.7 L115.5 18 Z",
+    "entrance": null,
+    "routeD": null,
+    "routeLengthM": null
   },
   {
     "siteKey": "planetnaya-30k3",
@@ -494,7 +597,16 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 496.1,
     "roofPinY": 265.4,
     "pinXPercent": 59.06,
-    "pinYPercent": 49.15
+    "pinYPercent": 49.15,
+    "camera": {
+      "cx": 0.5986,
+      "cy": 0.5116,
+      "s": 2.6
+    },
+    "floorPlateD": "M69.9 32.7 L125.9 18 L170.1 87.7 L114.5 102 Z",
+    "entrance": null,
+    "routeD": null,
+    "routeLengthM": null
   },
   {
     "siteKey": "dzerzhinskogo-1-4k3",
@@ -527,7 +639,16 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 429.7,
     "roofPinY": 324.9,
     "pinXPercent": 51.15,
-    "pinYPercent": 60.17
+    "pinYPercent": 60.17,
+    "camera": {
+      "cx": 0.5228,
+      "cy": 0.6253,
+      "s": 2.6
+    },
+    "floorPlateD": "M71.8 31.5 L121.7 18 L168.2 88.5 L118.5 102 Z",
+    "entrance": null,
+    "routeD": null,
+    "routeLengthM": null
   },
   {
     "siteKey": "planetnaya-30k41",
@@ -560,7 +681,16 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 445.6,
     "roofPinY": 180.2,
     "pinXPercent": 53.05,
-    "pinYPercent": 33.37
+    "pinYPercent": 33.37,
+    "camera": {
+      "cx": 0.5395,
+      "cy": 0.3554,
+      "s": 2.6
+    },
+    "floorPlateD": "M74.6 29.6 L120.4 18 L165.4 90.1 L119.6 102 Z",
+    "entrance": null,
+    "routeD": null,
+    "routeLengthM": null
   },
   {
     "siteKey": "planetnaya-30k8",
@@ -605,7 +735,16 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 318.9,
     "roofPinY": 151.4,
     "pinXPercent": 37.96,
-    "pinYPercent": 28.04
+    "pinYPercent": 28.04,
+    "camera": {
+      "cx": 0.3844,
+      "cy": 0.2958,
+      "s": 2.6
+    },
+    "floorPlateD": "M69.4 45.3 L110.4 34.3 L102.3 21.9 L116.9 18 L136.6 48.3 L141.1 47.2 L170.6 92.2 L133.5 102 L126.2 90.8 L103.1 96.9 Z",
+    "entrance": null,
+    "routeD": null,
+    "routeLengthM": null
   },
   {
     "siteKey": "planetnaya-30k7",
@@ -638,7 +777,16 @@ export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
     "roofPinX": 363.1,
     "roofPinY": 80.9,
     "pinXPercent": 43.23,
-    "pinYPercent": 14.98
+    "pinYPercent": 14.98,
+    "camera": {
+      "cx": 0.4417,
+      "cy": 0.164,
+      "s": 2.6
+    },
+    "floorPlateD": "M42.3 97 L24 69.4 L197.7 23 L216 50.6 Z",
+    "entrance": null,
+    "routeD": null,
+    "routeLengthM": null
   }
 ]
 
