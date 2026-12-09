@@ -214,6 +214,27 @@ async function auditViewport(page, route, viewportName) {
         }
       }
 
+      // 7б. Проверка, что HTML-подписи магистралей и парка не обрезаются краями вьюпорта 3D-макета
+      for (const vpEl of document.querySelectorAll("[data-masterplan-viewport]")) {
+        if (!isVisible(vpEl)) continue
+        const vr = vpEl.getBoundingClientRect()
+        for (const lm of vpEl.querySelectorAll("[data-masterplan-landmark]")) {
+          if (!isVisible(lm)) continue
+          const lr = lm.getBoundingClientRect()
+          const id = lm.getAttribute("data-masterplan-landmark") || ""
+          const txt = (lm.textContent || "").trim()
+          const overL = Math.round(vr.left - lr.left)
+          const overR = Math.round(lr.right - vr.right)
+          const overT = Math.round(vr.top - lr.top)
+          const overB = Math.round(lr.bottom - vr.bottom)
+          if (overL > 1 || overR > 1 || overT > 1 || overB > 1) {
+            violations.push(
+              `подпись 3D-макета «${txt || id}» обрезана краем вьюпорта (L:${overL}, R:${overR}, T:${overT}, B:${overB})`,
+            )
+          }
+        }
+      }
+
       // 8. Проверки первого экрана главной (/) на 1440×900 и 1093×614
       if (currentRoute === "/" && vpName !== "mobile-390") {
         const vh = window.innerHeight
