@@ -1010,39 +1010,48 @@ function PreviewDialog({ attachment, onClose }: { attachment: MailAttachment | n
 
   return (
     <Dialog open={Boolean(attachment)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent showCloseButton={false} className="max-h-[92vh] sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle className="break-words">{attachment?.fileName ?? "Просмотр"}</DialogTitle>
-          <DialogDescription>Безопасный просмотр без скачивания. Файл открывается с нашего сервера.</DialogDescription>
-        </DialogHeader>
-        {attachment && url ? (
-          isImage ? (
-            // eslint-disable-next-line @next/next/no-img-element -- вложение отдаётся защищённым маршрутом, оптимизатор Next не нужен
-            <img src={url} alt={`Вложение ${attachment.fileName}`} className="max-h-[60vh] w-full rounded-lg border border-border object-contain" />
-          ) : isTouchOrMobile ? (
-            <MobilePdfPreview
-              fileName={attachment.fileName}
-              fileUrl={attachment.downloadUrl ?? url}
-              openHref={url}
-              sizeLabel={formatFileSize(attachment.size)}
-            />
-          ) : (
-            <iframe title={`Просмотр: ${attachment.fileName}`} src={url} className="h-[60vh] w-full rounded-lg border border-border" />
-          )
-        ) : null}
-        <DialogFooter>
-          {attachment && url && !isImage && !isTouchOrMobile ? (
-            <Button asChild variant="outline" className="min-h-11">
-              <a href={url} target="_blank" rel="noopener noreferrer">
-                <ExternalLink aria-hidden="true" />
-                Открыть PDF
-              </a>
-            </Button>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[min(88dvh,740px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+      >
+        <div className="shrink-0 min-w-0 border-b border-border/70 px-5 pt-5 pb-4 sm:px-6 sm:pt-6">
+          <DialogHeader className="text-left">
+            <DialogTitle className="break-words">{attachment?.fileName ?? "Просмотр"}</DialogTitle>
+            <DialogDescription>Безопасный просмотр без скачивания. Файл открывается с нашего сервера.</DialogDescription>
+          </DialogHeader>
+        </div>
+        <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+          {attachment && url ? (
+            isImage ? (
+              // eslint-disable-next-line @next/next/no-img-element -- вложение отдаётся защищённым маршрутом, оптимизатор Next не нужен
+              <img src={url} alt={`Вложение ${attachment.fileName}`} className="max-h-[58dvh] w-full rounded-lg border border-border object-contain" />
+            ) : isTouchOrMobile ? (
+              <MobilePdfPreview
+                fileName={attachment.fileName}
+                fileUrl={attachment.downloadUrl ?? url}
+                openHref={url}
+                sizeLabel={formatFileSize(attachment.size)}
+              />
+            ) : (
+              <iframe title={`Просмотр: ${attachment.fileName}`} src={url} className="h-[58dvh] w-full rounded-lg border border-border" />
+            )
           ) : null}
-          <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>
-            Закрыть
-          </Button>
-        </DialogFooter>
+        </div>
+        <div className="shrink-0 min-w-0 border-t border-border bg-popover px-5 py-3.5 sm:px-6">
+          <DialogFooter>
+            {attachment && url && !isImage && !isTouchOrMobile ? (
+              <Button asChild variant="outline" className="min-h-11">
+                <a href={url} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink aria-hidden="true" />
+                  Открыть PDF
+                </a>
+              </Button>
+            ) : null}
+            <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>
+              Закрыть
+            </Button>
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   )
