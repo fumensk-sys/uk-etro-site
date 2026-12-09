@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react"
 import Image from "next/image"
 import { ChevronLeft, ChevronRight, Expand, Images } from "lucide-react"
 import { BuildingPortrait } from "@/components/marketing/building-portrait"
+import { SharedViewTransition } from "@/components/marketing/view-transition"
+import { toViewTransitionName } from "@/lib/view-transition-name"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import type { CampusSiteKey } from "@/lib/campus-masterplan-geometry"
 import { filterCleanStorefrontPhotos } from "@/lib/catalog-engineering"
@@ -12,6 +14,7 @@ import { cn } from "@/lib/utils"
 interface PropertyGalleryProps {
   images: string[]
   title: string
+  propertyId?: string
   siteKey?: CampusSiteKey | null
   buildingSubtitle?: string
 }
@@ -25,6 +28,7 @@ interface PropertyGalleryProps {
 export function PropertyGallery({
   images,
   title,
+  propertyId,
   siteKey = null,
   buildingSubtitle,
 }: PropertyGalleryProps) {
@@ -34,6 +38,7 @@ export function PropertyGallery({
 
   const total = cleanImages.length
   const safeIndex = total > 0 ? Math.min(activeIndex, total - 1) : 0
+  const photoVtName = propertyId ? toViewTransitionName("premise-photo", propertyId) : null
 
   const showPrev = useCallback(() => {
     if (total <= 1) return
@@ -56,7 +61,7 @@ export function PropertyGallery({
   }, [isLightboxOpen, showPrev, showNext])
 
   if (total === 0) {
-    return (
+    const portrait = (
       <BuildingPortrait
         siteKey={siteKey}
         title={title}
@@ -64,6 +69,11 @@ export function PropertyGallery({
         aspectClassName="aspect-[16/10]"
         className="rounded-2xl border border-border shadow-sm"
       />
+    )
+    return photoVtName ? (
+      <SharedViewTransition name={photoVtName}>{portrait}</SharedViewTransition>
+    ) : (
+      portrait
     )
   }
 
@@ -122,14 +132,27 @@ export function PropertyGallery({
           aria-label={`Открыть главное фото (${safeIndex + 1} из ${total}) в полном размере`}
         >
           <div className="relative aspect-[3/2] h-full w-full">
-            <Image
-              src={cleanImages[safeIndex]}
-              alt={`${title} — ракурс ${safeIndex + 1} из ${total}`}
-              fill
-              priority
-              sizes="(max-width: 1024px) 100vw, 56vw"
-              className="object-cover saturate-[0.9] contrast-[0.99] transition-transform duration-500 ease-out group-hover:scale-[1.02]"
-            />
+            {photoVtName ? (
+              <SharedViewTransition name={photoVtName}>
+                <Image
+                  src={cleanImages[safeIndex]}
+                  alt={`${title} — ракурс ${safeIndex + 1} из ${total}`}
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 56vw"
+                  className="object-cover saturate-[0.9] contrast-[0.99] transition-transform duration-500 ease-out group-hover:scale-[1.02]"
+                />
+              </SharedViewTransition>
+            ) : (
+              <Image
+                src={cleanImages[safeIndex]}
+                alt={`${title} — ракурс ${safeIndex + 1} из ${total}`}
+                fill
+                priority
+                sizes="(max-width: 1024px) 100vw, 56vw"
+                className="object-cover saturate-[0.9] contrast-[0.99] transition-transform duration-500 ease-out group-hover:scale-[1.02]"
+              />
+            )}
           </div>
           <span className="absolute bottom-3.5 right-3.5 inline-flex items-center gap-2 rounded-full border border-border/80 bg-surface-3/95 px-3.5 py-1.5 text-[13px] font-medium text-foreground shadow-sm tabular-nums">
             <Expand className="h-3.5 w-3.5 text-brass" aria-hidden="true" />

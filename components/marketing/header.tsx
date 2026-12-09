@@ -59,6 +59,7 @@ export function Header({ transparentOnTop = false }: { transparentOnTop?: boolea
   return (
     <header
       data-scrolled={scrolled ? "true" : "false"}
+      data-transparent-top={transparentOnTop ? "true" : "false"}
       className={cn(
         "sticky top-0 z-50 pt-[env(safe-area-inset-top)] transition-[background-color,border-color,box-shadow] duration-200",
         solidHeader

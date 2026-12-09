@@ -5,6 +5,8 @@ import Image from "next/image"
 import { MapPin, ArrowUpRight } from "lucide-react"
 import { BuildingPortrait } from "@/components/marketing/building-portrait"
 import { EngineeringSpecs } from "@/components/marketing/engineering-specs"
+import { SharedViewTransition } from "@/components/marketing/view-transition"
+import { toViewTransitionName } from "@/lib/view-transition-name"
 import { InteractiveCard } from "@/components/ui/motion"
 import { StatusBadge as UiStatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import type { CampusSiteKey } from "@/lib/campus-masterplan-geometry"
@@ -22,6 +24,8 @@ interface PropertyCardProps {
   property: Property
   variant?: "grid" | "list"
   priority?: boolean
+  /** Включает якоря View Transitions (выключать в «Похожих помещениях», чтобы имена были уникальны) */
+  enableViewTransition?: boolean
   onHoverSite?: (siteKey: CampusSiteKey | null) => void
 }
 
@@ -60,6 +64,7 @@ export function PropertyCard({
   property,
   variant = "grid",
   priority = false,
+  enableViewTransition = false,
   onHoverSite,
 }: PropertyCardProps) {
   const cleanImages = filterCleanStorefrontPhotos(property.images)
@@ -68,6 +73,8 @@ export function PropertyCard({
   const shortAddress = formatShortPremiseAddress(property.address, property.premiseNumber)
   const sqmRate = pricePerSqm(property.price, property.area)
   const isMuted = property.status === "occupied" || property.status === "maintenance"
+  const photoVtName = toViewTransitionName("premise-photo", property.id)
+  const titleVtName = toViewTransitionName("premise-title", property.id)
   const frame =
     "property-card-host group relative block overflow-hidden rounded-2xl border border-border bg-card shadow-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
 
@@ -78,42 +85,62 @@ export function PropertyCard({
       }
     : {}
 
-  const renderMedia = (sizes: string, aspectClass: string) => (
-    <div
-      className={cn(
-        "photo-print-frame relative overflow-hidden bg-surface-sunken",
-        aspectClass,
-      )}
-    >
-      {cover ? (
-        <Image
-          src={cover}
-          alt={property.title}
-          fill
-          priority={priority}
-          sizes={sizes}
-          className={cn(
-            "object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]",
-            isMuted ? "saturate-[0.58] opacity-90" : "saturate-[0.9] contrast-[0.99]",
-          )}
-        />
-      ) : (
-        <BuildingPortrait
-          siteKey={siteKey}
-          title={property.title}
-          aspectClassName="h-full w-full"
-          className={cn(isMuted && "saturate-[0.65] opacity-90")}
-        />
-      )}
+  const renderMedia = (sizes: string, aspectClass: string) => {
+    const mediaBox = (
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-foreground/30 via-foreground/10 to-transparent"
-      />
-      <div className="absolute left-3.5 top-3.5 max-w-[calc(100%-1.75rem)]">
-        <StatusBadge property={property} />
+        className={cn(
+          "photo-print-frame relative overflow-hidden bg-surface-sunken",
+          aspectClass,
+        )}
+      >
+        {cover ? (
+          <Image
+            src={cover}
+            alt={property.title}
+            fill
+            priority={priority}
+            sizes={sizes}
+            className={cn(
+              "object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]",
+              isMuted ? "saturate-[0.58] opacity-90" : "saturate-[0.9] contrast-[0.99]",
+            )}
+          />
+        ) : (
+          <BuildingPortrait
+            siteKey={siteKey}
+            title={property.title}
+            aspectClassName="h-full w-full"
+            className={cn(isMuted && "saturate-[0.65] opacity-90")}
+          />
+        )}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-foreground/30 via-foreground/10 to-transparent"
+        />
+        <div className="absolute left-3.5 top-3.5 max-w-[calc(100%-1.75rem)]">
+          <StatusBadge property={property} />
+        </div>
       </div>
-    </div>
-  )
+    )
+    return enableViewTransition ? (
+      <SharedViewTransition name={photoVtName}>{mediaBox}</SharedViewTransition>
+    ) : (
+      mediaBox
+    )
+  }
+
+  const renderTitle = () => {
+    const heading = (
+      <h3 className="w-fit max-w-full text-lg font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
+        {property.title}
+      </h3>
+    )
+    return enableViewTransition ? (
+      <SharedViewTransition name={titleVtName}>{heading}</SharedViewTransition>
+    ) : (
+      heading
+    )
+  }
 
   if (variant === "list") {
     return (
@@ -127,9 +154,7 @@ export function PropertyCard({
 
             <div className="flex min-w-0 flex-col justify-between gap-4 p-5 sm:p-6">
               <div>
-                <h3 className="text-lg font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
-                  {property.title}
-                </h3>
+                {renderTitle()}
                 <p className="mt-1.5 flex items-start gap-1.5 text-sm text-muted-foreground">
                   <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
                   <span className="min-w-0 break-words">{shortAddress}</span>
@@ -176,9 +201,7 @@ export function PropertyCard({
 
           <div className="property-card-body flex flex-1 flex-col gap-4 p-5">
             <div className="min-w-0">
-              <h3 className="text-lg font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
-                {property.title}
-              </h3>
+              {renderTitle()}
               <p className="mt-1.5 flex items-start gap-1.5 text-sm text-muted-foreground">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
                 <span className="min-w-0 break-words">{shortAddress}</span>

@@ -18,6 +18,7 @@ import {
   CampusMasterplanScene,
   type BuildingVisualState,
 } from "@/components/marketing/campus-masterplan-scene"
+import { SharedViewTransition } from "@/components/marketing/view-transition"
 import {
   ESTABLISHING_CAMERA,
   MASTERPLAN_CAMPUS_BUILDINGS,
@@ -44,8 +45,8 @@ interface CampusMasterplanProps {
   /** Подсветка корпуса при наведении на карточку помещения (без движения камеры) */
   highlightedSiteKey?: string | null
   onSelectSite: (siteKey: string) => void
-  /** Раскладка: stacked (полноширинная) или split (компактная правая колонка ≥ 1280px) */
-  layout?: "stacked" | "split"
+  /** Раскладка: stacked (полноширинная), split (колонка) или responsive-split (на xl: уходит в 5-кол. сплит справа) */
+  layout?: "stacked" | "split" | "responsive-split"
   /** Однократный «вдох» камеры при первом входе */
   enableIntroBreath?: boolean
   className?: string
@@ -238,6 +239,7 @@ export function CampusMasterplan({
   }
 
   const isSplit = layout === "split"
+  const isResponsiveSplit = layout === "responsive-split"
 
   return (
     <section
@@ -245,7 +247,7 @@ export function CampusMasterplan({
       data-testid="building-scheme"
       className={cn(
         "surface-1 overflow-hidden rounded-2xl border border-border",
-        isSplit ? "flex flex-col" : "mb-6",
+        isSplit ? "flex flex-col" : isResponsiveSplit ? "mb-6 xl:mb-0" : "mb-6",
         className,
       )}
     >
@@ -254,8 +256,8 @@ export function CampusMasterplan({
         {liveAnnouncement}
       </p>
 
-      {/* Шапка генплана — фиксированная высота (0 px скачка при появлении кнопки «Весь квартал») */}
-      <div className="flex items-center justify-between gap-3 border-b border-border/80 bg-surface-2 px-4 py-2.5 sm:px-5">
+      {/* Шапка генплана — на md+ фиксированная высота (0 px скачка при появлении кнопки «Весь квартал») */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/80 bg-surface-2 px-4 py-2.5 sm:px-5">
         <div className="min-w-0">
           <h2
             id="campus-masterplan-heading"
@@ -265,15 +267,15 @@ export function CampusMasterplan({
           </h2>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
             className={cn(
               "min-h-11 rounded-full transition-[opacity,background-color,color] duration-150",
               selectedBuilding || officeOpen
-                ? "visible opacity-100"
-                : "pointer-events-none invisible opacity-0",
+                ? "inline-flex visible opacity-100"
+                : "hidden md:inline-flex md:pointer-events-none md:invisible md:opacity-0",
             )}
             tabIndex={selectedBuilding || officeOpen ? 0 : -1}
             aria-hidden={!(selectedBuilding || officeOpen)}
@@ -325,7 +327,16 @@ export function CampusMasterplan({
       </div>
 
       {/* Сцена + Реестр корпусов */}
-      <div className={cn("grid", isSplit ? "grid-cols-1" : "lg:grid-cols-[1.52fr_1fr]")}>
+      <div
+        className={cn(
+          "grid",
+          isSplit
+            ? "grid-cols-1"
+            : isResponsiveSplit
+              ? "lg:grid-cols-[1.52fr_1fr] xl:grid-cols-1"
+              : "lg:grid-cols-[1.52fr_1fr]",
+        )}
+      >
         <div
           id="campus-masterplan-canvas"
           className={cn(
@@ -333,7 +344,9 @@ export function CampusMasterplan({
             mobileMode === "map" ? "block" : "hidden md:block",
           )}
         >
-          <CampusMasterplanScene
+          <SharedViewTransition name="campus-locator">
+            <div>
+              <CampusMasterplanScene
             mode="interactive"
             focusedSiteKey={focusedSiteKey}
             enableIntroBreath={enableIntroBreath}
@@ -343,7 +356,11 @@ export function CampusMasterplan({
             onBuildingClick={handlePolygonClick}
             onBuildingHover={setHoveredKey}
             onBackgroundClick={resetSelection}
-            className={isSplit ? "xl:aspect-auto xl:h-[380px] 2xl:h-[430px]" : undefined}
+            className={
+              isSplit || isResponsiveSplit
+                ? "xl:aspect-auto xl:h-[360px] 2xl:h-[420px]"
+                : undefined
+            }
           >
             <div className="pointer-events-none absolute inset-0">
               {activeCampusPolygons.map((poly) => {
@@ -437,6 +454,8 @@ export function CampusMasterplan({
               ) : null}
             </div>
           </CampusMasterplanScene>
+            </div>
+          </SharedViewTransition>
 
           {/* Мобильная лента корпусов со scroll-snap под 3D-макетом */}
           <div
@@ -497,7 +516,7 @@ export function CampusMasterplan({
         <div
           className={cn(
             "flex-col justify-between border-t border-border/80 bg-surface-1",
-            !isSplit && "lg:border-l lg:border-t-0",
+            !isSplit && (isResponsiveSplit ? "lg:border-l lg:border-t-0 xl:border-l-0 xl:border-t" : "lg:border-l lg:border-t-0"),
             mobileMode === "list" ? "flex" : "hidden md:flex",
           )}
         >

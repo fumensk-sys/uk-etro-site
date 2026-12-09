@@ -1,18 +1,35 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowUpRight, Building2, Mail, MapPin, Phone } from "lucide-react"
+import {
+  ArrowUpRight,
+  Building2,
+  CalendarDays,
+  FileSignature,
+  KeyRound,
+  Mail,
+  MapPin,
+  Phone,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb } from "@/components/Breadcrumb"
+import {
+  BuildingFloorStack,
+  type FloorPremiseSummary,
+} from "@/components/marketing/building-floor-stack"
 import { EngineeringSpecs } from "@/components/marketing/engineering-specs"
+import { PremiseDetailFocus } from "@/components/marketing/premise-detail-focus"
+import { PremiseMiniLocator } from "@/components/marketing/premise-mini-locator"
 import { PropertyCard, StatusBadge } from "@/components/marketing/property-card"
 import { PropertyGallery } from "@/components/marketing/property-gallery"
 import { PropertyRequestDialog } from "@/components/marketing/property-request-dialog-lazy"
+import { SharedViewTransition } from "@/components/marketing/view-transition"
+import { toViewTransitionName } from "@/lib/view-transition-name"
 import { getCampusBuildingGeometry } from "@/lib/campus-masterplan-geometry"
-import { getCatalogPremise, getSimilarPremises } from "@/lib/catalog"
+import { getCatalog, getCatalogPremise, getSimilarPremises } from "@/lib/catalog"
 import {
   extractEngineeringSpecs,
   formatShortPremiseAddress,
@@ -27,6 +44,24 @@ export const revalidate = 120
 interface PropertyDetailPageProps {
   params: Promise<{ id: string }>
 }
+
+const VIEWING_STEPS = [
+  {
+    icon: CalendarDays,
+    title: "Согласование времени",
+    description: "Выберите удобный рабочий день и интервал — менеджер подтвердит встречу звонком.",
+  },
+  {
+    icon: KeyRound,
+    title: "Осмотр помещения на месте",
+    description: "Покажем помещение, инженерные коммуникации, подъездные пути и парковку квартала.",
+  },
+  {
+    icon: FileSignature,
+    title: "Расчёт и прямой договор",
+    description: "Обсудим условия аренды напрямую с управляющей компанией без комиссии и посредников.",
+  },
+] as const
 
 function pricePerSqm(price: number, area: number): string | null {
   if (!Number.isFinite(price) || !Number.isFinite(area) || area <= 0 || price <= 0) return null
@@ -57,7 +92,7 @@ export async function generateMetadata({ params }: PropertyDetailPageProps): Pro
 
 export default async function PropertyDetailPage({ params }: PropertyDetailPageProps) {
   const { id } = await params
-  const property = await getCatalogPremise(id)
+  const [property, fullCatalog] = await Promise.all([getCatalogPremise(id), getCatalog()])
 
   if (!property) {
     notFound()
@@ -65,20 +100,46 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
 
   // «Скоро освободится» принимает обращения так же, как свободное помещение (ТЗ 3.7.4).
   const acceptsRequests = property.status === "free" || property.status === "soon"
-  const similarProperties = await getSimilarPremises(property)
   const siteKey = resolveCampusSiteKey(property)
   const campusGeo = siteKey ? getCampusBuildingGeometry(siteKey) : null
   const shortAddress = formatShortPremiseAddress(property.address, property.premiseNumber)
   const specs = extractEngineeringSpecs(property)
   const sqmRate = pricePerSqm(property.price, property.area)
   const buildingFloors = campusGeo?.floors ?? property.buildingFloors ?? null
+  const buildingName = campusGeo?.canonicalName ?? property.buildingName ?? shortAddress
   const buildingSubtitle = campusGeo
     ? `${campusGeo.shortAddress} · ${campusGeo.floors} ${pluralRu(campusGeo.floors, ["этаж", "этажа", "этажей"])}`
     : shortAddress
 
+  // Помещения в том же физическом корпусе (для «стопки этажей» и приоритета в «Похожих»)
+  const sameBuildingPremises: FloorPremiseSummary[] = fullCatalog
+    .filter((item) => {
+      if (siteKey) return resolveCampusSiteKey(item) === siteKey
+      return Boolean(property.buildingId && item.buildingId === property.buildingId)
+    })
+    .map((item) => ({
+      id: item.id,
+      title: item.title,
+      floor: item.floor,
+      area: item.area,
+      price: item.price,
+      status: item.status,
+    }))
+
+  const similarRaw = await getSimilarPremises(property, 6)
+  const similarProperties = [
+    ...similarRaw.filter((item) =>
+      siteKey ? resolveCampusSiteKey(item) === siteKey : item.buildingId === property.buildingId,
+    ),
+    ...similarRaw.filter((item) =>
+      siteKey ? resolveCampusSiteKey(item) !== siteKey : item.buildingId !== property.buildingId,
+    ),
+  ].slice(0, 3)
+
   return (
     <div className="flex min-h-dvh flex-col">
       <Header />
+      <PremiseDetailFocus headingId="premise-detail-heading" />
 
       <main className="flex-1 pb-28 md:pb-0">
         <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-5 lg:px-8">
@@ -93,18 +154,20 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
 
         <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
           <div className="lg:grid lg:grid-cols-12 lg:items-start lg:gap-10">
-            {/* Левая колонка: перевёрнутая иерархия — заголовок и адрес выше галереи (h1.top < 320px) */}
+            {/* Левая колонка: заголовок выше галереи (h1.top < 320px), галерея 1+4, стопка этажей */}
             <div className="min-w-0 lg:col-span-8">
               <div className="mb-5 sm:mb-6">
                 <StatusBadge property={property} className="px-3.5 py-1.5 text-sm" />
 
-                <h1
-                  id="premise-detail-heading"
-                  tabIndex={-1}
-                  className="mt-3 w-fit max-w-full font-display text-3xl leading-[1.12] tracking-tight text-foreground outline-none sm:text-[2.25rem] lg:text-[2.5rem]"
-                >
-                  {property.title}
-                </h1>
+                <SharedViewTransition name={toViewTransitionName("premise-title", property.id)}>
+                  <h1
+                    id="premise-detail-heading"
+                    tabIndex={-1}
+                    className="mt-3 w-fit max-w-full font-display text-3xl leading-[1.12] tracking-tight text-foreground outline-none sm:text-[2.25rem] lg:text-[2.5rem]"
+                  >
+                    {property.title}
+                  </h1>
+                </SharedViewTransition>
 
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-base text-muted-foreground">
                   <p className="inline-flex items-center gap-2">
@@ -131,8 +194,21 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
               <PropertyGallery
                 images={property.images}
                 title={property.title}
+                propertyId={property.id}
                 siteKey={siteKey}
                 buildingSubtitle={buildingSubtitle}
+              />
+
+              {/* Поэтажная изометрическая схема корпуса («стопка этажей») */}
+              <BuildingFloorStack
+                siteKey={siteKey}
+                buildingName={buildingName}
+                buildingFloors={buildingFloors}
+                currentFloor={property.floor}
+                currentPremiseId={property.id}
+                currentPremiseTitle={property.title}
+                currentPremiseAddress={shortAddress}
+                buildingPremises={sameBuildingPremises}
               />
 
               <EngineeringSpecs property={property} variant="detail" />
@@ -151,9 +227,33 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                     "Подробные технические условия и планировку предоставим на просмотре или по телефону."}
                 </p>
               </section>
+
+              <Separator className="my-8" />
+
+              <section aria-labelledby="viewing-process-heading">
+                <h2 id="viewing-process-heading" className="font-display text-2xl text-foreground">
+                  Как проходит просмотр
+                </h2>
+                <ol className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  {VIEWING_STEPS.map((step) => (
+                    <li
+                      key={step.title}
+                      className="surface-1 rounded-2xl border border-border/80 p-4"
+                    >
+                      <span className="inline-flex size-10 items-center justify-center rounded-full border border-brass/40 bg-surface-3 text-primary">
+                        <step.icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <h3 className="mt-3 text-base font-semibold text-foreground">{step.title}</h3>
+                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                        {step.description}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              </section>
             </div>
 
-            {/* Правая колонка: липкая коммерческая панель с ценой Onest tabular-nums и CTA выше сгиба */}
+            {/* Правая колонка: липкая коммерческая панель + 180px мини-локатор корпуса */}
             <aside className="mt-8 lg:col-span-4 lg:mt-0">
               <div className="surface-3 rounded-2xl border border-border p-6 lg:sticky lg:top-24 lg:max-h-[calc(100svh-7rem)] lg:overflow-y-auto">
                 <p className="text-sm text-muted-foreground">Арендная ставка</p>
@@ -175,7 +275,6 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                   </p>
                 ) : null}
 
-                {/* Десктоп-действия внутри липкой панели */}
                 <div className="mt-6 hidden space-y-2.5 md:block">
                   {acceptsRequests ? (
                     <>
@@ -190,7 +289,11 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                           {siteConfig.phone}
                         </a>
                       </Button>
-                      <Button variant="ghost" className="min-h-11 w-full text-muted-foreground hover:text-foreground" asChild>
+                      <Button
+                        variant="ghost"
+                        className="min-h-11 w-full text-muted-foreground hover:text-foreground"
+                        asChild
+                      >
                         <Link href={`/contacts?property=${encodeURIComponent(property.title)}`}>
                           Задать вопрос менеджеру
                         </Link>
@@ -262,6 +365,9 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                   </div>
                 </dl>
 
+                {/* 180px 3D-локатор корпуса в квартале (View Transition: campus-locator) */}
+                {siteKey ? <PremiseMiniLocator siteKey={siteKey} /> : null}
+
                 <Separator className="my-5" />
 
                 <p className="text-sm font-medium text-foreground">Отдел аренды УК «ЭТРО»</p>
@@ -297,7 +403,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
               </div>
               <div className="property-grid-subgrid mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {similarProperties.map((item) => (
-                  <PropertyCard key={item.id} property={item} />
+                  <PropertyCard key={item.id} property={item} enableViewTransition={false} />
                 ))}
               </div>
             </section>

@@ -830,6 +830,29 @@
   }
 }
 
+/* Бесшовная шапка на главной: переход прозрачного фона в бумажный при скролле (Scroll-Driven + JS fallback) */
+@keyframes header-paper-reveal {
+  from {
+    background-color: transparent;
+    border-bottom-color: transparent;
+    box-shadow: none;
+  }
+  to {
+    background-color: color-mix(in oklab, var(--background) 92%, transparent);
+    border-bottom-color: color-mix(in oklab, var(--border) 75%, transparent);
+    box-shadow: 0 1px 0 rgba(44, 40, 28, 0.05);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+    header[data-transparent-top='true'] {
+      animation: header-paper-reveal linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0px 40px;
+    }
+  }
+}
+
 /* View Transitions API: бесшовный морф фото, заголовка и 3D-локатора между /properties и /properties/[id] */
 ::view-transition-group(*) {
   animation-duration: var(--motion-morph);

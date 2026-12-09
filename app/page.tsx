@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
+import { BuildingPortrait } from "@/components/marketing/building-portrait"
 import { PropertyCard } from "@/components/marketing/property-card"
 import { LeadForm } from "@/components/marketing/lead-form"
 import { HomeHeroIntro } from "@/components/marketing/home-hero-brand"
@@ -235,6 +236,83 @@ export default async function HomePage() {
             )}
           </div>
         </section>
+
+        {/* Корпуса квартала — редакционные портреты активных зданий с переходом на 3D-генплан */}
+        {masterplanBuildings.length > 0 ? (
+          <section className="border-t border-border/70 bg-surface-1/60 py-14 sm:py-20" data-scroll-reveal="">
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+                <div className="max-w-2xl">
+                  <h2 className="font-display text-3xl tracking-tight text-foreground sm:text-4xl">
+                    Корпуса делового квартала
+                  </h2>
+                  <p className="mt-2 text-base text-muted-foreground">
+                    Единая территория у парка «Берёзовая роща»: выберите корпус и откройте его на
+                    интерактивном 3D-генплане.
+                  </p>
+                </div>
+                <Button variant="outline" asChild className="min-h-11 rounded-full">
+                  <Link href="/properties">
+                    Открыть 3D-генплан
+                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                </Button>
+              </div>
+
+              <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                {masterplanBuildings.slice(0, 4).map((building) => {
+                  const hasAvailable = building.availableCount > 0
+                  const areaLabel = hasAvailable
+                    ? formatArea(building.freeArea)
+                    : formatArea(building.totalArea)
+                  return (
+                    <article
+                      key={building.siteKey}
+                      className="surface-3 flex flex-col overflow-hidden rounded-2xl border border-border transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:border-primary/40 hover:shadow-md"
+                    >
+                      <BuildingPortrait
+                        siteKey={building.osmSiteKey}
+                        title={building.name}
+                        subtitle={building.shortAddress}
+                        showCaption={false}
+                      />
+                      <div className="flex flex-1 flex-col p-5">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-lg font-semibold leading-snug text-foreground">
+                            {building.name}
+                          </h3>
+                          {building.pinNumber ? (
+                            <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground tabular-nums">
+                              {building.pinNumber}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-1 text-sm text-muted-foreground tabular-nums">
+                          {building.shortAddress}
+                          {building.floors ? ` · ${building.floors} эт.` : ""}
+                        </p>
+                        <p className="mt-3 text-sm font-medium text-foreground tabular-nums">
+                          {hasAvailable
+                            ? `Свободно ${building.availableCount} (${areaLabel})`
+                            : `${building.totalCount} ${pluralRu(building.totalCount, ["помещение", "помещения", "помещений"])} (${areaLabel})`}
+                        </p>
+                        <div className="mt-auto pt-4">
+                          <Link
+                            href={`/properties?building=${building.siteKey}`}
+                            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
+                          >
+                            <span>Показать на генплане</span>
+                            <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                          </Link>
+                        </div>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            </div>
+          </section>
+        ) : null}
 
         {/* Переходы к витрине услуг ТЗ 3.1.1 */}
         <HomeServices enabled={getCapability("services").enabled} />

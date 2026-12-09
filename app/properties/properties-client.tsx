@@ -28,6 +28,7 @@ import { Footer } from "@/components/marketing/footer"
 import { PropertyCard } from "@/components/marketing/property-card"
 import { CampusMasterplan } from "@/components/marketing/campus-masterplan"
 import { FilterPanel, type FilterBounds } from "@/components/marketing/filter-panel"
+import type { CampusSiteKey } from "@/lib/campus-masterplan-geometry"
 import {
   extractEngineeringSpecs,
   groupMasterplanBuildings,
@@ -90,6 +91,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   const initialPriceMax = Number.parseInt(searchParams.get("priceMax") ?? "", 10)
 
   const [selectedSiteKey, setSelectedSiteKey] = useState<string>(resolveInitialSiteKey)
+  const [hoveredCardSiteKey, setHoveredCardSiteKey] = useState<CampusSiteKey | null>(null)
   const [search, setSearch] = useState(searchParams.get("q") ?? "")
   const [purpose, setPurpose] = useState(searchParams.get("purpose") ?? "")
   const [status, setStatus] = useState<string>(() => {
@@ -260,9 +262,9 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
       <Header />
 
       <main className="flex-1">
-        {/* Компактная архитектурная шапка каталога без плоской 250px зелёной полосы */}
+        {/* Компактная архитектурная шапка каталога (единая сводка — без дублей в генплане) */}
         <section className="border-b border-border/70 bg-surface-1/70">
-          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-4 sm:px-6 md:flex-row md:items-end md:justify-between lg:px-8 lg:py-5">
+          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-3.5 sm:px-6 md:flex-row md:items-end md:justify-between lg:px-8 lg:py-4">
             <div className="min-w-0">
               <h1 className="font-display text-3xl leading-tight tracking-tight text-foreground sm:text-4xl">
                 Помещения в аренду
@@ -286,28 +288,33 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
           </div>
         </section>
 
-        <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
-          <CampusMasterplan
-            buildings={buildings}
-            properties={properties}
-            selectedSiteKey={selectedSiteKey}
-            onSelectSite={handleSiteChange}
-            enableIntroBreath
-          />
+        {/* Адаптивный сплит: на ≥ 1280px (xl) выдача слева (7 кол.) + липкий 3D-генплан справа (5 кол.);
+            ниже 1280px — единый генплан сверху (order-1) и каталог под ним (order-2). */}
+        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
+            {/* 3D-генплан квартала (сверху на < 1280px, липкий справа на ≥ 1280px) */}
+            <div className="order-1 min-w-0 xl:sticky xl:top-20 xl:order-2 xl:col-span-5 xl:max-h-[calc(100svh-5.75rem)] xl:overflow-y-auto">
+              <CampusMasterplan
+                layout="responsive-split"
+                buildings={buildings}
+                properties={properties}
+                selectedSiteKey={selectedSiteKey}
+                highlightedSiteKey={hoveredCardSiteKey}
+                onSelectSite={handleSiteChange}
+                enableIntroBreath
+              />
+            </div>
 
-          <div className="lg:grid lg:grid-cols-4 lg:items-start lg:gap-8">
-            <aside className="hidden lg:block">
-              <div className="sticky top-24 rounded-2xl border border-border bg-card p-6 shadow-sm">
-                <FilterPanel {...panelProps} idPrefix="filters-side" />
-              </div>
-            </aside>
-
-            <div className="lg:col-span-3">
-              <div className="sticky top-16 z-30 -mx-4 mb-5 border-b border-border/60 bg-background/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:static lg:z-auto lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex flex-1 items-center gap-3">
-                    <div className="relative max-w-md flex-1">
-                      <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            {/* Выдача и компактная панель фильтров (слева на ≥ 1280px — минимум 2 карточки с ценами выше сгиба) */}
+            <div id="catalog-results" className="order-2 min-w-0 xl:order-1 xl:col-span-7">
+              <div className="sticky top-16 z-30 -mx-4 mb-4 border-b border-border/60 bg-background/92 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 xl:static xl:z-auto xl:mx-0 xl:border-0 xl:bg-transparent xl:p-0 xl:backdrop-blur-none">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-1 items-center gap-2.5">
+                    <div className="relative flex-1">
+                      <Search
+                        className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                       <Input
                         placeholder="Поиск по названию"
                         aria-label="Поиск по названию или адресу"
@@ -322,7 +329,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
 
                     <Drawer open={filtersOpen} onOpenChange={setFiltersOpen}>
                       <DrawerTrigger asChild>
-                        <Button variant="outline" className="relative min-h-11 shrink-0 lg:hidden">
+                        <Button variant="outline" className="relative min-h-11 shrink-0">
                           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                           Фильтры
                           {activeFiltersCount > 0 && (
@@ -338,12 +345,12 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                           <DrawerTitle>Фильтры</DrawerTitle>
                           <DrawerDescription>Статус, этаж, площадь и цена помещений</DrawerDescription>
                         </DrawerHeader>
-                        <div className="overflow-y-auto px-4 pb-4 pt-2">
+                        <div className="mx-auto w-full max-w-xl overflow-y-auto px-4 pb-4 pt-2">
                           <FilterPanel {...panelProps} idPrefix="filters-drawer" />
                         </div>
-                        <DrawerFooter className="border-t border-border/70">
+                        <DrawerFooter className="mx-auto w-full max-w-xl border-t border-border/70">
                           <DrawerClose asChild>
-                            <Button size="lg" className="w-full">
+                            <Button size="lg" className="min-h-12 w-full">
                               Показать <span className="tabular-nums">{count}</span>{" "}
                               {pluralRu(count, ["помещение", "помещения", "помещений"])}
                             </Button>
@@ -353,9 +360,12 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                     </Drawer>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2">
                     <Select value={sortBy} onValueChange={handleSortChange}>
-                      <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[200px]" aria-label="Сортировка">
+                      <SelectTrigger
+                        className="w-full min-w-0 data-[size=default]:h-11 sm:w-[210px]"
+                        aria-label="Сортировка"
+                      >
                         <SelectValue placeholder="Сортировка" />
                       </SelectTrigger>
                       <SelectContent>
@@ -393,21 +403,42 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                 </div>
               </div>
 
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm tabular-nums text-muted-foreground" aria-live="polite">
                   Найдено {count} {pluralRu(count, ["помещение", "помещения", "помещений"])}
                   {selectedGroup ? ` · корпус: ${selectedGroup.name}` : ""}
                 </p>
-                {selectedGroup ? (
-                  <button
-                    type="button"
-                    onClick={() => handleSiteChange("all")}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3.5 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
-                  >
-                    <span>{selectedGroup.shortAddress}</span>
-                    <X className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                  </button>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedGroup ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSiteChange("all")}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3.5 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
+                    >
+                      <span>{selectedGroup.shortAddress}</span>
+                      <X className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                  {purpose ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPurpose("")
+                        setPage(1)
+                      }}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3.5 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
+                    >
+                      <span>
+                        {purpose === "office"
+                          ? "Офисы"
+                          : purpose === "retail"
+                            ? "Торговые"
+                            : "Склады"}
+                      </span>
+                      <X className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               {count > 0 ? (
@@ -416,7 +447,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                     trigger="mount"
                     className={
                       viewMode === "grid"
-                        ? "property-grid-subgrid grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3"
+                        ? "property-grid-subgrid grid grid-cols-1 gap-5 sm:grid-cols-2"
                         : "space-y-5"
                     }
                   >
@@ -425,7 +456,9 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                         key={property.id}
                         property={property}
                         variant={viewMode}
-                        priority={currentPage === 1 && index < 3}
+                        priority={currentPage === 1 && index < 2}
+                        enableViewTransition
+                        onHoverSite={setHoveredCardSiteKey}
                       />
                     ))}
                   </StaggerList>

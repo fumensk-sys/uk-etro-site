@@ -253,7 +253,7 @@ export function HomeQuickFinder({ items }: HomeQuickFinderProps) {
       action="/properties"
       method="GET"
       data-testid="home-quick-finder"
-      className="home-hero-finder surface-3 relative z-20 mt-6 grid gap-2.5 rounded-2xl border border-border p-3 shadow-lg sm:grid-cols-2 lg:-mt-10 lg:max-w-4xl lg:grid-cols-[1fr_1fr_1fr_auto] lg:p-3.5"
+      className="home-hero-finder surface-3 relative z-20 mt-6 grid gap-2.5 rounded-2xl border border-border p-3 shadow-lg sm:grid-cols-2 lg:mt-4 lg:max-w-4xl lg:grid-cols-[1fr_1fr_1fr_auto] lg:p-3.5"
     >
       <label className="block">
         <span className="sr-only">Назначение помещения</span>

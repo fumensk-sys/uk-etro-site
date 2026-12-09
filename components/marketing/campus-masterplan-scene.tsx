@@ -917,25 +917,24 @@ export function CampusMasterplanScene({
           >
             <span
               className="inline-block h-1.5 border-x border-b border-foreground/75"
-              style={{ width: `${Math.round(MASTERPLAN_SCALE_100M_PX * 0.62)}px` }}
+              style={{ width: `${Math.round(MASTERPLAN_SCALE_100M_PX * 0.56)}px` }}
             />
             <span className="tabular-nums">100 м</span>
-            <span className="hidden text-muted-foreground sm:inline">· 3D · © OpenStreetMap</span>
           </div>
 
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-3 right-3 z-20 hidden items-center gap-3.5 rounded-lg border border-border/80 bg-surface-3/95 px-3 py-1.5 text-[13px] text-foreground/85 shadow-2xs sm:flex"
+            className="pointer-events-none absolute bottom-3 right-3 z-20 hidden items-center gap-2.5 rounded-lg border border-border/80 bg-surface-3/95 px-2.5 py-1 text-[13px] text-foreground/85 shadow-2xs sm:flex"
           >
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1">
               <DoorOpen className="h-3.5 w-3.5 text-primary" />
-              Есть свободные
+              Свободно
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1">
               <Lock className="h-3.5 w-3.5 text-muted-foreground" />
               Занято
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1">
               <Building2 className="h-3.5 w-3.5 text-brass" />
               Офис УК
             </span>

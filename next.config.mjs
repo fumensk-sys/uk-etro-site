@@ -7,6 +7,7 @@ const nextConfig = {
   images: { unoptimized: true },
   outputFileTracingRoot: dirname(fileURLToPath(import.meta.url)),
   experimental: {
+    viewTransition: true,
     staticGenerationMaxConcurrency: 1,
     staticGenerationMinPagesPerWorker: 1,
     // Next копирует тело запроса для proxy.ts и молча обрезает всё сверх лимита (по умолчанию 10 МБ).
