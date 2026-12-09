@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
   ArrowUpRight,
@@ -76,7 +76,7 @@ function buildingStatusLine(building: MasterplanBuildingGroup): string {
  * - Кнопка «Весь квартал» всегда в потоке (0 px сдвига шапки при клике);
  * - На смартфонах (< 768px): холст 4:5 + горизонтальная лента корпусов со scroll-snap.
  */
-export function CampusMasterplan({
+export const CampusMasterplan = memo(function CampusMasterplan({
   buildings,
   properties = [],
   selectedSiteKey,
@@ -156,55 +156,77 @@ export function CampusMasterplan({
     }
   }, [selectedSiteKey])
 
-  if (buildings.length === 0) return null
-
   const effectiveHoveredKey = hoveredKey ?? highlightedSiteKey
   const focusedSiteKey: CampusSiteKey | null = officeOpen
     ? "uk-office"
     : selectedBuilding?.osmSiteKey ?? null
 
-  const toggleSite = (siteKey: string) => {
-    setOfficeOpen(false)
-    setHoveredKey(null)
-    onSelectSite(selectedSiteKey === siteKey ? "all" : siteKey)
-  }
+  const toggleSite = useCallback(
+    (siteKey: string) => {
+      setOfficeOpen(false)
+      setHoveredKey(null)
+      onSelectSite(selectedSiteKey === siteKey ? "all" : siteKey)
+    },
+    [onSelectSite, selectedSiteKey],
+  )
 
-  const handlePolygonClick = (siteKey: CampusSiteKey) => {
-    if (groupsByOsmKey.has(siteKey)) {
-      toggleSite(siteKey)
-      return
-    }
-    if (siteKey === "uk-office") {
-      setOfficeOpen((open) => !open)
-    }
-  }
+  const handlePolygonClick = useCallback(
+    (siteKey: CampusSiteKey) => {
+      if (groupsByOsmKey.has(siteKey)) {
+        toggleSite(siteKey)
+        return
+      }
+      if (siteKey === "uk-office") {
+        setOfficeOpen((open) => !open)
+      }
+    },
+    [groupsByOsmKey, toggleSite],
+  )
 
-  const getBuildingState = (b: CampusBuilding3D): BuildingVisualState => {
-    const group = groupsByOsmKey.get(b.siteKey)
-    if (group) {
-      if (selectedSiteKey === b.siteKey) return "selected"
-      if (effectiveHoveredKey === b.siteKey) return "hovered"
-      return group.availableCount > 0 ? "available" : "occupied"
-    }
-    if (b.isOffice) {
-      if (officeOpen || effectiveHoveredKey === "uk-office") return "hovered"
-      return "office"
-    }
-    return "context"
-  }
+  const getBuildingState = useCallback(
+    (b: CampusBuilding3D): BuildingVisualState => {
+      const group = groupsByOsmKey.get(b.siteKey)
+      if (group) {
+        if (selectedSiteKey === b.siteKey) return "selected"
+        if (effectiveHoveredKey === b.siteKey) return "hovered"
+        return group.availableCount > 0 ? "available" : "occupied"
+      }
+      if (b.isOffice) {
+        if (officeOpen || effectiveHoveredKey === "uk-office") return "hovered"
+        return "office"
+      }
+      return "context"
+    },
+    [effectiveHoveredKey, groupsByOsmKey, officeOpen, selectedSiteKey],
+  )
 
-  const isBuildingInteractive = (b: CampusBuilding3D) =>
-    groupsByOsmKey.has(b.siteKey) || b.isOffice
+  const isBuildingInteractive = useCallback(
+    (b: CampusBuilding3D) => groupsByOsmKey.has(b.siteKey) || b.isOffice,
+    [groupsByOsmKey],
+  )
 
-  const isBuildingLifted = (b: CampusBuilding3D) => {
-    if (groupsByOsmKey.has(b.siteKey)) {
-      return selectedSiteKey === b.siteKey || effectiveHoveredKey === b.siteKey
-    }
-    if (b.isOffice) {
-      return officeOpen || effectiveHoveredKey === "uk-office"
-    }
-    return false
-  }
+  const isBuildingLifted = useCallback(
+    (b: CampusBuilding3D) => {
+      if (groupsByOsmKey.has(b.siteKey)) {
+        return selectedSiteKey === b.siteKey || effectiveHoveredKey === b.siteKey
+      }
+      if (b.isOffice) {
+        return officeOpen || effectiveHoveredKey === "uk-office"
+      }
+      return false
+    },
+    [effectiveHoveredKey, groupsByOsmKey, officeOpen, selectedSiteKey],
+  )
+
+  const handlePinHoverStart = useCallback((siteKey: string) => {
+    setHoveredKey(siteKey)
+  }, [])
+
+  const handlePinHoverEnd = useCallback((siteKey: string) => {
+    setHoveredKey((cur) => (cur === siteKey ? null : cur))
+  }, [])
+
+  if (buildings.length === 0) return null
 
   const focusedGeo = focusedSiteKey ? getCampusBuildingGeometry(focusedSiteKey) : null
   const currentS = focusedGeo ? focusedGeo.camera.s : ESTABLISHING_CAMERA.desktop.s
@@ -382,9 +404,9 @@ export function CampusMasterplan({
                     isHovered={isHovered}
                     hasAvailable={hasAvailable}
                     showPopover={showHoverPopover}
-                    onToggle={() => toggleSite(poly.siteKey)}
-                    onHoverStart={() => setHoveredKey(poly.siteKey)}
-                    onHoverEnd={() => setHoveredKey((cur) => (cur === poly.siteKey ? null : cur))}
+                    onToggle={toggleSite}
+                    onHoverStart={handlePinHoverStart}
+                    onHoverEnd={handlePinHoverEnd}
                   />
                 )
               })}
@@ -665,7 +687,7 @@ export function CampusMasterplan({
       </div>
     </section>
   )
-}
+})
 
 interface MasterplanPin3DProps {
   geometry: CampusBuilding3D
@@ -675,12 +697,12 @@ interface MasterplanPin3DProps {
   isHovered: boolean
   hasAvailable: boolean
   showPopover: boolean
-  onToggle: () => void
-  onHoverStart: () => void
-  onHoverEnd: () => void
+  onToggle: (siteKey: string) => void
+  onHoverStart: (siteKey: string) => void
+  onHoverEnd: (siteKey: string) => void
 }
 
-function MasterplanPin3D({
+const MasterplanPin3D = memo(function MasterplanPin3D({
   geometry,
   group,
   currentScale,
@@ -725,12 +747,12 @@ function MasterplanPin3D({
             data-testid={`building-pin-${group.siteKey}`}
             onClick={(e) => {
               e.stopPropagation()
-              onToggle()
+              onToggle(group.siteKey)
             }}
-            onMouseEnter={onHoverStart}
-            onMouseLeave={onHoverEnd}
-            onFocus={onHoverStart}
-            onBlur={onHoverEnd}
+            onMouseEnter={() => onHoverStart(group.siteKey)}
+            onMouseLeave={() => onHoverEnd(group.siteKey)}
+            onFocus={() => onHoverStart(group.siteKey)}
+            onBlur={() => onHoverEnd(group.siteKey)}
             className="group relative flex min-h-11 min-w-11 flex-col items-center justify-end outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
           >
             <span
@@ -825,4 +847,4 @@ function MasterplanPin3D({
       </div>
     </div>
   )
-}
+})

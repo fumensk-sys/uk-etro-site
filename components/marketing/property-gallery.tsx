@@ -102,7 +102,8 @@ export function PropertyGallery({
                 src={image}
                 alt={`${title} — ракурс ${index + 1} из ${total}`}
                 fill
-                priority={index === 0}
+                loading={index === 0 ? "eager" : "lazy"}
+                decoding="async"
                 sizes="90vw"
                 className="object-cover saturate-[0.9] contrast-[0.99]"
               />
@@ -139,6 +140,8 @@ export function PropertyGallery({
                   alt={`${title} — ракурс ${safeIndex + 1} из ${total}`}
                   fill
                   priority
+                  fetchPriority="high"
+                  decoding="async"
                   sizes="(max-width: 1024px) 100vw, 56vw"
                   className="object-cover saturate-[0.9] contrast-[0.99] transition-transform duration-500 ease-out group-hover:scale-[1.02]"
                 />
@@ -149,6 +152,8 @@ export function PropertyGallery({
                 alt={`${title} — ракурс ${safeIndex + 1} из ${total}`}
                 fill
                 priority
+                fetchPriority="high"
+                decoding="async"
                 sizes="(max-width: 1024px) 100vw, 56vw"
                 className="object-cover saturate-[0.9] contrast-[0.99] transition-transform duration-500 ease-out group-hover:scale-[1.02]"
               />
@@ -189,6 +194,9 @@ export function PropertyGallery({
                     src={image}
                     alt={`${title} — ракурс ${index + 1} из ${total}`}
                     fill
+                    loading="lazy"
+                    fetchPriority="low"
+                    decoding="async"
                     sizes="(max-width: 1024px) 25vw, 180px"
                     className="object-cover saturate-[0.9] contrast-[0.99] transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                   />

@@ -1,5 +1,6 @@
 "use client"
 
+import { memo, useCallback } from "react"
 import Link from "next/link"
 import { ArrowUpRight, MapPin } from "lucide-react"
 import {
@@ -21,15 +22,23 @@ interface PremiseMiniLocatorProps {
  * 180-пиксельный 3D-локатор корпуса в липкой панели страницы объекта (/properties/[id]).
  * Связан с 3D-генпланом каталога общим якорем View Transitions `campus-locator`.
  */
-export function PremiseMiniLocator({ siteKey }: PremiseMiniLocatorProps) {
-  const geo = getCampusBuildingGeometry(siteKey)
-  if (!geo) return null
+const NEVER_INTERACTIVE = () => false
 
-  const getBuildingState = (b: CampusBuilding3D): BuildingVisualState => {
-    if (b.siteKey === siteKey) return "selected"
-    if (b.isOffice) return "office"
-    return "context"
-  }
+export const PremiseMiniLocator = memo(function PremiseMiniLocator({ siteKey }: PremiseMiniLocatorProps) {
+  const geo = getCampusBuildingGeometry(siteKey)
+
+  const getBuildingState = useCallback(
+    (b: CampusBuilding3D): BuildingVisualState => {
+      if (b.siteKey === siteKey) return "selected"
+      if (b.isOffice) return "office"
+      return "context"
+    },
+    [siteKey],
+  )
+
+  const isBuildingLifted = useCallback((b: CampusBuilding3D) => b.siteKey === siteKey, [siteKey])
+
+  if (!geo) return null
 
   return (
     <div
@@ -44,8 +53,8 @@ export function PremiseMiniLocator({ siteKey }: PremiseMiniLocatorProps) {
             hideLandmarks
             focusedSiteKey={siteKey}
             getBuildingState={getBuildingState}
-            isBuildingInteractive={() => false}
-            isBuildingLifted={(b) => b.siteKey === siteKey}
+            isBuildingInteractive={NEVER_INTERACTIVE}
+            isBuildingLifted={isBuildingLifted}
             ariaLabel={`Расположение корпуса ${geo.canonicalName} на 3D-генплане квартала`}
           />
           {geo.routeLengthM ? (
@@ -71,4 +80,4 @@ export function PremiseMiniLocator({ siteKey }: PremiseMiniLocatorProps) {
       </div>
     </div>
   )
-}
+})

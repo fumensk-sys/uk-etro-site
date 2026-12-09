@@ -231,19 +231,7 @@
   }
 }
 
-/* Зернистая плёнка поверх всего сайта — даёт «бумажную» текстуру и глубину */
-@layer base {
-  body::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: 9999;
-    pointer-events: none;
-    opacity: 0.04;
-    mix-blend-mode: multiply;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  }
-}
+/* Бумажный холст #f7f5ef без полноэкранного fixed mix-blend-mode SVG-фильтра (защита FPS и композитинга) */
 
 @utility eyebrow {
   font-size: 0.75rem;
@@ -695,6 +683,20 @@
 .skeleton-delayed {
   opacity: 0;
   animation: skeleton-delay-reveal 120ms ease-out 300ms forwards;
+}
+
+/* Изоляция перерисовки и раскладки 3D-макета, портретов корпусов и колонок канбана (modern-web-guidance) */
+.mp-viewport {
+  contain: layout style paint;
+}
+.kanban-column {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px auto 480px;
+}
+@supports not (content-visibility: auto) {
+  .kanban-column {
+    contain: layout style paint;
+  }
 }
 
 /* Гибридный 3D-макет квартала: цветовая гармония аэрорендера с бумагой #f7f5ef, вуаль-вырез, маршрут */

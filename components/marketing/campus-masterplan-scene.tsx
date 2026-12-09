@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Building2, DoorOpen, Lock } from "lucide-react"
 import {
   ESTABLISHING_CAMERA,
@@ -27,9 +27,12 @@ export type BuildingVisualState =
 
 export type MasterplanSceneMode = "interactive" | "hero" | "locator" | "portrait" | "picker"
 
-const AERIAL_SRC = "/masterplan/campus-aerial-2x.webp"
-const AERIAL_WIDTH = 1932
-const AERIAL_HEIGHT = 1242
+const AERIAL_SRC_2X = "/masterplan/campus-aerial-2x.webp"
+const AERIAL_WIDTH_2X = 1932
+const AERIAL_HEIGHT_2X = 1242
+const AERIAL_SRC_1X = "/masterplan/campus-aerial-1x.webp"
+const AERIAL_WIDTH_1X = 960
+const AERIAL_HEIGHT_1X = 617
 const CAMERA_EASING = "cubic-bezier(0.45, 0, 0.15, 1)"
 
 interface ComputedCameraTransform {
@@ -130,7 +133,7 @@ export interface CampusMasterplanSceneProps {
  * 4. HTML-подписи магистралей и парка с обратным масштабом `1/s` (0 `<text>` в SVG);
  * 5. Интерактивные HTML-пины и поповеры.
  */
-export function CampusMasterplanScene({
+export const CampusMasterplanScene = memo(function CampusMasterplanScene({
   getBuildingState,
   isBuildingInteractive,
   isBuildingLifted,
@@ -153,6 +156,7 @@ export function CampusMasterplanScene({
   const cameraRef = useRef<HTMLDivElement>(null)
   const prevTargetRef = useRef<CameraTarget | null>(null)
   const prevMatrixRef = useRef<ComputedCameraTransform | null>(null)
+  const lastAppliedTransformRef = useRef<string>("")
   const activeAnimRef = useRef<Animation[]>([])
   const introPlayedRef = useRef(false)
 
@@ -182,57 +186,81 @@ export function CampusMasterplanScene({
   const isPicker =
     mode === "picker" || (compact && !focusedSiteKey && !cameraTarget && mode === "interactive")
 
-  const resolvedTarget: CameraTarget = (() => {
-    if (cameraTarget) return cameraTarget
+  const targetCx = cameraTarget?.cx ?? null
+  const targetCy = cameraTarget?.cy ?? null
+  const targetS = cameraTarget?.s ?? null
+  const anchorX = focusAnchor?.[0] ?? null
+  const anchorY = focusAnchor?.[1] ?? null
+
+  const resolvedTarget = useMemo<CameraTarget>(() => {
+    if (targetCx !== null && targetCy !== null && targetS !== null) {
+      return { cx: targetCx, cy: targetCy, s: targetS }
+    }
     if (isPicker) return { cx: 0.5, cy: 0.5, s: 1 }
     if (focusedBuilding) return focusedBuilding.camera
     if (mode === "hero") return ESTABLISHING_CAMERA.hero
     if (viewportSize.w > 0 && viewportSize.w < 640) return ESTABLISHING_CAMERA.mobile
     if (viewportSize.w > 0 && viewportSize.w < 1180) return ESTABLISHING_CAMERA.laptop
     return ESTABLISHING_CAMERA.desktop
-  })()
+  }, [focusedBuilding, isPicker, mode, targetCx, targetCy, targetS, viewportSize.w])
 
-  const resolvedFocus: readonly [number, number] = (() => {
-    if (focusAnchor) return focusAnchor
+  const resolvedFocus = useMemo<readonly [number, number]>(() => {
+    if (anchorX !== null && anchorY !== null) return [anchorX, anchorY]
     if (isPicker) return [0.5, 0.5]
     if (mode === "locator" || mode === "portrait") return [0.5, 0.52]
     if (mode === "hero") return [0.54, 0.52]
     if (viewportSize.w > 0 && viewportSize.w < 640) return [0.5, 0.48]
     return focusedBuilding ? [0.46, 0.54] : [0.5, 0.52]
-  })()
+  }, [anchorX, anchorY, focusedBuilding, isPicker, mode, viewportSize.w])
 
-  const computed =
-    viewportSize.w > 0 && viewportSize.h > 0
-      ? computeCameraTransform(viewportSize.w, viewportSize.h, resolvedTarget, resolvedFocus)
-      : null
+  const computed = useMemo(
+    () =>
+      viewportSize.w > 0 && viewportSize.h > 0
+        ? computeCameraTransform(viewportSize.w, viewportSize.h, resolvedTarget, resolvedFocus)
+        : null,
+    [resolvedFocus, resolvedTarget, viewportSize.h, viewportSize.w],
+  )
 
   const currentScale = computed?.s ?? resolvedTarget.s
 
-  // Композитная WAAPI-анимация камеры и синхронного обратного масштаба всех [data-pin-scaler]
+  // Композитная WAAPI-анимация камеры и синхронного обратного масштаба всех [data-pin-scaler].
+  // Зависимости строго мемоизированы, поэтому hover по пину/карточке НЕ перезапускает эффект и не трогает DOM.
   useEffect(() => {
     const camEl = cameraRef.current
     if (!camEl || !computed) return
 
     const nextTransform = formatCameraMatrix(computed)
     const nextInvScale = (1 / computed.s).toFixed(4)
-    const scalers = Array.from(camEl.querySelectorAll<HTMLElement>("[data-pin-scaler]"))
 
     const applyStatic = () => {
-      camEl.style.transform = nextTransform
-      camEl.style.willChange = "auto"
+      if (lastAppliedTransformRef.current !== nextTransform) {
+        camEl.style.transform = nextTransform
+        lastAppliedTransformRef.current = nextTransform
+      }
+      if (camEl.style.willChange && camEl.style.willChange !== "auto") {
+        camEl.style.willChange = "auto"
+      }
+      const scalers = camEl.querySelectorAll<HTMLElement>("[data-pin-scaler]")
+      const invStr = `scale(${nextInvScale})`
       for (const node of scalers) {
-        node.style.transform = `scale(${nextInvScale})`
+        if (node.style.transform !== invStr) {
+          node.style.transform = invStr
+        }
       }
     }
 
-    for (const anim of activeAnimRef.current) {
-      try {
-        anim.cancel()
-      } catch {
-        // ignore
+    const cancelActive = () => {
+      for (const anim of activeAnimRef.current) {
+        try {
+          anim.cancel()
+        } catch {
+          // ignore
+        }
       }
+      activeAnimRef.current = []
     }
-    activeAnimRef.current = []
+
+    cancelActive()
 
     const prevMatrix = prevMatrixRef.current
     const prevTarget = prevTargetRef.current
@@ -260,6 +288,7 @@ export function CampusMasterplanScene({
             { ...resolvedTarget, s: Number((resolvedTarget.s + 0.08).toFixed(2)) },
             resolvedFocus,
           )
+          const scalers = Array.from(camEl.querySelectorAll<HTMLElement>("[data-pin-scaler]"))
           camEl.style.willChange = "transform"
           const anim = camEl.animate(
             [{ transform: formatCameraMatrix(breathStart) }, { transform: nextTransform }],
@@ -275,12 +304,18 @@ export function CampusMasterplanScene({
           activeAnimRef.current = [anim, ...pinAnims]
           anim.finished
             .then(() => {
+              lastAppliedTransformRef.current = ""
               applyStatic()
               anim.cancel()
               for (const p of pinAnims) p.cancel()
             })
-            .catch(() => {})
-          return
+            .catch(() => {
+              camEl.style.willChange = "auto"
+            })
+          return () => {
+            cancelActive()
+            camEl.style.willChange = "auto"
+          }
         }
       }
       applyStatic()
@@ -338,6 +373,7 @@ export function CampusMasterplanScene({
         })()
       : [{ transform: `scale(${fromInvScale})` }, { transform: `scale(${nextInvScale})` }]
 
+    const scalers = Array.from(camEl.querySelectorAll<HTMLElement>("[data-pin-scaler]"))
     camEl.style.willChange = "transform"
     const camAnim = camEl.animate(camKeyframes, {
       duration,
@@ -355,11 +391,19 @@ export function CampusMasterplanScene({
 
     camAnim.finished
       .then(() => {
+        lastAppliedTransformRef.current = ""
         applyStatic()
         camAnim.cancel()
         for (const p of pinAnims) p.cancel()
       })
-      .catch(() => {})
+      .catch(() => {
+        camEl.style.willChange = "auto"
+      })
+
+    return () => {
+      cancelActive()
+      camEl.style.willChange = "auto"
+    }
   }, [
     computed,
     enableIntroBreath,
@@ -389,6 +433,7 @@ export function CampusMasterplanScene({
   const showChrome = !compact && mode === "interactive"
   const showCutoutVeil = Boolean(focusedBuilding) && mode !== "hero"
   const isPriorityImage = mode === "hero" || mode === "interactive"
+  const useLightAerial = mode === "locator" || mode === "portrait"
 
   const hoveredBuilding =
     MASTERPLAN_CAMPUS_BUILDINGS.find(
@@ -403,7 +448,7 @@ export function CampusMasterplanScene({
       data-focused-site={focusedSiteKey ?? ""}
       onClick={onBackgroundClick}
       className={cn(
-        "relative w-full overflow-hidden",
+        "mp-viewport relative w-full overflow-hidden",
         mode === "hero" ? "mp-hero-mask h-full min-h-[300px] bg-transparent" : "bg-surface-sunken",
         mode === "interactive" && "aspect-[4/5] max-h-[62svh] md:aspect-[840/540] md:max-h-none",
         mode === "picker" && "aspect-[840/540]",
@@ -421,18 +466,20 @@ export function CampusMasterplanScene({
         {/* Слой 1: реалистичный аэрорендер квартала (единая система координат 840×540) */}
         {/* eslint-disable-next-line @next/next/no-img-element -- локальный WebP внутри композитной WAAPI-камеры (.mp-camera) */}
         <img
-          src={AERIAL_SRC}
+          src={useLightAerial ? AERIAL_SRC_1X : AERIAL_SRC_2X}
+          srcSet={useLightAerial ? undefined : `${AERIAL_SRC_1X} 960w, ${AERIAL_SRC_2X} 1932w`}
+          sizes={useLightAerial ? undefined : "(max-width: 768px) 960px, 1932px"}
           alt={ariaLabel}
-          width={AERIAL_WIDTH}
-          height={AERIAL_HEIGHT}
+          width={useLightAerial ? AERIAL_WIDTH_1X : AERIAL_WIDTH_2X}
+          height={useLightAerial ? AERIAL_HEIGHT_1X : AERIAL_HEIGHT_2X}
           decoding="async"
           fetchPriority={isPriorityImage ? "high" : undefined}
-          loading={isPriorityImage ? undefined : "lazy"}
+          loading={isPriorityImage ? "eager" : "lazy"}
           draggable={false}
           className="mp-aerial-photo pointer-events-none block h-full w-full select-none object-cover"
         />
 
-        {/* Слой 2: бумажная вуаль с SVG-маской-вырезом выбранного корпуса + внешний латунный контур */}
+        {/* Слой 2: бумажная вуаль с SVG-маской-вырезом выбранного корпуса + композитный латунный контур (0 SVG <filter>) */}
         {showCutoutVeil && focusedBuilding ? (
           <svg
             viewBox={`0 0 ${MASTERPLAN_VIEWBOX.width} ${MASTERPLAN_VIEWBOX.height}`}
@@ -460,16 +507,6 @@ export function CampusMasterplanScene({
                   <BuildingSilhouettePaths building={focusedBuilding} />
                 </g>
               </mask>
-              <filter
-                id={`mp-accent-shadow-${uid}`}
-                filterUnits="userSpaceOnUse"
-                x="0"
-                y="0"
-                width={MASTERPLAN_VIEWBOX.width}
-                height={MASTERPLAN_VIEWBOX.height}
-              >
-                <feGaussianBlur in="SourceGraphic" stdDeviation="3" />
-              </filter>
             </defs>
 
             {/* Тёплая полупрозрачная бумажная вуаль вокруг вырезанного реального корпуса */}
@@ -481,29 +518,22 @@ export function CampusMasterplanScene({
               mask={`url(#mp-cutout-${uid})`}
             />
 
-            {/* Лёгкая внешняя тень акцента строго снаружи силуэта выбранного здания */}
-            <g
-              mask={`url(#mp-cutout-${uid})`}
-              filter={`url(#mp-accent-shadow-${uid})`}
-              opacity="0.28"
-            >
+            {/* Мягкая внешняя подложка + чёткая латунная рамка строго снаружи силуэта (композитный stroke без feGaussianBlur) */}
+            <g mask={`url(#mp-cutout-${uid})`}>
               <g
                 fill="none"
                 stroke="#1c3121"
-                strokeWidth="8"
+                strokeOpacity="0.22"
+                strokeWidth="7"
                 strokeLinejoin="round"
                 strokeLinecap="round"
               >
                 <BuildingSilhouettePaths building={focusedBuilding} />
               </g>
-            </g>
-
-            {/* Чёткая внешняя латунная рамка по силуэту выбранного корпуса (без внутренних швов на окнах) */}
-            <g mask={`url(#mp-cutout-${uid})`}>
               <g
                 fill="none"
                 stroke="#91562f"
-                strokeWidth="4"
+                strokeWidth="3.6"
                 strokeLinejoin="round"
                 strokeLinecap="round"
               >
@@ -564,35 +594,13 @@ export function CampusMasterplanScene({
           </svg>
         ) : null}
 
-        {/* Слой 3: прозрачные интерактивные маски 11 корпусов + hover-подсветка (0 <text> в SVG) */}
+        {/* Слой 3: прозрачные интерактивные хит-зоны 11 корпусов + лёгкая композитная hover-подсветка (0 <mask>, 0 <text>) */}
         <svg
           viewBox={`0 0 ${MASTERPLAN_VIEWBOX.width} ${MASTERPLAN_VIEWBOX.height}`}
           preserveAspectRatio="none"
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 block h-full w-full select-none"
         >
-          {hoveredBuilding ? (
-            <defs>
-              <mask
-                id={`mp-hover-outer-${uid}`}
-                maskUnits="userSpaceOnUse"
-                x="0"
-                y="0"
-                width={MASTERPLAN_VIEWBOX.width}
-                height={MASTERPLAN_VIEWBOX.height}
-              >
-                <rect
-                  width={MASTERPLAN_VIEWBOX.width}
-                  height={MASTERPLAN_VIEWBOX.height}
-                  fill="white"
-                />
-                <g fill="black" stroke="black" strokeWidth="0.6" strokeLinejoin="round">
-                  <BuildingSilhouettePaths building={hoveredBuilding} />
-                </g>
-              </mask>
-            </defs>
-          ) : null}
-
           {MASTERPLAN_CAMPUS_BUILDINGS.map((b) => {
             const state = getBuildingState(b)
             const interactive = isBuildingInteractive(b)
@@ -625,24 +633,21 @@ export function CampusMasterplanScene({
                   <BuildingSilhouettePaths building={b} />
                 </g>
 
-                {/* При hover: полупрозрачная архитектурная подсветка + чёткий внешний латунный контур 2px */}
+                {/* При hover: композитная полупрозрачная подсветка + чёткий латунный контур без SVG-масок */}
                 {isHovered ? (
-                  <>
-                    <g fill="#2c4a33" opacity="0.22" className="pointer-events-none">
+                  <g className="pointer-events-none">
+                    <g fill="#2c4a33" fillOpacity="0.22">
                       <BuildingSilhouettePaths building={b} />
                     </g>
-                    <g mask={`url(#mp-hover-outer-${uid})`} className="pointer-events-none">
-                      <g
-                        fill="none"
-                        stroke="#91562f"
-                        strokeWidth="4"
-                        strokeLinejoin="round"
-                        strokeLinecap="round"
-                      >
-                        <BuildingSilhouettePaths building={b} />
-                      </g>
-                    </g>
-                  </>
+                    <path
+                      d={b.roofD}
+                      fill="none"
+                      stroke="#91562f"
+                      strokeWidth="2.4"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  </g>
                 ) : null}
               </g>
             )
@@ -748,4 +753,4 @@ export function CampusMasterplanScene({
       ) : null}
     </div>
   )
-}
+})
