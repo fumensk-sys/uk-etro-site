@@ -8,7 +8,8 @@
  * очередь ручного разбора. Ручные связи не перезаписываются.
  */
 import { Prisma, type MailTriageStatus, type PrismaClient } from "@prisma/client"
-import { isOwnMailAddress } from "../service-mailboxes"
+import { readMailboxTags } from "../mailbox-tags-settings"
+import { DEFAULT_MAILBOX_TAGS, isOwnMailAddress, type MailboxTagConfig } from "../service-mailboxes"
 
 export type MatchCandidate = { counterpartyId: string; via: "contact" | "thread" }
 
@@ -19,14 +20,21 @@ export function ownDomains(env: NodeJS.ProcessEnv | Record<string, string | unde
     .filter(Boolean)
 }
 
-/** Внешние адреса письма: без своих доменов и служебных ящиков УК, в нижнем регистре, без повторов. */
-export function externalAddresses(addresses: string[], domains: string[]): string[] {
+/**
+ * Внешние адреса письма: без своих доменов и без алиасов служебных ящиков УК (напр., uk_zayavka@eag.su),
+ * в нижнем регистре, без повторов.
+ */
+export function externalAddresses(
+  addresses: string[],
+  domains: string[],
+  mailboxTags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): string[] {
   const result = new Set<string>()
   for (const raw of addresses) {
     const address = raw.trim().toLowerCase()
     const at = address.lastIndexOf("@")
     if (at <= 0 || at === address.length - 1) continue
-    if (isOwnMailAddress(address, domains)) continue
+    if (isOwnMailAddress(address, domains, mailboxTags)) continue
     result.add(address)
   }
   return [...result]
@@ -68,7 +76,12 @@ async function threadCandidates(db: Db, messageIds: string[]): Promise<string[]>
 }
 
 /** Разбор одного письма; повторный вызов для уже разобранного ничего не меняет. */
-export async function matchMessage(db: PrismaClient, messageId: string, domains = ownDomains()): Promise<MailTriageStatus | null> {
+export async function matchMessage(
+  db: PrismaClient,
+  messageId: string,
+  domains = ownDomains(),
+  mailboxTags?: readonly MailboxTagConfig[],
+): Promise<MailTriageStatus | null> {
   const message = await db.mailMessage.findUnique({
     where: { id: messageId },
     select: {
@@ -82,7 +95,8 @@ export async function matchMessage(db: PrismaClient, messageId: string, domains 
     },
   })
   if (!message || message.state !== "COMPLETE" || message.triageStatus !== "PENDING") return null
-  const addresses = externalAddresses([message.fromAddress, ...message.participants.map((item) => item.address)], domains)
+  const tags = mailboxTags ?? (await readMailboxTags(db))
+  const addresses = externalAddresses([message.fromAddress, ...message.participants.map((item) => item.address)], domains, tags)
   const threadIds = [...new Set([message.inReplyTo, ...message.references].filter((value): value is string => Boolean(value)))]
   const [byContact, byThread] = await Promise.all([contactCandidates(db, addresses), threadCandidates(db, threadIds)])
   const decision = decideMatch([
@@ -112,8 +126,9 @@ export async function matchPendingMessages(db: PrismaClient, limit = 200): Promi
   })
   const report: Record<string, number> = { checked: pending.length, MATCHED: 0, AMBIGUOUS: 0, UNMATCHED: 0 }
   const domains = ownDomains()
+  const tags = await readMailboxTags(db)
   for (const { id } of pending) {
-    const status = await matchMessage(db, id, domains)
+    const status = await matchMessage(db, id, domains, tags)
     if (status) report[status] = (report[status] ?? 0) + 1
   }
   return report

@@ -1,9 +1,14 @@
+import Link from "next/link"
 import { notFound } from "next/navigation"
+import { Settings2 } from "lucide-react"
 import { MailWorkspace } from "@/components/mail/mail-workspace"
 import { SectionHero } from "@/components/mail/section-hero"
+import { Button } from "@/components/ui/button"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
+import { readMailboxTags } from "@/lib/mail/mailbox-tags-settings"
 import { canReadMail } from "@/lib/mail/read/service"
+import { prisma } from "@/lib/prisma"
 
 export const dynamic = "force-dynamic"
 
@@ -12,7 +17,9 @@ export default async function MailQueuePage({ searchParams }: { searchParams: Pr
   if (!getCapability("mail").enabled) notFound()
   const user = await getCurrentUserFromCookies()
   if (!user || !canReadMail(user.role)) notFound()
-  const { message } = await searchParams
+  const [{ message }, mailboxTags] = await Promise.all([searchParams, readMailboxTags(prisma)])
+  const isAdmin = user.role === "ADMIN"
+  const settingsEnabled = isAdmin && getCapability("notifications").enabled
 
   return (
     <div className="space-y-6">
@@ -20,12 +27,28 @@ export default async function MailQueuePage({ searchParams }: { searchParams: Pr
         eyebrow="Переписка"
         title="Разбор почты"
         description="Письма, которые система не смогла уверенно сопоставить. Свяжите письмо с контрагентом, сотрудником, подразделением УК или заявкой — либо отклоните."
+        actions={
+          settingsEnabled ? (
+            <Button
+              asChild
+              variant="outline"
+              className="min-h-11 border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+              data-testid="mail-configure-tags-link"
+            >
+              <Link href="/admin/settings#group-mailboxes">
+                <Settings2 aria-hidden="true" />
+                Настроить теги ящиков
+              </Link>
+            </Button>
+          ) : undefined
+        }
       />
       <MailWorkspace
         scope={{ kind: "queue" }}
         initialMessageId={typeof message === "string" ? message : null}
-        canDelete={user.role === "ADMIN"}
-        canCreateTenantAccount={user.role === "ADMIN"}
+        initialMailboxTags={mailboxTags}
+        canDelete={isAdmin}
+        canCreateTenantAccount={isAdmin}
       />
     </div>
   )

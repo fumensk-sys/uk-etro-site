@@ -16,10 +16,31 @@ const allowedMimeTypes = new Map<string, string>([
 
 const extensionContentTypes: Record<string, string> = {
   ".pdf": "application/pdf",
-  ".docx":
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".doc": "application/msword",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".xls": "application/vnd.ms-excel",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".csv": "text/csv",
   ".jpeg": "image/jpeg",
+  ".jpg": "image/jpeg",
   ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+}
+
+const requestCopyMimeExtensions: Record<string, string> = {
+  "application/pdf": ".pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+  "application/msword": ".doc",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+  "application/vnd.ms-excel": ".xls",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+  "text/csv": ".csv",
+  "image/jpeg": ".jpeg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "image/gif": ".gif",
 }
 
 function sanitizeBaseName(fileName: string) {
@@ -77,6 +98,34 @@ export async function saveUploadFile(file: File) {
 
   await writeFile(filePath, buffer)
 
+  return {
+    filename,
+    filePath,
+    fileUrl: `/api/uploads/${filename}`,
+  }
+}
+
+export async function saveRequestAttachmentBuffer(input: {
+  bytes: Uint8Array | Buffer
+  fileName: string
+  mime: string
+}) {
+  if (input.bytes.byteLength === 0) {
+    throw new Error("Файл пустой.")
+  }
+  if (input.bytes.byteLength > MAX_FILE_SIZE) {
+    throw new Error("Файл слишком большой. Максимальный размер - 30 МБ.")
+  }
+  const normalizedMime = input.mime.split(";")[0]!.trim().toLowerCase()
+  const extension = requestCopyMimeExtensions[normalizedMime]
+  if (!extension) {
+    throw new Error("Неподдерживаемый тип файла для вложения заявки.")
+  }
+  await ensureUploadsDirectory()
+  const baseName = sanitizeBaseName(input.fileName) || "document"
+  const filename = `${Date.now()}-${randomUUID()}-${baseName}${extension}`
+  const filePath = path.join(getUploadsDirectory(), filename)
+  await writeFile(filePath, input.bytes)
   return {
     filename,
     filePath,

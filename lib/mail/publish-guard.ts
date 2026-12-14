@@ -9,7 +9,7 @@
  *    (явные предупреждения перед отправкой).
  */
 
-import { isUkServiceMailbox } from "./service-mailboxes"
+import { DEFAULT_MAILBOX_TAGS, isUkServiceMailbox, type MailboxTagConfig } from "./service-mailboxes"
 
 export type PublishGuardParticipant = {
   role: string
@@ -55,6 +55,8 @@ export type PublishGuardInput = {
   ownDomains: string[]
   counterpartyEmails: string[]
   allowForeignDomain?: boolean
+  /** Настроенные теги/алиасы служебных ящиков УК (по умолчанию DEFAULT_MAILBOX_TAGS). */
+  serviceMailboxTags?: readonly MailboxTagConfig[]
 }
 
 export type PublishGuardResult = {
@@ -227,10 +229,11 @@ export function evaluatePublishGuard(input: PublishGuardInput): PublishGuardResu
   const foreignAddresses: string[] = []
   const foreignDomainsSet = new Set<string>()
 
+  const serviceMailboxTags = input.serviceMailboxTags ?? DEFAULT_MAILBOX_TAGS
   for (const address of participantAddresses) {
     const domain = emailDomain(address)
     if (!domain) continue
-    if (isUkServiceMailbox(address) || matchesDomainList(domain, allOwnDomains)) continue
+    if (isUkServiceMailbox(address, serviceMailboxTags) || matchesDomainList(domain, allOwnDomains)) continue
     if (trustedExactEmails.has(address)) continue
     if (matchesDomainList(domain, trustedCorporateDomains)) continue
     foreignAddresses.push(address)

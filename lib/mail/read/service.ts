@@ -23,13 +23,15 @@ import {
   type PdfPreviewDeps,
 } from "@/lib/files/pdf-preview"
 import { sanitizeMailHtml } from "@/lib/mail/ingest/sanitize"
+import { resolveMailAttachmentMime } from "@/lib/mail/attachment-mime"
 import { STAFF_ROLES, isStaffRole } from "@/lib/role-policy"
 import {
-  isExcludedTechnicalMailbox,
   isOwnMailAddress,
-  normalizeMailAddress,
+  resolveMailboxFilterAddresses,
   resolveMailMailboxPreview,
+  type MailboxTagConfig,
 } from "../service-mailboxes"
+import { readMailboxTags } from "../mailbox-tags-settings"
 import { externalAddresses, ownDomains } from "./matching"
 import { threadKeyOf } from "./thread"
 
@@ -58,8 +60,10 @@ export type MailListQuery = {
   /** queue — очередь ручного разбора (AMBIGUOUS + UNMATCHED); internal_staff — привязанные к сотрудникам/подразделениям УК. */
   triage?: MailTriageStatus | "queue" | "internal_staff"
   direction?: MailDirection
-  /** Фильтр по почтовому ящику УК (например, arenda@uketro.ru / uk_zayavka@uketro.ru). */
+  /** Фильтр по почтовому ящику УК (например, arenda@uketro.ru / uk_zayavka@uketro.ru / uk_zayavka@eag.su). */
   mailbox?: string
+  /** Фильтр по идентификатору настроенного тега ящика (например, zayavka / arenda). */
+  mailboxTag?: string
   q?: string
   from?: Date
   to?: Date
@@ -70,7 +74,7 @@ const linkSelect = {
   method: true,
   createdAt: true,
   counterparty: { select: { id: true, name: true, inn: true } },
-  request: { select: { id: true, subject: true, status: true } },
+  request: { select: { id: true, number: true, subject: true, status: true } },
   staffUser: {
     select: {
       id: true,
@@ -84,7 +88,7 @@ const linkSelect = {
   department: { select: { id: true, name: true, kind: true, email: true } },
 } satisfies Prisma.MailLinkSelect
 
-function listWhere(query: MailListQuery): Prisma.MailMessageWhereInput {
+function listWhere(query: MailListQuery, mailboxTags: readonly MailboxTagConfig[]): Prisma.MailMessageWhereInput {
   const and: Prisma.MailMessageWhereInput[] = [{ state: "COMPLETE" }]
   if (query.counterpartyId) and.push({ links: { some: { counterpartyId: query.counterpartyId } } })
   if (query.requestId) and.push({ links: { some: { requestId: query.requestId } } })
@@ -95,24 +99,27 @@ function listWhere(query: MailListQuery): Prisma.MailMessageWhereInput {
     and.push({ links: { some: { OR: [{ staffUserId: { not: null } }, { departmentId: { not: null } }] } } })
   } else if (query.triage) and.push({ triageStatus: query.triage })
   if (query.direction) and.push({ direction: query.direction })
-  const mailbox = normalizeMailAddress(query.mailbox)
-  if (mailbox) {
-    if (isExcludedTechnicalMailbox(mailbox)) {
-      // Технический ящик архива не участвует в пользовательской фильтрации.
+  const filterAddresses = resolveMailboxFilterAddresses(
+    { mailbox: query.mailbox, mailboxTag: query.mailboxTag },
+    mailboxTags,
+  )
+  if (filterAddresses !== null) {
+    if (filterAddresses.length === 0) {
+      // Технический ящик архива или неизвестный тег не участвуют в пользовательской фильтрации.
       and.push({ id: { in: [] } })
     } else {
       and.push({
-        OR: [
-          { fromAddress: { equals: mailbox, mode: "insensitive" } },
+        OR: filterAddresses.flatMap((address) => [
+          { fromAddress: { equals: address, mode: "insensitive" as const } },
           {
             participants: {
               some: {
-                role: { in: ["TO", "CC", "FROM"] },
-                address: { equals: mailbox, mode: "insensitive" },
+                role: { in: ["TO" as const, "CC" as const, "FROM" as const] },
+                address: { equals: address, mode: "insensitive" as const },
               },
             },
           },
-        ],
+        ]),
       })
     }
   }
@@ -138,7 +145,8 @@ function listWhere(query: MailListQuery): Prisma.MailMessageWhereInput {
 
 export async function listMail(db: PrismaClient, actor: Actor, query: MailListQuery, page: { skip: number; take: number }) {
   requireMailRole(actor)
-  const where = listWhere(query)
+  const mailboxTags = await readMailboxTags(db)
+  const where = listWhere(query, mailboxTags)
   const [rows, total] = await Promise.all([
     db.mailMessage.findMany({
       where,
@@ -178,6 +186,7 @@ export async function listMail(db: PrismaClient, actor: Actor, query: MailListQu
         fromName: row.fromName,
         participants,
         ownDomains: domains,
+        mailboxTags,
       })
       return {
         ...row,
@@ -209,7 +218,7 @@ const detailLinkSelect = {
       portalUser: { select: { id: true, email: true, isActive: true, role: true } },
     },
   },
-  request: { select: { id: true, subject: true, status: true } },
+  request: { select: { id: true, number: true, subject: true, status: true } },
   staffUser: {
     select: {
       id: true,
@@ -271,8 +280,9 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
 
   // Кандидаты-контрагенты для быстрой привязки по клавишам 1 / 2 / 3 в очереди разбора.
   const domains = ownDomains()
+  const mailboxTags = await readMailboxTags(db)
   const linkedIds = new Set(message.links.map((link) => link.counterparty?.id).filter((value): value is string => Boolean(value)))
-  const external = externalAddresses([message.fromAddress, ...message.participants.map((item) => item.address)], domains)
+  const external = externalAddresses([message.fromAddress, ...message.participants.map((item) => item.address)], domains, mailboxTags)
   const externalDomains = [...new Set(external.map((address) => address.slice(address.lastIndexOf("@") + 1)).filter(Boolean))]
   let suggestedCounterparties: Array<{ id: string; name: string; inn: string | null }> = []
   if (message.triageStatus !== "MATCHED" && db.counterparty && typeof db.counterparty.findMany === "function") {
@@ -314,7 +324,7 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
         .filter((address) => address.includes("@")),
     ),
   ]
-  const ownParticipantEmails = allAddresses.filter((address) => isOwnMailAddress(address, domains))
+  const ownParticipantEmails = allAddresses.filter((address) => isOwnMailAddress(address, domains, mailboxTags))
   const linkedStaffIds = new Set(message.links.map((link) => link.staffUser?.id).filter((value): value is string => Boolean(value)))
   const linkedDepartmentIds = new Set(message.links.map((link) => link.department?.id).filter((value): value is string => Boolean(value)))
   let suggestedStaff: Array<{
@@ -417,6 +427,7 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
       }
     }),
     ownDomains: domains,
+    mailboxTags,
     suggestedCounterparties,
     suggestedStaff,
     suggestedDepartments,
@@ -424,11 +435,22 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
     externalImagesBlocked: message.externalImagesBlocked || Boolean(html?.externalImagesBlocked),
     attachments: message.attachments.map((item) => ({
       ...item,
+      mimeType: resolveMailAttachmentMime({
+        detectedType: item.detectedType,
+        declaredType: item.declaredType,
+        fileName: item.fileName,
+      }),
       downloadable: item.state === "STORED" && item.scanStatus === "CLEAN",
       downloadUrl: item.state === "STORED" && item.scanStatus === "CLEAN" ? `/api/mail/messages/${message.id}/attachments/${item.id}` : null,
     })),
     thread: thread.filter((item) => item.id !== message.id),
   }
+}
+
+/** Настроенные теги служебных ящиков и алиасы (чтение для ADMIN и CONTRACT_OFFICER). */
+export async function listMailboxTags(db: PrismaClient, actor: Actor) {
+  requireMailRole(actor)
+  return { tags: await readMailboxTags(db) }
 }
 
 /** Справочник сотрудников и подразделений УК для диалога привязки письма (только MAIL_ROLES, без ПДн арендаторов). */
@@ -488,12 +510,26 @@ export async function listMailLinkTargets(
   return { items }
 }
 
-function blobPath(storageKey: string): string {
-  const root = path.resolve(getUploadsDirectory())
-  const resolved = path.resolve(root, ...storageKey.split("/"))
-  const relative = path.relative(root, resolved)
-  if (!storageKey.startsWith("mail/") || relative.startsWith("..") || path.isAbsolute(relative)) throw notFound()
+export function resolveMailBlobPath(storageKey: string): string {
+  if (!storageKey || storageKey.includes("\0") || storageKey.includes("\\") || !storageKey.startsWith("mail/")) {
+    throw notFound()
+  }
+  const subPath = storageKey.slice("mail/".length)
+  const segments = subPath.split("/")
+  if (segments.length === 0 || segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    throw notFound()
+  }
+  const mailRoot = path.resolve(getUploadsDirectory(), "mail")
+  const resolved = path.resolve(mailRoot, ...segments)
+  const relative = path.relative(mailRoot, resolved)
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw notFound()
+  }
   return resolved
+}
+
+function blobPath(storageKey: string): string {
+  return resolveMailBlobPath(storageKey)
 }
 
 export async function downloadMailAttachment(
@@ -537,7 +573,7 @@ export async function previewMailAttachment(
   requireMailRole(actor)
   const attachment = await db.mailAttachment.findFirst({
     where: { id: attachmentId, messageId, message: { state: "COMPLETE" } },
-    select: { id: true, fileName: true, detectedType: true, sha256: true, state: true, scanStatus: true },
+    select: { id: true, fileName: true, detectedType: true, declaredType: true, sha256: true, state: true, scanStatus: true },
   })
   if (!attachment) throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
   if (attachment.state !== "STORED" || attachment.scanStatus !== "CLEAN") {
@@ -546,7 +582,11 @@ export async function previewMailAttachment(
       scanStatus: attachment.scanStatus,
     })
   }
-  const mime = (attachment.detectedType ?? "").split(";")[0]!.trim().toLowerCase()
+  const mime = resolveMailAttachmentMime({
+    detectedType: attachment.detectedType,
+    declaredType: attachment.declaredType,
+    fileName: attachment.fileName,
+  })
   if (mime !== "application/pdf" && !/\.pdf$/i.test(attachment.fileName)) {
     throw new ApiError(404, "NOT_FOUND", "Предпросмотр страниц доступен только для PDF.")
   }
@@ -571,14 +611,18 @@ export async function previewMailAttachment(
 /** Тело проверенного вложения с безопасными заголовками; вызывающий обязан сам проверить права и STORED + CLEAN. */
 export async function mailAttachmentResponse(
   db: PrismaClient,
-  attachment: { fileName: string; detectedType: string | null; sha256: string },
+  attachment: { fileName: string; detectedType: string | null; declaredType?: string | null; sha256: string },
   disposition: "inline" | "attachment",
 ): Promise<Response> {
   const blob = await db.mailBlob.findUnique({ where: { sha256: attachment.sha256 }, select: { storageKey: true, size: true } })
   if (!blob) throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
   const bytes = await readFile(blobPath(blob.storageKey)).catch(() => null)
   if (!bytes) throw new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
-  const mime = attachment.detectedType || "application/octet-stream"
+  const mime = resolveMailAttachmentMime({
+    detectedType: attachment.detectedType,
+    declaredType: attachment.declaredType,
+    fileName: attachment.fileName,
+  })
   return new Response(new Uint8Array(bytes), {
     status: 200,
     headers: fileResponseHeaders({ mime, size: bytes.byteLength, originalName: attachment.fileName }, disposition),

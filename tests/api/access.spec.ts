@@ -348,7 +348,7 @@ test.describe("Сценарий 12: переписка, реестр 1С, нас
     const list = await admin.get("/api/admin/settings")
     expect(list.status()).toBe(200)
     const keys = ((await list.json()) as { items: { key: string }[] }).items.map((item) => item.key)
-    expect(keys).toEqual(["notifications.deadlines", "requests.recurrence", "billing.rules"])
+    expect(keys).toEqual(["notifications.deadlines", "requests.recurrence", "billing.rules", "mail.mailbox_tags"])
     const bad = await admin.patch("/api/admin/settings/notifications.deadlines", { headers: JSON_HEADERS, data: { workHours: "17:00-08:00" } })
     expect(bad.status()).toBe(400)
   })

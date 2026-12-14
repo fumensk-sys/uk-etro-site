@@ -1,10 +1,13 @@
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, Building2, CircleQuestionMark, Mail, User, Wrench } from "lucide-react"
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, Building2, CircleQuestionMark, FileText, Inbox, Mail, User, Wrench } from "lucide-react"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { cn } from "@/lib/utils"
 import {
+  DEFAULT_MAILBOX_TAGS,
   DIRECTION_LABELS,
   resolveMailboxBadge,
   resolveTriageBadge,
+  type MailboxTagConfig,
+  type MailboxTagIcon,
   type MailDirection,
   type MailLinkView,
   type MailRecipientPreview,
@@ -49,11 +52,13 @@ export function TriagePill({
   )
 }
 
-function mailboxIconFor(address: string, kind: "service" | "staff") {
+export function mailboxIconComponent(icon: MailboxTagIcon | undefined, kind: "service" | "staff" = "service") {
   if (kind === "staff") return User
-  if (address === "arenda@uketro.ru") return Building2
-  if (address === "uk_zayavka@uketro.ru") return Wrench
-  if (address === "noreply@uketro.ru") return Bell
+  if (icon === "building") return Building2
+  if (icon === "wrench") return Wrench
+  if (icon === "bell") return Bell
+  if (icon === "inbox") return Inbox
+  if (icon === "file") return FileText
   return Mail
 }
 
@@ -62,16 +67,18 @@ export function MailboxBadge({
   direction,
   serviceMailbox,
   recipientPreview,
+  mailboxTags = DEFAULT_MAILBOX_TAGS,
   className,
 }: {
   direction: MailDirection
   serviceMailbox?: MailServiceMailboxPreview | null
   recipientPreview?: MailRecipientPreview | null
+  mailboxTags?: readonly MailboxTagConfig[]
   className?: string
 }) {
-  const badge = resolveMailboxBadge({ direction, serviceMailbox, recipientPreview })
+  const badge = resolveMailboxBadge({ direction, serviceMailbox, recipientPreview }, mailboxTags)
   if (!badge) return null
-  const Icon = mailboxIconFor(badge.address, badge.kind)
+  const Icon = mailboxIconComponent(badge.icon, badge.kind)
 
   return (
     <StatusBadge

@@ -1,8 +1,9 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import Link from "next/link"
-import { ArrowLeft, Download, FileText, RefreshCw } from "lucide-react"
+import { ArrowLeft, Download, Eye, FileText, RefreshCw } from "lucide-react"
+import { InlineDocumentViewerDialog, type InlineDocumentFile } from "@/components/documents/inline-document-viewer"
 import { requestJson } from "@/components/meters/http"
 import {
   CONTRACT_STATUS_LABELS,
@@ -260,30 +261,62 @@ function DetailsTab({ data }: { data: Counterparty }) {
 }
 
 function DocumentList({ documents, label }: { documents: Doc[]; label: string }) {
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null)
+  const viewerFiles = useMemo<InlineDocumentFile[]>(
+    () =>
+      documents.map((doc) => ({
+        id: doc.id,
+        url: doc.downloadUrl,
+        name: doc.title || `${DOCUMENT_KIND_LABELS[doc.kind] ?? "Документ"} ${doc.number}.pdf`,
+      })),
+    [documents],
+  )
   if (documents.length === 0) return null
   return (
-    <ul className="space-y-2" aria-label={label}>
-      {documents.map((doc) => (
-        <li key={doc.id} className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-          <span className="flex min-w-0 items-start gap-2 text-sm">
-            <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="min-w-0">
-              <span className="block break-words font-medium">{doc.title || `${DOCUMENT_KIND_LABELS[doc.kind] ?? "Документ"} ${doc.number}`}</span>
-              <span className="block text-xs text-muted-foreground tabular-nums">
-                {DOCUMENT_KIND_LABELS[doc.kind] ?? "Документ"}
-                {doc.number ? ` № ${doc.number}` : ""} · {isoDay(doc.date)} · {SIGNING_LABELS[doc.signingStatus] ?? doc.signingStatus}
-              </span>
-            </span>
-          </span>
-          <Button asChild variant="outline" className="min-h-11 shrink-0">
-            <a href={doc.downloadUrl} download aria-label={`Скачать: ${doc.title || doc.number || "документ"}`}>
-              <Download aria-hidden="true" />
-              Скачать
-            </a>
-          </Button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="space-y-2" aria-label={label}>
+        {documents.map((doc, index) => {
+          const displayTitle = doc.title || `${DOCUMENT_KIND_LABELS[doc.kind] ?? "Документ"} ${doc.number}`
+          return (
+            <li key={doc.id} className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+              <button
+                type="button"
+                onClick={() => setPreviewIndex(index)}
+                className="flex min-h-11 min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none transition-colors hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className="block break-words font-medium underline-offset-4 hover:underline">{displayTitle}</span>
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    {DOCUMENT_KIND_LABELS[doc.kind] ?? "Документ"}
+                    {doc.number ? ` № ${doc.number}` : ""} · {isoDay(doc.date)} · {SIGNING_LABELS[doc.signingStatus] ?? doc.signingStatus}
+                  </span>
+                </span>
+              </button>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={() => setPreviewIndex(index)}
+                  aria-label={`Просмотр: ${displayTitle}`}
+                >
+                  <Eye aria-hidden="true" />
+                  Просмотр
+                </Button>
+                <Button asChild variant="outline" className="min-h-11">
+                  <a href={doc.downloadUrl} download aria-label={`Скачать: ${doc.title || doc.number || "документ"}`}>
+                    <Download aria-hidden="true" />
+                    Скачать
+                  </a>
+                </Button>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      <InlineDocumentViewerDialog files={viewerFiles} index={previewIndex} onIndexChange={setPreviewIndex} />
+    </>
   )
 }
 

@@ -2,12 +2,18 @@
 
 import type { StatusTone } from "@/components/ui/status-badge"
 import {
+  DEFAULT_MAILBOX_TAGS,
+  findMailboxTagByAddress,
   ukServiceMailboxLabel,
+  type MailboxTagConfig,
+  type MailboxTagIcon,
+  type MailboxTagTone,
   type MailRecipientPreview,
   type MailServiceMailboxPreview,
 } from "@/lib/mail/service-mailboxes"
 
-export type { MailRecipientPreview, MailServiceMailboxPreview }
+export { DEFAULT_MAILBOX_TAGS }
+export type { MailboxTagConfig, MailboxTagIcon, MailboxTagTone, MailRecipientPreview, MailServiceMailboxPreview }
 
 export type MailDirection = "INBOUND" | "OUTBOUND" | "INTERNAL" | "UNKNOWN"
 export type MailTriage = "PENDING" | "MATCHED" | "AMBIGUOUS" | "UNMATCHED" | "DISMISSED"
@@ -43,7 +49,7 @@ export type MailLinkView = {
   method: "AUTO" | "MANUAL"
   createdAt: string
   counterparty: MailCounterpartyLink | null
-  request: { id: string; subject: string; status: string } | null
+  request: { id: string; number?: number | null; subject: string; status: string } | null
   staffUser?: MailStaffLink | null
   department?: MailDepartmentLink | null
 }
@@ -76,6 +82,7 @@ export type MailAttachment = {
   size: number
   detectedType: string | null
   declaredType: string
+  mimeType?: string | null
   inline: boolean
   state: "AWAITING_UPLOAD" | "STORED" | "QUARANTINED" | "REJECTED"
   scanStatus: "CLEAN" | "INFECTED" | "ERROR" | "NOT_SCANNED"
@@ -102,6 +109,7 @@ export type MailDetail = {
   links: MailLinkView[]
   canManageTenantAccounts?: boolean
   ownDomains?: string[]
+  mailboxTags?: MailboxTagConfig[]
   suggestedCounterparties?: Array<{ id: string; name: string; inn: string | null }>
   suggestedStaff?: MailStaffLink[]
   suggestedDepartments?: MailDepartmentLink[]
@@ -183,37 +191,34 @@ export type ResolvedMailboxBadge = {
   address: string
   title: string
   tone: StatusTone
+  icon?: MailboxTagIcon
   variant?: "outline"
-}
-
-const SERVICE_MAILBOX_TONE: Record<string, { tone: StatusTone; variant?: "outline" }> = {
-  "arenda@uketro.ru": { tone: "payment" },
-  "uk_zayavka@uketro.ru": { tone: "info" },
-  "51@uketro.ru": { tone: "progress" },
-  "info@uketro.ru": { tone: "approval" },
-  "noreply@uketro.ru": { tone: "neutral", variant: "outline" },
 }
 
 export function resolveMailboxBadge(
   item: Pick<MailListItem, "direction" | "serviceMailbox" | "recipientPreview">,
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
 ): ResolvedMailboxBadge | null {
   const outbound = item.direction === "OUTBOUND"
   const prefix: "Кому" | "От" = outbound ? "От" : "Кому"
 
   if (item.serviceMailbox) {
     const address = item.serviceMailbox.address.trim().toLowerCase()
-    const fullLabel = ukServiceMailboxLabel(address)
-    const style = SERVICE_MAILBOX_TONE[address] ?? { tone: "info" as const }
+    const tag = findMailboxTagByAddress(address, tags)
+    const fullLabel = tag ? tag.fullLabel || tag.label : ukServiceMailboxLabel(address, tags)
+    const tone: StatusTone = tag?.tone ?? "info"
+    const variant: "outline" | undefined = tone === "neutral" ? "outline" : undefined
     const targetText = fullLabel ? `${fullLabel} (${address})` : address
     return {
       kind: "service",
       prefix,
-      label: item.serviceMailbox.label,
+      label: tag?.label ?? item.serviceMailbox.label,
       extraCount: 0,
       address,
       title: outbound ? `Отправлено с ящика: ${targetText}` : `Письмо на ящик: ${targetText}`,
-      tone: style.tone,
-      variant: style.variant,
+      tone,
+      icon: tag?.icon,
+      variant,
     }
   }
 
@@ -285,12 +290,24 @@ export function attachmentUnavailable(item: Pick<MailAttachment, "state" | "scan
   return "Недоступно: на проверке"
 }
 
-export function isImageType(type: string | null) {
-  return type === "image/jpeg" || type === "image/png" || type === "image/webp" || type === "image/gif"
+export function isImageType(type: string | null | undefined) {
+  const clean = (type ?? "").split(";")[0]!.trim().toLowerCase()
+  return (
+    clean === "image/jpeg" ||
+    clean === "image/png" ||
+    clean === "image/webp" ||
+    clean === "image/gif" ||
+    clean === "jpeg" ||
+    clean === "jpg" ||
+    clean === "png" ||
+    clean === "webp" ||
+    clean === "gif"
+  )
 }
 
-export function isPdfType(type: string | null) {
-  return type === "application/pdf"
+export function isPdfType(type: string | null | undefined) {
+  const clean = (type ?? "").split(";")[0]!.trim().toLowerCase()
+  return clean === "application/pdf" || clean === "pdf"
 }
 
 const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
@@ -322,17 +339,23 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} МБ`
 }
 
-export function senderName(item: Pick<MailListItem, "fromName" | "fromAddress">): string {
+export function senderName(
+  item: Pick<MailListItem, "fromName" | "fromAddress">,
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): string {
   const explicit = item.fromName?.trim()
   if (explicit) return explicit
-  const serviceLabel = ukServiceMailboxLabel(item.fromAddress)
+  const serviceLabel = ukServiceMailboxLabel(item.fromAddress, tags)
   return serviceLabel ? `${serviceLabel} (${item.fromAddress})` : item.fromAddress
 }
 
-export function formatParticipantLabel(person: Pick<MailParticipant, "name" | "address">): string {
+export function formatParticipantLabel(
+  person: Pick<MailParticipant, "name" | "address">,
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): string {
   const explicit = person.name?.trim()
   if (explicit) return `${explicit} <${person.address}>`
-  const serviceLabel = ukServiceMailboxLabel(person.address)
+  const serviceLabel = ukServiceMailboxLabel(person.address, tags)
   return serviceLabel ? `${serviceLabel} <${person.address}>` : person.address
 }
 

@@ -11,7 +11,7 @@ import {
 } from "./repository"
 import { sanitizeMailHtml } from "./sanitize"
 import { ownDomains } from "../read/matching"
-import { classifyMailDirection } from "../service-mailboxes"
+import { classifyMailDirection, DEFAULT_MAILBOX_TAGS, type MailboxTagConfig } from "../service-mailboxes"
 import {
   errorsRequestSchema,
   heartbeatRequestSchema,
@@ -32,6 +32,7 @@ export function createIngestHandlers(deps: {
   repo: IngestRepository
   blobs: BlobStore
   now?: () => Date
+  loadMailboxTags?: () => Promise<readonly MailboxTagConfig[]>
 }) {
   const now = deps.now ?? (() => new Date())
 
@@ -139,11 +140,13 @@ export function createIngestHandlers(deps: {
 
     const normalizedFrom = normalizeAddress(message.from.address)
     const normalizedRecipients = [...message.to, ...message.cc].map((entry) => normalizeAddress(entry.address))
+    const mailboxTags = deps.loadMailboxTags ? await deps.loadMailboxTags() : DEFAULT_MAILBOX_TAGS
     const direction = classifyMailDirection({
       fromAddress: normalizedFrom,
       recipients: normalizedRecipients,
       ownDomains: ownDomains(),
       declaredDirection: message.direction,
+      mailboxTags,
     })
 
     const created = await deps.repo.createMessage(

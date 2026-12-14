@@ -13,6 +13,7 @@ export const routes: RouteRule[] = [
   { path: "/api/connector/v1/email-outbox/result", methods: ["POST"], access: "machine", capability: "ingest" },
   // Переписка (ТЗ 3.6.4–3.6.5): только уполномоченные сотрудники — ADMIN и договорной отдел; мастер и арендатор — 404.
   { path: "/api/mail/messages", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/mail/mailbox-tags", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/link-targets", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   // Полное удаление тестового письма — только ADMIN (договорному отделу 404).
   { path: "/api/mail/messages/:id", methods: ["DELETE"], access: ["ADMIN"], capability: "mail" },
@@ -21,6 +22,7 @@ export const routes: RouteRule[] = [
   { path: "/api/mail/messages/:id/attachments/:attachmentId/preview", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/links", methods: ["POST"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/links/:linkId", methods: ["DELETE"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/mail/messages/:id/create-request", methods: ["POST"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   // Публикация письма арендатору (сценарий 9): только ADMIN и договорной отдел; арендатор читает лишь опубликованное ему.
   { path: "/api/mail/messages/:id/publish", methods: ["GET", "POST"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/messages/:id/publish/:pubId", methods: ["DELETE"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
