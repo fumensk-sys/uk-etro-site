@@ -1,11 +1,14 @@
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CircleQuestionMark } from "lucide-react"
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, Building2, CircleQuestionMark, Mail, User, Wrench } from "lucide-react"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { cn } from "@/lib/utils"
 import {
   DIRECTION_LABELS,
+  resolveMailboxBadge,
   resolveTriageBadge,
   type MailDirection,
   type MailLinkView,
+  type MailRecipientPreview,
+  type MailServiceMailboxPreview,
   type MailTriage,
 } from "./mail-shared"
 
@@ -42,6 +45,56 @@ export function TriagePill({
   return (
     <StatusBadge status={resolved.statusKey} className={className}>
       {resolved.label}
+    </StatusBadge>
+  )
+}
+
+function mailboxIconFor(address: string, kind: "service" | "staff") {
+  if (kind === "staff") return User
+  if (address === "arenda@uketro.ru") return Building2
+  if (address === "uk_zayavka@uketro.ru") return Wrench
+  if (address === "noreply@uketro.ru") return Bell
+  return Mail
+}
+
+/** Компактный бейдж ящика назначения (или ящика отправки для OUTBOUND) в карточке списка писем. */
+export function MailboxBadge({
+  direction,
+  serviceMailbox,
+  recipientPreview,
+  className,
+}: {
+  direction: MailDirection
+  serviceMailbox?: MailServiceMailboxPreview | null
+  recipientPreview?: MailRecipientPreview | null
+  className?: string
+}) {
+  const badge = resolveMailboxBadge({ direction, serviceMailbox, recipientPreview })
+  if (!badge) return null
+  const Icon = mailboxIconFor(badge.address, badge.kind)
+
+  return (
+    <StatusBadge
+      tone={badge.tone}
+      variant={badge.variant}
+      icon={Icon}
+      title={badge.title}
+      data-testid="mail-mailbox-badge"
+      data-mailbox-address={badge.address}
+      className={cn(
+        "min-w-0 max-w-full",
+        badge.kind === "staff" && "max-w-[14rem] sm:max-w-[16rem]",
+        className,
+      )}
+    >
+      <span className="truncate">
+        {badge.prefix}: {badge.label}
+      </span>
+      {badge.extraCount > 0 ? (
+        <span className="shrink-0 tabular-nums" aria-label={`и ещё ${badge.extraCount}`}>
+          {" "}+{badge.extraCount}
+        </span>
+      ) : null}
     </StatusBadge>
   )
 }

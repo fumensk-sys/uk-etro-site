@@ -1,6 +1,13 @@
 /** Типы ответов /api/mail/* и подписи переписки (ТЗ 3.6.4–3.6.8). Права и данные — только с сервера. */
 
-import { ukServiceMailboxLabel } from "@/lib/mail/service-mailboxes"
+import type { StatusTone } from "@/components/ui/status-badge"
+import {
+  ukServiceMailboxLabel,
+  type MailRecipientPreview,
+  type MailServiceMailboxPreview,
+} from "@/lib/mail/service-mailboxes"
+
+export type { MailRecipientPreview, MailServiceMailboxPreview }
 
 export type MailDirection = "INBOUND" | "OUTBOUND" | "INTERNAL" | "UNKNOWN"
 export type MailTriage = "PENDING" | "MATCHED" | "AMBIGUOUS" | "UNMATCHED" | "DISMISSED"
@@ -55,6 +62,10 @@ export type MailListItem = {
   snippet: string
   attachmentsCount: number
   links: MailLinkView[]
+  /** Служебный ящик УК, на который пришло письмо (или с которого отправлено при OUTBOUND). */
+  serviceMailbox?: MailServiceMailboxPreview | null
+  /** Первый внутренний сотрудник УК из To/Cc (или отправитель при OUTBOUND), если служебного ящика нет. */
+  recipientPreview?: MailRecipientPreview | null
 }
 
 export type MailParticipant = { role: "FROM" | "TO" | "CC" | "REPLY_TO"; address: string; name: string | null }
@@ -162,6 +173,69 @@ export function resolveTriageBadge(
   if (status === "UNMATCHED") return { statusKey: "mail_unmatched", label: TRIAGE_LABELS.UNMATCHED }
   if (status === "DISMISSED") return { statusKey: "cancelled", label: TRIAGE_LABELS.DISMISSED }
   return { statusKey: "mail_unsorted", label: TRIAGE_LABELS.PENDING }
+}
+
+export type ResolvedMailboxBadge = {
+  kind: "service" | "staff"
+  prefix: "Кому" | "От"
+  label: string
+  extraCount: number
+  address: string
+  title: string
+  tone: StatusTone
+  variant?: "outline"
+}
+
+const SERVICE_MAILBOX_TONE: Record<string, { tone: StatusTone; variant?: "outline" }> = {
+  "arenda@uketro.ru": { tone: "payment" },
+  "uk_zayavka@uketro.ru": { tone: "info" },
+  "51@uketro.ru": { tone: "progress" },
+  "info@uketro.ru": { tone: "approval" },
+  "noreply@uketro.ru": { tone: "neutral", variant: "outline" },
+}
+
+export function resolveMailboxBadge(
+  item: Pick<MailListItem, "direction" | "serviceMailbox" | "recipientPreview">,
+): ResolvedMailboxBadge | null {
+  const outbound = item.direction === "OUTBOUND"
+  const prefix: "Кому" | "От" = outbound ? "От" : "Кому"
+
+  if (item.serviceMailbox) {
+    const address = item.serviceMailbox.address.trim().toLowerCase()
+    const fullLabel = ukServiceMailboxLabel(address)
+    const style = SERVICE_MAILBOX_TONE[address] ?? { tone: "info" as const }
+    const targetText = fullLabel ? `${fullLabel} (${address})` : address
+    return {
+      kind: "service",
+      prefix,
+      label: item.serviceMailbox.label,
+      extraCount: 0,
+      address,
+      title: outbound ? `Отправлено с ящика: ${targetText}` : `Письмо на ящик: ${targetText}`,
+      tone: style.tone,
+      variant: style.variant,
+    }
+  }
+
+  if (item.recipientPreview) {
+    const addresses =
+      item.recipientPreview.addresses && item.recipientPreview.addresses.length > 0
+        ? item.recipientPreview.addresses
+        : [item.recipientPreview.address]
+    const addressList = addresses.join(", ")
+    return {
+      kind: "staff",
+      prefix,
+      label: item.recipientPreview.label,
+      extraCount: Math.max(0, item.recipientPreview.extraCount),
+      address: item.recipientPreview.address,
+      title: outbound ? `Отправлено с ящика: ${addressList}` : `Получатели УК: ${addressList}`,
+      tone: "neutral",
+      variant: "outline",
+    }
+  }
+
+  return null
 }
 
 export const TRIAGE_PILL: Record<MailTriage, string> = {

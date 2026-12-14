@@ -43,6 +43,13 @@ const listQuery = z.object({
   departmentId: id.optional(),
   triage: z.enum(["queue", "internal_staff", "PENDING", "MATCHED", "AMBIGUOUS", "UNMATCHED", "DISMISSED"]).optional(),
   direction: z.enum(["INBOUND", "OUTBOUND", "INTERNAL", "UNKNOWN"]).optional(),
+  mailbox: z
+    .string()
+    .trim()
+    .email()
+    .max(254)
+    .transform((value) => value.toLowerCase())
+    .optional(),
   q: z.string().trim().max(200).optional(),
   from: date.optional(),
   to: date.optional(),
