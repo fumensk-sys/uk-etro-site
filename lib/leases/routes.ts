@@ -48,6 +48,25 @@ export function createLeaseRoutes(deps: LeaseRouteDeps = {}) {
                 { fullName: { contains: q, mode: "insensitive" } },
                 { inn: { startsWith: q } },
                 { contacts: { some: { fullName: { contains: q, mode: "insensitive" } } } },
+                {
+                  leaseContracts: {
+                    some: {
+                      isArchived: false,
+                      premises: {
+                        some: {
+                          premise: {
+                            OR: [
+                              { number: { contains: q, mode: "insensitive" } },
+                              { title: { contains: q, mode: "insensitive" } },
+                              { building: { name: { contains: q, mode: "insensitive" } } },
+                              { building: { address: { contains: q, mode: "insensitive" } } },
+                            ],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
               ],
             }
           : {}),
@@ -88,7 +107,7 @@ export function createLeaseRoutes(deps: LeaseRouteDeps = {}) {
           leaseContracts: {
             orderBy: [{ date: "desc" }],
             include: {
-              premises: { include: { premise: { select: { id: true, number: true, building: { select: { id: true, name: true } } } } } },
+              premises: { include: { premise: { select: { id: true, number: true, building: { select: { id: true, name: true, address: true } } } } } },
               amendments: { where: { isArchived: false }, orderBy: { date: "asc" } },
             },
           },

@@ -11,6 +11,19 @@ export type ContractLookup = {
       select: { id: true }
     }) => Promise<{ id: string } | null>
   }
+  leaseContractPremise?: {
+    findFirst: (args: {
+      where: {
+        premiseId: string
+        leaseContract: {
+          isArchived: false
+          status: "ACTIVE"
+          counterparty: { isArchived: false; portalUserId: string }
+        }
+      }
+      select: { id: true }
+    }) => Promise<{ id: string } | null>
+  }
 }
 
 const userSelect = {
@@ -46,14 +59,31 @@ export async function requireCurrentUser(request: Request) {
 export async function canAuthorCreateRequestOnPremise(
   db: ContractLookup,
   author: { id: string; role: string },
-  premise: { id: string; landlordId: string | null },
+  premise: { id: string; landlordId: string | null; tenantId?: string | null },
 ): Promise<boolean> {
   if (isStaffRole(author.role)) return true
   if (author.role === "LANDLORD") return premise.landlordId === author.id
-  return Boolean(await db.contract.findFirst({
+  if (author.role === "TENANT" && premise.tenantId === author.id) return true
+  const hasPortalContract = await db.contract.findFirst({
     where: { premiseId: premise.id, tenantId: author.id, status: "ACTIVE" },
     select: { id: true },
-  }))
+  })
+  if (hasPortalContract) return true
+  if (author.role === "TENANT" && db.leaseContractPremise) {
+    const hasLeaseContract = await db.leaseContractPremise.findFirst({
+      where: {
+        premiseId: premise.id,
+        leaseContract: {
+          isArchived: false,
+          status: "ACTIVE",
+          counterparty: { isArchived: false, portalUserId: author.id },
+        },
+      },
+      select: { id: true },
+    })
+    if (hasLeaseContract) return true
+  }
+  return false
 }
 
 export async function getCurrentUserFromCookies() {

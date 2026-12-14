@@ -111,7 +111,7 @@ function termWhere(term: string): Prisma.RequestWhereInput {
       { description: contains },
       { externalAddress: contains },
       { author: { is: { OR: [{ firstName: contains }, { lastName: contains }, { email: contains }, { companyName: contains }] } } },
-      { premise: { is: { OR: [{ number: contains }, { title: contains }, { building: { is: { name: contains } } }] } } },
+      { premise: { is: { OR: [{ number: contains }, { title: contains }, { building: { is: { OR: [{ name: contains }, { address: contains }] } } }] } } },
     ],
   }
 }

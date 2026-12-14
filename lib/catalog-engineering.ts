@@ -113,6 +113,15 @@ export function formatShortPremiseAddress(rawAddress: string, premiseNumber?: st
 }
 
 /**
+ * Объекты, которые ведутся строго в ЛК (заявки, контрагенты, пользователи, переписка, учёт),
+ * но не должны отображаться на публичном сайте и карте (в т.ч. ул. Планетная, 30 к6).
+ */
+export function isCabinetOnlyAddress(address?: string | null): boolean {
+  const normalized = (address ?? "").toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ")
+  return /планетн[а-я]*[^0-9]*30[\s,.-]*к(?:орп\.?)?\s*6(?![а-яa-z0-9])/u.test(normalized)
+}
+
+/**
  * Определяет, какому физическому корпусу на 3D-генплане квартала (из 9 активных корпусов УК «ЭТРО»)
  * соответствует помещение или адрес. Учитывает двойную адресацию 2ГИС / Яндекс Карт.
  */

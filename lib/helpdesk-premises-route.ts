@@ -15,6 +15,8 @@ type PremiseRow = {
   area: number
   status: string
   tenantId?: string | null
+  /** Дополнительные id пользователей-арендаторов (действующие договоры Contract и LeaseContract/Counterparty.portalUserId). */
+  linkedTenantIds?: readonly string[]
   building?: { name?: string | null; address?: string | null } | null
 }
 
@@ -33,7 +35,9 @@ export function createHelpdeskPremisesHandler(deps: {
     const rows = await deps.listPremises()
     const visible = canListAllHelpdeskPremises(user.role)
       ? rows
-      : rows.filter((row) => row.tenantId === user.id)
+      : rows.filter(
+          (row) => row.tenantId === user.id || Boolean(row.linkedTenantIds?.includes(user.id)),
+        )
     const premises: HelpdeskPremise[] = visible.map(serializeHelpdeskPremise)
     return NextResponse.json(
       { premises },
