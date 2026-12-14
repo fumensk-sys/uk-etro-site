@@ -24,7 +24,12 @@ import {
 } from "@/lib/files/pdf-preview"
 import { sanitizeMailHtml } from "@/lib/mail/ingest/sanitize"
 import { STAFF_ROLES, isStaffRole } from "@/lib/role-policy"
-import { isOwnMailAddress } from "../service-mailboxes"
+import {
+  isExcludedTechnicalMailbox,
+  isOwnMailAddress,
+  normalizeMailAddress,
+  resolveMailMailboxPreview,
+} from "../service-mailboxes"
 import { externalAddresses, ownDomains } from "./matching"
 import { threadKeyOf } from "./thread"
 
@@ -53,6 +58,8 @@ export type MailListQuery = {
   /** queue — очередь ручного разбора (AMBIGUOUS + UNMATCHED); internal_staff — привязанные к сотрудникам/подразделениям УК. */
   triage?: MailTriageStatus | "queue" | "internal_staff"
   direction?: MailDirection
+  /** Фильтр по почтовому ящику УК (например, arenda@uketro.ru / uk_zayavka@uketro.ru). */
+  mailbox?: string
   q?: string
   from?: Date
   to?: Date
@@ -88,6 +95,27 @@ function listWhere(query: MailListQuery): Prisma.MailMessageWhereInput {
     and.push({ links: { some: { OR: [{ staffUserId: { not: null } }, { departmentId: { not: null } }] } } })
   } else if (query.triage) and.push({ triageStatus: query.triage })
   if (query.direction) and.push({ direction: query.direction })
+  const mailbox = normalizeMailAddress(query.mailbox)
+  if (mailbox) {
+    if (isExcludedTechnicalMailbox(mailbox)) {
+      // Технический ящик архива не участвует в пользовательской фильтрации.
+      and.push({ id: { in: [] } })
+    } else {
+      and.push({
+        OR: [
+          { fromAddress: { equals: mailbox, mode: "insensitive" } },
+          {
+            participants: {
+              some: {
+                role: { in: ["TO", "CC", "FROM"] },
+                address: { equals: mailbox, mode: "insensitive" },
+              },
+            },
+          },
+        ],
+      })
+    }
+  }
   if (query.from || query.to) and.push({ sentAt: { ...(query.from ? { gte: query.from } : {}), ...(query.to ? { lt: query.to } : {}) } })
   const q = query.q?.trim()
   if (q) {
@@ -132,18 +160,35 @@ export async function listMail(db: PrismaClient, actor: Actor, query: MailListQu
         text: true,
         _count: { select: { attachments: true } },
         links: { select: linkSelect },
+        participants: {
+          where: { role: { in: ["TO", "CC"] } },
+          orderBy: { position: "asc" },
+          select: { role: true, address: true, name: true },
+        },
       },
     }),
     db.mailMessage.count({ where }),
   ])
+  const domains = ownDomains()
   return {
-    items: rows.map(({ text, _count, messageId: _messageId, inReplyTo: _inReplyTo, references: _references, ...row }) => ({
-      ...row,
-      // Ключ цепочки считает сервер: UI группирует письма, не разбирая тему (п. 5.4 handoff).
-      threadKey: threadKeyOf({ id: row.id, subject: row.subject, inReplyTo: _inReplyTo, references: _references }),
-      snippet: text.replace(/\s+/g, " ").trim().slice(0, 200),
-      attachmentsCount: _count.attachments,
-    })),
+    items: rows.map(({ text, _count, participants = [], messageId: _messageId, inReplyTo: _inReplyTo, references: _references, ...row }) => {
+      const mailboxPreview = resolveMailMailboxPreview({
+        direction: row.direction,
+        fromAddress: row.fromAddress,
+        fromName: row.fromName,
+        participants,
+        ownDomains: domains,
+      })
+      return {
+        ...row,
+        // Ключ цепочки считает сервер: UI группирует письма, не разбирая тему (п. 5.4 handoff).
+        threadKey: threadKeyOf({ id: row.id, subject: row.subject, inReplyTo: _inReplyTo, references: _references }),
+        snippet: text.replace(/\s+/g, " ").trim().slice(0, 200),
+        attachmentsCount: _count.attachments,
+        serviceMailbox: mailboxPreview.serviceMailbox,
+        recipientPreview: mailboxPreview.recipientPreview,
+      }
+    }),
     total,
   }
 }

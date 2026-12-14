@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ChevronLeft, ChevronRight, Inbox, Keyboard, Paperclip, RefreshCw, Search, X } from "lucide-react"
+import { Building2, ChevronLeft, ChevronRight, Inbox, Keyboard, Mail, Paperclip, RefreshCw, Search, Wrench, X } from "lucide-react"
 import { requestJson } from "@/components/meters/http"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -13,7 +13,7 @@ import { isEditableEventTarget } from "@/lib/mail/publish-guard"
 import { cn } from "@/lib/utils"
 import { ShortcutsHelpDialog } from "./mail-dialogs"
 import { MessageCard, type MailHotkeyCommand } from "./message-card"
-import { DirectionBadge, TriagePill } from "./mail-parts"
+import { DirectionBadge, MailboxBadge, TriagePill } from "./mail-parts"
 import { formatDateTime, groupThreads, senderName, staffFullName, type MailDirection, type MailListItem } from "./mail-shared"
 import { notifyMailQueueChanged } from "./use-mail-queue-count"
 
@@ -40,6 +40,12 @@ const QUEUE_FILTERS = [
   { id: "internal_staff", label: "Внутренние УК" },
 ]
 
+const MAILBOX_FILTERS = [
+  { id: "", key: "all", label: "Все ящики", title: "Показать письма по всем ящикам УК" },
+  { id: "arenda@uketro.ru", key: "arenda", label: "Аренда", title: "Отдел аренды УК (arenda@uketro.ru)" },
+  { id: "uk_zayavka@uketro.ru", key: "zayavka", label: "Заявки", title: "Приём заявок УК (uk_zayavka@uketro.ru)" },
+] as const
+
 /** Список писем и карточка письма: общий для вкладки «Переписка» контрагента и очереди ручного разбора. */
 export function MailWorkspace({
   scope,
@@ -61,6 +67,7 @@ export function MailWorkspace({
   const [to, setTo] = useState("")
   const [direction, setDirection] = useState<"" | MailDirection>("")
   const [triage, setTriage] = useState("queue")
+  const [mailbox, setMailbox] = useState("")
   const [page, setPage] = useState(1)
   const [nonce, setNonce] = useState(0)
   const [state, setState] = useState<ListState>({ status: "loading" })
@@ -79,8 +86,9 @@ export function MailWorkspace({
     if (from) params.set("from", from)
     if (to) params.set("to", to)
     if (direction) params.set("direction", direction)
+    if (mailbox) params.set("mailbox", mailbox)
     return params.toString()
-  }, [scope, page, q, from, to, direction, triage])
+  }, [scope, page, q, from, to, direction, triage, mailbox])
 
   useEffect(() => {
     let cancelled = false
@@ -111,7 +119,7 @@ export function MailWorkspace({
     setNonce((value) => value + 1)
   }, [])
 
-  const filtersActive = Boolean(q || from || to || direction)
+  const filtersActive = Boolean(q || from || to || direction || mailbox)
   const totalPages = state.status === "ready" ? Math.max(1, Math.ceil(state.total / PAGE_SIZE)) : 1
 
   function resetFilters() {
@@ -120,6 +128,7 @@ export function MailWorkspace({
     setFrom("")
     setTo("")
     setDirection("")
+    setMailbox("")
     setPage(1)
   }
 
@@ -197,15 +206,57 @@ export function MailWorkspace({
     <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-6">
       <section aria-label={queue ? "Очередь разбора" : "Список писем"} className={cn("min-w-0 space-y-4", selectedId && "hidden lg:block")}>
         {queue ? (
-          <SlidingTabs
-            ariaCurrent="true"
-            activeId={triage}
-            items={QUEUE_FILTERS}
-            onSelect={(id) => {
-              setTriage(id)
-              setPage(1)
-            }}
-          />
+          <div className="space-y-2.5">
+            <SlidingTabs
+              ariaCurrent="true"
+              activeId={triage}
+              items={QUEUE_FILTERS}
+              onSelect={(id) => {
+                setTriage(id)
+                setPage(1)
+              }}
+            />
+            <div role="group" aria-label="Фильтр по ящику УК" className="flex flex-wrap items-center gap-2">
+              <span className="w-full text-xs font-medium text-muted-foreground xl:w-auto xl:text-sm">Ящик:</span>
+              {MAILBOX_FILTERS.map((option) => {
+                const active = mailbox === option.id
+                const Icon =
+                  option.id === "arenda@uketro.ru"
+                    ? Building2
+                    : option.id === "uk_zayavka@uketro.ru"
+                      ? Wrench
+                      : Mail
+                const activeClass =
+                  option.id === "arenda@uketro.ru"
+                    ? "border-[#7d4a28]/60 bg-[#f4e9df] text-[#7d4a28] shadow-xs"
+                    : option.id === "uk_zayavka@uketro.ru"
+                      ? "border-[#2d4a66]/60 bg-[#e6ecf1] text-[#2d4a66] shadow-xs"
+                      : "border-primary/60 bg-accent text-accent-foreground shadow-xs"
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    aria-pressed={active}
+                    title={option.title}
+                    data-testid={`mail-mailbox-filter-${option.key}`}
+                    onClick={() => {
+                      setMailbox(option.id)
+                      setPage(1)
+                    }}
+                    className={cn(
+                      "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      active
+                        ? activeClass
+                        : "border-border bg-card text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span>{option.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         ) : (
           <SlidingTabs
             ariaCurrent="true"
@@ -466,6 +517,18 @@ function MessageRow({
   showTriage?: boolean
   bare?: boolean
 }) {
+  const visibleLinks = (showTriage ? item.links : [])
+    .map((link) => {
+      if (link.counterparty) return { id: link.id, label: link.counterparty.name }
+      if (link.staffUser) return { id: link.id, label: staffFullName(link.staffUser) }
+      if (link.department) return { id: link.id, label: link.department.name }
+      return null
+    })
+    .filter((chip): chip is { id: string; label: string } => Boolean(chip))
+    .slice(0, 3)
+  const hasMailbox = Boolean(item.serviceMailbox || item.recipientPreview)
+  const showMetaRow = Boolean(showTriage || hasMailbox || item.attachmentsCount > 0 || visibleLinks.length > 0)
+
   return (
     <button
       type="button"
@@ -488,30 +551,24 @@ function MessageRow({
           <span className="shrink-0 tabular-nums">{formatDateTime(item.sentAt ?? item.receivedAt)}</span>
         </span>
         {item.snippet ? <span className="line-clamp-2 block break-words text-sm text-muted-foreground">{item.snippet}</span> : null}
-        <span className="flex flex-wrap items-center gap-2">
-          {showTriage ? <TriagePill status={item.triageStatus} links={item.links} /> : null}
-          {item.attachmentsCount > 0 ? (
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-              <Paperclip className="size-3.5" aria-hidden="true" />
-              <span className="sr-only">Вложений: </span>
-              {item.attachmentsCount}
-            </span>
-          ) : null}
-          {(showTriage ? item.links : [])
-            .map((link) => {
-              if (link.counterparty) return { id: link.id, label: link.counterparty.name }
-              if (link.staffUser) return { id: link.id, label: staffFullName(link.staffUser) }
-              if (link.department) return { id: link.id, label: link.department.name }
-              return null
-            })
-            .filter((chip): chip is { id: string; label: string } => Boolean(chip))
-            .slice(0, 3)
-            .map((chip) => (
+        {showMetaRow ? (
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 pt-0.5">
+            {showTriage ? <TriagePill status={item.triageStatus} links={item.links} /> : null}
+            <MailboxBadge direction={item.direction} serviceMailbox={item.serviceMailbox} recipientPreview={item.recipientPreview} />
+            {item.attachmentsCount > 0 ? (
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+                <Paperclip className="size-3.5" aria-hidden="true" />
+                <span className="sr-only">Вложений: </span>
+                {item.attachmentsCount}
+              </span>
+            ) : null}
+            {visibleLinks.map((chip) => (
               <span key={chip.id} className="max-w-[12rem] truncate rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
                 {chip.label}
               </span>
             ))}
-        </span>
+          </span>
+        ) : null}
       </span>
     </button>
   )
