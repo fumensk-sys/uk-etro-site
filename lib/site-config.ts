@@ -20,6 +20,8 @@ export const siteConfig = {
   emailHref: "mailto:arenda@uketro.ru",
   emailSecondary: "info@uketro.ru",
   emailSecondaryHref: "mailto:info@uketro.ru",
+  requestsEmail: "uk_zayavka@uketro.ru",
+  requestsEmailHref: "mailto:uk_zayavka@uketro.ru",
 
   address: approvedAddress,
   addressFull: approvedAddress,

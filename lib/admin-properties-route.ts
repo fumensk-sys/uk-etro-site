@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { requireCapability } from "@/lib/route-guards"
-import { serializeAdminProperty, type AdminProperty } from "@/lib/admin-properties"
+import { serializeAdminProperty, type AdminProperty, type AdminPropertyVisibility } from "@/lib/admin-properties"
 import {
   getCampusBuildingGeometry,
   isCampusSiteKey,
@@ -26,6 +26,7 @@ export function createAdminPropertyHandlers(deps: {
     floor: number
     area: number
     siteKey?: CampusSiteKey | null
+    visibility?: AdminPropertyVisibility
   }) => Promise<PropertyRow>
   updateProperty: (
     id: string,
@@ -35,6 +36,7 @@ export function createAdminPropertyHandlers(deps: {
       floor: number
       area: number
       isArchived: boolean
+      visibility: AdminPropertyVisibility
       address: string
       siteKey: CampusSiteKey | null
       monthlyRent: number
@@ -101,10 +103,15 @@ export function createAdminPropertyHandlers(deps: {
     const number = String(body.number ?? "").trim()
     const floor = Number(body.floor)
     const area = Number(body.area)
+    const rawVisibility = typeof body.visibility === "string" ? body.visibility.trim().toUpperCase() : ""
+    if (rawVisibility && rawVisibility !== "AUTO" && rawVisibility !== "SHOWN" && rawVisibility !== "HIDDEN") {
+      return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
+    }
+    const visibility = rawVisibility ? (rawVisibility as AdminPropertyVisibility) : undefined
     if (!title || !address || !number || !Number.isFinite(floor) || !Number.isFinite(area) || area <= 0) {
       return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
     }
-    const row = await deps.createProperty({ title, address, number, floor, area, siteKey })
+    const row = await deps.createProperty({ title, address, number, floor, area, siteKey, visibility })
     return NextResponse.json({ property: serializeAdminProperty(row) }, { status: 201, headers: noStore })
   }
 
@@ -141,6 +148,13 @@ export function createAdminPropertyHandlers(deps: {
       patch.area = area
     }
     if (typeof body.isArchived === "boolean") patch.isArchived = body.isArchived
+    if (body.visibility !== undefined) {
+      const rawVisibility = typeof body.visibility === "string" ? body.visibility.trim().toUpperCase() : ""
+      if (rawVisibility !== "AUTO" && rawVisibility !== "SHOWN" && rawVisibility !== "HIDDEN") {
+        return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
+      }
+      patch.visibility = rawVisibility as AdminPropertyVisibility
+    }
     if (body.monthlyRent !== undefined) {
       const monthlyRent = Number(body.monthlyRent)
       if (!Number.isFinite(monthlyRent) || monthlyRent < 0) {

@@ -10,6 +10,8 @@ import {
   type OriginInput,
 } from "./repository"
 import { sanitizeMailHtml } from "./sanitize"
+import { ownDomains } from "../read/matching"
+import { classifyMailDirection } from "../service-mailboxes"
 import {
   errorsRequestSchema,
   heartbeatRequestSchema,
@@ -135,6 +137,15 @@ export function createIngestHandlers(deps: {
       list.map((address, position) => ({ role, address: normalizeAddress(address.address), name: address.name?.trim() || null, position })),
     )
 
+    const normalizedFrom = normalizeAddress(message.from.address)
+    const normalizedRecipients = [...message.to, ...message.cc].map((entry) => normalizeAddress(entry.address))
+    const direction = classifyMailDirection({
+      fromAddress: normalizedFrom,
+      recipients: normalizedRecipients,
+      ownDomains: ownDomains(),
+      declaredDirection: message.direction,
+    })
+
     const created = await deps.repo.createMessage(
       {
         dedupKey,
@@ -143,9 +154,9 @@ export function createIngestHandlers(deps: {
         references: message.references.map(normalizeMessageId).filter((value): value is string => value !== null),
         sentAt: message.date ? new Date(message.date) : null,
         subject: normalizeSubject(message.subject),
-        fromAddress: normalizeAddress(message.from.address),
+        fromAddress: normalizedFrom,
         fromName: message.from.name?.trim() || null,
-        direction: message.direction,
+        direction,
         text: message.text,
         htmlSanitized: sanitized?.html ?? null,
         externalImagesBlocked: sanitized?.externalImagesBlocked ?? false,

@@ -190,15 +190,19 @@ test("groupMasterplanBuildings объединяет три записи по п�
   assert.deepEqual(praktika.buildingIds, ["b-pr-uyut", "b-pr-1", "b-pr-2"])
 })
 
-test("новые корпуса квартала (из 11 зданий OSM/2ГИС) автоматически получают последовательные пины 1..N", () => {
-  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к2А"), "planetnaya-30")
+test("новые корпуса квартала (из 9 активных зданий УК «ЭТРО») автоматически получают последовательные пины 1..N, а чужие/снесённые не привязываются", () => {
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к2Г"), "planetnaya-30")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к2А"), "planetnaya-30k2a")
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к5"), "planetnaya-30k5")
-  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к3"), "planetnaya-30k3")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к12"), "planetnaya-30k12")
   assert.equal(resolveCampusSiteKey("пр-т Дзержинского, 1/4 к3"), "dzerzhinskogo-1-4k3")
-  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к41"), "planetnaya-30k41")
-  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к8"), "planetnaya-30k8")
-  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к7"), "planetnaya-30k7")
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к1А"), "uk-office")
+
+  // Чужие (красные ромбики) и снесённые корпуса не должны попадать на интерактивную карту УК «ЭТРО»
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к3"), null)
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к41"), null)
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к8"), null)
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к7"), null)
 
   const expanded = [
     sampleProperty({
@@ -208,10 +212,10 @@ test("новые корпуса квартала (из 11 зданий OSM/2ГИ
       address: "ул. Планетная, 30",
     }),
     sampleProperty({
-      id: "p-k3",
-      buildingId: "b-k3",
-      buildingAddress: "ул. Планетная, 30 к3",
-      address: "ул. Планетная, 30 к3",
+      id: "p-k12",
+      buildingId: "b-k12",
+      buildingAddress: "ул. Планетная, 30 к12",
+      address: "ул. Планетная, 30 к12",
     }),
   ]
   const groups = groupMasterplanBuildings(expanded)
@@ -219,7 +223,7 @@ test("новые корпуса квартала (из 11 зданий OSM/2ГИ
     groups.map((g) => ({ siteKey: g.siteKey, pin: g.pinNumber })),
     [
       { siteKey: "planetnaya-30", pin: 1 },
-      { siteKey: "planetnaya-30k3", pin: 2 },
+      { siteKey: "planetnaya-30k12", pin: 2 },
     ],
   )
 })
@@ -302,17 +306,30 @@ test("filterCleanStorefrontPhotos отсекает дублированные с
   ])
 })
 
-test("геометрия 11 корпусов содержит валидные параметры камер (s ∈ [1.6; 2.6]), замкнутые 2.5D-стены и floorPlateD", () => {
-  assert.equal(MASTERPLAN_CAMPUS_BUILDINGS.length, 11)
+test("геометрия 9 активных корпусов УК «ЭТРО» содержит валидные параметры камер (s ∈ [1.6; 2.6]), замкнутые 2.5D-стены и без чужих/снесённых зданий", () => {
+  assert.equal(MASTERPLAN_CAMPUS_BUILDINGS.length, 9)
   assert.ok(ESTABLISHING_CAMERA.desktop.s >= 1.1 && ESTABLISHING_CAMERA.mobile.s >= 1.1)
 
-  // Проверяем, что корпус 30 (planetnaya-30) сидит на way/526343197 (4 эт.), 30 к5 восстановлен (rel/21210484),
-  // пр-т Дзержинского собран в единую ленту, а подпись магистрали не прижата к правому краю.
+  // Проверяем ключевые привязки зелёных ромбиков:
+  // - Пин 2 planetnaya-30 → way/53275155 (угловой блок 30 / 30 к2Г, 4 эт.);
+  // - planetnaya-30k2a → way/526343197 (4 эт.);
+  // - planetnaya-30k5 → rel/21210484;
+  // - planetnaya-30k12 → rel/21210486 (с закрытой кровлей).
   const b30 = MASTERPLAN_CAMPUS_BUILDINGS.find((b) => b.siteKey === "planetnaya-30")!
-  assert.equal(b30.osmWayId, 526343197)
+  assert.equal(b30.osmWayId, 53275155)
   assert.equal(b30.floors, 4)
+  const b30k2a = MASTERPLAN_CAMPUS_BUILDINGS.find((b) => b.siteKey === "planetnaya-30k2a")!
+  assert.equal(b30k2a.osmWayId, 526343197)
   const b30k5 = MASTERPLAN_CAMPUS_BUILDINGS.find((b) => b.siteKey === "planetnaya-30k5")!
   assert.equal(b30k5.osmWayId, 21210484)
+  const b30k12 = MASTERPLAN_CAMPUS_BUILDINGS.find((b) => b.siteKey === "planetnaya-30k12")!
+  assert.equal(b30k12.osmWayId, 21210486)
+
+  // Чужие (красные ромбики) и снесённые здания отсутствуют в активных масках
+  const activeWays = new Set(MASTERPLAN_CAMPUS_BUILDINGS.map((b) => b.osmWayId))
+  for (const excludedWay of [53275163, 53275162, 53275213, 147134316, 53275152, 53275150, 53275151]) {
+    assert.equal(activeWays.has(excludedWay), false, `чужое/снесённое здание way/${excludedWay} не должно быть в активных масках`)
+  }
   assert.equal(MASTERPLAN_ROADS.major.length, 1, "пр-т Дзержинского — единая сглаженная осевая без двойных штрихов")
 
   const dzLandmark = MASTERPLAN_LANDMARKS.find((lm) => lm.id === "dzerzhinskogo")!
@@ -346,9 +363,9 @@ test("геометрия 11 корпусов содержит валидные �
     }
   }
 
-  // Снесённые постройки из старого OSM не попадают в контекст, а ЖК ГринАрт и 30 к13 присутствуют
+  // Снесённые постройки из старого OSM не попадают в контекст (включая 30 к8 и 30 к9 южный)
   const ctxIds = new Set(MASTERPLAN_CONTEXT_BUILDINGS.map((c) => c.id))
-  for (const demolishedId of [53275123, 147134319, 53275158, 145016463, 1469128467]) {
+  for (const demolishedId of [53275123, 147134319, 53275158, 145016463, 1469128467, 147134316, 53275152, 53275150, 53275151]) {
     assert.equal(ctxIds.has(demolishedId), false, `снесённое здание way/${demolishedId} удалено`)
   }
   assert.ok(MASTERPLAN_VIEWBOX.width > 0 && MASTERPLAN_CONTEXT_BUILDINGS.length >= 60)

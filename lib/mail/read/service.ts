@@ -24,6 +24,7 @@ import {
 } from "@/lib/files/pdf-preview"
 import { sanitizeMailHtml } from "@/lib/mail/ingest/sanitize"
 import { STAFF_ROLES, isStaffRole } from "@/lib/role-policy"
+import { isOwnMailAddress } from "../service-mailboxes"
 import { externalAddresses, ownDomains } from "./matching"
 import { threadKeyOf } from "./thread"
 
@@ -268,10 +269,7 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
         .filter((address) => address.includes("@")),
     ),
   ]
-  const ownParticipantEmails = allAddresses.filter((address) => {
-    const domain = address.slice(address.lastIndexOf("@") + 1)
-    return domains.some((own) => domain === own || domain.endsWith(`.${own}`))
-  })
+  const ownParticipantEmails = allAddresses.filter((address) => isOwnMailAddress(address, domains))
   const linkedStaffIds = new Set(message.links.map((link) => link.staffUser?.id).filter((value): value is string => Boolean(value)))
   const linkedDepartmentIds = new Set(message.links.map((link) => link.department?.id).filter((value): value is string => Boolean(value)))
   let suggestedStaff: Array<{

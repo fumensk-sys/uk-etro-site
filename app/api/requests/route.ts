@@ -168,6 +168,7 @@ export async function POST(request: Request) {
     const canCreate = await canAuthorCreateRequestOnPremise(prisma, user, {
       id: premise.id,
       landlordId: premise.building.landlordId,
+      tenantId: premise.tenantId,
     })
 
     if (!canCreate) {

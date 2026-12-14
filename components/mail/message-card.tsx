@@ -40,6 +40,7 @@ import {
   attachmentUnavailable,
   formatDateTime,
   formatFileSize,
+  formatParticipantLabel,
   isImageType,
   isPdfType,
   senderName,
@@ -593,7 +594,7 @@ function CardBody({
             <div key={group.role} className="grid gap-x-3 sm:grid-cols-[6.5rem_minmax(0,1fr)]">
               <dt className="text-muted-foreground">{PARTICIPANT_LABELS[group.role]}</dt>
               <dd className="min-w-0 break-words">
-                {group.people.map((person) => (person.name ? `${person.name} <${person.address}>` : person.address)).join(", ")}
+                {group.people.map((person) => formatParticipantLabel(person)).join(", ")}
               </dd>
             </div>
           ))}

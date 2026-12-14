@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { DEFAULT_DISPLAY_RULE, isListed, publicAvailability, type DisplayRule, type Visibility } from "@/lib/premises/availability"
 import { readDisplayRule } from "@/lib/premises/settings"
 import type { Property } from "@/lib/types"
-import { filterCleanStorefrontPhotos, sortCatalogProperties } from "@/lib/catalog-engineering"
+import { filterCleanStorefrontPhotos, isCabinetOnlyAddress, sortCatalogProperties } from "@/lib/catalog-engineering"
 import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
 
 /**
@@ -24,11 +24,16 @@ const REJECTED_PROPERTY_IDS = new Set([
   "cmslcffuj0063dfcoluw7vlvs",
 ])
 
+export function isCabinetOnlyStorefrontAddress(address?: string | null): boolean {
+  return isCabinetOnlyAddress(address)
+}
+
 export function filterPublicCatalog<T extends { id: string; address?: string }>(items: T[]): T[] {
   return items.filter((item) => {
     if (REJECTED_PROPERTY_IDS.has(item.id)) return false
     const address = (item.address ?? "").toLowerCase().replace(/\s+/g, " ")
     if (address.includes("дзержинского") && address.includes("1/3")) return false
+    if (isCabinetOnlyStorefrontAddress(item.address)) return false
     return true
   })
 }

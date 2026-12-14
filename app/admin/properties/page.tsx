@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
 import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 import { getCampusBuildingGeometry, type CampusSiteKey } from "@/lib/campus-masterplan-geometry"
-import { resolveCampusSiteKey } from "@/lib/catalog-engineering"
+import { isCabinetOnlyAddress, resolveCampusSiteKey } from "@/lib/catalog-engineering"
 
 type PropertyCard = {
   id: string
@@ -26,6 +26,7 @@ type PropertyCard = {
   monthlyRent: number
   description: string
   status: "FREE" | "OCCUPIED" | "MAINTENANCE"
+  visibility?: "AUTO" | "SHOWN" | "HIDDEN"
   isArchived: boolean
   tenantId: string | null
 }
@@ -40,6 +41,7 @@ const emptyForm: {
   area: string
   monthlyRent: string
   description: string
+  hideFromSite: boolean
 } = {
   title: "",
   address: "",
@@ -49,6 +51,7 @@ const emptyForm: {
   area: "",
   monthlyRent: "",
   description: "",
+  hideFromSite: false,
 }
 
 export default function AdminPropertiesPage() {
@@ -112,6 +115,7 @@ export default function AdminPropertiesPage() {
         number: form.number,
         floor: floorNum,
         area: areaNum,
+        visibility: form.hideFromSite || isCabinetOnlyAddress(form.address) ? "HIDDEN" : "AUTO",
       }),
     })
     if (!response.ok) {
@@ -140,6 +144,7 @@ export default function AdminPropertiesPage() {
         monthlyRent: editing.monthlyRent,
         description: editing.description,
         tenantId: editing.tenantId,
+        visibility: isCabinetOnlyAddress(editing.address) ? "HIDDEN" : editing.visibility ?? "AUTO",
       }),
     })
     if (!response.ok) {
@@ -269,6 +274,7 @@ export default function AdminPropertiesPage() {
                 ...prev,
                 address: nextAddress,
                 siteKey: resolveCampusSiteKey(nextAddress),
+                hideFromSite: isCabinetOnlyAddress(nextAddress) ? true : prev.hideFromSite,
               }))
             }}
             required
@@ -316,6 +322,18 @@ export default function AdminPropertiesPage() {
             />
           </div>
         </div>
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-foreground">
+          <input
+            type="checkbox"
+            className="size-4 rounded border-input accent-primary"
+            checked={form.hideFromSite || isCabinetOnlyAddress(form.address)}
+            disabled={isCabinetOnlyAddress(form.address)}
+            onChange={(e) => setForm({ ...form, hideFromSite: e.target.checked })}
+          />
+          <span>
+            Скрыть с публичного сайта (только для ЛК: заявки, контрагенты, пользователи, переписка)
+          </span>
+        </label>
         <Button type="submit" className="min-h-11 w-full rounded-full sm:w-auto">Создать</Button>
       </form> : null}
 
@@ -344,6 +362,9 @@ export default function AdminPropertiesPage() {
                       ? "На ремонте"
                       : "Свободно"}
                   {property.isArchived ? " · Архив" : ""}
+                  {property.visibility === "HIDDEN" || isCabinetOnlyAddress(property.address)
+                    ? " · Только в ЛК (скрыто с сайта)"
+                    : ""}
                 </p>
                 <p className="inline-flex items-center gap-1.5 text-xs">
                   <MapPin className={`h-3.5 w-3.5 shrink-0 ${boundGeo ? "text-primary" : "text-warning"}`} aria-hidden="true" />
@@ -401,6 +422,7 @@ export default function AdminPropertiesPage() {
                       ...editing,
                       address: nextAddress,
                       siteKey: resolveCampusSiteKey(nextAddress),
+                      visibility: isCabinetOnlyAddress(nextAddress) ? "HIDDEN" : editing.visibility,
                     })
                   }}
                 />
@@ -425,6 +447,23 @@ export default function AdminPropertiesPage() {
                     <option key={tenant.id} value={tenant.id}>{tenant.firstName} {tenant.lastName}</option>
                   ))}
                 </select>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    className="size-4 rounded border-input accent-primary"
+                    checked={editing.visibility === "HIDDEN" || isCabinetOnlyAddress(editing.address)}
+                    disabled={isCabinetOnlyAddress(editing.address)}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        visibility: e.target.checked ? "HIDDEN" : "AUTO",
+                      })
+                    }
+                  />
+                  <span>
+                    Скрыть с публичного сайта (только для ЛК: заявки, контрагенты, пользователи, переписка)
+                  </span>
+                </label>
                 <p className="text-sm text-muted-foreground">Статус: {editing.status === "OCCUPIED" ? "Занято" : "Свободно"}</p>
                 <Button type="button" onClick={() => void saveEdit()}>Сохранить</Button>
                 <Label>Фото — сетка миниатюр, первая считается главной</Label>

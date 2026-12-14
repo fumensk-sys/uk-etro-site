@@ -50,13 +50,16 @@ const SUN_X = SUN_RAW[0] / SUN_LEN
 const SUN_Y = SUN_RAW[1] / SUN_LEN
 
 /**
- * Постройки из устаревшего OSM, отсутствующие на актуальной 3D-карте 2ГИС
- * (снесённые / несостоявшиеся проекты, захламлявшие двор и южный фасад):
+ * Постройки из устаревшего OSM, отсутствующие на актуальной 3D-карте 2ГИС и новом аэрорендере
+ * (снесённые / несостоявшиеся проекты, включая оба снесённых объекта с красными перечёркнутыми ромбиками):
  * - way/53275123  — пустой двор между 30 к5 и Красина, 69 / офисом УК;
  * - way/147134319 — открытый проезд южнее 30 к8 у «Росстройтех»;
  * - way/53275158  — пустая площадка северо-восточнее «Ум 7»;
  * - way/145016463 — непостроенный треугольный 15-эт. объект пр-т Дзержинского, 1/3 перед Softline;
- * - way/1469128467 — пустой огороженный участок западнее ул. Планетной между «Дзержинкой» и парком.
+ * - way/1469128467 — пустой огороженный участок западнее ул. Планетной между «Дзержинкой» и парком;
+ * - way/147134316 — снесённый корпус 30 к8 (красный перечёркнутый ромбик, убран с аэрорендера);
+ * - way/53275152  — снесённая южная часть 30 к9 (красный перечёркнутый ромбик);
+ * - way/53275150, way/53275151 — снесённые строения западнее 30 к5 (убраны с нового аэрорендера).
  */
 const EXCLUDED_DEMOLISHED_WAY_IDS = new Set([
   53275123,
@@ -64,6 +67,10 @@ const EXCLUDED_DEMOLISHED_WAY_IDS = new Set([
   53275158,
   145016463,
   1469128467,
+  147134316,
+  53275152,
+  53275150,
+  53275151,
 ])
 
 /**
@@ -76,28 +83,15 @@ const EXPAND_RELATION_PARTS = new Map([
 ])
 
 /**
- * Дополнительный контур из 2ГИС, отсутствующий в OSM:
- * - 30 к13 (2-этажный хозяйственный корпус северо-восточнее «Авангардпласт» / 30 к12 и западнее 30 к8).
+ * Дополнительные контуры 2ГИС (30 к13 убран на обновлённом аэрорендере квартала).
  */
-const SUPPLEMENTAL_2GIS_BUILDINGS = [
-  {
-    id: 900003013,
-    label: "Планетная улица 30 к13",
-    floors: 2,
-    ringLatLon: [
-      [55.05239, 82.95674],
-      [55.05242, 82.95702],
-      [55.05224, 82.95707],
-      [55.05221, 82.95679],
-    ],
-  },
-]
+const SUPPLEMENTAL_2GIS_BUILDINGS = []
 
 /**
- * Все 11 физических корпусов квартала УК «ЭТРО» (ул. Планетная, 30 / ул. Красина, 69 / пр-т Дзержинского, 1/4),
- * сверенные с актуальной 3D-картой 2ГИС и базой каталога.
+ * Актуальные 9 физических корпусов квартала УК «ЭТРО», сверенные строго с разметкой
+ * заказчика (зелёные ромбики; чужие корпуса 30 к3, 30 к41, 30 к7 и снесённый 30 к8 исключены).
  *
- * Поддерживаются как OSM way, так и multipolygon relation (например, rel/21210484 — 30 к5).
+ * Поддерживаются как OSM way, так и multipolygon relation (rel/21210484 — 30 к5, rel/21210486 — 30 к12).
  */
 const CAMPUS_WAY_CONFIG = [
   {
@@ -117,16 +111,16 @@ const CAMPUS_WAY_CONFIG = [
   {
     siteKey: "planetnaya-30",
     osmType: "way",
-    osmWayId: 526343197,
+    osmWayId: 53275155,
     order: 2,
     isOffice: false,
     canonicalName: "Бизнес-центр на Планетной",
     shortAddress: "ул. Планетная, 30",
     canonicalAddress: "ул. Планетная, 30",
-    altAddress: "ул. Планетная, 30 к2А",
+    altAddress: "ул. Планетная, 30 к2Г",
     floors: 4,
-    // Смещаем якорь к северному краю кровли корпуса «30», чтобы пин #2 гарантированно не пересекался с #4 на 390px
-    pinLatLon: [55.04865, 82.95691],
+    // Угловой корпус на пересечении пр-та Дзержинского и ул. Красина (зелёный ромбик + 30 к2Г)
+    pinLatLon: [55.04935, 82.96017],
     hasSkylight: false,
   },
   {
@@ -138,9 +132,10 @@ const CAMPUS_WAY_CONFIG = [
     canonicalName: "ТЦ «Практика Уюта»",
     shortAddress: "пр-т Дзержинского, 1/4",
     canonicalAddress: "пр-т Дзержинского, 1/4",
-    altAddress: "ул. Планетная, 30 к2в",
+    altAddress: "ул. Планетная, 30 к2В",
     floors: 4,
-    pinLatLon: [55.04886, 82.95965],
+    // Якорь разведён с пином #2 (way/53275155) на 390px и 1093px
+    pinLatLon: [55.04864, 82.95922],
     hasSkylight: false,
   },
   {
@@ -154,7 +149,7 @@ const CAMPUS_WAY_CONFIG = [
     canonicalAddress: "ул. Планетная, 30к2Б",
     altAddress: "пр-т Дзержинского, 1/2",
     floors: 4,
-    // Якорь строго на кровле закруглённого угла (район Softline), разведён с пинами #2 и #3 на 390px
+    // Якорь строго на кровле закруглённого угла, разведён с пинами #3 и #8 на 390px
     pinLatLon: [55.04776, 82.95768],
     hasSkylight: false,
   },
@@ -168,7 +163,7 @@ const CAMPUS_WAY_CONFIG = [
     shortAddress: "ул. Планетная, 30 к1А",
     canonicalAddress: "ул. Планетная, 30 к1А",
     altAddress: null,
-    // По 2ГИС — 5-этажный красный корпус сразу южнее «Русокна» (офис УК 502 на 5-м этаже)
+    // 5-этажный корпус с красной кровлей сразу южнее ул. Красина, 69 (офис УК 502)
     floors: 5,
     pinLatLon: [55.05013, 82.95915],
     hasSkylight: false,
@@ -188,24 +183,10 @@ const CAMPUS_WAY_CONFIG = [
     hasSkylight: false,
   },
   {
-    siteKey: "planetnaya-30k3",
-    osmType: "way",
-    osmWayId: 53275163,
-    order: 7,
-    isOffice: false,
-    canonicalName: "Корпус 3 на Планетной",
-    shortAddress: "ул. Планетная, 30 к3",
-    canonicalAddress: "ул. Планетная, 30 к3",
-    altAddress: null,
-    floors: 3,
-    pinLatLon: [55.05023, 82.95973],
-    hasSkylight: false,
-  },
-  {
     siteKey: "dzerzhinskogo-1-4k3",
     osmType: "way",
     osmWayId: 53275154,
-    order: 8,
+    order: 7,
     isOffice: false,
     canonicalName: "Корпус 1/4 к3",
     shortAddress: "пр-т Дзержинского, 1/4 к3",
@@ -216,45 +197,31 @@ const CAMPUS_WAY_CONFIG = [
     hasSkylight: false,
   },
   {
-    siteKey: "planetnaya-30k41",
+    siteKey: "planetnaya-30k2a",
     osmType: "way",
-    osmWayId: 53275162,
+    osmWayId: 526343197,
+    order: 8,
+    isOffice: false,
+    canonicalName: "Корпус 2А на Планетной",
+    shortAddress: "ул. Планетная, 30 к2А",
+    canonicalAddress: "ул. Планетная, 30 к2А",
+    altAddress: null,
+    floors: 4,
+    pinLatLon: [55.04865, 82.95691],
+    hasSkylight: false,
+  },
+  {
+    siteKey: "planetnaya-30k12",
+    osmType: "relation",
+    osmWayId: 21210486,
     order: 9,
     isOffice: false,
-    canonicalName: "Корпус 41 на Планетной",
-    shortAddress: "ул. Планетная, 30 к41",
-    canonicalAddress: "ул. Планетная, 30 к41",
+    canonicalName: "Корпус 12 на Планетной",
+    shortAddress: "ул. Планетная, 30 к12",
+    canonicalAddress: "ул. Планетная, 30 к12",
     altAddress: null,
     floors: 2,
-    pinLatLon: [55.05158, 82.95945],
-    hasSkylight: false,
-  },
-  {
-    siteKey: "planetnaya-30k8",
-    osmType: "way",
-    osmWayId: 147134316,
-    order: 10,
-    isOffice: false,
-    canonicalName: "Корпус 8 на Планетной",
-    shortAddress: "ул. Планетная, 30 к8",
-    canonicalAddress: "ул. Планетная, 30 к8",
-    altAddress: null,
-    floors: 2,
-    pinLatLon: [55.05229, 82.95758],
-    hasSkylight: false,
-  },
-  {
-    siteKey: "planetnaya-30k7",
-    osmType: "way",
-    osmWayId: 53275213,
-    order: 11,
-    isOffice: false,
-    canonicalName: "Корпус 7 на Планетной",
-    shortAddress: "ул. Планетная, 30 к7",
-    canonicalAddress: "ул. Планетная, 30 к7",
-    altAddress: null,
-    floors: 2,
-    pinLatLon: [55.05321, 82.95874],
+    pinLatLon: [55.05174, 82.95628],
     hasSkylight: false,
   },
 ]
@@ -1355,7 +1322,7 @@ async function main() {
   // Чистая сглаженная дорожная сеть без «колбасы» на пр-те Дзержинского
   const roads = buildCleanRoads(wayMap, nodeMap)
 
-  // 11 корпусов квартала УК «ЭТРО» с 3D-экструзией (ways + multipolygon relations)
+  // 9 актуальных корпусов квартала УК «ЭТРО» с 3D-экструзией (ways + multipolygon relations)
   const campusWaySet = new Set(CAMPUS_WAY_CONFIG.filter((c) => c.osmType === "way").map((c) => c.osmWayId))
   const campusRelSet = new Set(CAMPUS_WAY_CONFIG.filter((c) => c.osmType === "relation").map((c) => c.osmWayId))
   const campusBuildings = []
@@ -1642,11 +1609,9 @@ export type CampusSiteKey =
   | "planetnaya-30k2b"
   | "uk-office"
   | "planetnaya-30k5"
-  | "planetnaya-30k3"
   | "dzerzhinskogo-1-4k3"
-  | "planetnaya-30k41"
-  | "planetnaya-30k8"
-  | "planetnaya-30k7"
+  | "planetnaya-30k2a"
+  | "planetnaya-30k12"
 
 export interface ExtrudedWallFace {
   d: string

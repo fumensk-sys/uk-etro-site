@@ -974,3 +974,46 @@ img {
     overscroll-behavior: contain;
   }
 }
+
+/* Мобильные навигационные шторки на нативном <dialog> (Top Layer):
+   не обрезаются предками с backdrop-filter / sticky / overflow
+   и сдерживают прокрутку фона без overflow: hidden на html/body. */
+@layer components {
+  dialog.mobile-nav-drawer {
+    position: fixed;
+    inset-block: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    max-width: none;
+    max-height: none;
+    height: 100dvh;
+    color: inherit;
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  dialog.mobile-nav-drawer:not([open]) {
+    display: none;
+  }
+  dialog.mobile-nav-drawer[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  dialog.mobile-nav-drawer[data-side='left'] {
+    left: 0;
+    right: auto;
+  }
+  dialog.mobile-nav-drawer[data-side='right'] {
+    left: auto;
+    right: 0;
+  }
+  dialog.mobile-nav-drawer:modal {
+    overscroll-behavior: contain;
+  }
+  dialog.mobile-nav-drawer::backdrop {
+    background: rgb(28 49 33 / 0.42);
+    backdrop-filter: blur(2px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+}

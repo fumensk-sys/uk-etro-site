@@ -6,12 +6,13 @@ import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
 import { getUploadsDirectory } from "@/lib/file-storage"
-import { propertyPhotoKey } from "@/lib/admin-properties"
+import { propertyPhotoKey, type AdminPropertyVisibility } from "@/lib/admin-properties"
 import { createAdminPropertyHandlers } from "@/lib/admin-properties-route"
 import {
   getCampusBuildingGeometry,
   type CampusSiteKey,
 } from "@/lib/campus-masterplan-geometry"
+import { isCabinetOnlyStorefrontAddress } from "@/lib/catalog"
 import { resolveCampusSiteKey } from "@/lib/catalog-engineering"
 import { tenantChangeData } from "@/lib/premises/availability"
 import { revalidateCatalog } from "@/lib/premises/revalidate"
@@ -23,6 +24,7 @@ type PropertyUpdatePatch = Partial<{
   floor: number
   area: number
   isArchived: boolean
+  visibility: AdminPropertyVisibility
   monthlyRent: number
   description: string
   tenantId: string | null
@@ -44,6 +46,7 @@ export function buildAdminPropertyUpdateData(
     ...(patch.floor !== undefined ? { floor: patch.floor } : {}),
     ...(patch.area !== undefined ? { area: patch.area } : {}),
     ...(patch.isArchived !== undefined ? { isArchived: patch.isArchived } : {}),
+    ...(patch.visibility !== undefined ? { visibility: patch.visibility } : {}),
     ...(patch.monthlyRent !== undefined ? { monthlyRent: patch.monthlyRent } : {}),
     ...(patch.description !== undefined ? { description: patch.description } : {}),
     ...(patch.tenantId !== undefined ? tenantChangeData(current, patch.tenantId, availabilityEnabled) : {}),
@@ -149,10 +152,15 @@ export async function updateAdminProperty(
       }
     }
 
+    const effectiveAddress = patch.address ?? (await tx.building.findUnique({ where: { id: nextBuildingId ?? current.buildingId }, select: { address: true } }))?.address ?? ""
+    const effectivePatch: PropertyUpdatePatch = isCabinetOnlyStorefrontAddress(effectiveAddress)
+      ? { ...patch, visibility: "HIDDEN" }
+      : patch
+
     const updated = await tx.premise.update({
       where: { id },
       data: {
-        ...buildAdminPropertyUpdateData(patch, current),
+        ...buildAdminPropertyUpdateData(effectivePatch, current),
         ...(nextBuildingId ? { buildingId: nextBuildingId } : {}),
       },
       include: { building: { select: { name: true, address: true } } },
@@ -188,19 +196,29 @@ export const adminPropertyHandlers = createAdminPropertyHandlers({
   async createProperty(input) {
     const created = await prisma.$transaction(async (tx) => {
       const effectiveSiteKey = input.siteKey ?? resolveCampusSiteKey(input.address)
+      const normalizedAddress = input.address.trim().toLowerCase().replace(/\s+/g, " ")
+      const existingByAddress = !effectiveSiteKey
+        ? (await tx.building.findMany({ select: { id: true, name: true, address: true }, orderBy: { id: "asc" } })).find(
+            (b) => b.address.trim().toLowerCase().replace(/\s+/g, " ") === normalizedAddress,
+          )
+        : null
       const building = effectiveSiteKey
         ? await resolveOrCreateCampusBuilding(tx, effectiveSiteKey, {
             area: input.area,
             floor: input.floor,
           })
-        : await tx.building.create({
+        : existingByAddress ??
+          (await tx.building.create({
             data: {
               name: input.title,
               address: input.address,
               totalArea: input.area,
               floors: Math.max(1, Math.trunc(input.floor) || 1),
             },
-          })
+          }))
+      const visibility: AdminPropertyVisibility = isCabinetOnlyStorefrontAddress(building.address)
+        ? "HIDDEN"
+        : input.visibility ?? "AUTO"
       return tx.premise.create({
         data: {
           buildingId: building.id,
@@ -209,6 +227,7 @@ export const adminPropertyHandlers = createAdminPropertyHandlers({
           floor: input.floor,
           area: input.area,
           status: "FREE",
+          visibility,
           monthlyRent: 1,
         },
         include: { building: { select: { name: true, address: true } } },

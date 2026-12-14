@@ -8,6 +8,7 @@
  * очередь ручного разбора. Ручные связи не перезаписываются.
  */
 import { Prisma, type MailTriageStatus, type PrismaClient } from "@prisma/client"
+import { isOwnMailAddress } from "../service-mailboxes"
 
 export type MatchCandidate = { counterpartyId: string; via: "contact" | "thread" }
 
@@ -18,15 +19,14 @@ export function ownDomains(env: NodeJS.ProcessEnv | Record<string, string | unde
     .filter(Boolean)
 }
 
-/** Внешние адреса письма: без своих доменов, в нижнем регистре, без повторов. */
+/** Внешние адреса письма: без своих доменов и служебных ящиков УК, в нижнем регистре, без повторов. */
 export function externalAddresses(addresses: string[], domains: string[]): string[] {
   const result = new Set<string>()
   for (const raw of addresses) {
     const address = raw.trim().toLowerCase()
     const at = address.lastIndexOf("@")
-    if (at <= 0) continue
-    const domain = address.slice(at + 1)
-    if (domains.some((own) => domain === own || domain.endsWith(`.${own}`))) continue
+    if (at <= 0 || at === address.length - 1) continue
+    if (isOwnMailAddress(address, domains)) continue
     result.add(address)
   }
   return [...result]
