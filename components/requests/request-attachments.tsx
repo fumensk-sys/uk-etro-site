@@ -5,8 +5,8 @@ import { Download, Eye, FileText, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { FilePreviewDialog, previewKindOf, type PreviewFile } from '@/components/tenant/file-preview'
 
-// Вложения заявки (ТЗ 4.2 и 3.1.4): фото — миниатюры с просмотром, PDF — предпросмотр в диалоге без скачивания,
-// DOCX — только скачивание. Файлы отдаёт маршрут заявки с проверкой прав, публичных адресов нет.
+// Вложения заявки (ТЗ 4.2 и 3.1.4): фото, PDF, DOCX и таблицы открываются во встроенном просмотрщике
+// без скачивания, кнопка «Скачать» остаётся рядом. Файлы отдаёт маршрут заявки с проверкой прав.
 export type RequestAttachmentItem = {
   id: string
   fileUrl: string
@@ -33,8 +33,7 @@ export function RequestAttachments({ attachments }: { attachments: RequestAttach
     [attachments],
   )
 
-  // Листаем только то, что можно показать в браузере: фото и PDF. DOCX и прочее — только скачивание.
-  const previewable = useMemo(() => files.filter((file) => file.kind !== 'other'), [files])
+  const previewable = files
 
   if (attachments.length === 0) return null
 
@@ -91,20 +90,24 @@ export function RequestAttachments({ attachments }: { attachments: RequestAttach
                 className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-3 py-2"
                 data-testid="request-document"
               >
-                <FileText className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="min-w-0 flex-1 basis-40">
-                  <span className="block truncate text-sm font-medium">{file.name}</span>
-                  <span className="text-xs text-muted-foreground">{extensionLabel(file.name)}</span>
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpenIndex(indexOf(file))}
+                  className="flex min-h-11 min-w-0 flex-1 basis-40 items-center gap-3 rounded-lg text-left outline-none transition-colors hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  <FileText className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium underline-offset-4 hover:underline">{file.name}</span>
+                    <span className="text-xs text-muted-foreground">{extensionLabel(file.name)}</span>
+                  </span>
+                </button>
                 <span className="flex gap-2">
-                  {file.kind === 'pdf' ? (
-                    <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpenIndex(indexOf(file))}>
-                      <Eye /> Просмотр
-                    </Button>
-                  ) : null}
+                  <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpenIndex(indexOf(file))}>
+                    <Eye aria-hidden="true" /> Просмотр
+                  </Button>
                   <Button asChild variant="outline" className="min-h-11">
                     <a href={file.url} download={file.name}>
-                      <Download /> Скачать
+                      <Download aria-hidden="true" /> Скачать
                     </a>
                   </Button>
                 </span>

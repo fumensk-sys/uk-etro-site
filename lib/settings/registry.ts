@@ -7,6 +7,12 @@ import type { PrismaClient } from "@prisma/client"
 import type { z } from "zod"
 import { BILLING_RULES_KEY, billingRulesSchema, readBillingRules, writeBillingRules } from "@/lib/billing/settings"
 import {
+  MAILBOX_TAGS_SETTING_KEY,
+  mailboxTagsSettingSchema,
+  readMailboxTagsSetting,
+  writeMailboxTagsSetting,
+} from "@/lib/mail/mailbox-tags-settings"
+import {
   DEADLINE_SETTINGS_KEY,
   deadlineSettingsSchema,
   loadDeadlineSettings,
@@ -51,6 +57,13 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     schema: billingRulesSchema.strict(),
     read: (db) => readBillingRules(db),
     write: (actor, patch, meta, db) => writeBillingRules(actor, patch, meta, db),
+  },
+  {
+    key: MAILBOX_TAGS_SETTING_KEY,
+    title: "Теги почтовых ящиков и алиасы служебных адресов УК",
+    schema: mailboxTagsSettingSchema,
+    read: (db) => readMailboxTagsSetting(db),
+    write: (actor, patch, meta, db) => writeMailboxTagsSetting(actor, patch, meta, db),
   },
 ]
 

@@ -8,7 +8,7 @@ import type { Actor } from "../../lib/api/with-auth"
 const prisma = new PrismaClient()
 const tag = `settings-${Date.now()}`
 const actors: Record<string, Actor> = {}
-const KEYS = ["notifications.deadlines", "requests.recurrence", "billing.rules"]
+const KEYS = ["notifications.deadlines", "requests.recurrence", "billing.rules", "mail.mailbox_tags"]
 
 let routes: ReturnType<typeof import("../../lib/settings/routes").createSettingsRoutes>
 let savedSettings: { key: string; value: unknown }[] = []

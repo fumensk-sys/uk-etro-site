@@ -1,11 +1,12 @@
 /**
- * Официальные служебные почтовые ящики УК «ЭТРО».
+ * Официальные служебные почтовые ящики и настраиваемые теги УК «ЭТРО».
  *
  * Используются для:
- * - исключения адресов УК из автоподбора контрагента (сам ящик УК никогда не матчится как арендатор);
+ * - исключения адресов и алиасов УК (включая uk_zayavka@eag.su) из автоподбора контрагента —
+ *   точное совпадение адреса из списка алиасов УК ВСЕГДА имеет приоритет над сопоставлением по домену;
  * - определения направления письма (INBOUND / OUTBOUND / INTERNAL) при приёме;
- * - защиты публикации писем арендатору (адреса УК не считаются посторонним доменом);
- * - понятного русского отображения служебного адресата в карточке переписки.
+ * - защиты публикации писем арендатору (алиасы УК не считаются посторонним доменом);
+ * - динамических фильтров и цветных бейджей ящиков в очереди разбора почты.
  */
 
 export type MailDirectionKind = "INBOUND" | "OUTBOUND" | "INTERNAL" | "UNKNOWN"
@@ -18,12 +19,58 @@ export type MailMailboxParticipant = {
   name?: string | null
 }
 
+/** Утверждённые тона из палитры DESIGN.md / StatusBadge (строго без жёлтого). */
+export const MAILBOX_TAG_TONES = [
+  "payment",
+  "info",
+  "progress",
+  "approval",
+  "neutral",
+  "success",
+  "warning",
+  "external",
+] as const
+
+export type MailboxTagTone = (typeof MAILBOX_TAG_TONES)[number]
+
+export const MAILBOX_TAG_TONE_LABELS: Record<MailboxTagTone, string> = {
+  payment: "Латунь",
+  info: "Стальной синий",
+  progress: "Лесной зелёный",
+  approval: "Сливовый",
+  neutral: "Графит",
+  success: "Изумрудный",
+  warning: "Терракот",
+  external: "Морской",
+}
+
+export const MAILBOX_TAG_ICONS = ["building", "wrench", "mail", "bell", "inbox", "file"] as const
+export type MailboxTagIcon = (typeof MAILBOX_TAG_ICONS)[number]
+
+export type MailboxTagConfig = {
+  id: string
+  /** Короткое название тега (например: «Аренда», «Заявки», «Приёмная»). */
+  label: string
+  /** Полная подпись ящика (для карточки письма и подсказок). */
+  fullLabel: string
+  /** Цветовой тон из утверждённой палитры DESIGN.md (без жёлтого). */
+  tone: MailboxTagTone
+  /** Иконка Lucide для бейджа и чипа фильтра. */
+  icon: MailboxTagIcon
+  /** Список привязанных email-адресов и алиасов в нижнем регистре. */
+  aliases: string[]
+}
+
 export type UkServiceMailbox = {
+  id: string
   address: string
   /** Полная подпись ящика (для карточки письма и списка участников). */
   label: string
   /** Короткая подпись ящика для компактного бейджа в списке писем и фильтре. */
   shortLabel: string
+  tone: MailboxTagTone
+  icon: MailboxTagIcon
+  aliases: readonly string[]
 }
 
 export type MailServiceMailboxPreview = {
@@ -47,13 +94,64 @@ export type MailMailboxPreview = {
   recipientPreview: MailRecipientPreview | null
 }
 
-export const UK_SERVICE_MAILBOXES: readonly UkServiceMailbox[] = [
-  { address: "arenda@uketro.ru", label: "Отдел аренды УК", shortLabel: "Аренда" },
-  { address: "51@uketro.ru", label: "Приёмная УК", shortLabel: "Приёмная" },
-  { address: "uk_zayavka@uketro.ru", label: "Приём заявок УК", shortLabel: "Заявки" },
-  { address: "info@uketro.ru", label: "Общая почта УК", shortLabel: "Общая почта" },
-  { address: "noreply@uketro.ru", label: "Уведомления УК", shortLabel: "Уведомления" },
-] as const
+/**
+ * Дефолтный реестр тегов ящиков и их алиасов (fallback, если в БД нет записи SiteSetting).
+ * Для тега «Заявки» по умолчанию сразу привязаны uk_zayavka@uketro.ru и uk_zayavka@eag.su.
+ */
+export const DEFAULT_MAILBOX_TAGS: readonly MailboxTagConfig[] = [
+  {
+    id: "arenda",
+    label: "Аренда",
+    fullLabel: "Отдел аренды УК",
+    tone: "payment",
+    icon: "building",
+    aliases: ["arenda@uketro.ru"],
+  },
+  {
+    id: "zayavka",
+    label: "Заявки",
+    fullLabel: "Приём заявок УК",
+    tone: "info",
+    icon: "wrench",
+    aliases: ["uk_zayavka@uketro.ru", "uk_zayavka@eag.su"],
+  },
+  {
+    id: "reception",
+    label: "Приёмная",
+    fullLabel: "Приёмная УК",
+    tone: "progress",
+    icon: "mail",
+    aliases: ["51@uketro.ru"],
+  },
+  {
+    id: "info",
+    label: "Общая почта",
+    fullLabel: "Общая почта УК",
+    tone: "approval",
+    icon: "mail",
+    aliases: ["info@uketro.ru"],
+  },
+  {
+    id: "noreply",
+    label: "Уведомления",
+    fullLabel: "Уведомления УК",
+    tone: "neutral",
+    icon: "bell",
+    aliases: ["noreply@uketro.ru"],
+  },
+]
+
+export const UK_SERVICE_MAILBOXES: readonly UkServiceMailbox[] = DEFAULT_MAILBOX_TAGS.flatMap((tag) =>
+  tag.aliases.map((address) => ({
+    id: tag.id,
+    address,
+    label: tag.fullLabel || tag.label,
+    shortLabel: tag.label,
+    tone: tag.tone,
+    icon: tag.icon,
+    aliases: tag.aliases,
+  })),
+)
 
 export const UK_SERVICE_MAILBOX_BY_ADDRESS: ReadonlyMap<string, UkServiceMailbox> = new Map(
   UK_SERVICE_MAILBOXES.map((item) => [item.address, item]),
@@ -78,22 +176,97 @@ export function isExcludedTechnicalMailbox(address: string | null | undefined): 
   return clean !== null && EXCLUDED_TECHNICAL_MAILBOXES.has(clean)
 }
 
-export function getUkServiceMailbox(address: string | null | undefined): UkServiceMailbox | null {
+export function findMailboxTagByAddress(
+  address: string | null | undefined,
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): MailboxTagConfig | null {
   const clean = normalizeMailAddress(address)
   if (!clean) return null
-  return UK_SERVICE_MAILBOX_BY_ADDRESS.get(clean) ?? null
+  for (const tag of tags) {
+    for (const alias of tag.aliases) {
+      if (normalizeMailAddress(alias) === clean) return tag
+    }
+  }
+  return null
 }
 
-export function isUkServiceMailbox(address: string | null | undefined): boolean {
-  return getUkServiceMailbox(address) !== null
+export function findMailboxTagById(
+  id: string | null | undefined,
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): MailboxTagConfig | null {
+  const clean = id?.trim().toLowerCase()
+  if (!clean) return null
+  return tags.find((tag) => tag.id.toLowerCase() === clean) ?? null
 }
 
-export function ukServiceMailboxLabel(address: string | null | undefined): string | null {
-  return getUkServiceMailbox(address)?.label ?? null
+export function getUkServiceMailbox(
+  address: string | null | undefined,
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): UkServiceMailbox | null {
+  const clean = normalizeMailAddress(address)
+  if (!clean) return null
+  if (tags === DEFAULT_MAILBOX_TAGS) {
+    return UK_SERVICE_MAILBOX_BY_ADDRESS.get(clean) ?? null
+  }
+  const tag = findMailboxTagByAddress(clean, tags)
+  if (!tag) return null
+  return {
+    id: tag.id,
+    address: clean,
+    label: tag.fullLabel || tag.label,
+    shortLabel: tag.label,
+    tone: tag.tone,
+    icon: tag.icon,
+    aliases: tag.aliases,
+  }
 }
 
-export function ukServiceMailboxShortLabel(address: string | null | undefined): string | null {
-  return getUkServiceMailbox(address)?.shortLabel ?? null
+export function isUkServiceMailbox(
+  address: string | null | undefined,
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): boolean {
+  return getUkServiceMailbox(address, tags) !== null
+}
+
+export function ukServiceMailboxLabel(
+  address: string | null | undefined,
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): string | null {
+  return getUkServiceMailbox(address, tags)?.label ?? null
+}
+
+export function ukServiceMailboxShortLabel(
+  address: string | null | undefined,
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): string | null {
+  return getUkServiceMailbox(address, tags)?.shortLabel ?? null
+}
+
+/**
+ * Раскрывает фильтр по тегу ящика (`mailboxTag`) или по конкретному адресу (`mailbox`)
+ * в полный список всех привязанных email-алиасов тега.
+ * Например, выбор тега «Заявки» (или одного из его адресов) возвращает
+ * `["uk_zayavka@uketro.ru", "uk_zayavka@eag.su"]`.
+ */
+export function resolveMailboxFilterAddresses(
+  input: { mailbox?: string | null; mailboxTag?: string | null },
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): string[] | null {
+  if (input.mailboxTag?.trim()) {
+    const tag = findMailboxTagById(input.mailboxTag, tags)
+    if (!tag) return []
+    return [...new Set(tag.aliases.map((alias) => normalizeMailAddress(alias)).filter((addr): addr is string => addr !== null && !isExcludedTechnicalMailbox(addr)))]
+  }
+
+  const normalized = normalizeMailAddress(input.mailbox)
+  if (!normalized) return null
+  if (isExcludedTechnicalMailbox(normalized)) return []
+
+  const tag = findMailboxTagByAddress(normalized, tags)
+  if (tag) {
+    return [...new Set(tag.aliases.map((alias) => normalizeMailAddress(alias)).filter((addr): addr is string => addr !== null && !isExcludedTechnicalMailbox(addr)))]
+  }
+  return [normalized]
 }
 
 const RUSSIAN_PATRONYMIC_RE = /(?:ович|евич|ич|овна|евна|ична|инична)$/i
@@ -120,7 +293,8 @@ export function formatUkStaffShortLabel(name: string | null | undefined, address
 /**
  * Определяет превью ящика УК для карточки в списке писем:
  * - для INBOUND / INTERNAL / UNKNOWN ищет среди получателей УК (сначала TO, затем CC):
- *   служебный ящик УК → serviceMailbox, иначе первый внутренний сотрудник УК → recipientPreview (+extraCount);
+ *   служебный ящик УК (включая алиасы вроде uk_zayavka@eag.su) → serviceMailbox,
+ *   иначе первый внутренний сотрудник УК → recipientPreview (+extraCount);
  * - для OUTBOUND проверяет отправителя (fromAddress):
  *   служебный ящик УК → serviceMailbox, иначе внутренний сотрудник УК → recipientPreview;
  * - технические адреса коннектора (connector-archive@uketro.ru и др.) строго исключены.
@@ -131,13 +305,16 @@ export function resolveMailMailboxPreview(input: {
   fromName?: string | null
   participants: readonly MailMailboxParticipant[]
   ownDomains: readonly string[]
+  mailboxTags?: readonly MailboxTagConfig[]
 }): MailMailboxPreview {
+  const tags = input.mailboxTags ?? DEFAULT_MAILBOX_TAGS
+
   if (input.direction === "OUTBOUND") {
     const fromAddr = normalizeMailAddress(input.fromAddress)
-    if (!fromAddr || isExcludedTechnicalMailbox(fromAddr) || !isOwnMailAddress(fromAddr, input.ownDomains)) {
+    if (!fromAddr || isExcludedTechnicalMailbox(fromAddr) || !isOwnMailAddress(fromAddr, input.ownDomains, tags)) {
       return { serviceMailbox: null, recipientPreview: null }
     }
-    const service = getUkServiceMailbox(fromAddr)
+    const service = getUkServiceMailbox(fromAddr, tags)
     if (service) {
       return {
         serviceMailbox: { address: service.address, label: service.shortLabel },
@@ -170,14 +347,14 @@ export function resolveMailMailboxPreview(input: {
   for (const participant of orderedRecipients) {
     const clean = normalizeMailAddress(participant.address)
     if (!clean || isExcludedTechnicalMailbox(clean)) continue
-    if (!isOwnMailAddress(clean, input.ownDomains)) continue
+    if (!isOwnMailAddress(clean, input.ownDomains, tags)) continue
     if (seen.has(clean)) continue
     seen.add(clean)
     ownRecipients.push({ address: clean, name: participant.name?.trim() || null })
   }
 
   for (const entry of ownRecipients) {
-    const service = getUkServiceMailbox(entry.address)
+    const service = getUkServiceMailbox(entry.address, tags)
     if (service) {
       return {
         serviceMailbox: { address: service.address, label: service.shortLabel },
@@ -202,11 +379,21 @@ export function resolveMailMailboxPreview(input: {
   }
 }
 
-/** Принадлежит ли адрес УК «ЭТРО» (по доменам MAIL_OWN_DOMAINS или списку служебных ящиков). */
-export function isOwnMailAddress(address: string | null | undefined, ownDomains: readonly string[]): boolean {
+/**
+ * Принадлежит ли адрес УК «ЭТРО».
+ *
+ * Критичное правило приоритета: точное совпадение адреса в списке алиасов служебных ящиков УК
+ * (например, `uk_zayavka@eag.su`) ВСЕГДА проверяется первым и распознаётся как свой адрес УК,
+ * даже если его домен (`eag.su`) является внешним доменом контрагента.
+ */
+export function isOwnMailAddress(
+  address: string | null | undefined,
+  ownDomains: readonly string[],
+  tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+): boolean {
   const clean = normalizeMailAddress(address)
   if (!clean) return false
-  if (UK_SERVICE_MAILBOX_BY_ADDRESS.has(clean)) return true
+  if (findMailboxTagByAddress(clean, tags) !== null) return true
   const domain = clean.slice(clean.lastIndexOf("@") + 1)
   return ownDomains.some((rawOwn) => {
     const own = rawOwn.trim().toLowerCase()
@@ -215,18 +402,20 @@ export function isOwnMailAddress(address: string | null | undefined, ownDomains:
 }
 
 /**
- * Определение направления письма по отправителю и получателям с учётом доменов и служебных ящиков УК:
- * - внешний отправитель → служебный ящик / сотрудник УК → INBOUND;
- * - служебный ящик / сотрудник УК → внешний получатель → OUTBOUND;
- * - служебный ящик / сотрудник УК ↔ служебный ящик / сотрудник УК → INTERNAL.
- * Если ни один участник не относится к своим доменам/ящикам, сохраняется declaredDirection.
+ * Определение направления письма по отправителю и получателям с учётом доменов и алиасов служебных ящиков УК:
+ * - внешний отправитель (включая сторонний адрес на домене алиаса, напр. director@eag.su) → алиас УК (uk_zayavka@eag.su) → INBOUND;
+ * - служебный ящик / алиас / сотрудник УК → внешний получатель → OUTBOUND;
+ * - служебный ящик / алиас / сотрудник УК ↔ служебный ящик / алиас / сотрудник УК → INTERNAL.
+ * Если ни один участник не относится к своим доменам/алиасам, сохраняется declaredDirection.
  */
 export function classifyMailDirection(input: {
   fromAddress: string | null | undefined
   recipients: readonly string[]
   ownDomains: readonly string[]
   declaredDirection?: MailDirectionKind
+  mailboxTags?: readonly MailboxTagConfig[]
 }): MailDirectionKind {
+  const tags = input.mailboxTags ?? DEFAULT_MAILBOX_TAGS
   const from = normalizeMailAddress(input.fromAddress)
   const recipients = input.recipients
     .map((item) => normalizeMailAddress(item))
@@ -234,8 +423,8 @@ export function classifyMailDirection(input: {
 
   if (!from) return input.declaredDirection ?? "UNKNOWN"
 
-  const fromOwn = isOwnMailAddress(from, input.ownDomains)
-  const ownRecipients = recipients.filter((addr) => isOwnMailAddress(addr, input.ownDomains))
+  const fromOwn = isOwnMailAddress(from, input.ownDomains, tags)
+  const ownRecipients = recipients.filter((addr) => isOwnMailAddress(addr, input.ownDomains, tags))
   const hasOwnParticipant = fromOwn || ownRecipients.length > 0
 
   if (!hasOwnParticipant) {

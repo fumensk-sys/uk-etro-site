@@ -1,0 +1,1064 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Image as ImageIcon,
+  Maximize2,
+  RotateCw,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Spinner } from "@/components/ui/spinner"
+import {
+  formatDocumentKindLabel,
+  formatDocumentSize,
+  resolveInlineViewerKind,
+  withInlineQuery,
+  type InlineViewerKind,
+} from "@/lib/documents/file-kind"
+import { sanitizeDocxHtmlClient } from "@/lib/documents/sanitize-docx-html"
+import { cn } from "@/lib/utils"
+
+export type InlineDocumentFile = {
+  id: string
+  url: string
+  name: string
+  mimeType?: string | null
+  detectedType?: string | null
+  declaredType?: string | null
+  hint?: string | null
+  size?: number | null
+}
+
+const MAX_SPREADSHEET_ROWS = 500
+const MAX_SPREADSHEET_COLS = 50
+const MIN_ZOOM = 0.5
+const MAX_ZOOM = 2.5
+const ZOOM_STEP = 0.25
+
+const NUMERIC_CELL_RE = /^[+-]?\s*\d[\d\s\u00A0]*(?:[.,]\d+)?\s*(?:%|₽|руб\.?)?$/i
+
+type PdfModule = typeof import("pdfjs-dist")
+type PdfDocumentProxy = Awaited<ReturnType<PdfModule["getDocument"]>["promise"]>
+
+let pdfWorkerConfigured = false
+
+async function loadPdfJs(): Promise<PdfModule> {
+  const pdfjs = await import("pdfjs-dist")
+  if (!pdfWorkerConfigured) {
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString()
+    pdfWorkerConfigured = true
+  }
+  return pdfjs
+}
+
+function clampZoom(value: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100))
+}
+
+function isNumericDisplay(value: string): boolean {
+  const trimmed = value.trim()
+  return trimmed.length > 0 && NUMERIC_CELL_RE.test(trimmed)
+}
+
+function decodeCsvText(bytes: Uint8Array): string {
+  const utf8 = new TextDecoder("utf-8", { fatal: false }).decode(bytes)
+  if (!utf8.includes("\uFFFD")) return utf8
+  try {
+    return new TextDecoder("windows-1251").decode(bytes)
+  } catch {
+    return utf8
+  }
+}
+
+/* ────────────────────── Общие состояния загрузки/ошибки/неподдерживаемого формата ────────────────────── */
+
+function ViewerLoading({ label }: { label: string }) {
+  return (
+    <div className="flex h-full min-h-56 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground" role="status">
+      <Spinner aria-label={label} />
+      <span>{label}</span>
+    </div>
+  )
+}
+
+function ViewerMessage({
+  file,
+  title,
+  text,
+  kind,
+  onRetry,
+  isError = false,
+}: {
+  file: InlineDocumentFile
+  title: string
+  text: string
+  kind?: InlineViewerKind
+  onRetry?: () => void
+  isError?: boolean
+}) {
+  const typeLabel = formatDocumentKindLabel({
+    fileName: file.name,
+    mimeType: file.mimeType,
+    detectedType: file.detectedType,
+    declaredType: file.declaredType,
+  })
+  const sizeLabel = formatDocumentSize(file.size)
+  const Icon = kind === "spreadsheet" ? FileSpreadsheet : kind === "image" ? ImageIcon : FileText
+
+  return (
+    <div
+      className="flex h-full min-h-64 flex-col items-center justify-center gap-4 p-6 text-center"
+      role={isError ? "alert" : undefined}
+      data-testid={isError ? "doc-viewer-error" : "doc-viewer-unsupported"}
+    >
+      <span className="flex size-14 items-center justify-center rounded-2xl border border-border bg-card text-primary shadow-xs">
+        <Icon className="size-7" aria-hidden="true" />
+      </span>
+      <div className="max-w-md space-y-1.5">
+        <p className="break-words text-base font-semibold text-foreground">{title}</p>
+        <p className="break-words text-sm text-muted-foreground">
+          {typeLabel}
+          {sizeLabel ? ` · ${sizeLabel}` : ""}
+        </p>
+        <p className="pt-1 text-sm text-muted-foreground">{text}</p>
+      </div>
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {onRetry ? (
+          <Button type="button" variant="outline" className="min-h-11" onClick={onRetry}>
+            <RotateCw aria-hidden="true" />
+            Повторить
+          </Button>
+        ) : null}
+        <Button asChild className="min-h-11">
+          <a href={file.url} download={file.name}>
+            <Download aria-hidden="true" />
+            Скачать файл
+          </a>
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/* ────────────────────── 1. PDF (pdfjs-dist с локальным worker, единый рендер для десктопа и iOS/Android) ────────────────────── */
+
+function PdfInlineView({ file }: { file: InlineDocumentFile }) {
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
+  const [errorText, setErrorText] = useState("")
+  const [attempt, setAttempt] = useState(0)
+  const [pageCount, setPageCount] = useState(0)
+  const [page, setPage] = useState(1)
+  const [zoomMode, setZoomMode] = useState<"fit" | "custom">("fit")
+  const [zoom, setZoom] = useState(1)
+  const [effectiveScale, setEffectiveScale] = useState(1)
+  const [renderingPage, setRenderingPage] = useState(false)
+  const [containerWidth, setContainerWidth] = useState(0)
+
+  const docRef = useRef<PdfDocumentProxy | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const updateWidth = () => {
+      const next = Math.max(0, Math.floor(el.clientWidth - 32))
+      setContainerWidth((prev) => (Math.abs(prev - next) >= 4 ? next : prev))
+    }
+    updateWidth()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(updateWidth)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [status])
+
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    let loadedDoc: PdfDocumentProxy | null = null
+
+    void (async () => {
+      setStatus("loading")
+      setErrorText("")
+      setPageCount(0)
+      setPage(1)
+      setZoomMode("fit")
+      setZoom(1)
+
+      try {
+        const response = await fetch(withInlineQuery(file.url), {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw new Error(response.status === 404 ? "Файл не найден или недоступен." : "Не удалось загрузить PDF-документ.")
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        if (cancelled) return
+
+        const pdfjs = await loadPdfJs()
+        const task = pdfjs.getDocument({
+          data: bytes,
+          isEvalSupported: false,
+          useSystemFonts: true,
+        })
+        loadedDoc = await task.promise
+        if (cancelled) {
+          await loadedDoc.destroy().catch(() => undefined)
+          return
+        }
+        docRef.current = loadedDoc
+        setPageCount(loadedDoc.numPages)
+        setPage(1)
+        setStatus("ready")
+      } catch (error: unknown) {
+        if (cancelled || (error as { name?: string })?.name === "AbortError") return
+        setErrorText(error instanceof Error && error.message ? error.message : "Не удалось открыть PDF-документ.")
+        setStatus("error")
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      controller.abort()
+      const current = docRef.current ?? loadedDoc
+      docRef.current = null
+      if (current) {
+        void current.destroy().catch(() => undefined)
+      }
+    }
+  }, [file.url, attempt])
+
+  useEffect(() => {
+    if (status !== "ready") return
+    const pdfDoc = docRef.current
+    const canvas = canvasRef.current
+    if (!pdfDoc || !canvas) return
+
+    let cancelled = false
+    let renderTask: { cancel: () => void; promise: Promise<unknown> } | null = null
+
+    void (async () => {
+      setRenderingPage(true)
+      try {
+        const pdfPage = await pdfDoc.getPage(page)
+        if (cancelled) return
+
+        const baseViewport = pdfPage.getViewport({ scale: 1 })
+        const availableWidth = containerWidth > 120 ? containerWidth : Math.max(280, (viewportRef.current?.clientWidth ?? 640) - 32)
+        const fitScale = Math.min(2, Math.max(0.45, availableWidth / baseViewport.width))
+        const scale = zoomMode === "fit" ? fitScale : zoom
+        setEffectiveScale(scale)
+
+        const viewport = pdfPage.getViewport({ scale })
+        const dpr = Math.min(window.devicePixelRatio || 1, 2)
+        const context = canvas.getContext("2d")
+        if (!context) return
+
+        canvas.width = Math.max(1, Math.floor(viewport.width * dpr))
+        canvas.height = Math.max(1, Math.floor(viewport.height * dpr))
+        canvas.style.width = `${Math.floor(viewport.width)}px`
+        canvas.style.height = `${Math.floor(viewport.height)}px`
+
+        context.setTransform(dpr, 0, 0, dpr, 0, 0)
+        renderTask = pdfPage.render({ canvasContext: context, viewport })
+        await renderTask.promise
+        if (!cancelled) setRenderingPage(false)
+      } catch (error: unknown) {
+        if (cancelled) return
+        if ((error as { name?: string })?.name === "RenderingCancelledException") return
+        setRenderingPage(false)
+        setErrorText("Не удалось отобразить страницу PDF. Попробуйте скачать файл.")
+        setStatus("error")
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      if (renderTask) {
+        try {
+          renderTask.cancel()
+        } catch {
+          // Игнорируем отмену уже завершённого рендера
+        }
+      }
+    }
+  }, [status, page, zoomMode, zoom, containerWidth])
+
+  if (status === "loading") return <ViewerLoading label="Загружаем PDF-документ…" />
+  if (status === "error") {
+    return (
+      <ViewerMessage
+        file={file}
+        kind="pdf"
+        title="Не удалось открыть PDF"
+        text={errorText || "Проверьте соединение и повторите. Файл также можно скачать на устройство."}
+        onRetry={() => setAttempt((value) => value + 1)}
+        isError
+      />
+    )
+  }
+
+  const percent = Math.round(effectiveScale * 100)
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="doc-viewer-pdf">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4">
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="min-h-11 min-w-11"
+            disabled={page <= 1}
+            aria-label="Предыдущая страница"
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+          >
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </Button>
+          <span className="min-w-[6.5rem] text-center text-sm font-medium tabular-nums text-foreground" aria-live="polite" data-testid="doc-viewer-pdf-page">
+            Стр. {page} из {pageCount}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="min-h-11 min-w-11"
+            disabled={page >= pageCount}
+            aria-label="Следующая страница"
+            onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+          >
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="min-h-11 min-w-11"
+            disabled={effectiveScale <= MIN_ZOOM}
+            aria-label="Уменьшить масштаб"
+            onClick={() => {
+              setZoomMode("custom")
+              setZoom(clampZoom(effectiveScale - ZOOM_STEP))
+            }}
+          >
+            <ZoomOut className="size-4" aria-hidden="true" />
+          </Button>
+          <span className="min-w-[3.5rem] text-center text-sm tabular-nums text-muted-foreground" data-testid="doc-viewer-zoom-label">
+            {percent}%
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="min-h-11 min-w-11"
+            disabled={effectiveScale >= MAX_ZOOM}
+            aria-label="Увеличить масштаб"
+            onClick={() => {
+              setZoomMode("custom")
+              setZoom(clampZoom(effectiveScale + ZOOM_STEP))
+            }}
+          >
+            <ZoomIn className="size-4" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant={zoomMode === "fit" ? "secondary" : "outline"}
+            className="min-h-11 gap-1.5 px-3 text-sm"
+            aria-pressed={zoomMode === "fit"}
+            onClick={() => setZoomMode("fit")}
+          >
+            <Maximize2 className="size-4" aria-hidden="true" />
+            <span className="hidden sm:inline">По ширине</span>
+          </Button>
+        </div>
+      </div>
+
+      <div
+        ref={viewportRef}
+        tabIndex={0}
+        role="region"
+        aria-label={`Страница ${page} из ${pageCount} документа ${file.name}`}
+        className="relative min-h-0 flex-1 overflow-auto overscroll-contain p-3 sm:p-4"
+      >
+        {renderingPage ? (
+          <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
+            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-xs">
+              <Spinner className="size-3.5" aria-hidden="true" />
+              Отрисовка страницы…
+            </span>
+          </div>
+        ) : null}
+        <div className="flex min-w-full justify-center">
+          <canvas
+            ref={canvasRef}
+            data-testid="doc-viewer-pdf-canvas"
+            className="rounded-lg border border-border bg-card shadow-sm"
+          />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ────────────────────── 2. DOCX (mammoth + жёсткая XSS-санитизация) ────────────────────── */
+
+function DocxInlineView({ file }: { file: InlineDocumentFile }) {
+  const [status, setStatus] = useState<"loading" | "ready" | "empty" | "error">("loading")
+  const [errorText, setErrorText] = useState("")
+  const [html, setHtml] = useState("")
+  const [attempt, setAttempt] = useState(0)
+  const [fontScale, setFontScale] = useState(1)
+
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+
+    void (async () => {
+      setStatus("loading")
+      setErrorText("")
+      setHtml("")
+
+      try {
+        const response = await fetch(file.url, {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw new Error(response.status === 404 ? "Документ не найден или недоступен." : "Не удалось загрузить документ Word.")
+        }
+        const arrayBuffer = await response.arrayBuffer()
+        if (cancelled) return
+
+        const mammoth = await import("mammoth")
+        const converted = await mammoth.convertToHtml({ arrayBuffer })
+        if (cancelled) return
+
+        const sanitized = await sanitizeDocxHtmlClient(converted.value)
+        if (cancelled) return
+
+        if (!sanitized.trim()) {
+          setStatus("empty")
+          return
+        }
+        setHtml(sanitized)
+        setStatus("ready")
+      } catch (error: unknown) {
+        if (cancelled || (error as { name?: string })?.name === "AbortError") return
+        setErrorText(error instanceof Error && error.message ? error.message : "Не удалось прочитать документ DOCX.")
+        setStatus("error")
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [file.url, attempt])
+
+  if (status === "loading") return <ViewerLoading label="Открываем документ Word…" />
+  if (status === "error") {
+    return (
+      <ViewerMessage
+        file={file}
+        kind="docx"
+        title="Не удалось открыть документ Word"
+        text={errorText || "Попробуйте скачать файл и открыть его в редакторе."}
+        onRetry={() => setAttempt((value) => value + 1)}
+        isError
+      />
+    )
+  }
+  if (status === "empty") {
+    return (
+      <ViewerMessage
+        file={file}
+        kind="docx"
+        title="Документ пуст или содержит только графику"
+        text="Текстовое содержимое не обнаружено. Скачайте файл, чтобы открыть его в редакторе."
+      />
+    )
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="doc-viewer-docx">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4">
+        <span className="text-sm text-muted-foreground">Документ Word (локальный просмотр)</span>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="min-h-11 min-w-11"
+            disabled={fontScale <= 0.8}
+            aria-label="Уменьшить шрифт"
+            onClick={() => setFontScale((value) => Math.max(0.8, Math.round((value - 0.1) * 10) / 10))}
+          >
+            <ZoomOut className="size-4" aria-hidden="true" />
+          </Button>
+          <span className="min-w-[3.5rem] text-center text-sm tabular-nums text-muted-foreground">
+            {Math.round(fontScale * 100)}%
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="min-h-11 min-w-11"
+            disabled={fontScale >= 1.5}
+            aria-label="Увеличить шрифт"
+            onClick={() => setFontScale((value) => Math.min(1.5, Math.round((value + 0.1) * 10) / 10))}
+          >
+            <ZoomIn className="size-4" aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
+
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={`Содержимое документа ${file.name}`}
+        className="min-h-0 flex-1 overflow-auto overscroll-contain p-3 sm:p-6"
+      >
+        <div
+          className={cn(
+            "mx-auto max-w-3xl rounded-xl border border-border bg-card p-5 text-foreground shadow-sm sm:p-8",
+            "[&_h1]:mb-3 [&_h1]:mt-5 [&_h1]:text-xl [&_h1]:font-semibold [&_h1]:leading-snug",
+            "[&_h2]:mb-2.5 [&_h2]:mt-5 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:leading-snug",
+            "[&_h3]:mb-2 [&_h3]:mt-4 [&_h3]:text-base [&_h3]:font-semibold",
+            "[&_p]:mb-3 [&_p]:leading-relaxed [&_p]:break-words",
+            "[&_ul]:mb-3 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-6",
+            "[&_ol]:mb-3 [&_ol]:list-decimal [&_ol]:space-y-1 [&_ol]:pl-6",
+            "[&_blockquote]:my-3 [&_blockquote]:border-l-4 [&_blockquote]:border-brass [&_blockquote]:bg-[var(--surface-sunken)]/60 [&_blockquote]:px-4 [&_blockquote]:py-2",
+            "[&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4",
+            "[&_img]:my-3 [&_img]:max-w-full [&_img]:rounded-lg [&_img]:border [&_img]:border-border",
+            "[&_table]:my-4 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:border-collapse [&_table]:text-sm",
+            "[&_th]:border [&_th]:border-border [&_th]:bg-[var(--surface-sunken)] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold",
+            "[&_td]:border [&_td]:border-border [&_td]:px-3 [&_td]:py-2 [&_td]:align-top",
+          )}
+          style={{ fontSize: `${Math.round(fontScale * 16)}px` }}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      </div>
+    </div>
+  )
+}
+
+/* ────────────────────── 3. XLSX / XLS / CSV (переиспользуем установленный xlsx) ────────────────────── */
+
+type ParsedSheet = {
+  name: string
+  rows: string[][]
+  totalRows: number
+  totalCols: number
+  truncatedRows: boolean
+  truncatedCols: boolean
+}
+
+function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
+  const [errorText, setErrorText] = useState("")
+  const [sheets, setSheets] = useState<ParsedSheet[]>([])
+  const [activeSheet, setActiveSheet] = useState(0)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+
+    void (async () => {
+      setStatus("loading")
+      setErrorText("")
+      setSheets([])
+      setActiveSheet(0)
+
+      try {
+        const response = await fetch(file.url, {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw new Error(response.status === 404 ? "Таблица не найдена или недоступна." : "Не удалось загрузить таблицу.")
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        if (cancelled) return
+
+        const XLSX = await import("xlsx")
+        const isCsv = /\.csv$/i.test(file.name) || (file.mimeType ?? "").toLowerCase().includes("csv")
+        const workbook = isCsv
+          ? XLSX.read(decodeCsvText(bytes), { type: "string", raw: false })
+          : XLSX.read(bytes, { type: "array", cellDates: true, cellNF: true })
+
+        const parsed: ParsedSheet[] = workbook.SheetNames.map((sheetName) => {
+          const sheet = workbook.Sheets[sheetName]
+          if (!sheet) {
+            return { name: sheetName, rows: [], totalRows: 0, totalCols: 0, truncatedRows: false, truncatedCols: false }
+          }
+          const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+            header: 1,
+            raw: false,
+            defval: "",
+            blankrows: false,
+          })
+          const totalRows = rawRows.length
+          const slicedRows = rawRows.slice(0, MAX_SPREADSHEET_ROWS)
+          let totalCols = 0
+          for (const row of slicedRows) {
+            if (Array.isArray(row) && row.length > totalCols) totalCols = row.length
+          }
+          const colLimit = Math.min(totalCols, MAX_SPREADSHEET_COLS)
+          const normalizedRows = slicedRows.map((row) => {
+            const cells = Array.isArray(row) ? row : []
+            const out: string[] = []
+            for (let col = 0; col < colLimit; col += 1) {
+              const cell = cells[col]
+              out.push(cell == null ? "" : String(cell))
+            }
+            return out
+          })
+          return {
+            name: sheetName,
+            rows: normalizedRows,
+            totalRows,
+            totalCols,
+            truncatedRows: totalRows > MAX_SPREADSHEET_ROWS,
+            truncatedCols: totalCols > MAX_SPREADSHEET_COLS,
+          }
+        })
+
+        if (cancelled) return
+        setSheets(parsed)
+        setActiveSheet(0)
+        setStatus("ready")
+      } catch (error: unknown) {
+        if (cancelled || (error as { name?: string })?.name === "AbortError") return
+        setErrorText(error instanceof Error && error.message ? error.message : "Не удалось прочитать таблицу.")
+        setStatus("error")
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [file.url, file.name, file.mimeType, attempt])
+
+  if (status === "loading") return <ViewerLoading label="Открываем таблицу…" />
+  if (status === "error") {
+    return (
+      <ViewerMessage
+        file={file}
+        kind="spreadsheet"
+        title="Не удалось открыть таблицу"
+        text={errorText || "Скачайте файл, чтобы открыть его в Excel."}
+        onRetry={() => setAttempt((value) => value + 1)}
+        isError
+      />
+    )
+  }
+
+  const current = sheets[activeSheet] ?? null
+  const headerRow = current?.rows[0] ?? []
+  const bodyRows = current ? current.rows.slice(1) : []
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="doc-viewer-spreadsheet">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4">
+        {sheets.length > 1 ? (
+          <div role="tablist" aria-label="Листы книги" className="flex flex-wrap items-center gap-1.5">
+            {sheets.map((sheet, idx) => {
+              const selected = idx === activeSheet
+              return (
+                <button
+                  key={`${sheet.name}-${idx}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  data-testid={`doc-viewer-sheet-${idx}`}
+                  onClick={() => setActiveSheet(idx)}
+                  className={cn(
+                    "inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                    selected
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                  )}
+                >
+                  {sheet.name}
+                </button>
+              )
+            })}
+          </div>
+        ) : (
+          <span className="text-sm font-medium text-foreground">{current?.name || "Таблица"}</span>
+        )}
+        {current ? (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            Строк: {current.totalRows.toLocaleString("ru-RU")} · столбцов: {current.totalCols.toLocaleString("ru-RU")}
+          </span>
+        ) : null}
+      </div>
+
+      {!current || current.rows.length === 0 ? (
+        <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
+          На этом листе нет данных.
+        </div>
+      ) : (
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={`Лист «${current.name}» таблицы ${file.name}`}
+          className="min-h-0 flex-1 overflow-auto overscroll-contain p-3 sm:p-4"
+        >
+          <div className="inline-block min-w-full overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+            <table className="w-full border-separate border-spacing-0 text-sm">
+              <thead className="sticky top-0 z-10 bg-[var(--surface-sunken)]">
+                <tr>
+                  <th
+                    scope="col"
+                    className="sticky left-0 z-20 w-12 border-b border-r border-border bg-[var(--surface-sunken)] px-2.5 py-2.5 text-right text-xs font-semibold tabular-nums text-muted-foreground"
+                  >
+                    №
+                  </th>
+                  {headerRow.map((cell, colIndex) => (
+                    <th
+                      key={colIndex}
+                      scope="col"
+                      className={cn(
+                        "max-w-[20rem] border-b border-r border-border/80 bg-[var(--surface-sunken)] px-3 py-2.5 text-left font-semibold text-foreground last:border-r-0",
+                        isNumericDisplay(cell) && "text-right tabular-nums",
+                      )}
+                    >
+                      <span className="block break-words">{cell || `Столбец ${colIndex + 1}`}</span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {bodyRows.map((row, rowIndex) => (
+                  <tr key={rowIndex} className="even:bg-[var(--surface-sunken)]/30">
+                    <th
+                      scope="row"
+                      className="sticky left-0 z-[1] border-b border-r border-border/80 bg-[var(--surface-sunken)]/85 px-2.5 py-2 text-right text-xs font-normal tabular-nums text-muted-foreground"
+                    >
+                      {rowIndex + 2}
+                    </th>
+                    {row.map((cell, colIndex) => (
+                      <td
+                        key={colIndex}
+                        className={cn(
+                          "max-w-[22rem] border-b border-r border-border/60 px-3 py-2 align-top text-foreground last:border-r-0",
+                          isNumericDisplay(cell) && "whitespace-nowrap text-right tabular-nums",
+                        )}
+                      >
+                        <span className="block break-words">{cell}</span>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {current.truncatedRows || current.truncatedCols ? (
+            <p className="mt-3 text-center text-xs text-muted-foreground tabular-nums">
+              Показаны первые {Math.min(current.totalRows, MAX_SPREADSHEET_ROWS)} строк и {Math.min(current.totalCols, MAX_SPREADSHEET_COLS)} столбцов. Скачайте файл, чтобы открыть таблицу целиком.
+            </p>
+          ) : null}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ────────────────────── 4. Изображения (PNG, JPG, WEBP, GIF) с масштабом ────────────────────── */
+
+function ImageInlineView({ file }: { file: InlineDocumentFile }) {
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
+  const [objectUrl, setObjectUrl] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [zoomMode, setZoomMode] = useState<"fit" | "custom">("fit")
+  const [zoom, setZoom] = useState(1)
+
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    let createdUrl: string | null = null
+
+    void (async () => {
+      setStatus("loading")
+      setZoomMode("fit")
+      setZoom(1)
+
+      try {
+        const response = await fetch(withInlineQuery(file.url), {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        })
+        if (!response.ok) throw new Error(String(response.status))
+        const blob = await response.blob()
+        if (cancelled) return
+        createdUrl = URL.createObjectURL(blob)
+        setObjectUrl(createdUrl)
+        setStatus("ready")
+      } catch (error: unknown) {
+        if (cancelled || (error as { name?: string })?.name === "AbortError") return
+        setStatus("error")
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      controller.abort()
+      if (createdUrl) URL.revokeObjectURL(createdUrl)
+      setObjectUrl(null)
+    }
+  }, [file.url, attempt])
+
+  if (status === "loading") return <ViewerLoading label="Загружаем изображение…" />
+  if (status === "error" || !objectUrl) {
+    return (
+      <ViewerMessage
+        file={file}
+        kind="image"
+        title="Не удалось показать изображение"
+        text="Проверьте соединение и повторите. Файл можно скачать и открыть на устройстве."
+        onRetry={() => setAttempt((value) => value + 1)}
+        isError
+      />
+    )
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="doc-viewer-image">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4">
+        <span className="text-sm text-muted-foreground">
+          {formatDocumentKindLabel({ fileName: file.name, mimeType: file.mimeType, detectedType: file.detectedType })}
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="min-h-11 min-w-11"
+            disabled={zoomMode === "custom" && zoom <= MIN_ZOOM}
+            aria-label="Уменьшить масштаб"
+            onClick={() => {
+              setZoomMode("custom")
+              setZoom((current) => clampZoom((zoomMode === "fit" ? 1 : current) - ZOOM_STEP))
+            }}
+          >
+            <ZoomOut className="size-4" aria-hidden="true" />
+          </Button>
+          <span className="min-w-[4.5rem] text-center text-sm tabular-nums text-muted-foreground">
+            {zoomMode === "fit" ? "По ширине" : `${Math.round(zoom * 100)}%`}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="min-h-11 min-w-11"
+            disabled={zoomMode === "custom" && zoom >= MAX_ZOOM}
+            aria-label="Увеличить масштаб"
+            onClick={() => {
+              setZoomMode("custom")
+              setZoom((current) => clampZoom((zoomMode === "fit" ? 1 : current) + ZOOM_STEP))
+            }}
+          >
+            <ZoomIn className="size-4" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant={zoomMode === "fit" ? "secondary" : "outline"}
+            className="min-h-11 gap-1.5 px-3 text-sm"
+            aria-pressed={zoomMode === "fit"}
+            onClick={() => {
+              setZoomMode("fit")
+              setZoom(1)
+            }}
+          >
+            <Maximize2 className="size-4" aria-hidden="true" />
+            <span className="hidden sm:inline">По ширине</span>
+          </Button>
+        </div>
+      </div>
+
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={`Изображение ${file.name}`}
+        className="flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain p-3 sm:p-4"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- файл загружен защищённым запросом через blob: URL */}
+        <img
+          src={objectUrl}
+          alt={file.name}
+          data-testid="file-preview-image"
+          className={cn(
+            "rounded-lg border border-border bg-card shadow-xs",
+            zoomMode === "fit" ? "max-h-full max-w-full object-contain" : "max-w-none",
+          )}
+          style={zoomMode === "custom" ? { width: `${Math.round(zoom * 100)}%`, height: "auto" } : undefined}
+          onError={() => setStatus("error")}
+        />
+      </div>
+    </div>
+  )
+}
+
+/* ────────────────────── Единый переиспользуемый компонент просмотра ────────────────────── */
+
+export function InlineDocumentViewer({ file }: { file: InlineDocumentFile }) {
+  const kind = useMemo(
+    () =>
+      resolveInlineViewerKind({
+        fileName: file.name,
+        mimeType: file.mimeType,
+        detectedType: file.detectedType,
+        declaredType: file.declaredType,
+        hint: file.hint,
+      }),
+    [file.name, file.mimeType, file.detectedType, file.declaredType, file.hint],
+  )
+
+  if (kind === "pdf") return <PdfInlineView key={file.id} file={file} />
+  if (kind === "docx") return <DocxInlineView key={file.id} file={file} />
+  if (kind === "spreadsheet") return <SpreadsheetInlineView key={file.id} file={file} />
+  if (kind === "image") return <ImageInlineView key={file.id} file={file} />
+
+  return (
+    <ViewerMessage
+      file={file}
+      kind="unsupported"
+      title={file.name}
+      text="Встроенный просмотр для этого формата не поддерживается. Вы можете скачать файл и открыть его на устройстве."
+    />
+  )
+}
+
+/* ────────────────────── Единая модалка предпросмотра (с закреплённой шапкой и листанием) ────────────────────── */
+
+export function InlineDocumentViewerDialog({
+  files,
+  index,
+  onIndexChange,
+}: {
+  files: InlineDocumentFile[]
+  index: number | null
+  onIndexChange: (index: number | null) => void
+}) {
+  const file = index === null ? null : (files[index] ?? null)
+
+  const move = useCallback(
+    (step: number) => {
+      if (index === null || files.length < 2) return
+      onIndexChange((index + step + files.length) % files.length)
+    },
+    [files.length, index, onIndexChange],
+  )
+
+  useEffect(() => {
+    if (!file || files.length < 2) return
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return
+      if (event.key === "ArrowLeft") move(-1)
+      if (event.key === "ArrowRight") move(1)
+    }
+    window.addEventListener("keydown", handler)
+    return () => window.removeEventListener("keydown", handler)
+  }, [file, files.length, move])
+
+  const subtitle = useMemo(() => {
+    if (!file) return ""
+    const parts: string[] = []
+    if (files.length > 1 && index !== null) {
+      parts.push(`Файл ${index + 1} из ${files.length}`)
+    }
+    parts.push(
+      formatDocumentKindLabel({
+        fileName: file.name,
+        mimeType: file.mimeType,
+        detectedType: file.detectedType,
+        declaredType: file.declaredType,
+      }),
+    )
+    const size = formatDocumentSize(file.size)
+    if (size) parts.push(size)
+    return parts.join(" · ")
+  }, [file, files.length, index])
+
+  return (
+    <Dialog open={file !== null} onOpenChange={(open) => (!open ? onIndexChange(null) : undefined)}>
+      {file ? (
+        <DialogContent
+          showCloseButton={false}
+          className="flex h-[90dvh] w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
+          data-testid="file-preview"
+        >
+          <div className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2.5 sm:px-5">
+            <div className="min-w-0 flex-1">
+              <DialogTitle className="truncate text-base font-semibold text-foreground" title={file.name}>
+                {file.name}
+              </DialogTitle>
+              <DialogDescription className="truncate text-xs text-muted-foreground tabular-nums">
+                {subtitle}
+              </DialogDescription>
+            </div>
+            {files.length > 1 ? (
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="min-h-11 min-w-11"
+                  onClick={() => move(-1)}
+                  aria-label="Предыдущий файл"
+                >
+                  <ChevronLeft className="size-4" aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="min-h-11 min-w-11"
+                  onClick={() => move(1)}
+                  aria-label="Следующий файл"
+                >
+                  <ChevronRight className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+            ) : null}
+            <Button asChild variant="outline" className="min-h-11 shrink-0 gap-1.5 px-3">
+              <a href={file.url} download={file.name} aria-label={`Скачать ${file.name}`} title="Скачать">
+                <Download className="size-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Скачать</span>
+              </a>
+            </Button>
+            <DialogClose asChild>
+              <Button type="button" size="icon" variant="outline" className="min-h-11 min-w-11 shrink-0" aria-label="Закрыть просмотр">
+                <X className="size-4" aria-hidden="true" />
+              </Button>
+            </DialogClose>
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden bg-[var(--surface-sunken)]/55">
+            <InlineDocumentViewer file={file} />
+          </div>
+        </DialogContent>
+      ) : null}
+    </Dialog>
+  )
+}

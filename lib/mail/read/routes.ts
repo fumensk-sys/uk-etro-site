@@ -10,6 +10,10 @@ import { createWithAuth, type AuthDeps } from "@/lib/api/with-auth"
 import { prisma } from "@/lib/prisma"
 import { getClientAddress } from "@/lib/security/request-security"
 import {
+  createRequestFromMail,
+  createRequestFromMailSchema,
+} from "./create-request"
+import {
   downloadTenantPublishedAttachment,
   listPublications,
   listTenantPublishedMail,
@@ -22,6 +26,7 @@ import {
   getMail,
   linkMail,
   listMail,
+  listMailboxTags,
   listMailLinkTargets,
   previewMailAttachment,
   setMailTriage,
@@ -48,6 +53,14 @@ const listQuery = z.object({
     .trim()
     .email()
     .max(254)
+    .transform((value) => value.toLowerCase())
+    .optional(),
+  mailboxTag: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .regex(/^[a-z0-9][a-z0-9_-]*$/i)
     .transform((value) => value.toLowerCase())
     .optional(),
   q: z.string().trim().max(200).optional(),
@@ -130,6 +143,11 @@ export function createMailRoutes(deps: MailRouteDeps = {}) {
       return Response.json(await listMailLinkTargets(client(), actor, query), { headers: { "Cache-Control": "no-store" } })
     }, options),
 
+    mailboxTags: withAuth(
+      async ({ actor }) => Response.json(await listMailboxTags(client(), actor), { headers: { "Cache-Control": "no-store" } }),
+      options,
+    ),
+
     link: withAuth<MessageParams>(async ({ request, actor, params }) => {
       const body = await parseJson(request, linkBody)
       return Response.json({ link: await linkMail(client(), actor, params.id, body, meta(request)) }, { status: 201 })
@@ -154,6 +172,14 @@ export function createMailRoutes(deps: MailRouteDeps = {}) {
       async ({ request, actor, params }) => Response.json(await revokePublication(client(), actor, params.id, params.pubId, meta(request))),
       publishOptions,
     ),
+
+    createRequest: withAuth<MessageParams>(async ({ request, actor, params }) => {
+      const body = await parseJson(request, createRequestFromMailSchema)
+      return Response.json(
+        await createRequestFromMail(client(), actor, params.id, body, meta(request), { env: deps.env }),
+        { status: 201 },
+      )
+    }, options),
   }
 }
 
@@ -168,11 +194,20 @@ export function createTenantMailRoutes(deps: MailRouteDeps = {}) {
   return {
     list: withAuth(async ({ actor }) => Response.json(await listTenantPublishedMail(client(), actor)), tenantOptions),
     attachment: withAuth<TenantAttachmentParams>(
-      async ({ request, actor, params }) =>
-        downloadTenantPublishedAttachment(client(), actor, params.pubId, params.attachmentId, {
-          ip: getClientAddress(request),
-          userAgent: request.headers.get("user-agent"),
-        }),
+      async ({ request, actor, params }) => {
+        const inline = new URL(request.url).searchParams.get("inline") === "1"
+        return downloadTenantPublishedAttachment(
+          client(),
+          actor,
+          params.pubId,
+          params.attachmentId,
+          {
+            ip: getClientAddress(request),
+            userAgent: request.headers.get("user-agent"),
+          },
+          { inline },
+        )
+      },
       tenantOptions,
     ),
   }

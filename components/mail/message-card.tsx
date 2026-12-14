@@ -1,14 +1,12 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
   ArrowLeft,
   Ban,
   Download,
-  ExternalLink,
   Eye,
-  FileText,
   ImageOff,
   Link2,
   Lock,
@@ -19,19 +17,22 @@ import {
   Trash2,
   Undo2,
   Unlink,
+  Wrench,
 } from "lucide-react"
+import { InlineDocumentViewerDialog, type InlineDocumentFile } from "@/components/documents/inline-document-viewer"
 import { requestJson } from "@/components/meters/http"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { SlidingTabs } from "@/components/ui/motion"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/ui/status-badge"
-import { MobilePdfPreview } from "@/components/ui/mobile-pdf-preview"
 import { Textarea } from "@/components/ui/textarea"
 import { StatusPill } from "@/components/employee/status-pill"
 import { DeleteEntityButton } from "@/components/admin/delete-entity-button"
+import { formatAttachmentTypeLabel } from "@/lib/mail/attachment-mime"
+import { formatRequestNumber } from "@/lib/requests/number"
 import { ROLE_LABELS, type ProductionRole } from "@/lib/role-policy"
 import { cn } from "@/lib/utils"
+import { CreateRequestDialog } from "./create-request-dialog"
 import { LinkDialog, PublishDialog, ReasonDialog } from "./mail-dialogs"
 import { DirectionBadge, TriagePill } from "./mail-parts"
 import {
@@ -41,8 +42,6 @@ import {
   formatDateTime,
   formatFileSize,
   formatParticipantLabel,
-  isImageType,
-  isPdfType,
   senderName,
   staffFullName,
   type MailAttachment,
@@ -218,8 +217,10 @@ function CardBody({
   const [linking, setLinking] = useState(false)
   const [quickLinkBusy, setQuickLinkBusy] = useState<string | null>(null)
   const [publishing, setPublishing] = useState(false)
-  const [preview, setPreview] = useState<MailAttachment | null>(null)
+  const [creatingRequest, setCreatingRequest] = useState(false)
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null)
   const [notice, setNotice] = useState("")
+  const [createdRequestLink, setCreatedRequestLink] = useState<{ id: string; formattedNumber: string } | null>(null)
   const [publications, setPublications] = useState<MailPublicationView[]>([])
   const [pubNonce, setPubNonce] = useState(0)
   const [noteOpen, setNoteOpen] = useState(false)
@@ -232,6 +233,13 @@ function CardBody({
   const candidates = useMemo(() => message.suggestedCounterparties ?? [], [message.suggestedCounterparties])
   const staffCandidates = useMemo(() => message.suggestedStaff ?? [], [message.suggestedStaff])
   const departmentCandidates = useMemo(() => message.suggestedDepartments ?? [], [message.suggestedDepartments])
+  const linkedRequests = useMemo(
+    () =>
+      message.links
+        .map((link) => link.request)
+        .filter((req): req is NonNullable<MailLinkView["request"]> => Boolean(req)),
+    [message.links],
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -350,6 +358,30 @@ function CardBody({
     .map((role) => ({ role, people: message.participants.filter((item) => item.role === role) }))
     .filter((group) => group.people.length > 0)
 
+  const previewFiles = useMemo<InlineDocumentFile[]>(
+    () =>
+      message.attachments
+        .filter((attachment) => !attachmentUnavailable(attachment) && Boolean(attachment.downloadUrl))
+        .map((attachment) => ({
+          id: attachment.id,
+          url: attachment.downloadUrl as string,
+          name: attachment.fileName,
+          mimeType: attachment.mimeType,
+          detectedType: attachment.detectedType,
+          declaredType: attachment.declaredType,
+          size: attachment.size,
+        })),
+    [message.attachments],
+  )
+
+  const openAttachmentPreview = useCallback(
+    (attachmentId: string) => {
+      const idx = previewFiles.findIndex((item) => item.id === attachmentId)
+      if (idx >= 0) setPreviewIndex(idx)
+    },
+    [previewFiles],
+  )
+
   const internalPublicationComments = publications.filter((item) => item.comment?.trim())
 
   function saveLocalNote(event: React.FormEvent) {
@@ -421,43 +453,84 @@ function CardBody({
         </div>
         <h2 className="break-words text-xl font-semibold leading-snug">{message.subject || "Без темы"}</h2>
         <p className="text-sm text-muted-foreground tabular-nums">
-          {senderName(message)} · {formatDateTime(message.sentAt ?? message.receivedAt)}
+          {senderName(message, message.mailboxTags)} · {formatDateTime(message.sentAt ?? message.receivedAt)}
         </p>
       </header>
 
       {notice ? (
-        <p className="rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-sm text-success" role="status">
-          {notice}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-sm text-success" role="status">
+          <span>{notice}</span>
+          {createdRequestLink ? (
+            <Link
+              href={`/admin/requests/${createdRequestLink.id}`}
+              className="font-semibold underline underline-offset-4 hover:opacity-80"
+            >
+              Открыть заявку {createdRequestLink.formattedNumber}
+            </Link>
+          ) : null}
+        </div>
       ) : null}
 
-      {/* Две явные кнопки разделения контуров: «Заметка для коллег» и «Опубликовать арендатору» */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-[var(--surface-sunken)]/50 p-3">
-        <Button
-          type="button"
-          variant="outline"
-          className="min-h-11 gap-2 bg-card"
-          data-testid="mail-action-internal-note"
-          onClick={openNoteForm}
-        >
-          <Lock className="size-4 text-muted-foreground" aria-hidden="true" />
-          Заметка для коллег
-          <kbd className="hidden rounded border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground sm:inline">
-            N
-          </kbd>
-        </Button>
-        <Button
-          type="button"
-          className="min-h-11 gap-2"
-          data-testid="mail-action-publish"
-          onClick={() => setPublishing(true)}
-        >
-          <Eye className="size-4" aria-hidden="true" />
-          Опубликовать арендатору
-          <kbd className="hidden rounded border border-primary-foreground/30 bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
-            P
-          </kbd>
-        </Button>
+      {/* Кнопки действий по письму: заметка для коллег, публикация арендатору и создание заявки */}
+      <div className="space-y-2.5 rounded-xl border border-border bg-[var(--surface-sunken)]/50 p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 gap-2 bg-card"
+            data-testid="mail-action-internal-note"
+            onClick={openNoteForm}
+          >
+            <Lock className="size-4 text-muted-foreground" aria-hidden="true" />
+            Заметка для коллег
+            <kbd className="hidden rounded border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground sm:inline">
+              N
+            </kbd>
+          </Button>
+          <Button
+            type="button"
+            className="min-h-11 gap-2"
+            data-testid="mail-action-publish"
+            onClick={() => setPublishing(true)}
+          >
+            <Eye className="size-4" aria-hidden="true" />
+            Опубликовать арендатору
+            <kbd className="hidden rounded border border-primary-foreground/30 bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
+              P
+            </kbd>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 gap-2 bg-card"
+            data-testid="mail-action-create-request"
+            onClick={() => setCreatingRequest(true)}
+          >
+            <Wrench className="size-4 text-primary" aria-hidden="true" />
+            {linkedRequests.length > 0 ? "Создать ещё заявку" : "Создать заявку"}
+          </Button>
+        </div>
+
+        {linkedRequests.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5 text-sm">
+            <span className="text-xs font-medium text-muted-foreground">Связанные заявки:</span>
+            {linkedRequests.map((req) => (
+              <Link
+                key={req.id}
+                href={`/admin/requests/${req.id}`}
+                data-testid="mail-linked-request-badge"
+                className="inline-flex min-h-9 max-w-full min-w-0 items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-accent/50"
+              >
+                <Wrench className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                <span className="shrink-0 font-mono tabular-nums">{formatRequestNumber(req.number, req.id)}</span>
+                <span className="min-w-0 max-w-[14rem] flex-1 truncate">{req.subject}</span>
+                <span className="shrink-0">
+                  <StatusPill status={req.status} />
+                </span>
+              </Link>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {/* Визуальное разделение: «Внутреннее — арендатор не видит» (Lock + пунктир) и «Видно арендатору» (Eye + латунная полоса) */}
@@ -594,7 +667,7 @@ function CardBody({
             <div key={group.role} className="grid gap-x-3 sm:grid-cols-[6.5rem_minmax(0,1fr)]">
               <dt className="text-muted-foreground">{PARTICIPANT_LABELS[group.role]}</dt>
               <dd className="min-w-0 break-words">
-                {group.people.map((person) => formatParticipantLabel(person)).join(", ")}
+                {group.people.map((person) => formatParticipantLabel(person, message.mailboxTags)).join(", ")}
               </dd>
             </div>
           ))}
@@ -719,6 +792,9 @@ function CardBody({
                     ) : link.request ? (
                       <span className="inline-flex flex-wrap items-center gap-2">
                         <Link href={`/admin/requests/${link.request.id}`} className="font-medium underline-offset-4 hover:underline">
+                          <span className="mr-1.5 font-mono text-xs tabular-nums text-muted-foreground">
+                            {formatRequestNumber(link.request.number, link.request.id)}
+                          </span>
                           {name}
                         </Link>
                         <StatusPill status={link.request.status} />
@@ -792,7 +868,11 @@ function CardBody({
         ) : (
           <ul className="space-y-2">
             {message.attachments.map((attachment) => (
-              <AttachmentRow key={attachment.id} attachment={attachment} onPreview={() => setPreview(attachment)} />
+              <AttachmentRow
+                key={attachment.id}
+                attachment={attachment}
+                onPreview={() => openAttachmentPreview(attachment.id)}
+              />
             ))}
           </ul>
         )}
@@ -940,7 +1020,20 @@ function CardBody({
         onTenantAccountCreated={() => onReloadOnly()}
         onPublished={() => setPubNonce((value) => value + 1)}
       />
-      <PreviewDialog attachment={preview} onClose={() => setPreview(null)} />
+      <CreateRequestDialog
+        open={creatingRequest}
+        onOpenChange={setCreatingRequest}
+        message={message}
+        onCreated={(created) => {
+          setCreatingRequest(false)
+          setCreatedRequestLink({ id: created.id, formattedNumber: created.formattedNumber })
+          setNotice(
+            `Заявка ${created.formattedNumber} создана и связана с письмом${created.attachmentsCopied > 0 ? ` (вложений: ${created.attachmentsCopied})` : ""}.`,
+          )
+          onChanged()
+        }}
+      />
+      <InlineDocumentViewerDialog files={previewFiles} index={previewIndex} onIndexChange={setPreviewIndex} />
     </>
   )
 }
@@ -948,9 +1041,16 @@ function CardBody({
 function AttachmentRow({ attachment, onPreview }: { attachment: MailAttachment; onPreview: () => void }) {
   const blocked = attachmentUnavailable(attachment)
   const quarantined = attachment.state === "QUARANTINED" || attachment.scanStatus === "INFECTED"
-  const previewable = !blocked && (isImageType(attachment.detectedType) || isPdfType(attachment.detectedType))
+  const canOpen = !blocked && Boolean(attachment.downloadUrl)
+  const typeLabel = formatAttachmentTypeLabel({
+    mimeType: attachment.mimeType,
+    detectedType: attachment.detectedType,
+    declaredType: attachment.declaredType,
+    fileName: attachment.fileName,
+  })
   return (
     <li
+      data-testid="mail-attachment-row"
       className={cn(
         "relative flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card py-3 pl-5 pr-3 sm:flex-row sm:items-center sm:justify-between",
         "before:absolute before:inset-y-0 before:left-0 before:w-1.5",
@@ -958,26 +1058,33 @@ function AttachmentRow({ attachment, onPreview }: { attachment: MailAttachment; 
       )}
     >
       <div className="min-w-0 text-sm">
-        <p className="break-words font-medium">{attachment.fileName}</p>
+        {canOpen ? (
+          <button
+            type="button"
+            onClick={onPreview}
+            className="min-h-8 max-w-full break-words text-left font-medium text-foreground underline-offset-4 outline-none transition-colors hover:text-primary hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            {attachment.fileName}
+          </button>
+        ) : (
+          <p className="break-words font-medium">{attachment.fileName}</p>
+        )}
         <p className="text-xs text-muted-foreground tabular-nums">
-          {formatFileSize(attachment.size)}
-          {attachment.detectedType ? ` · ${attachment.detectedType}` : ""}
+          {formatFileSize(attachment.size)} · {typeLabel}
         </p>
         <p className={cn("mt-1 flex items-center gap-1.5 text-xs", blocked ? (quarantined ? "text-destructive" : "text-warning") : "text-success")}>
           {blocked ? <ShieldAlert className="size-3.5 shrink-0" aria-hidden="true" /> : null}
-          {blocked ?? "Проверен, можно скачать"}
+          {blocked ?? "Проверен, доступен к просмотру и скачиванию"}
         </p>
       </div>
-      {!blocked && attachment.downloadUrl ? (
+      {canOpen && attachment.downloadUrl ? (
         <div className="flex flex-wrap gap-2">
-          {previewable ? (
-            <Button type="button" variant="outline" className="min-h-11" onClick={onPreview} aria-label={`Просмотр: ${attachment.fileName}`}>
-              <Eye aria-hidden="true" />
-              Просмотр
-            </Button>
-          ) : null}
+          <Button type="button" variant="outline" className="min-h-11" onClick={onPreview} aria-label={`Просмотр: ${attachment.fileName}`}>
+            <Eye aria-hidden="true" />
+            Просмотр
+          </Button>
           <Button asChild variant="outline" className="min-h-11">
-            <a href={attachment.downloadUrl} download aria-label={`Скачать: ${attachment.fileName}`}>
+            <a href={attachment.downloadUrl} download={attachment.fileName} aria-label={`Скачать: ${attachment.fileName}`}>
               <Download aria-hidden="true" />
               Скачать
             </a>
@@ -985,75 +1092,5 @@ function AttachmentRow({ attachment, onPreview }: { attachment: MailAttachment; 
         </div>
       ) : null}
     </li>
-  )
-}
-
-const TOUCH_OR_MOBILE_QUERY = "(pointer: coarse), (max-width: 767px)"
-
-function subscribeTouchOrMobile(onStoreChange: () => void) {
-  const query = window.matchMedia(TOUCH_OR_MOBILE_QUERY)
-  query.addEventListener("change", onStoreChange)
-  return () => query.removeEventListener("change", onStoreChange)
-}
-
-function getTouchOrMobileSnapshot() {
-  return window.matchMedia(TOUCH_OR_MOBILE_QUERY).matches
-}
-
-function useIsTouchOrMobile() {
-  return useSyncExternalStore(subscribeTouchOrMobile, getTouchOrMobileSnapshot, () => false)
-}
-
-function PreviewDialog({ attachment, onClose }: { attachment: MailAttachment | null; onClose: () => void }) {
-  const url = attachment?.downloadUrl ? `${attachment.downloadUrl}?inline=1` : null
-  const isTouchOrMobile = useIsTouchOrMobile()
-  const isImage = attachment ? isImageType(attachment.detectedType) : false
-
-  return (
-    <Dialog open={Boolean(attachment)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
-        showCloseButton={false}
-        className="flex max-h-[min(88dvh,740px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
-      >
-        <div className="shrink-0 min-w-0 border-b border-border/70 px-5 pt-5 pb-4 sm:px-6 sm:pt-6">
-          <DialogHeader className="text-left">
-            <DialogTitle className="break-words">{attachment?.fileName ?? "Просмотр"}</DialogTitle>
-            <DialogDescription>Безопасный просмотр без скачивания. Файл открывается с нашего сервера.</DialogDescription>
-          </DialogHeader>
-        </div>
-        <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
-          {attachment && url ? (
-            isImage ? (
-              // eslint-disable-next-line @next/next/no-img-element -- вложение отдаётся защищённым маршрутом, оптимизатор Next не нужен
-              <img src={url} alt={`Вложение ${attachment.fileName}`} className="max-h-[58dvh] w-full rounded-lg border border-border object-contain" />
-            ) : isTouchOrMobile ? (
-              <MobilePdfPreview
-                fileName={attachment.fileName}
-                fileUrl={attachment.downloadUrl ?? url}
-                openHref={url}
-                sizeLabel={formatFileSize(attachment.size)}
-              />
-            ) : (
-              <iframe title={`Просмотр: ${attachment.fileName}`} src={url} className="h-[58dvh] w-full rounded-lg border border-border" />
-            )
-          ) : null}
-        </div>
-        <div className="shrink-0 min-w-0 border-t border-border bg-popover px-5 py-3.5 sm:px-6">
-          <DialogFooter>
-            {attachment && url && !isImage && !isTouchOrMobile ? (
-              <Button asChild variant="outline" className="min-h-11">
-                <a href={url} target="_blank" rel="noopener noreferrer">
-                  <ExternalLink aria-hidden="true" />
-                  Открыть PDF
-                </a>
-              </Button>
-            ) : null}
-            <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>
-              Закрыть
-            </Button>
-          </DialogFooter>
-        </div>
-      </DialogContent>
-    </Dialog>
   )
 }

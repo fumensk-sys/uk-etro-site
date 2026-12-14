@@ -16,6 +16,7 @@ import {
   Check,
   ChevronDown,
   CircleAlert,
+  Mail,
   Plus,
   RotateCcw,
   RotateCw,
@@ -34,11 +35,19 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Collapsible, Reveal, StaggerList } from "@/components/ui/motion"
+import { MailboxTagsEditor } from "@/components/settings/mailbox-tags-editor"
+import {
+  DEFAULT_MAILBOX_TAGS,
+  MAILBOX_TAG_ICONS,
+  MAILBOX_TAG_TONES,
+  type MailboxTagConfig,
+} from "@/lib/mail/service-mailboxes"
 import { cn } from "@/lib/utils"
 
 const DEADLINES_KEY = "notifications.deadlines"
 const RECURRENCE_KEY = "requests.recurrence"
 const BILLING_KEY = "billing.rules"
+const MAILBOXES_KEY = "mail.mailbox_tags"
 
 const MAX_MINUTES = 7 * 24 * 60
 const TIME = /^\d{2}:\d{2}$/
@@ -93,6 +102,20 @@ const formSchema = z.object({
     missingPeriod: z.enum(MISSING_PERIODS),
     priceBasis: z.enum(PRICE_BASES),
   }),
+  mailboxes: z.object({
+    tags: z
+      .array(
+        z.object({
+          id: z.string().trim().min(1).max(40),
+          label: z.string().trim().min(1, "Укажите название каждого тега.").max(40),
+          fullLabel: z.string().trim().max(80),
+          tone: z.enum(MAILBOX_TAG_TONES),
+          icon: z.enum(MAILBOX_TAG_ICONS),
+          aliases: z.array(z.string().trim().email("Некорректный email в списке алиасов.")).min(1, "У каждого тега должен быть хотя бы один email-адрес."),
+        }),
+      )
+      .min(1, "Должен остаться хотя бы один тег ящика."),
+  }),
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -118,13 +141,22 @@ const DEFAULTS: FormValues = {
     holidays: [],
   },
   billing: { tariffSplit: "BOUNDARY_ONLY", missingPeriod: "CARRY_OVER", priceBasis: "GROSS" },
+  mailboxes: {
+    tags: DEFAULT_MAILBOX_TAGS.map((tag) => ({ ...tag, aliases: [...tag.aliases] })),
+  },
 }
 
-const GROUP_KEYS: Record<GroupName, string> = { deadlines: DEADLINES_KEY, recurrence: RECURRENCE_KEY, billing: BILLING_KEY }
+const GROUP_KEYS: Record<GroupName, string> = {
+  deadlines: DEADLINES_KEY,
+  recurrence: RECURRENCE_KEY,
+  billing: BILLING_KEY,
+  mailboxes: MAILBOXES_KEY,
+}
 const GROUP_TITLES: Record<GroupName, string> = {
   deadlines: "Контроль сроков и уведомления",
   recurrence: "Плановые задачи",
   billing: "Начисления по приборам учёта",
+  mailboxes: "Теги почтовых ящиков и алиасы",
 }
 
 const WEEK_DAYS = [
@@ -169,11 +201,35 @@ function numberOr(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback
 }
 
+function parseMailboxTagsForForm(raw: unknown): MailboxTagConfig[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return DEFAULTS.mailboxes.tags.map((tag) => ({ ...tag, aliases: [...tag.aliases] }))
+  }
+  const parsed: MailboxTagConfig[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue
+    const obj = entry as Record<string, unknown>
+    const id = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim().toLowerCase() : ""
+    const label = typeof obj.label === "string" && obj.label.trim() ? obj.label.trim() : ""
+    const fullLabel = typeof obj.fullLabel === "string" && obj.fullLabel.trim() ? obj.fullLabel.trim() : label
+    const tone = pick(MAILBOX_TAG_TONES, obj.tone, "info")
+    const icon = pick(MAILBOX_TAG_ICONS, obj.icon, "mail")
+    const aliases = Array.isArray(obj.aliases)
+      ? [...new Set(obj.aliases.filter((item): item is string => typeof item === "string" && item.includes("@")).map((item) => item.trim().toLowerCase()))]
+      : []
+    if (id && label && aliases.length > 0) {
+      parsed.push({ id, label, fullLabel, tone, icon, aliases })
+    }
+  }
+  return parsed.length > 0 ? parsed : DEFAULTS.mailboxes.tags.map((tag) => ({ ...tag, aliases: [...tag.aliases] }))
+}
+
 function toFormValues(items: SettingItem[]): FormValues {
   const value = (key: string) => items.find((item) => item.key === key)?.value ?? {}
   const deadlines = value(DEADLINES_KEY)
   const recurrence = value(RECURRENCE_KEY)
   const billing = value(BILLING_KEY)
+  const mailboxes = value(MAILBOXES_KEY)
   const d = DEFAULTS.deadlines
   return {
     deadlines: {
@@ -197,6 +253,9 @@ function toFormValues(items: SettingItem[]): FormValues {
       missingPeriod: pick(MISSING_PERIODS, billing.missingPeriod, DEFAULTS.billing.missingPeriod),
       priceBasis: pick(PRICE_BASES, billing.priceBasis, DEFAULTS.billing.priceBasis),
     },
+    mailboxes: {
+      tags: parseMailboxTagsForForm(mailboxes.tags),
+    },
   }
 }
 
@@ -206,6 +265,18 @@ function payloadOf(group: GroupName, values: FormValues) {
     return { ...rest, workHours: `${workStart}-${workEnd}`, workDays: [...workDays].sort((a, b) => a - b) }
   }
   if (group === "recurrence") return { ...values.recurrence, holidays: [...values.recurrence.holidays].sort() }
+  if (group === "mailboxes") {
+    return {
+      tags: values.mailboxes.tags.map((tag) => ({
+        id: tag.id.trim().toLowerCase(),
+        label: tag.label.trim(),
+        fullLabel: tag.fullLabel.trim() || tag.label.trim(),
+        tone: tag.tone,
+        icon: tag.icon,
+        aliases: [...new Set(tag.aliases.map((alias) => alias.trim().toLowerCase()).filter(Boolean))],
+      })),
+    }
+  }
   return { ...values.billing }
 }
 
@@ -421,8 +492,9 @@ function SettingsGroup({
   }
   return (
     <section
+      id={id}
       aria-labelledby={`${id}-title`}
-      className={cn("overflow-hidden rounded-xl border border-l-4 bg-card shadow-sm", changed ? "border-l-brass" : "border-l-primary")}
+      className={cn("scroll-mt-6 overflow-hidden rounded-xl border border-l-4 bg-card shadow-sm", changed ? "border-l-brass" : "border-l-primary")}
     >
       <h2 id={`${id}-title`} className="m-0">
         <button
@@ -472,6 +544,15 @@ function SettingsForm({ initial }: { initial: FormValues }) {
   const [holidayError, setHolidayError] = useState("")
   const form = useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: initial, mode: "onChange" })
   const { control, register, setValue, handleSubmit, setError, setFocus, clearErrors, formState } = form
+
+  useEffect(() => {
+    const hash = window.location.hash.replace(/^#/, "")
+    if (!hash) return
+    const target = document.getElementById(hash)
+    if (target) {
+      target.scrollIntoView({ behavior: "instant" as ScrollBehavior, block: "start" })
+    }
+  }, [])
   const values = useWatch({ control }) as FormValues
   const errors = formState.errors
 
@@ -480,6 +561,7 @@ function SettingsForm({ initial }: { initial: FormValues }) {
       deadlines: !sameGroup(payloadOf("deadlines", values), payloadOf("deadlines", baseline)),
       recurrence: !sameGroup(payloadOf("recurrence", values), payloadOf("recurrence", baseline)),
       billing: !sameGroup(payloadOf("billing", values), payloadOf("billing", baseline)),
+      mailboxes: !sameGroup(payloadOf("mailboxes", values), payloadOf("mailboxes", baseline)),
     }),
     [values, baseline],
   )
@@ -629,7 +711,7 @@ function SettingsForm({ initial }: { initial: FormValues }) {
         <p className="eyebrow">Протокол настройки</p>
         <h1 className="font-display text-2xl leading-tight tracking-tight text-foreground sm:text-3xl">Настройки протокола</h1>
         <p id="settings-intro" className="max-w-2xl text-sm text-muted-foreground sm:text-[15px]">
-          Сроки, плановые задачи и правила начислений. Изменения вступают в силу сразу после сохранения; каждое изменение записывается в журнал аудита.
+          Сроки, плановые задачи, правила начислений и теги почтовых ящиков. Изменения вступают в силу сразу после сохранения; каждое изменение записывается в журнал аудита.
         </p>
       </div>
 
@@ -1054,6 +1136,37 @@ function SettingsForm({ initial }: { initial: FormValues }) {
               render={({ field }) => <OptionCards name="price-basis" value={field.value} onChange={field.onChange} options={PRICE_OPTIONS} />}
             />
           </GroupFieldset>
+        </SettingsGroup>
+
+        <SettingsGroup
+          id="group-mailboxes"
+          icon={Mail}
+          title={GROUP_TITLES.mailboxes}
+          description="Служебные ящики УК, их цветные теги и привязанные email-алиасы для очереди разбора почты."
+          changed={changed.mailboxes}
+          hasError={Boolean(errors.mailboxes)}
+          onDefaults={() => applyDefaults("mailboxes")}
+        >
+          <Controller
+            control={control}
+            name="mailboxes.tags"
+            render={({ field }) => {
+              const tagsErr =
+                (errors.mailboxes?.tags as { message?: string } | undefined)?.message ||
+                (Array.isArray(errors.mailboxes?.tags)
+                  ? errors.mailboxes.tags
+                      .map((item) => item?.label?.message || item?.aliases?.message || item?.id?.message)
+                      .find(Boolean)
+                  : undefined)
+              return (
+                <MailboxTagsEditor
+                  tags={field.value}
+                  onChange={field.onChange}
+                  error={typeof tagsErr === "string" ? tagsErr : undefined}
+                />
+              )
+            }}
+          />
         </SettingsGroup>
       </StaggerList>
 

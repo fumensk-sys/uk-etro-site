@@ -699,6 +699,7 @@ function PublishForm({
       attachments: message.attachments,
       selectedAttachmentIds: [...picked],
       ownDomains: message.ownDomains ?? ["uketro.ru"],
+      serviceMailboxTags: message.mailboxTags,
       counterpartyEmails: knownEmails,
       allowForeignDomain,
     })

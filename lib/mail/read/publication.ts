@@ -10,6 +10,8 @@ import type { PrismaClient } from "@prisma/client"
 import { ApiError } from "@/lib/api/errors"
 import { audit } from "@/lib/audit/log"
 import { evaluatePublishGuard } from "@/lib/mail/publish-guard"
+import { resolveMailAttachmentMime } from "@/lib/mail/attachment-mime"
+import { readMailboxTags } from "@/lib/mail/mailbox-tags-settings"
 import { ownDomains } from "./matching"
 import { MAIL_ROLES, mailAttachmentResponse } from "./service"
 
@@ -152,6 +154,7 @@ export async function publishMail(db: PrismaClient, actor: Actor, messageId: str
       ...(counterparty.portalUser?.email ? [counterparty.portalUser.email] : []),
     ]
 
+    const serviceMailboxTags = await readMailboxTags(tx)
     const guard = evaluatePublishGuard({
       participants: Array.isArray(message.participants) ? message.participants : [],
       fromAddress: typeof message.fromAddress === "string" ? message.fromAddress : null,
@@ -170,6 +173,7 @@ export async function publishMail(db: PrismaClient, actor: Actor, messageId: str
       ownDomains: ownDomains(),
       counterpartyEmails,
       allowForeignDomain: input.allowForeignDomain,
+      serviceMailboxTags,
     })
 
     if (guard.blockedAttachments.length > 0) {
@@ -259,7 +263,7 @@ export type TenantPublishedMail = {
   publishedAt: string
   /** Выдержка или полный текст — по выбору сотрудника; null, если текст не публиковался. */
   text: string | null
-  attachments: Array<{ id: string; fileName: string; size: number; downloadUrl: string }>
+  attachments: Array<{ id: string; fileName: string; size: number; mimeType: string; downloadUrl: string }>
 }
 
 const tenantAttachmentOk = { state: "STORED", scanStatus: "CLEAN" } as const
@@ -282,7 +286,10 @@ export async function listTenantPublishedMail(db: PrismaClient, actor: Actor): P
           subject: true,
           text: true,
           // Один пакетный запрос: вложения письма, а не по запросу на публикацию.
-          attachments: { where: tenantAttachmentOk, select: { id: true, fileName: true, size: true } },
+          attachments: {
+            where: tenantAttachmentOk,
+            select: { id: true, fileName: true, size: true, detectedType: true, declaredType: true },
+          },
         },
       },
     },
@@ -301,6 +308,11 @@ export async function listTenantPublishedMail(db: PrismaClient, actor: Actor): P
             id: item.id,
             fileName: item.fileName,
             size: item.size,
+            mimeType: resolveMailAttachmentMime({
+              detectedType: item.detectedType,
+              declaredType: item.declaredType,
+              fileName: item.fileName,
+            }),
             downloadUrl: `/api/tenant/published-mail/${row.id}/attachments/${item.id}`,
           })),
       }
@@ -315,6 +327,7 @@ export async function downloadTenantPublishedAttachment(
   publicationId: string,
   attachmentId: string,
   meta: Meta = {},
+  options: { inline?: boolean } = {},
 ): Promise<Response> {
   const notFound = () => new ApiError(404, "NOT_FOUND", "Вложение не найдено.")
   if (actor.role !== "TENANT") throw notFound()
@@ -331,10 +344,10 @@ export async function downloadTenantPublishedAttachment(
   if (!publication) throw notFound()
   const attachment = await db.mailAttachment.findFirst({
     where: { id: attachmentId, messageId: publication.messageId, ...tenantAttachmentOk },
-    select: { id: true, fileName: true, detectedType: true, sha256: true },
+    select: { id: true, fileName: true, detectedType: true, declaredType: true, sha256: true },
   })
   if (!attachment) throw notFound()
-  const response = await mailAttachmentResponse(db, attachment, "attachment")
+  const response = await mailAttachmentResponse(db, attachment, options.inline ? "inline" : "attachment")
   await audit(
     {
       actorId: actor.id,

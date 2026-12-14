@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Building2, ChevronLeft, ChevronRight, Inbox, Keyboard, Mail, Paperclip, RefreshCw, Search, Wrench, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Inbox, Keyboard, Mail, Paperclip, RefreshCw, Search, X } from "lucide-react"
 import { requestJson } from "@/components/meters/http"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -13,8 +13,18 @@ import { isEditableEventTarget } from "@/lib/mail/publish-guard"
 import { cn } from "@/lib/utils"
 import { ShortcutsHelpDialog } from "./mail-dialogs"
 import { MessageCard, type MailHotkeyCommand } from "./message-card"
-import { DirectionBadge, MailboxBadge, TriagePill } from "./mail-parts"
-import { formatDateTime, groupThreads, senderName, staffFullName, type MailDirection, type MailListItem } from "./mail-shared"
+import { DirectionBadge, MailboxBadge, TriagePill, mailboxIconComponent } from "./mail-parts"
+import {
+  DEFAULT_MAILBOX_TAGS,
+  formatDateTime,
+  groupThreads,
+  senderName,
+  staffFullName,
+  type MailboxTagConfig,
+  type MailboxTagTone,
+  type MailDirection,
+  type MailListItem,
+} from "./mail-shared"
 import { notifyMailQueueChanged } from "./use-mail-queue-count"
 
 const PAGE_SIZE = 20
@@ -40,34 +50,47 @@ const QUEUE_FILTERS = [
   { id: "internal_staff", label: "Внутренние УК" },
 ]
 
-const MAILBOX_FILTERS = [
-  { id: "", key: "all", label: "Все ящики", title: "Показать письма по всем ящикам УК" },
-  { id: "arenda@uketro.ru", key: "arenda", label: "Аренда", title: "Отдел аренды УК (arenda@uketro.ru)" },
-  { id: "uk_zayavka@uketro.ru", key: "zayavka", label: "Заявки", title: "Приём заявок УК (uk_zayavka@uketro.ru)" },
-] as const
+const FILTER_CHIP_TONE_ACTIVE: Record<MailboxTagTone, string> = {
+  payment: "border-[#7d4a28]/60 bg-[#f4e9df] text-[#7d4a28] shadow-xs",
+  info: "border-[#2d4a66]/60 bg-[#e6ecf1] text-[#2d4a66] shadow-xs",
+  progress: "border-[#2c4a33]/60 bg-[#e3ece5] text-[#2c4a33] shadow-xs",
+  approval: "border-[#5f3f6b]/60 bg-[#efe8f2] text-[#5f3f6b] shadow-xs",
+  neutral: "border-[#4d5348]/60 bg-[#e9e6dc] text-[#3f443b] shadow-xs",
+  success: "border-[#2a6439]/60 bg-[#e0ede3] text-[#2a6439] shadow-xs",
+  warning: "border-[#a0481f]/60 bg-[#f8e8df] text-[#a0481f] shadow-xs",
+  external: "border-[#28595f]/60 bg-[#e2eff0] text-[#28595f] shadow-xs",
+}
 
 /** Список писем и карточка письма: общий для вкладки «Переписка» контрагента и очереди ручного разбора. */
 export function MailWorkspace({
   scope,
   initialMessageId = null,
+  initialMailboxTags,
   canDelete = false,
   canCreateTenantAccount = false,
 }: {
   scope: MailScope
   initialMessageId?: string | null
+  /** Настроенные теги ящиков УК (из SiteSetting); при отсутствии догружаются с сервера. */
+  initialMailboxTags?: MailboxTagConfig[]
   /** Полное удаление письма: только ADMIN (права проверяет сервер). */
   canDelete?: boolean
   /** Создание учётной записи арендатора из диалога публикации: только ADMIN. */
   canCreateTenantAccount?: boolean
 }) {
   const queue = scope.kind === "queue"
+  const [mailboxTags, setMailboxTags] = useState<MailboxTagConfig[]>(() =>
+    initialMailboxTags && initialMailboxTags.length > 0
+      ? initialMailboxTags
+      : DEFAULT_MAILBOX_TAGS.map((tag) => ({ ...tag, aliases: [...tag.aliases] })),
+  )
   const [draftQ, setDraftQ] = useState("")
   const [q, setQ] = useState("")
   const [from, setFrom] = useState("")
   const [to, setTo] = useState("")
   const [direction, setDirection] = useState<"" | MailDirection>("")
   const [triage, setTriage] = useState("queue")
-  const [mailbox, setMailbox] = useState("")
+  const [mailboxTag, setMailboxTag] = useState("")
   const [page, setPage] = useState(1)
   const [nonce, setNonce] = useState(0)
   const [state, setState] = useState<ListState>({ status: "loading" })
@@ -78,6 +101,19 @@ export function MailWorkspace({
   const searchInputRef = useRef<HTMLInputElement>(null)
   const seqRef = useRef(0)
 
+  useEffect(() => {
+    if (initialMailboxTags && initialMailboxTags.length > 0) return
+    let cancelled = false
+    void (async () => {
+      const result = await requestJson<{ tags?: MailboxTagConfig[] }>("/api/mail/mailbox-tags")
+      if (cancelled || !result.ok || !Array.isArray(result.data.tags) || result.data.tags.length === 0) return
+      setMailboxTags(result.data.tags)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [initialMailboxTags])
+
   const query = useMemo(() => {
     const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) })
     if (scope.kind === "counterparty") params.set("counterpartyId", scope.counterpartyId)
@@ -86,9 +122,9 @@ export function MailWorkspace({
     if (from) params.set("from", from)
     if (to) params.set("to", to)
     if (direction) params.set("direction", direction)
-    if (mailbox) params.set("mailbox", mailbox)
+    if (mailboxTag) params.set("mailboxTag", mailboxTag)
     return params.toString()
-  }, [scope, page, q, from, to, direction, triage, mailbox])
+  }, [scope, page, q, from, to, direction, triage, mailboxTag])
 
   useEffect(() => {
     let cancelled = false
@@ -119,7 +155,7 @@ export function MailWorkspace({
     setNonce((value) => value + 1)
   }, [])
 
-  const filtersActive = Boolean(q || from || to || direction || mailbox)
+  const filtersActive = Boolean(q || from || to || direction || mailboxTag)
   const totalPages = state.status === "ready" ? Math.max(1, Math.ceil(state.total / PAGE_SIZE)) : 1
 
   function resetFilters() {
@@ -128,7 +164,7 @@ export function MailWorkspace({
     setFrom("")
     setTo("")
     setDirection("")
-    setMailbox("")
+    setMailboxTag("")
     setPage(1)
   }
 
@@ -218,29 +254,39 @@ export function MailWorkspace({
             />
             <div role="group" aria-label="Фильтр по ящику УК" className="flex flex-wrap items-center gap-2">
               <span className="w-full text-xs font-medium text-muted-foreground xl:w-auto xl:text-sm">Ящик:</span>
-              {MAILBOX_FILTERS.map((option) => {
-                const active = mailbox === option.id
-                const Icon =
-                  option.id === "arenda@uketro.ru"
-                    ? Building2
-                    : option.id === "uk_zayavka@uketro.ru"
-                      ? Wrench
-                      : Mail
-                const activeClass =
-                  option.id === "arenda@uketro.ru"
-                    ? "border-[#7d4a28]/60 bg-[#f4e9df] text-[#7d4a28] shadow-xs"
-                    : option.id === "uk_zayavka@uketro.ru"
-                      ? "border-[#2d4a66]/60 bg-[#e6ecf1] text-[#2d4a66] shadow-xs"
-                      : "border-primary/60 bg-accent text-accent-foreground shadow-xs"
+              <button
+                type="button"
+                aria-pressed={mailboxTag === ""}
+                title="Показать письма по всем ящикам УК"
+                data-testid="mail-mailbox-filter-all"
+                onClick={() => {
+                  setMailboxTag("")
+                  setPage(1)
+                }}
+                className={cn(
+                  "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  mailboxTag === ""
+                    ? "border-primary/60 bg-accent text-accent-foreground shadow-xs"
+                    : "border-border bg-card text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                )}
+              >
+                <Mail className="size-4 shrink-0" aria-hidden="true" />
+                <span>Все ящики</span>
+              </button>
+              {mailboxTags.map((tag) => {
+                const active = mailboxTag === tag.id
+                const Icon = mailboxIconComponent(tag.icon, "service")
+                const activeClass = FILTER_CHIP_TONE_ACTIVE[tag.tone] ?? FILTER_CHIP_TONE_ACTIVE.info
+                const aliasesTitle = `${tag.fullLabel || tag.label} (${tag.aliases.join(", ")})`
                 return (
                   <button
-                    key={option.key}
+                    key={tag.id}
                     type="button"
                     aria-pressed={active}
-                    title={option.title}
-                    data-testid={`mail-mailbox-filter-${option.key}`}
+                    title={aliasesTitle}
+                    data-testid={`mail-mailbox-filter-${tag.id}`}
                     onClick={() => {
-                      setMailbox(option.id)
+                      setMailboxTag(tag.id)
                       setPage(1)
                     }}
                     className={cn(
@@ -251,7 +297,7 @@ export function MailWorkspace({
                     )}
                   >
                     <Icon className="size-4 shrink-0" aria-hidden="true" />
-                    <span>{option.label}</span>
+                    <span>{tag.label}</span>
                   </button>
                 )
               })}
@@ -398,7 +444,7 @@ export function MailWorkspace({
               <StaggerList as="ul" trigger="mount" className="space-y-2">
                 {state.items.map((item) => (
                   <li key={item.id}>
-                    <MessageRow item={item} selected={selectedId === item.id} onSelect={() => setSelectedId(item.id)} showSubject showTriage />
+                    <MessageRow item={item} mailboxTags={mailboxTags} selected={selectedId === item.id} onSelect={() => setSelectedId(item.id)} showSubject showTriage />
                   </li>
                 ))}
               </StaggerList>
@@ -424,7 +470,7 @@ export function MailWorkspace({
                     <ul className="divide-y divide-border/70">
                       {group.items.map((item) => (
                         <li key={item.id}>
-                          <MessageRow item={item} selected={selectedId === item.id} onSelect={() => setSelectedId(item.id)} showSubject={group.items.length === 1} bare />
+                          <MessageRow item={item} mailboxTags={mailboxTags} selected={selectedId === item.id} onSelect={() => setSelectedId(item.id)} showSubject={group.items.length === 1} bare />
                         </li>
                       ))}
                     </ul>
@@ -504,6 +550,7 @@ function ListSkeleton() {
 
 function MessageRow({
   item,
+  mailboxTags,
   selected,
   onSelect,
   showSubject,
@@ -511,6 +558,7 @@ function MessageRow({
   bare,
 }: {
   item: MailListItem
+  mailboxTags: readonly MailboxTagConfig[]
   selected: boolean
   onSelect: () => void
   showSubject?: boolean
@@ -547,14 +595,14 @@ function MessageRow({
       <span className="min-w-0 flex-1 space-y-1">
         {showSubject ? <span className="block break-words text-sm font-semibold leading-snug">{item.subject || "Без темы"}</span> : null}
         <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-          <span className="min-w-0 truncate">{senderName(item)}</span>
+          <span className="min-w-0 truncate">{senderName(item, mailboxTags)}</span>
           <span className="shrink-0 tabular-nums">{formatDateTime(item.sentAt ?? item.receivedAt)}</span>
         </span>
         {item.snippet ? <span className="line-clamp-2 block break-words text-sm text-muted-foreground">{item.snippet}</span> : null}
         {showMetaRow ? (
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 pt-0.5">
             {showTriage ? <TriagePill status={item.triageStatus} links={item.links} /> : null}
-            <MailboxBadge direction={item.direction} serviceMailbox={item.serviceMailbox} recipientPreview={item.recipientPreview} />
+            <MailboxBadge direction={item.direction} serviceMailbox={item.serviceMailbox} recipientPreview={item.recipientPreview} mailboxTags={mailboxTags} />
             {item.attachmentsCount > 0 ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
                 <Paperclip className="size-3.5" aria-hidden="true" />

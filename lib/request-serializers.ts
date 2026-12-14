@@ -33,7 +33,7 @@ function toUiStatus(status: RequestStatus) {
 
 // Вложение Этапа 1 хранит путь с расширением, которое сервер выбрал по типу файла
 // (lib/file-storage.ts): по нему отличаем фото от документа, не читая файл.
-const DOCUMENT_EXTENSIONS = /\.(pdf|docx)$/i
+const DOCUMENT_EXTENSIONS = /\.(pdf|docx?|xlsx?|pptx?|csv)$/i
 
 export function attachmentKind(fileUrl: string): "image" | "document" {
   return DOCUMENT_EXTENSIONS.test(fileUrl) ? "document" : "image"

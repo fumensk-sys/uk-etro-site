@@ -112,11 +112,13 @@ export function createTenantDocumentHandlers(deps: {
     }
     const bytes = await deps.readDocument(row.storageKey)
     if (!bytes) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    const inline = new URL(request.url).searchParams.get("inline") === "1"
     return new NextResponse(bytes, {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": buildContentDisposition(row.fileName, "attachment"),
+        "Content-Disposition": buildContentDisposition(row.fileName, inline ? "inline" : "attachment"),
         "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
       },
     })
   }
