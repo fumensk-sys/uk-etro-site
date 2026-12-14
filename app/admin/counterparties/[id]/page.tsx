@@ -7,7 +7,7 @@ import { CounterpartyCard, type CounterpartyTab } from "./counterparty-card"
 
 export const dynamic = "force-dynamic"
 
-const TABS: CounterpartyTab[] = ["details", "contracts", "mail"]
+const TABS: CounterpartyTab[] = ["details", "contracts", "mail", "edo"]
 
 /** Карточка контрагента: реквизиты, договоры с помещениями и документами, переписка (ТЗ 3.6.4, 3.8). */
 export default async function CounterpartyPage({
@@ -22,12 +22,17 @@ export default async function CounterpartyPage({
   const { id } = await params
   const { tab } = await searchParams
   const mailEnabled = getCapability("mail").enabled && canReadMail(user.role)
+  const edoEnabled = getCapability("edoSbis").enabled
   const requested = TABS.find((item) => item === tab)
-  const initialTab = requested === "mail" && !mailEnabled ? "details" : (requested ?? "details")
+  const initialTab =
+    (requested === "mail" && !mailEnabled) || (requested === "edo" && !edoEnabled)
+      ? "details"
+      : (requested ?? "details")
   return (
     <CounterpartyCard
       id={id}
       mailEnabled={mailEnabled}
+      edoEnabled={edoEnabled}
       initialTab={initialTab}
       canDeleteMail={user.role === "ADMIN"}
       canCreateTenantAccount={user.role === "ADMIN"}

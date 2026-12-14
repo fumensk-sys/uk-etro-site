@@ -71,6 +71,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "serviceOffer.create": "Создана услуга",
   "workType.create": "Создан вид работ",
   "file.download": "Скачан файл",
+  "edo.draft.send": "Отправлен черновик документа в СБИС",
+  "edo.document.link": "Изменена привязка документа ЭДО",
+  "edo.sync.run": "Запущена синхронизация ЭДО СБИС",
+  "edo.attachment.download": "Открыто вложение ЭДО",
 }
 
 const INQUIRY_ACTIONS: Record<string, string> = {
@@ -95,6 +99,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   MailMessage: "Письмо",
   Tariff: "Тариф",
   ChargeRun: "Расчёт начислений",
+  EdoDocument: "Документ ЭДО",
 }
 
 export const AUDIT_FIELD_LABELS: Record<string, string> = {

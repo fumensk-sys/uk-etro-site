@@ -109,6 +109,8 @@ export type NavOptions = {
   counterparties?: boolean
   /** Панель Exchange-коннектора (флаг ingest) — только ADMIN. */
   connector?: boolean
+  /** Интеграция ЭДО СБИС (флаг UKETRO_FEATURE_EDO_SBIS) — ADMIN и договорной отдел. */
+  edo?: boolean
 }
 
 type NavItem = { name: string; href: string }
@@ -138,6 +140,7 @@ function addMailModuleItems(items: NavItem[], role: ProductionRole, options: Nav
   let at = found === -1 ? items.length : found + 1
   if (options.counterparties) items.splice(at++, 0, { name: "Контрагенты", href: "/admin/counterparties" })
   if (options.mail) items.splice(at++, 0, { name: "Разбор почты", href: "/admin/mail/queue" })
+  if (options.edo) items.splice(at++, 0, { name: "ЭДО (СБИС)", href: "/admin/edo" })
   if (options.connector && role === "ADMIN") items.push({ name: "Почтовый шлюз", href: "/admin/connector" })
 }
 

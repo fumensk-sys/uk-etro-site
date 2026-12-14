@@ -119,6 +119,16 @@ export const STATUS = {
   email_sent: { label: "Отправлено", tone: "success", icon: CircleCheck },
   email_skipped: { label: "Пропущено", tone: "neutral", icon: Ban },
   email_expired: { label: "Просрочено", tone: "warning", icon: AlarmClock },
+
+  // ЭДО СБИС (Saby API)
+  edo_draft: { label: "Черновик", tone: "neutral", icon: FileEdit },
+  edo_sent: { label: "Отправлен", tone: "info", icon: Send },
+  edo_delivered: { label: "Доставлен", tone: "progress", icon: Inbox },
+  edo_signed: { label: "Подписан", tone: "success", icon: BadgeCheck },
+  edo_rejected: { label: "Отклонён", tone: "danger", icon: CircleX },
+  edo_clarification: { label: "Уточнение", tone: "warning", icon: Clock },
+  edo_cancelled: { label: "Аннулирован", tone: "neutral", icon: Ban },
+  edo_error: { label: "Ошибка", tone: "danger", icon: ShieldAlert },
 } as const satisfies Record<string, StatusDefinition>
 
 export type StatusKey = keyof typeof STATUS

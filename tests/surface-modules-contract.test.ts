@@ -74,10 +74,10 @@ test("module routes cannot override stage 1 rules or open machine routes in the 
 
 test("registry holds one file per module and every rule is well formed", () => {
   assert.deepEqual(Object.keys(MODULE_ROUTES).sort(), [
-    "employee", "inquiries", "mail", "meters", "migration", "notifications",
+    "edo", "employee", "inquiries", "mail", "meters", "migration", "notifications",
     "paidWorks", "platform", "premises", "requests", "services",
   ])
-  const capabilities = new Set<string>([...STAGE2_CAPABILITIES, "meters", "helpdesk", "leads", "documents"])
+  const capabilities = new Set<string>([...STAGE2_CAPABILITIES, "meters", "helpdesk", "leads", "documents", "edoSbis"])
   const roles = new Set<string>(PRODUCTION_ROLES)
   for (const [module, rules] of Object.entries(MODULE_ROUTES)) {
     for (const rule of rules) {
