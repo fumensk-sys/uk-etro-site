@@ -1,5 +1,7 @@
 /** Типы ответов /api/mail/* и подписи переписки (ТЗ 3.6.4–3.6.8). Права и данные — только с сервера. */
 
+import { ukServiceMailboxLabel } from "@/lib/mail/service-mailboxes"
+
 export type MailDirection = "INBOUND" | "OUTBOUND" | "INTERNAL" | "UNKNOWN"
 export type MailTriage = "PENDING" | "MATCHED" | "AMBIGUOUS" | "UNMATCHED" | "DISMISSED"
 
@@ -247,7 +249,17 @@ export function formatFileSize(bytes: number): string {
 }
 
 export function senderName(item: Pick<MailListItem, "fromName" | "fromAddress">): string {
-  return item.fromName?.trim() || item.fromAddress
+  const explicit = item.fromName?.trim()
+  if (explicit) return explicit
+  const serviceLabel = ukServiceMailboxLabel(item.fromAddress)
+  return serviceLabel ? `${serviceLabel} (${item.fromAddress})` : item.fromAddress
+}
+
+export function formatParticipantLabel(person: Pick<MailParticipant, "name" | "address">): string {
+  const explicit = person.name?.trim()
+  if (explicit) return `${explicit} <${person.address}>`
+  const serviceLabel = ukServiceMailboxLabel(person.address)
+  return serviceLabel ? `${serviceLabel} <${person.address}>` : person.address
 }
 
 /** Цепочки в списке: ключ приходит с сервера (inReplyTo/references или нормализованная тема). */

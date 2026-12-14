@@ -89,7 +89,7 @@ function BuildingSilhouettePaths({ building }: { building: CampusBuilding3D }) {
 }
 
 export interface CampusMasterplanSceneProps {
-  /** Визуальное состояние каждого из 11 корпусов квартала */
+  /** Визуальное состояние каждого из 9 активных корпусов квартала */
   getBuildingState: (building: CampusBuilding3D) => BuildingVisualState
   /** Какие корпуса кликабельны прямо по 3D-силуэту */
   isBuildingInteractive: (building: CampusBuilding3D) => boolean
@@ -122,7 +122,7 @@ export interface CampusMasterplanSceneProps {
 /**
  * Гибридный 3D-макет квартала УК «ЭТРО»:
  * реалистичный аэрорендер (`/masterplan/campus-aerial-2x.webp`) + прозрачные интерактивные
- * SVG-маски 11 корпусов и SVG `<mask>` с вырезом выбранного здания внутри единой WAAPI-камеры.
+ * SVG-маски 9 активных корпусов и SVG `<mask>` с вырезом выбранного здания внутри единой WAAPI-камеры.
  *
  * Слои внутри `.mp-camera` (зуммятся и сдвигаются абсолютно синхронно):
  * 1. Базовый слой `<img>`: фотореалистичный аэрорендер (`campus-aerial-2x.webp`);
@@ -594,7 +594,7 @@ export const CampusMasterplanScene = memo(function CampusMasterplanScene({
           </svg>
         ) : null}
 
-        {/* Слой 3: прозрачные интерактивные хит-зоны 11 корпусов + лёгкая композитная hover-подсветка (0 <mask>, 0 <text>) */}
+        {/* Слой 3: прозрачные интерактивные хит-зоны 9 активных корпусов + лёгкая композитная hover-подсветка (0 <mask>, 0 <text>) */}
         <svg
           viewBox={`0 0 ${MASTERPLAN_VIEWBOX.width} ${MASTERPLAN_VIEWBOX.height}`}
           preserveAspectRatio="none"

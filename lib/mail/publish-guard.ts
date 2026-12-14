@@ -9,6 +9,8 @@
  *    (явные предупреждения перед отправкой).
  */
 
+import { isUkServiceMailbox } from "./service-mailboxes"
+
 export type PublishGuardParticipant = {
   role: string
   address: string
@@ -228,7 +230,7 @@ export function evaluatePublishGuard(input: PublishGuardInput): PublishGuardResu
   for (const address of participantAddresses) {
     const domain = emailDomain(address)
     if (!domain) continue
-    if (matchesDomainList(domain, allOwnDomains)) continue
+    if (isUkServiceMailbox(address) || matchesDomainList(domain, allOwnDomains)) continue
     if (trustedExactEmails.has(address)) continue
     if (matchesDomainList(domain, trustedCorporateDomains)) continue
     foreignAddresses.push(address)

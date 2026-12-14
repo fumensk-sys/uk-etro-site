@@ -293,8 +293,8 @@ test("ADMIN can bind a property to a 3D campus corpus via siteKey and invalid si
       role: "ADMIN",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        title: "Офис в корпусе 3",
-        siteKey: "planetnaya-30k3",
+        title: "Офис в корпусе 12",
+        siteKey: "planetnaya-30k12",
         number: "301",
         floor: 2,
         area: 95,
@@ -303,8 +303,8 @@ test("ADMIN can bind a property to a 3D campus corpus via siteKey and invalid si
   )
   assert.equal(created.status, 201)
   const createdBody = await created.json()
-  assert.equal(createdBody.property.address, "ул. Планетная, 30 к3")
-  assert.equal(createdBody.property.siteKey, "planetnaya-30k3")
+  assert.equal(createdBody.property.address, "ул. Планетная, 30 к12")
+  assert.equal(createdBody.property.siteKey, "planetnaya-30k12")
 
   const moved = await api.PATCH(
     request(`/api/admin/properties/${createdBody.property.id}`, {

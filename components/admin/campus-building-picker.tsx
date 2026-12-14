@@ -26,21 +26,19 @@ interface CampusBuildingPickerProps {
 const PICKER_OVERVIEW_CAMERA = { cx: 0.54, cy: 0.46, s: 1.32 } as const
 
 /**
- * Детерминированный разнос близких пар пинов (1/9, 5/7, 2/4/8), чтобы в режиме выбора
- * из всех 11 корпусов хитбоксы 44×44px гарантированно не пересекались.
+ * Детерминированный разнос близких пар пинов (2/3, 5/7, 7/8/4), чтобы в режиме выбора
+ * из всех 9 активных корпусов УК «ЭТРО» хитбоксы 44×44px гарантированно не пересекались.
  */
 const PICKER_PIN_COORDS: Record<CampusSiteKey, { x: number; y: number }> = {
-  "krasina-69": { x: 51.0, y: 37.5 },
-  "planetnaya-30k41": { x: 61.5, y: 27.5 },
-  "uk-office": { x: 56.5, y: 42.5 },
-  "planetnaya-30k3": { x: 67.5, y: 47.0 },
-  "planetnaya-30k5": { x: 43.0, y: 48.0 },
-  "dzerzhinskogo-1-4k3": { x: 55.5, y: 58.0 },
-  "dzerzhinskogo-1-4": { x: 68.5, y: 63.0 },
-  "planetnaya-30": { x: 47.0, y: 69.5 },
-  "planetnaya-30k2b": { x: 57.5, y: 79.0 },
-  "planetnaya-30k8": { x: 42.0, y: 26.0 },
-  "planetnaya-30k7": { x: 50.0, y: 13.5 },
+  "krasina-69": { x: 52.5, y: 33.5 },
+  "planetnaya-30": { x: 69.5, y: 52.0 },
+  "dzerzhinskogo-1-4": { x: 64.5, y: 64.5 },
+  "planetnaya-30k2b": { x: 57.5, y: 77.5 },
+  "uk-office": { x: 59.5, y: 45.0 },
+  "planetnaya-30k5": { x: 44.5, y: 47.5 },
+  "dzerzhinskogo-1-4k3": { x: 55.5, y: 57.5 },
+  "planetnaya-30k2a": { x: 47.5, y: 68.5 },
+  "planetnaya-30k12": { x: 36.0, y: 34.5 },
 }
 
 const ALL_INTERACTIVE = () => true
@@ -124,7 +122,7 @@ export function CampusBuildingPicker({
         }}
         className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
       >
-        <option value="">Другой адрес (вне 11 корпусов квартала)</option>
+        <option value="">Другой адрес (вне 9 корпусов квартала)</option>
         {MASTERPLAN_CAMPUS_BUILDINGS.map((b) => (
           <option key={b.siteKey} value={b.siteKey}>
             №{b.order} · {b.canonicalName} — {b.shortAddress} ({b.floors} эт.)
@@ -161,7 +159,7 @@ export function CampusBuildingPicker({
                   №{previewGeo.order} · {previewGeo.canonicalName} ({previewGeo.shortAddress})
                 </span>
               ) : (
-                <span>Нажмите на нужный корпус на 3D-макете (11 корпусов квартала)</span>
+                <span>Нажмите на нужный корпус на 3D-макете (9 корпусов квартала)</span>
               )}
             </span>
             {selectedGeo && !overviewForced ? (
