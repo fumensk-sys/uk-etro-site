@@ -29,6 +29,7 @@ import {
   Contact,
   Mail,
   RadioTower,
+  FileCheck2,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -64,6 +65,7 @@ const iconsByHref: Record<string, React.ElementType> = {
   "/admin/contracts": FileText,
   "/admin/counterparties": Contact,
   "/admin/mail/queue": Mail,
+  "/admin/edo": FileCheck2,
   "/admin/connector": RadioTower,
   "/dashboard/contracts": FileText,
   "/admin/leads": MessageSquare,

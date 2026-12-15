@@ -1,4 +1,5 @@
 import type { RouteRule } from "./types"
+import { routes as edo } from "./modules/edo"
 import { routes as employee } from "./modules/employee"
 import { routes as inquiries } from "./modules/inquiries"
 import { routes as mail } from "./modules/mail"
@@ -23,6 +24,7 @@ export const MODULE_ROUTES: Readonly<Record<string, readonly RouteRule[]>> = {
   premises,
   mail,
   migration,
+  edo,
   platform,
 }
 

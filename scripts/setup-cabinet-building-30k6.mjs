@@ -171,7 +171,7 @@ export async function runSetup30K6(db, { apply = false } = {}) {
           data: {
             name: spec.name,
             fullName: spec.fullName,
-            kind: "LEGAL_ENTITY",
+            kind: "LEGAL",
             externalSystem: "PORTAL",
             externalId: `cabinet-cp-${spec.key}`,
             comment: "Служебная привязка к объекту ул. Планетная, 30 к6 (скрыт с публичного сайта)",

@@ -1408,6 +1408,7 @@ model ChargeRun {
   createdBy     User            @relation("ChargeRunAuthor", fields: [createdById], references: [id], onDelete: Restrict)
   confirmedBy   User?           @relation("ChargeRunConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
   lines         ChargeLine[]
+  edoDocuments  EdoDocument[] // relation for ЭДО СБИС
 
   @@unique([period, buildingId, version])
   @@index([buildingId, period, status])
@@ -1606,6 +1607,7 @@ model Counterparty {
   documents        ExternalDocument[]
   mailLinks        MailLink[]
   mailPublications MailTenantPublication[]
+  edoDocuments     EdoDocument[] // relation for ЭДО СБИС
 
   @@unique([externalSystem, externalId])
   @@index([inn])
@@ -1659,6 +1661,7 @@ model LeaseContract {
   premises         LeaseContractPremise[]
   amendments       LeaseAmendment[]
   documents        ExternalDocument[]
+  edoDocuments     EdoDocument[] // relation for ЭДО СБИС
 
   @@unique([externalSystem, externalId])
   @@index([counterpartyId])
@@ -1758,4 +1761,106 @@ model ImportEntityMap {
 
   @@unique([entity, sourceCode, externalKey])
   @@index([entity, targetId])
+}
+
+// ===== ЭДО СБИС (Saby API) =====
+// Локальный кэш документов и вложений ЭДО (152-ФЗ): все файлы хранятся в UPLOAD_DIR/edo/,
+// секреты СБИС в БД не попадают. Подписание КЭП выполняется бухгалтером в кабинете Saby.
+
+enum EdoDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum EdoDocumentType {
+  UPD
+  ACT
+  INVOICE
+  CONTRACT
+  CORRECTION
+  OTHER
+}
+
+enum EdoDocumentStatus {
+  DRAFT
+  SENT
+  DELIVERED
+  SIGNED
+  REJECTED
+  CLARIFICATION
+  CANCELLED
+  ERROR
+}
+
+enum EdoSyncStatus {
+  IDLE
+  RUNNING
+  OK
+  ERROR
+}
+
+model EdoDocument {
+  id               String            @id @default(cuid())
+  provider         String            @default("SBIS")
+  externalId       String
+  direction        EdoDirection
+  docType          EdoDocumentType   @default(OTHER)
+  rawDocType       String            @default("")
+  docNumber        String            @default("")
+  docDate          DateTime?         @db.Date
+  totalAmount      Decimal?          @db.Decimal(14, 2)
+  currency         String            @default("RUB")
+  status           EdoDocumentStatus @default(DRAFT)
+  rawStatus        String            @default("")
+  counterpartyInn  String            @default("")
+  counterpartyKpp  String            @default("")
+  counterpartyName String            @default("")
+  counterpartyId   String?
+  leaseContractId  String?
+  chargeRunId      String?
+  sbisUrl          String?
+  metadata         Json              @default("{}")
+  syncedAt         DateTime          @default(now())
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  counterparty     Counterparty?     @relation(fields: [counterpartyId], references: [id], onDelete: SetNull)
+  leaseContract    LeaseContract?    @relation(fields: [leaseContractId], references: [id], onDelete: SetNull)
+  chargeRun        ChargeRun?        @relation(fields: [chargeRunId], references: [id], onDelete: SetNull)
+  attachments      EdoAttachment[]
+
+  @@unique([provider, externalId])
+  @@index([counterpartyId])
+  @@index([counterpartyInn])
+  @@index([status])
+  @@index([docDate])
+}
+
+model EdoAttachment {
+  id          String      @id @default(cuid())
+  documentId  String
+  externalId  String
+  fileName    String
+  mimeType    String      @default("application/octet-stream")
+  sizeBytes   Int         @default(0)
+  isPrintForm Boolean     @default(false)
+  storageKey  String
+  sha256      String
+  createdAt   DateTime    @default(now())
+
+  document    EdoDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, externalId])
+  @@index([documentId])
+  @@index([sha256])
+}
+
+model EdoSyncState {
+  provider     String        @id
+  lastEventId  String?
+  lastSyncedAt DateTime?
+  lastStatus   EdoSyncStatus @default(IDLE)
+  lastError    String?
+  syncedCount  Int           @default(0)
+  updatedAt    DateTime      @updatedAt
 }

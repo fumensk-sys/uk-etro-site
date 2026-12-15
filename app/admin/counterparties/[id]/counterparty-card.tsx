@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { ArrowLeft, Download, Eye, FileText, RefreshCw } from "lucide-react"
 import { InlineDocumentViewerDialog, type InlineDocumentFile } from "@/components/documents/inline-document-viewer"
+import { EdoDocumentsPanel } from "@/components/edo/edo-documents-panel"
 import { requestJson } from "@/components/meters/http"
 import {
   CONTRACT_STATUS_LABELS,
@@ -30,7 +31,7 @@ const CONTRACT_STATUS_KEYS: Record<string, StatusKey> = {
   ARCHIVED: "contract_archived",
 }
 
-export type CounterpartyTab = "details" | "contracts" | "mail"
+export type CounterpartyTab = "details" | "contracts" | "mail" | "edo"
 
 type Doc = { id: string; kind: string; number: string; date: string | null; title: string; signingStatus: string; downloadUrl: string }
 type Contract = {
@@ -84,12 +85,14 @@ type State = { status: "loading" } | { status: "error"; message: string; notFoun
 export function CounterpartyCard({
   id,
   mailEnabled,
+  edoEnabled = false,
   initialTab,
   canDeleteMail = false,
   canCreateTenantAccount = false,
 }: {
   id: string
   mailEnabled: boolean
+  edoEnabled?: boolean
   initialTab: CounterpartyTab
   canDeleteMail?: boolean
   canCreateTenantAccount?: boolean
@@ -155,6 +158,7 @@ export function CounterpartyCard({
     { id: "details", label: "Реквизиты и контакты" },
     { id: "contracts", label: `Договоры и помещения (${data.contracts.length})` },
     ...(mailEnabled ? [{ id: "mail", label: `Переписка (${data.mailCount})` }] : []),
+    ...(edoEnabled ? [{ id: "edo", label: "Документы ЭДО" }] : []),
   ]
 
   return (
@@ -187,6 +191,13 @@ export function CounterpartyCard({
           scope={{ kind: "counterparty", counterpartyId: data.id }}
           canDelete={canDeleteMail}
           canCreateTenantAccount={canCreateTenantAccount}
+        />
+      ) : null}
+      {tab === "edo" && edoEnabled ? (
+        <EdoDocumentsPanel
+          scope="counterparty"
+          counterpartyId={data.id}
+          counterpartyPreset={{ id: data.id, name: data.name, inn: data.inn, kpp: data.kpp }}
         />
       ) : null}
     </div>

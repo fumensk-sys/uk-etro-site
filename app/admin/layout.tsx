@@ -38,6 +38,7 @@ export default async function AdminLayout({
         navOptions={{
           mail: mailEnabled,
           counterparties: mailDesk && (getCapability("mail").enabled || getCapability("migration").enabled),
+          edo: mailDesk && getCapability("edoSbis").enabled,
           connector: currentUser.role === "ADMIN" && getCapability("ingest").enabled,
           departments: getCapability("departments").enabled,
           audit: getCapability("audit").enabled,

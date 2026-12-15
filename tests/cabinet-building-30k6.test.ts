@@ -188,7 +188,8 @@ test("setup-cabinet-building-30k6: распознавание 30 к6, сопос
     },
     counterparty: {
       findMany: async () => [...state.counterparties],
-      create: async ({ data }: { data: { name: string; fullName: string } }) => {
+      create: async ({ data }: { data: { name: string; fullName: string; kind: string } }) => {
+        assert.equal(data.kind, "LEGAL", "вид контрагента должен соответствовать enum CounterpartyKind (LEGAL)")
         const row = { id: `cp-${seq++}`, name: data.name, fullName: data.fullName, inn: null, isArchived: false, portalUserId: null }
         state.counterparties.push(row)
         return row
@@ -273,4 +274,81 @@ test("setup-cabinet-building-30k6: распознавание 30 к6, сопос
   assert.equal(state.buildings.length, 1)
   assert.equal(state.premises.length, 2)
   assert.equal(state.leaseContracts.length, 2)
+
+  // 4. При отсутствии контрагентов в базе они создаются с валидным enum CounterpartyKind = "LEGAL"
+  const createdKinds: string[] = []
+  const emptyState = {
+    buildings: [] as Array<{ id: string; name: string; address: string; floors: number; totalArea: number }>,
+    premises: [] as Array<{ id: string; buildingId: string; number: string; title: string; visibility: string; isArchived: boolean; tenantId: string | null }>,
+    counterparties: [] as Array<{ id: string; name: string; fullName: string; kind: string; inn: null; isArchived: boolean; portalUserId: null }>,
+    leaseContracts: [] as Array<{ id: string; externalSystem: string; externalId: string; counterpartyId: string; status: string; isArchived: boolean }>,
+    leaseContractPremises: [] as Array<{ id: string; leaseContractId: string; premiseId: string }>,
+  }
+  const emptyDbMock = {
+    building: {
+      findMany: async () => [...emptyState.buildings],
+      create: async ({ data }: { data: { name: string; address: string; floors: number; totalArea: number } }) => {
+        const row = { id: `eb-${seq++}`, ...data }
+        emptyState.buildings.push(row)
+        return row
+      },
+    },
+    counterparty: {
+      findMany: async () => [...emptyState.counterparties],
+      create: async ({ data }: { data: { name: string; fullName: string; kind: string } }) => {
+        createdKinds.push(data.kind)
+        const row = { id: `ecp-${seq++}`, name: data.name, fullName: data.fullName, kind: data.kind, inn: null, isArchived: false, portalUserId: null }
+        emptyState.counterparties.push(row)
+        return row
+      },
+    },
+    premise: {
+      findUnique: async ({ where }: { where: { buildingId_number: { buildingId: string; number: string } } }) =>
+        emptyState.premises.find((p) => p.buildingId === where.buildingId_number.buildingId && p.number === where.buildingId_number.number) ?? null,
+      create: async ({ data }: { data: { buildingId: string; number: string; title: string; visibility: string; isArchived: boolean; tenantId: string | null } }) => {
+        const row = { id: `ep-${seq++}`, ...data }
+        emptyState.premises.push(row)
+        return row
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Partial<{ visibility: string; isArchived: boolean; tenantId: string | null }> }) => {
+        const row = emptyState.premises.find((p) => p.id === where.id)!
+        Object.assign(row, data)
+        return row
+      },
+    },
+    leaseContract: {
+      findUnique: async ({ where }: { where: { externalSystem_externalId: { externalSystem: string; externalId: string } } }) =>
+        emptyState.leaseContracts.find(
+          (c) =>
+            c.externalSystem === where.externalSystem_externalId.externalSystem &&
+            c.externalId === where.externalSystem_externalId.externalId,
+        ) ?? null,
+      create: async ({ data }: { data: { externalSystem: string; externalId: string; counterpartyId: string; status: string; isArchived: boolean } }) => {
+        const row = { id: `elc-${seq++}`, ...data }
+        emptyState.leaseContracts.push(row)
+        return row
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Partial<{ status: string; isArchived: boolean }> }) => {
+        const row = emptyState.leaseContracts.find((c) => c.id === where.id)!
+        Object.assign(row, data)
+        return row
+      },
+    },
+    leaseContractPremise: {
+      findUnique: async () => null,
+      upsert: async ({ create }: { create: { leaseContractId: string; premiseId: string } }) => {
+        const row = { id: `elcp-${seq++}`, ...create }
+        emptyState.leaseContractPremises.push(row)
+        return row
+      },
+      create: async ({ data }: { data: { leaseContractId: string; premiseId: string } }) => {
+        const row = { id: `elcp-${seq++}`, ...data }
+        emptyState.leaseContractPremises.push(row)
+        return row
+      },
+    },
+  }
+  const fresh = await runSetup30K6(emptyDbMock as never, { apply: true })
+  assert.deepEqual(fresh.counterparties.map((c) => c.action), ["create", "create"])
+  assert.deepEqual(createdKinds, ["LEGAL", "LEGAL"])
 })
