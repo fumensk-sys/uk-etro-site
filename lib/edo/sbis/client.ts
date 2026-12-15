@@ -29,9 +29,15 @@ export const SBIS_PDF_GENERATING_CODE = "00000000-0000-0000-0000-1AA0000F1002"
 const DEFAULT_TIMEOUT_MS = 20_000
 const DEFAULT_MAX_RETRIES = 2
 const DEFAULT_RETRY_DELAY_MS = 400
-const DEFAULT_PDF_POLL_RETRIES = 3
+const DEFAULT_PDF_POLL_RETRIES = 5
 const DEFAULT_PDF_POLL_DELAY_MS = 3_000
 const DEFAULT_MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024
+
+export function isSbisPdfGeneratingPayload(status: number, bodyText: string): boolean {
+  if (status === 202) return true
+  if (bodyText.includes(SBIS_PDF_GENERATING_CODE)) return true
+  return /файл\s+ещ[её]\s+формируется/i.test(bodyText)
+}
 
 export class SbisApiError extends Error {
   constructor(
@@ -454,6 +460,47 @@ export class LiveSbisClient implements SbisClient {
           continue
         }
 
+        const contentType = (response.headers.get("content-type") ?? "application/octet-stream").split(";")[0]!.trim().toLowerCase()
+
+        // Saby генерирует печатную PDF-форму асинхронно и часто возвращает HTTP 500 / 200 / 202
+        // с JSON-RPC предупреждением «Итоговый файл ещё формируется» или кодом 1AA0000F1002.
+        // Обрабатываем этот случай ДО общего retry 5xx, чтобы корректно выждать паузу генерации (3 с).
+        if (response.status === 202 || contentType.includes("json")) {
+          const textBody = await response.text()
+          if (isSbisPdfGeneratingPayload(response.status, textBody)) {
+            if (pollAttempt < this.pdfPollRetries) {
+              pollAttempt += 1
+              await this.sleep(this.pdfPollDelayMs)
+              continue
+            }
+            throw new SbisApiError("СБИС не успел сформировать печатную PDF-форму. Повторите попытку чуть позже.", {
+              status: response.status,
+              retryable: true,
+              code: "PDF_GENERATION_TIMEOUT",
+            })
+          }
+          if (!response.ok) {
+            if (isRetryableStatus(response.status) && retryAttempt < this.maxRetries) {
+              const retryAfter = parseRetryAfterMs(response.headers.get("retry-after"))
+              const delay = retryAfter ?? this.retryDelayMs * 2 ** retryAttempt
+              retryAttempt += 1
+              await this.sleep(delay)
+              continue
+            }
+            const safeDetail = this.redact(textBody.slice(0, 200), tokenEntry.accessToken)
+            throw new SbisApiError(
+              `Не удалось скачать файл из СБИС (HTTP ${response.status})${safeDetail ? `: ${safeDetail}` : ""}.`,
+              { status: response.status, code: "DOWNLOAD_FAILED" },
+            )
+          }
+          const jsonBytes = Buffer.from(textBody, "utf8")
+          return {
+            bytes: jsonBytes,
+            mimeType: contentType || "application/json",
+            fileName: parseFileNameFromDisposition(response.headers.get("content-disposition")),
+          }
+        }
+
         if (isRetryableStatus(response.status) && retryAttempt < this.maxRetries) {
           const retryAfter = parseRetryAfterMs(response.headers.get("retry-after"))
           const delay = retryAfter ?? this.retryDelayMs * 2 ** retryAttempt
@@ -470,7 +517,6 @@ export class LiveSbisClient implements SbisClient {
           })
         }
 
-        const contentType = (response.headers.get("content-type") ?? "application/octet-stream").split(";")[0]!.trim().toLowerCase()
         const arrayBuf = await response.arrayBuffer()
         if (arrayBuf.byteLength > this.maxDownloadBytes) {
           throw new SbisApiError("Файл вложения СБИС превышает допустимый размер.", {
@@ -479,19 +525,9 @@ export class LiveSbisClient implements SbisClient {
           })
         }
 
-        // Saby генерирует PDF асинхронно: при первом GET может вернуться JSON с кодом 1AA0000F1002 или 202.
-        const maybeJsonText = contentType.includes("json") || !response.ok ? Buffer.from(arrayBuf).toString("utf8") : ""
-        if (
-          (response.status === 202 || maybeJsonText.includes(SBIS_PDF_GENERATING_CODE)) &&
-          pollAttempt < this.pdfPollRetries
-        ) {
-          pollAttempt += 1
-          await this.sleep(this.pdfPollDelayMs)
-          continue
-        }
-
         if (!response.ok) {
-          const safeDetail = this.redact(maybeJsonText.slice(0, 200), tokenEntry.accessToken)
+          const maybeText = Buffer.from(arrayBuf).toString("utf8")
+          const safeDetail = this.redact(maybeText.slice(0, 200), tokenEntry.accessToken)
           throw new SbisApiError(
             `Не удалось скачать файл из СБИС (HTTP ${response.status})${safeDetail ? `: ${safeDetail}` : ""}.`,
             { status: response.status, code: "DOWNLOAD_FAILED" },

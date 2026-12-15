@@ -142,6 +142,19 @@ test("LiveSbisClient: скачивание печатной PDF-формы с о
         { status: 200, headers: { "Content-Type": "application/json" } },
       )
     }
+    if (pdfAttempts === 2) {
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          error: {
+            code: -32000,
+            message: "Итоговый файл ещё формируется; повторите запрос чуть позже",
+            type: "warning",
+          },
+        }),
+        { status: 500, headers: { "Content-Type": "application/json; charset=utf-8" } },
+      )
+    }
     return new Response(Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF"), {
       status: 200,
       headers: {
@@ -155,12 +168,12 @@ test("LiveSbisClient: скачивание печатной PDF-формы с о
     credentials: TEST_CREDS,
     fetchImpl: fetchMock,
     sleep: async () => undefined,
-    pdfPollRetries: 2,
+    pdfPollRetries: 3,
     pdfPollDelayMs: 1,
   })
 
   const file = await client.downloadFile("https://online.sbis.ru/pdf/doc-1.pdf")
-  assert.equal(pdfAttempts, 2)
+  assert.equal(pdfAttempts, 3)
   assert.equal(file.mimeType, "application/pdf")
   assert.equal(file.fileName, "print-form.pdf")
   assert.ok(file.bytes.toString("ascii").startsWith("%PDF-1.4"))
