@@ -975,6 +975,63 @@ img {
   }
 }
 
+/* Подсказки горячих клавиш показываются только на устройствах с мышью и наведением */
+.kbd-hint {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kbd-hint {
+    display: inline-flex;
+  }
+}
+
+/* Индикация горизонтальной прокрутки для вкладок и лент фильтров (Modern Web Guidance: fade-маска по scroll-timeline) */
+@property --fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade-reveal-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+@keyframes scroll-fade-hide-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
+}
+.scroll-fade-x {
+  overflow-x: auto;
+  scroll-padding-inline: 1.5rem;
+  scrollbar-width: thin;
+}
+@supports ((animation-timeline: scroll(self inline)) and (animation-range: 0px 1px)) {
+  .scroll-fade-x {
+    --fade-size: 2.25rem;
+    scrollbar-width: none;
+    mask:
+      linear-gradient(#000, #000) no-clip subtract,
+      linear-gradient(to right, #000, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, #000) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation:
+      scroll-fade-reveal-start linear both,
+      scroll-fade-hide-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0 var(--fade-size),
+      calc(100% - var(--fade-size)) 100%;
+  }
+  .scroll-fade-x::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 /* Мобильные навигационные шторки на нативном <dialog> (Top Layer):
    не обрезаются предками с backdrop-filter / sticky / overflow
    и сдерживают прокрутку фона без overflow: hidden на html/body. */

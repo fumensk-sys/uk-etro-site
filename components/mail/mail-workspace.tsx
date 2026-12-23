@@ -1,13 +1,14 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ChevronLeft, ChevronRight, Inbox, Keyboard, Mail, Paperclip, RefreshCw, Search, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Inbox, Keyboard, Mail, Paperclip, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react"
 import { requestJson } from "@/components/meters/http"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { SlidingTabs, StaggerList } from "@/components/ui/motion"
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { isEditableEventTarget } from "@/lib/mail/publish-guard"
 import { cn } from "@/lib/utils"
@@ -16,6 +17,7 @@ import { MessageCard, type MailHotkeyCommand } from "./message-card"
 import { DirectionBadge, MailboxBadge, TriagePill, mailboxIconComponent } from "./mail-parts"
 import {
   DEFAULT_MAILBOX_TAGS,
+  formatBreakableText,
   formatDateTime,
   groupThreads,
   senderName,
@@ -44,10 +46,10 @@ const DIRECTION_FILTERS: Array<{ id: "" | MailDirection; label: string }> = [
 ]
 
 const QUEUE_FILTERS = [
-  { id: "queue", label: "Вся очередь" },
+  { id: "queue", label: "Все" },
   { id: "AMBIGUOUS", label: "Неоднозначные" },
   { id: "UNMATCHED", label: "Без привязки" },
-  { id: "internal_staff", label: "Внутренние УК" },
+  { id: "internal_staff", label: "Внутренние" },
 ]
 
 const FILTER_CHIP_TONE_ACTIVE: Record<MailboxTagTone, string> = {
@@ -97,8 +99,10 @@ export function MailWorkspace({
   const [refreshing, setRefreshing] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(initialMessageId)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [filtersSheetOpen, setFiltersSheetOpen] = useState(false)
   const [hotkeyCommand, setHotkeyCommand] = useState<MailHotkeyCommand | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null)
   const seqRef = useRef(0)
 
   useEffect(() => {
@@ -156,6 +160,7 @@ export function MailWorkspace({
   }, [])
 
   const filtersActive = Boolean(q || from || to || direction || mailboxTag)
+  const searchFilterCount = [q, from, to].filter(Boolean).length
   const totalPages = state.status === "ready" ? Math.max(1, Math.ceil(state.total / PAGE_SIZE)) : 1
 
   function resetFilters() {
@@ -174,7 +179,7 @@ export function MailWorkspace({
     return queue ? state.items.map((item) => item.id) : groups.flatMap((group) => group.items.map((item) => item.id))
   }, [state, queue, groups])
 
-  // Горячие клавиши очереди разбора: J/K, 1/2/3, /, D, M, N, P, ? — молчат в полях ввода и открытых диалогах.
+  // Горячие клавиши очереди разбора: J/K, 1/2/3, /, D, M, P, ? — молчат в полях ввода и открытых диалогах.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -192,8 +197,16 @@ export function MailWorkspace({
 
       if (event.code === "Slash" && !event.shiftKey) {
         event.preventDefault()
-        searchInputRef.current?.focus()
-        searchInputRef.current?.select()
+        if (window.matchMedia("(max-width: 1023px)").matches) {
+          setFiltersSheetOpen(true)
+          window.setTimeout(() => {
+            mobileSearchInputRef.current?.focus()
+            mobileSearchInputRef.current?.select()
+          }, 50)
+        } else {
+          searchInputRef.current?.focus()
+          searchInputRef.current?.select()
+        }
         return
       }
 
@@ -218,7 +231,7 @@ export function MailWorkspace({
       const dispatch = (
         payload:
           | { kind: "link-candidate"; candidateIndex: number }
-          | { kind: "dismiss" | "duplicate" | "note" | "publish" },
+          | { kind: "dismiss" | "duplicate" | "publish" },
       ) => {
         event.preventDefault()
         seqRef.current += 1
@@ -230,7 +243,6 @@ export function MailWorkspace({
       else if (event.code === "Digit3" && !event.shiftKey) dispatch({ kind: "link-candidate", candidateIndex: 2 })
       else if (event.code === "KeyD") dispatch({ kind: "dismiss" })
       else if (event.code === "KeyM") dispatch({ kind: "duplicate" })
-      else if (event.code === "KeyN") dispatch({ kind: "note" })
       else if (event.code === "KeyP") dispatch({ kind: "publish" })
     }
 
@@ -242,18 +254,24 @@ export function MailWorkspace({
     <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-6">
       <section aria-label={queue ? "Очередь разбора" : "Список писем"} className={cn("min-w-0 space-y-4", selectedId && "hidden lg:block")}>
         {queue ? (
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <SlidingTabs
               ariaCurrent="true"
               activeId={triage}
               items={QUEUE_FILTERS}
+              className="scroll-fade-x snap-x snap-proximity pb-0.5"
+              itemClassName="snap-start px-3.5"
               onSelect={(id) => {
                 setTriage(id)
                 setPage(1)
               }}
             />
-            <div role="group" aria-label="Фильтр по ящику УК" className="flex flex-wrap items-center gap-2">
-              <span className="w-full text-xs font-medium text-muted-foreground xl:w-auto xl:text-sm">Ящик:</span>
+            <div
+              role="group"
+              aria-label="Фильтр по ящику УК"
+              className="scroll-fade-x flex snap-x snap-proximity items-center gap-1.5 pb-0.5"
+            >
+              <span className="sr-only">Ящик:</span>
               <button
                 type="button"
                 aria-pressed={mailboxTag === ""}
@@ -264,7 +282,7 @@ export function MailWorkspace({
                   setPage(1)
                 }}
                 className={cn(
-                  "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  "inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50",
                   mailboxTag === ""
                     ? "border-primary/60 bg-accent text-accent-foreground shadow-xs"
                     : "border-border bg-card text-muted-foreground hover:bg-accent/50 hover:text-foreground",
@@ -290,7 +308,7 @@ export function MailWorkspace({
                       setPage(1)
                     }}
                     className={cn(
-                      "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      "inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50",
                       active
                         ? activeClass
                         : "border-border bg-card text-muted-foreground hover:bg-accent/50 hover:text-foreground",
@@ -308,6 +326,8 @@ export function MailWorkspace({
             ariaCurrent="true"
             activeId={direction}
             items={DIRECTION_FILTERS}
+            className="scroll-fade-x snap-x snap-proximity pb-0.5"
+            itemClassName="snap-start px-3.5"
             onSelect={(id) => {
               setDirection(id as "" | MailDirection)
               setPage(1)
@@ -316,7 +336,7 @@ export function MailWorkspace({
         )}
 
         <form
-          className="space-y-3 rounded-xl border border-border bg-card p-3"
+          className="hidden space-y-2.5 rounded-xl border border-border bg-card p-3 lg:block"
           role="search"
           onSubmit={(event) => {
             event.preventDefault()
@@ -324,21 +344,33 @@ export function MailWorkspace({
             setPage(1)
           }}
         >
-          <div className="space-y-1.5">
-            <Label htmlFor="mail-search">Поиск по теме, тексту, адресам и именам вложений</Label>
+          <div>
+            <Label htmlFor="mail-search" className="sr-only">
+              Поиск по теме, тексту, адресам и именам вложений
+            </Label>
             <div className="flex gap-2">
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <Input ref={searchInputRef} id="mail-search" className="min-h-11 pl-9 text-base md:text-base" value={draftQ} maxLength={200} onChange={(event) => setDraftQ(event.target.value)} />
+                <Input
+                  ref={searchInputRef}
+                  id="mail-search"
+                  placeholder="Поиск по теме, тексту, адресам и вложениям…"
+                  className="min-h-11 pl-9 text-base md:text-base"
+                  value={draftQ}
+                  maxLength={200}
+                  onChange={(event) => setDraftQ(event.target.value)}
+                />
               </div>
               <Button type="submit" className="min-h-11">
                 Найти
               </Button>
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="mail-from">Письма с</Label>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <Label htmlFor="mail-from" className="text-sm text-muted-foreground">
+                Письма с
+              </Label>
               <Input
                 id="mail-from"
                 type="date"
@@ -351,8 +383,10 @@ export function MailWorkspace({
                 }}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="mail-to">Письма по</Label>
+            <div className="space-y-1">
+              <Label htmlFor="mail-to" className="text-sm text-muted-foreground">
+                Письма по
+              </Label>
               <Input
                 id="mail-to"
                 type="date"
@@ -375,20 +409,117 @@ export function MailWorkspace({
         </form>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
-            {state.status === "ready" ? `Найдено писем: ${state.total}` : "\u00a0"}
-          </p>
+          <div className="flex items-center gap-2">
+            <Sheet open={filtersSheetOpen} onOpenChange={setFiltersSheetOpen}>
+              <SheetTrigger asChild>
+                <Button
+                  type="button"
+                  variant={searchFilterCount > 0 ? "default" : "outline"}
+                  className="min-h-11 gap-2 lg:hidden"
+                  data-testid="mail-mobile-filters-trigger"
+                >
+                  <SlidersHorizontal className="size-4" aria-hidden="true" />
+                  <span>Фильтры{searchFilterCount > 0 ? ` (${searchFilterCount})` : ""}</span>
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="bottom" className="max-h-[85dvh] gap-0 rounded-t-2xl p-0">
+                <SheetHeader className="border-b border-border/70 px-5 pt-5 pr-12 pb-3.5 text-left">
+                  <SheetTitle>Поиск и период</SheetTitle>
+                  <SheetDescription>Поиск по теме, тексту, адресам, именам вложений и дате письма.</SheetDescription>
+                </SheetHeader>
+                <form
+                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                  role="search"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    setQ(draftQ.trim())
+                    setPage(1)
+                    setFiltersSheetOpen(false)
+                  }}
+                >
+                  <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="mail-search-mobile">Поиск по письмам</Label>
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                        <Input
+                          ref={mobileSearchInputRef}
+                          id="mail-search-mobile"
+                          placeholder="Тема, текст, адрес или файл…"
+                          className="min-h-11 pl-9 text-base"
+                          value={draftQ}
+                          maxLength={200}
+                          onChange={(event) => setDraftQ(event.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="mail-from-mobile">Письма с</Label>
+                        <Input
+                          id="mail-from-mobile"
+                          type="date"
+                          className="min-h-11 w-full min-w-0 text-base tabular-nums"
+                          value={from}
+                          max={to || undefined}
+                          onChange={(event) => {
+                            setFrom(event.target.value)
+                            setPage(1)
+                          }}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="mail-to-mobile">Письма по</Label>
+                        <Input
+                          id="mail-to-mobile"
+                          type="date"
+                          className="min-h-11 w-full min-w-0 text-base tabular-nums"
+                          value={to}
+                          min={from || undefined}
+                          onChange={(event) => {
+                            setTo(event.target.value)
+                            setPage(1)
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <SheetFooter className="flex-row gap-2 border-t border-border bg-popover px-5 py-3.5">
+                    {filtersActive ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-11 flex-1"
+                        onClick={() => {
+                          resetFilters()
+                          setFiltersSheetOpen(false)
+                        }}
+                      >
+                        Сбросить
+                      </Button>
+                    ) : null}
+                    <Button type="submit" className="min-h-11 flex-1">
+                      Показать
+                    </Button>
+                  </SheetFooter>
+                </form>
+              </SheetContent>
+            </Sheet>
+            <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+              {state.status === "ready" ? `Писем: ${state.total}` : "\u00a0"}
+            </p>
+          </div>
           <div className="flex items-center gap-1">
             <Button
               type="button"
               variant="ghost"
-              className="hidden min-h-11 gap-1.5 sm:inline-flex"
+              className="kbd-hint min-h-11 gap-1.5"
               data-testid="mail-shortcuts-trigger"
               onClick={() => setShortcutsOpen(true)}
             >
               <Keyboard className="size-4" aria-hidden="true" />
               Клавиши
-              <kbd className="rounded border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">?</kbd>
+              <kbd className="rounded border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-xs text-muted-foreground">?</kbd>
             </Button>
             <Button type="button" variant="ghost" className="min-h-11" onClick={reload} disabled={refreshing}>
               <RefreshCw className={cn(refreshing && "animate-spin")} aria-hidden="true" />
@@ -502,7 +633,7 @@ export function MailWorkspace({
         id="mail-detail"
         aria-label="Выбранное письмо"
         className={cn(
-          "min-w-0 scroll-mt-20 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:rounded-2xl lg:border lg:border-border lg:bg-background lg:p-5",
+          "min-w-0 scroll-mt-20 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:rounded-2xl lg:border lg:border-border lg:bg-card lg:p-5",
           !selectedId && "hidden lg:block",
         )}
       >
@@ -583,22 +714,27 @@ function MessageRow({
       onClick={onSelect}
       aria-current={selected ? "true" : undefined}
       className={cn(
-        "relative flex min-h-11 w-full gap-3 py-3 pl-5 pr-3 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50",
-        "before:absolute before:inset-y-0 before:left-0 before:w-1.5",
+        "relative flex min-h-11 w-full gap-3 px-3.5 py-3 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50",
         selected && "bg-accent/70",
-        !bare && "rounded-xl border border-border bg-card before:rounded-l-xl",
+        !bare && "rounded-xl border border-border bg-card",
         !bare && selected && "border-primary",
-        TRIAGE_STRIPE_CLASS[item.triageStatus],
       )}
     >
       <DirectionBadge direction={item.direction} className="mt-0.5" />
       <span className="min-w-0 flex-1 space-y-1">
-        {showSubject ? <span className="block break-words text-sm font-semibold leading-snug">{item.subject || "Без темы"}</span> : null}
+        {showSubject ? (
+          <span
+            className="line-clamp-2 break-words text-sm font-semibold leading-snug"
+            title={item.subject || undefined}
+          >
+            {formatBreakableText(item.subject || "Без темы")}
+          </span>
+        ) : null}
         <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">{senderName(item, mailboxTags)}</span>
           <span className="shrink-0 tabular-nums">{formatDateTime(item.sentAt ?? item.receivedAt)}</span>
         </span>
-        {item.snippet ? <span className="line-clamp-2 block break-words text-sm text-muted-foreground">{item.snippet}</span> : null}
+        {item.snippet ? <span className="line-clamp-2 break-words text-sm text-muted-foreground">{item.snippet}</span> : null}
         {showMetaRow ? (
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 pt-0.5">
             {showTriage ? <TriagePill status={item.triageStatus} links={item.links} /> : null}
@@ -620,13 +756,4 @@ function MessageRow({
       </span>
     </button>
   )
-}
-
-/** Цвет полосы слева — по статусу разбора (before: у кнопки строки). */
-const TRIAGE_STRIPE_CLASS: Record<MailListItem["triageStatus"], string> = {
-  PENDING: "before:bg-info",
-  MATCHED: "before:bg-success",
-  AMBIGUOUS: "before:bg-warning",
-  UNMATCHED: "before:bg-[#4d5348]",
-  DISMISSED: "before:bg-border",
 }

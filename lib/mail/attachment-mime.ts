@@ -133,12 +133,13 @@ export function formatAttachmentTypeLabel(input: {
   const ext = attachmentExtension(input.fileName)
 
   if (mime === MAIL_ATTACHMENT_MIME.pdf || ext === "pdf") return "Документ PDF"
-  if (mime === MAIL_ATTACHMENT_MIME.docx || ext === "docx") return "Документ Word (DOCX)"
-  if (mime === MAIL_ATTACHMENT_MIME.doc || ext === "doc") return "Документ Word (DOC)"
-  if (mime === MAIL_ATTACHMENT_MIME.xlsx || ext === "xlsx") return "Таблица Excel (XLSX)"
-  if (mime === MAIL_ATTACHMENT_MIME.xls || ext === "xls") return "Таблица Excel (XLS)"
+  if (mime === MAIL_ATTACHMENT_MIME.docx || ext === "docx") return "Документ (DOCX)"
+  if (mime === MAIL_ATTACHMENT_MIME.doc || ext === "doc") return "Документ (DOC)"
+  if (mime === MAIL_ATTACHMENT_MIME.xlsx || ext === "xlsx") return "Таблица (XLSX)"
+  if (mime === MAIL_ATTACHMENT_MIME.xls || ext === "xls") return "Таблица (XLS)"
   if (mime === MAIL_ATTACHMENT_MIME.csv || ext === "csv") return "Таблица CSV"
-  if (mime === MAIL_ATTACHMENT_MIME.pptx || ext === "pptx") return "Презентация PowerPoint"
+  if (mime === MAIL_ATTACHMENT_MIME.pptx || ext === "pptx") return "Презентация (PPTX)"
+  if (mime === MAIL_ATTACHMENT_MIME.ppt || ext === "ppt") return "Презентация (PPT)"
   if (mime === MAIL_ATTACHMENT_MIME.jpeg || ext === "jpg" || ext === "jpeg") return "Изображение JPEG"
   if (mime === MAIL_ATTACHMENT_MIME.png || ext === "png") return "Изображение PNG"
   if (mime === MAIL_ATTACHMENT_MIME.webp || ext === "webp") return "Изображение WebP"

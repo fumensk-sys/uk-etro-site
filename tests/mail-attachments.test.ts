@@ -42,7 +42,8 @@ test("resolveMailAttachmentMime преобразует короткие токе
     resolveMailAttachmentMime({ detectedType: "text/html; charset=utf-8", fileName: "index.html" }),
     "text/html",
   )
-  assert.equal(formatAttachmentTypeLabel({ detectedType: "ooxml", fileName: "смета.xlsx" }), "Таблица Excel (XLSX)")
+  assert.equal(formatAttachmentTypeLabel({ detectedType: "ooxml", fileName: "смета.xlsx" }), "Таблица (XLSX)")
+  assert.equal(formatAttachmentTypeLabel({ detectedType: "ooxml", fileName: "договор.docx" }), "Документ (DOCX)")
   assert.equal(formatAttachmentTypeLabel({ detectedType: "pdf", fileName: "акт.pdf" }), "Документ PDF")
 })
 

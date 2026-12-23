@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { attachmentUnavailable, groupThreads, reasonText, type MailListItem } from "../components/mail/mail-shared"
+import { attachmentUnavailable, formatBreakableText, groupThreads, reasonText, type MailListItem } from "../components/mail/mail-shared"
+import { buildMailIframeSrcDoc, estimateMailFrameHeight, replaceCidImagesWithPlaceholder } from "../lib/mail/html-preview"
 import { getStage1NavItems } from "../lib/role-policy"
 
 const hrefs = (role: Parameters<typeof getStage1NavItems>[0], options: Parameters<typeof getStage1NavItems>[1]) =>
@@ -50,4 +51,23 @@ test("list items with one subject collapse into a thread", () => {
   assert.equal(groups.length, 2)
   assert.equal(groups[0].items.length, 2)
   assert.equal(groups[0].attachments, 3)
+})
+
+test("formatBreakableText и безопасный HTML-просмотрщик письма (cid-заглушка и адаптивная высота)", () => {
+  assert.equal(formatBreakableText("под_радиатором_вода"), "под_\u200Bрадиатором_\u200Bвода")
+  assert.equal(formatBreakableText("Обычная тема"), "Обычная тема")
+
+  const replaced = replaceCidImagesWithPlaceholder('<p>Текст</p><img src="cid:image001.png@01DB" alt="image001.png" /><img src="cid:logo@1" alt="Схема" />')
+  assert.doesNotMatch(replaced, /cid:/i)
+  assert.match(replaced, /Встроенное изображение — см\. вложения/)
+  assert.match(replaced, /Встроенное изображение \(Схема\) — см\. вложения/)
+
+  const srcDoc = buildMailIframeSrcDoc('<p>Здравствуйте</p><img src="cid:a@b">')
+  assert.match(srcDoc, /default-src 'none'/)
+  assert.doesNotMatch(srcDoc, /cid:/)
+
+  const shortH = estimateMailFrameHeight("<p>Согласовано.</p>", "Согласовано.")
+  const longH = estimateMailFrameHeight(`<p>${"Длинный текст письма. ".repeat(120)}</p>`)
+  assert.ok(shortH >= 140 && shortH <= 220, `короткое письмо должно быть компактным, получено ${shortH}`)
+  assert.equal(longH, 416)
 })

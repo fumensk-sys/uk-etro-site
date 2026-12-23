@@ -340,6 +340,11 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} МБ`
 }
 
+/** Вставляет невидимую точку переноса после «_», чтобы длинные темы и имена файлов не рвались посреди слова. */
+export function formatBreakableText(raw: string): string {
+  return raw.includes("_") ? raw.replace(/_/g, "_\u200B") : raw
+}
+
 export function senderName(
   item: Pick<MailListItem, "fromName" | "fromAddress">,
   tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,

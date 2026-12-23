@@ -13,6 +13,11 @@ import {
   isSafeDocxImageSrc,
   sanitizeDocxHtmlPortable,
 } from "../lib/documents/sanitize-docx-html"
+import {
+  formatSpreadsheetCell,
+  isCompactCellDisplay,
+  isNumericCellDisplay,
+} from "../lib/documents/spreadsheet-format"
 
 test("resolveInlineViewerKind определяет PDF, DOCX, таблицы, изображения и блокирует активный веб-контент", () => {
   assert.equal(resolveInlineViewerKind({ fileName: "счёт.pdf", detectedType: "pdf" }), "pdf")
@@ -33,11 +38,26 @@ test("resolveInlineViewerKind определяет PDF, DOCX, таблицы, и
   assert.equal(resolveInlineViewerKind({ fileName: "старый.doc", detectedType: "ole" }), "unsupported")
   assert.equal(resolveInlineViewerKind({ fileName: "archive.bin", mimeType: "application/octet-stream" }), "unsupported")
 
-  assert.equal(formatDocumentKindLabel({ fileName: "реестр.xlsx", detectedType: "ooxml" }), "Таблица Excel (XLSX)")
+  assert.equal(formatDocumentKindLabel({ fileName: "реестр.xlsx", detectedType: "ooxml" }), "Таблица (XLSX)")
+  assert.equal(formatDocumentKindLabel({ fileName: "акт.docx", detectedType: "ooxml" }), "Документ (DOCX)")
+  assert.equal(formatDocumentKindLabel({ fileName: "презентация.pptx", detectedType: "ooxml" }), "Презентация (PPTX)")
   assert.equal(formatDocumentSize(512), "512 Б")
   assert.equal(formatDocumentSize(2048), "2 КБ")
   assert.equal(withInlineQuery("/api/files/1"), "/api/files/1?inline=1")
   assert.equal(withInlineQuery("/api/files/1?v=2"), "/api/files/1?v=2&inline=1")
+})
+
+test("formatSpreadsheetCell форматирует числа по-русски и определяет компактные ячейки", () => {
+  assert.equal(formatSpreadsheetCell({ t: "n", v: 234.32, w: "234.32" }), "234,32")
+  assert.equal(formatSpreadsheetCell({ t: "n", v: 12345.67, w: "12345.67" }), "12\u00A0345,67")
+  assert.equal(formatSpreadsheetCell({ t: "n", v: 5401999727, w: "5401999727" }), "5401999727")
+  assert.equal(formatSpreadsheetCell({ t: "n", v: 0.22, w: "22%" }), "22\u00A0%")
+  assert.equal(formatSpreadsheetCell({ t: "s", v: "98.5" }), "98,5")
+  assert.equal(formatSpreadsheetCell({ t: "b", v: true }), "Да")
+  assert.equal(formatSpreadsheetCell({ t: "b", v: false }), "Нет")
+  assert.equal(isNumericCellDisplay("12\u00A0345,67"), true)
+  assert.equal(isCompactCellDisplay("Корпус 1"), true)
+  assert.equal(isCompactCellDisplay("ООО «Сибирская инженерно-строительная компания»"), false)
 })
 
 test("sanitizeDocxHtmlPortable вырезает XSS, скрипты, события и внешние трекеры, сохраняя структуру документа", async () => {
@@ -84,11 +104,13 @@ test("sanitizeDocxHtmlPortable вырезает XSS, скрипты, событ�
   assert.equal(isSafeDocxHref("javascript:void(0)"), false)
 })
 
-test("InlineDocumentViewer не обращается к сторонним облачным сервисам (152-ФЗ)", () => {
+test("InlineDocumentViewer не обращается к сторонним облачным сервисам (152-ФЗ) и не содержит Word/Excel", () => {
   const source = readFileSync(
     path.resolve(process.cwd(), "components/documents/inline-document-viewer.tsx"),
     "utf8",
   )
   assert.doesNotMatch(source, /docs\.google\.com|view\.officeapps\.live\.com|cdnjs\.cloudflare\.com|unpkg\.com|jsdelivr\.net/i)
+  assert.doesNotMatch(source, /\b(Word|Excel)\b/)
+  assert.match(source, /overflow-clip/)
   assert.match(source, /pdf\.worker\.min\.mjs/)
 })

@@ -9,6 +9,7 @@ import { ApiError } from "../lib/api/errors"
 import type { Actor } from "../lib/api/with-auth"
 import {
   cleanMailDescriptionText,
+  formatPremiseLabel,
   isAttachmentCopyableToRequest,
   stripMailSubjectPrefixes,
 } from "../lib/mail/request-from-mail-helpers"
@@ -20,9 +21,29 @@ const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
 test("stripMailSubjectPrefixes, cleanMailDescriptionText и isAttachmentCopyableToRequest", () => {
   assert.equal(stripMailSubjectPrefixes("RE: Fwd: Re[2]: Отв: Протечка в офисе 302"), "Протечка в офисе 302")
   assert.equal(stripMailSubjectPrefixes("Пересл: FW: Заявка на электрику"), "Заявка на электрику")
+  assert.equal(stripMailSubjectPrefixes("RE: FW: Протечка_под_радиатором_вода_ИнтерПроект"), "Протечка под радиатором вода ИнтерПроект")
   assert.equal(stripMailSubjectPrefixes("   "), "Заявка по письму")
   assert.equal(cleanMailDescriptionText("Строка 1  \r\n\r\n\r\n\r\nСтрока 2\t\n"), "Строка 1\n\nСтрока 2")
+  assert.equal(
+    cleanMailDescriptionText(
+      "Просим осмотреть радиатор.\n[cid:image001.png@01DB3106.BFEC70B0]\n\nFrom: Иванов И. И.\nSent: 22.12.2026\nСтарое письмо",
+    ),
+    "Просим осмотреть радиатор.",
+  )
+  assert.equal(
+    cleanMailDescriptionText("Течёт кран в санузле.\n-- \nС уважением, отдел аренды"),
+    "Течёт кран в санузле.",
+  )
+  assert.equal(
+    cleanMailDescriptionText("Срочно нужен электрик.\n-----Исходное сообщение-----\nПредыдущая переписка"),
+    "Срочно нужен электрик.",
+  )
   assert.equal(cleanMailDescriptionText("", "RE: Замена лампы"), "Замена лампы")
+
+  assert.equal(formatPremiseLabel({ title: "Бизнес-центр · Офис 302" }), "Бизнес-центр · Офис 302")
+  assert.equal(formatPremiseLabel({ number: "302", building: { name: "Корпус 3" } }), "Корпус 3, пом. 302")
+  assert.equal(formatPremiseLabel({ number: undefined, title: undefined }), "Помещение без номера")
+  assert.doesNotMatch(formatPremiseLabel({ title: "Склад А" }), /undefined/)
 
   assert.equal(isAttachmentCopyableToRequest({ state: "STORED", scanStatus: "CLEAN", fileName: "акт.pdf", detectedType: "pdf" }), true)
   assert.equal(isAttachmentCopyableToRequest({ state: "STORED", scanStatus: "CLEAN", fileName: "смета.xlsx", detectedType: "ooxml" }), true)
