@@ -549,7 +549,7 @@ function CreateRequestForm({
           {objectMode === "premise" ? (
             <select
               id={premiseSelectId}
-              className="h-11 w-full rounded-md border border-input bg-card px-3 text-base text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-base"
+              className="select-native w-full"
               value={premiseId}
               onChange={(event) => setPremiseId(event.target.value)}
               disabled={premisesLoading}
@@ -589,7 +589,7 @@ function CreateRequestForm({
             <Label htmlFor={categoryId}>Категория работ</Label>
             <select
               id={categoryId}
-              className="h-11 w-full rounded-md border border-input bg-card px-3 text-base text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-base"
+              className="select-native w-full"
               value={category}
               onChange={(event) => handleCategoryChange(event.target.value as MailRequestCategory)}
             >
@@ -605,7 +605,7 @@ function CreateRequestForm({
             <Label htmlFor={departmentSelectId}>Подразделение-исполнитель</Label>
             <select
               id={departmentSelectId}
-              className="h-11 w-full rounded-md border border-input bg-card px-3 text-base text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-base"
+              className="select-native w-full"
               value={departmentId}
               onChange={(event) => {
                 setDepartmentId(event.target.value)

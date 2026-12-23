@@ -36,7 +36,7 @@ const KINDS: Array<{ value: string; label: string }> = [
 
 const emptyForm = { name: "", kind: "MAINTENANCE", email: "", headId: "", deputyId: "" }
 
-const selectClass = "h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+const selectClass = "select-native w-full min-w-0"
 
 function toPayload(form: typeof emptyForm) {
   return {

@@ -112,7 +112,7 @@ const formSchema = z.object({
           fullLabel: z.string().trim().max(80),
           tone: z.enum(MAILBOX_TAG_TONES),
           icon: z.enum(MAILBOX_TAG_ICONS),
-          aliases: z.array(z.string().trim().email("Некорректный email в списке алиасов.")).min(1, "У каждого тега должен быть хотя бы один email-адрес."),
+          aliases: z.array(z.string().trim().email("Некорректный адрес электронной почты в списке.")).min(1, "У каждого тега должен быть хотя бы один адрес электронной почты."),
         }),
       )
       .min(1, "Должен остаться хотя бы один тег ящика."),
@@ -495,7 +495,10 @@ function SettingsGroup({
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className={cn("scroll-mt-6 overflow-hidden rounded-xl border border-l-4 bg-card shadow-sm", changed ? "border-l-brass" : "border-l-primary")}
+      className={cn(
+        "scroll-mt-6 overflow-hidden rounded-xl border bg-card shadow-xs",
+        changed ? "border-brass/60" : "border-border",
+      )}
     >
       <h2 id={`${id}-title`} className="m-0">
         <button
@@ -708,8 +711,7 @@ function SettingsForm({ initial, mailEnabled = false }: { initial: FormValues; m
 
   return (
     <form onSubmit={submit} noValidate className="space-y-6" aria-describedby="settings-intro">
-      <div id="settings-top" className="scroll-mt-4 space-y-1">
-        <p className="eyebrow">Протокол настройки</p>
+      <div id="settings-top" className="scroll-mt-4 space-y-1 border-b border-border/70 pb-4">
         <h1 className="font-display text-2xl leading-tight tracking-tight text-foreground sm:text-3xl">Настройки протокола</h1>
         <p id="settings-intro" className="max-w-2xl text-sm text-muted-foreground sm:text-[15px]">
           Сроки, плановые задачи, правила начислений и теги почтовых ящиков. Изменения вступают в силу сразу после сохранения; каждое изменение записывается в журнал аудита.
@@ -717,7 +719,7 @@ function SettingsForm({ initial, mailEnabled = false }: { initial: FormValues; m
       </div>
 
       {formError && (
-        <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/40 border-l-4 border-l-destructive bg-destructive/5 p-4 text-sm text-destructive">
+        <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>{formError}</span>
         </div>
@@ -1176,9 +1178,9 @@ function SettingsForm({ initial, mailEnabled = false }: { initial: FormValues; m
         </SettingsGroup>
       </StaggerList>
 
-      <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:mx-0 lg:rounded-xl lg:border">
-        <div className="mx-auto flex max-w-3xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="flex items-center gap-2 text-sm" role="status">
+      <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/95 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:mx-0 lg:rounded-xl lg:border">
+        <div className="mx-auto flex max-w-3xl flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <p className={cn("items-center gap-2 text-sm", dirty ? "flex" : "hidden sm:flex")} role="status">
             {dirty ? (
               <>
                 <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
@@ -1194,10 +1196,21 @@ function SettingsForm({ initial, mailEnabled = false }: { initial: FormValues; m
             )}
           </p>
           <div className="flex gap-2">
-            <Button type="button" variant="outline" size="lg" className="min-w-0 flex-1 px-3 sm:flex-none sm:px-6" disabled={!dirty || saving} onClick={discard}>
-              Отменить изменения
+            <Button
+              type="button"
+              variant="outline"
+              className="min-w-0 flex-1 whitespace-normal px-3 sm:flex-none sm:whitespace-nowrap sm:px-5"
+              aria-label="Отменить изменения"
+              disabled={!dirty || saving}
+              onClick={discard}
+            >
+              Отменить
             </Button>
-            <Button type="submit" size="lg" className="min-w-0 flex-1 px-3 sm:flex-none sm:px-6" disabled={!dirty || saving}>
+            <Button
+              type="submit"
+              className="min-w-0 flex-1 whitespace-normal px-3 sm:flex-none sm:whitespace-nowrap sm:px-5"
+              disabled={!dirty || saving}
+            >
               <Save aria-hidden="true" />
               {saving ? "Сохраняем…" : "Сохранить"}
             </Button>
@@ -1256,7 +1269,7 @@ export function ProtocolSettings({ mailEnabled = false }: { mailEnabled?: boolea
           </h1>
           <div
             role="alert"
-            className="flex flex-col gap-3 rounded-xl border border-destructive/40 border-l-4 border-l-destructive bg-destructive/5 p-4 text-sm sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm sm:flex-row sm:items-center sm:justify-between"
           >
             <p className="flex items-start gap-2 text-destructive">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

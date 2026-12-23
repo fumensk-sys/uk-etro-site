@@ -33,15 +33,24 @@ export const MAILBOX_TAG_TONES = [
 
 export type MailboxTagTone = (typeof MAILBOX_TAG_TONES)[number]
 
+/** Пять визуально различимых тонов для редактора тегов ящиков (без сливового и пар-дублей). */
+export const MAILBOX_TAG_EDITOR_TONES = [
+  "payment",
+  "info",
+  "success",
+  "warning",
+  "neutral",
+] as const
+
 export const MAILBOX_TAG_TONE_LABELS: Record<MailboxTagTone, string> = {
   payment: "Латунь",
   info: "Стальной синий",
   progress: "Лесной зелёный",
-  approval: "Сливовый",
+  approval: "Стальной синий",
   neutral: "Графит",
-  success: "Изумрудный",
+  success: "Лесной зелёный",
   warning: "Терракот",
-  external: "Морской",
+  external: "Стальной синий",
 }
 
 export const MAILBOX_TAG_ICONS = ["building", "wrench", "mail", "bell", "inbox", "file"] as const
@@ -119,7 +128,7 @@ export const DEFAULT_MAILBOX_TAGS: readonly MailboxTagConfig[] = [
     id: "reception",
     label: "Приёмная",
     fullLabel: "Приёмная УК",
-    tone: "progress",
+    tone: "success",
     icon: "mail",
     aliases: ["51@uketro.ru"],
   },
@@ -127,8 +136,8 @@ export const DEFAULT_MAILBOX_TAGS: readonly MailboxTagConfig[] = [
     id: "info",
     label: "Общая почта",
     fullLabel: "Общая почта УК",
-    tone: "approval",
-    icon: "mail",
+    tone: "info",
+    icon: "inbox",
     aliases: ["info@uketro.ru"],
   },
   {

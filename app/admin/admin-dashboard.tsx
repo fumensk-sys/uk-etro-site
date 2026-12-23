@@ -119,7 +119,7 @@ export function AdminDashboard({ linkHrefs }: { linkHrefs: readonly string[] }) 
         </div>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 @[740px]:grid-cols-4">
         {ADMIN_TILES.filter((tile) => !ownScope || !COMPANY_ONLY.has(tile.key)).map((tile) => {
           const meta = TILE_META[tile.key]
           const Icon = meta.icon
@@ -128,7 +128,7 @@ export function AdminDashboard({ linkHrefs }: { linkHrefs: readonly string[] }) 
           const isLink = linkHrefs.includes(tile.href)
 
           const cardClass = cn(
-            "surface-1 group flex min-h-[132px] flex-col justify-between rounded-2xl border p-5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            "surface-1 group flex min-h-[104px] flex-col justify-between rounded-xl border px-4 py-3.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
             isOverdueAlert
               ? "border-warning/45 bg-[#f8e8df]/75"
               : "border-border",
@@ -138,15 +138,15 @@ export function AdminDashboard({ linkHrefs }: { linkHrefs: readonly string[] }) 
 
           const body = (
             <>
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-2">
                 <span
                   className={cn(
-                    "inline-flex size-10 shrink-0 items-center justify-center rounded-xl",
+                    "inline-flex size-8 shrink-0 items-center justify-center rounded-lg",
                     isOverdueAlert ? "bg-warning/15 text-warning" : meta.iconClass,
                   )}
                   aria-hidden="true"
                 >
-                  <Icon className="h-5 w-5" />
+                  <Icon className="h-4 w-4" />
                 </span>
                 {isLink ? (
                   <ArrowUpRight
@@ -156,26 +156,26 @@ export function AdminDashboard({ linkHrefs }: { linkHrefs: readonly string[] }) 
                 ) : null}
               </div>
 
-              <div className="mt-4">
+              <div className="mt-2.5">
                 <p
                   className={cn(
-                    "text-sm font-medium",
+                    "text-sm font-medium leading-snug",
                     isOverdueAlert ? "text-warning" : "text-muted-foreground",
                   )}
                 >
                   {tile.label}
                 </p>
                 {overview ? (
-                  <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                  <div className="mt-1 flex items-baseline justify-between gap-2">
                     <p
                       className={cn(
-                        "font-sans text-3xl font-semibold leading-none tracking-tight tabular-nums",
+                        "font-sans text-2xl font-semibold leading-none tracking-tight tabular-nums sm:text-[1.75rem]",
                         isOverdueAlert ? "text-warning" : "text-foreground",
                       )}
                     >
                       {overview[tile.key]}
                       {meta.suffix ? (
-                        <span className="ml-0.5 text-lg font-medium text-muted-foreground">
+                        <span className="ml-0.5 text-base font-medium text-muted-foreground">
                           {meta.suffix}
                         </span>
                       ) : null}
@@ -183,7 +183,7 @@ export function AdminDashboard({ linkHrefs }: { linkHrefs: readonly string[] }) 
                     {tile.key === "overdue" ? (
                       <span
                         className={cn(
-                          "text-xs font-medium",
+                          "text-sm font-medium",
                           isOverdueAlert ? "text-warning" : "text-success",
                         )}
                       >
@@ -192,11 +192,11 @@ export function AdminDashboard({ linkHrefs }: { linkHrefs: readonly string[] }) 
                     ) : null}
                   </div>
                 ) : errorMessage ? (
-                  <p className="mt-1.5 font-sans text-3xl font-semibold leading-none text-muted-foreground">
+                  <p className="font-sans text-2xl font-semibold leading-none text-muted-foreground">
                     —
                   </p>
                 ) : (
-                  <Skeleton variant="shimmer" className="skeleton-delayed mt-2 h-8 w-20" />
+                  <Skeleton variant="shimmer" className="skeleton-delayed mt-1 h-7 w-20" />
                 )}
               </div>
             </>

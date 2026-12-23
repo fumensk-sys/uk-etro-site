@@ -56,6 +56,30 @@ const RULES = [
     skipUiPrimitives: false,
     pattern: /(?:>\s*(?:FEATURE_DISABLED|APPROVED_PAID|APPROVED_BEFORE_PAYMENT|Lorem ipsum|Item 1)\s*<|\b(?:Lorem ipsum)\b)/g,
   },
+  {
+    id: "no-left-accent-stripe",
+    message: "левые цветные полосы border-l-4 / before:w-1.5 запрещены — статус передаётся StatusBadge (иконка + подпись)",
+    skipUiPrimitives: false,
+    pattern: /\b(?:border-l-4|before:w-1\.5)\b/g,
+  },
+  {
+    id: "no-tiny-font",
+    message: "размер шрифта 10–11px слишком мелкий для пользователей 60+ — используйте text-xs (только для kbd/подвала) или text-sm",
+    skipUiPrimitives: false,
+    pattern: /\btext-\[(?:10|11)px\]/g,
+  },
+  {
+    id: "no-transition-all",
+    message: "transition-all запрещён — указывайте конкретные свойства (transition-colors, transition-transform, transition-[...])",
+    skipUiPrimitives: false,
+    pattern: /\btransition-all\b/g,
+  },
+  {
+    id: "no-word-excel-email-ui",
+    message: "используйте русские формулировки в видимом UI вместо «Word», «Excel», «email-адрес» / «email-алиас»",
+    skipUiPrimitives: false,
+    pattern: /(?:в Excel|Таблица Excel|Документ Word|email-адрес|email-алиас)/gi,
+  },
 ]
 
 function collectFiles(target, out) {

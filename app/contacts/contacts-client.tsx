@@ -24,7 +24,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import { PhoneInput } from "@/components/forms/phone-input"
 import { Header } from "@/components/marketing/header"
-import { Footer } from "@/components/marketing/footer"
+import { FooterWithoutCta } from "@/components/marketing/footer"
 import {
   CampusMasterplanScene,
   type BuildingVisualState,
@@ -176,8 +176,9 @@ export function ContactsClient() {
 
         <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
           <div className="grid items-start gap-8 lg:grid-cols-2 lg:gap-10">
-            {/* Левая колонка: форма обратной связи (items-start — без пустой дыры снизу) */}
-            <div className="surface-3 rounded-2xl border border-border p-6 sm:p-8">
+            {/* Левая колонка: форма обратной связи + реквизиты (баланс высоты с правой колонкой) */}
+            <div className="space-y-6">
+              <div className="surface-3 rounded-2xl border border-border p-6 sm:p-8">
               <h2 className="font-display text-2xl text-foreground sm:text-3xl">Напишите нам</h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 Ответим в рабочее время: {siteConfig.workHours}.
@@ -325,8 +326,44 @@ export function ContactsClient() {
                       </>
                     )}
                   </Button>
+                  {!consent ? (
+                    <p className="text-center text-sm text-muted-foreground">
+                      Отметьте согласие на обработку персональных данных, чтобы отправить сообщение.
+                    </p>
+                  ) : null}
                 </form>
               )}
+              </div>
+
+              <div className="surface-1 rounded-2xl border border-border p-6">
+                <h2 className="font-display text-2xl text-foreground">Реквизиты</h2>
+                <dl className="mt-4 space-y-3 text-sm">
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-muted-foreground">Полное наименование</dt>
+                    <dd className="text-right font-medium text-foreground">{siteConfig.legalName}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-muted-foreground">ИНН</dt>
+                    <dd className="font-medium text-foreground tabular-nums">{siteConfig.requisites.inn}</dd>
+                  </div>
+                  {siteConfig.requisites.kpp ? (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-muted-foreground">КПП</dt>
+                      <dd className="font-medium text-foreground tabular-nums">{siteConfig.requisites.kpp}</dd>
+                    </div>
+                  ) : null}
+                  {siteConfig.requisites.ogrn ? (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-muted-foreground">ОГРН</dt>
+                      <dd className="font-medium text-foreground tabular-nums">{siteConfig.requisites.ogrn}</dd>
+                    </div>
+                  ) : null}
+                  <div className="flex flex-col gap-1 border-t border-border/70 pt-3">
+                    <dt className="text-muted-foreground">Юридический адрес</dt>
+                    <dd className="font-medium text-foreground">{siteConfig.addressFull}</dd>
+                  </div>
+                </dl>
+              </div>
             </div>
 
             {/* Правая колонка: симметричная сетка 2×2 контактов + схема проезда на нашем 3D-аэрорендере + реквизиты */}
@@ -509,41 +546,11 @@ export function ContactsClient() {
                   </div>
                 </div>
               </section>
-
-              <div className="surface-1 rounded-2xl border border-border p-6">
-                <h2 className="font-display text-2xl text-foreground">Реквизиты</h2>
-                <dl className="mt-4 space-y-3 text-sm">
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-muted-foreground">Полное наименование</dt>
-                    <dd className="text-right font-medium text-foreground">{siteConfig.legalName}</dd>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-muted-foreground">ИНН</dt>
-                    <dd className="font-medium text-foreground tabular-nums">{siteConfig.requisites.inn}</dd>
-                  </div>
-                  {siteConfig.requisites.kpp ? (
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">КПП</dt>
-                      <dd className="font-medium text-foreground tabular-nums">{siteConfig.requisites.kpp}</dd>
-                    </div>
-                  ) : null}
-                  {siteConfig.requisites.ogrn ? (
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">ОГРН</dt>
-                      <dd className="font-medium text-foreground tabular-nums">{siteConfig.requisites.ogrn}</dd>
-                    </div>
-                  ) : null}
-                  <div className="flex flex-col gap-1 border-t border-border/70 pt-3">
-                    <dt className="text-muted-foreground">Юридический адрес</dt>
-                    <dd className="font-medium text-foreground">{siteConfig.addressFull}</dd>
-                  </div>
-                </dl>
-              </div>
             </div>
           </div>
         </div>
       </main>
-      <Footer />
+      <FooterWithoutCta />
     </div>
   )
 }

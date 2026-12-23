@@ -76,7 +76,7 @@ export function MoneyCell({
         {formatted}
       </span>
       {sublabel ? (
-        <span className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">{sublabel}</span>
+        <span className="whitespace-nowrap text-sm text-muted-foreground tabular-nums">{sublabel}</span>
       ) : null}
     </div>
   )
@@ -143,7 +143,7 @@ export function ReadingCell({
         {unit ? <span className="font-normal text-muted-foreground">{NBSP}{unit}</span> : null}
       </span>
       {(coeffText || hint) ? (
-        <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
+        <span className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground tabular-nums">
           {coeffText ? <span className="font-mono text-brass">×{coeffText}</span> : null}
           {hint ? <span>{hint}</span> : null}
         </span>
@@ -179,11 +179,11 @@ export function PeriodCell({ period, label, range, hint, tariffChanged = false, 
         </span>
       ) : null}
       {range ? (
-        <span className={cn("whitespace-nowrap tabular-nums", mainLabel ? "text-xs text-muted-foreground" : "text-sm font-medium text-foreground")}>
+        <span className={cn("whitespace-nowrap text-sm tabular-nums", mainLabel ? "text-muted-foreground" : "font-medium text-foreground")}>
           {range}
         </span>
       ) : null}
-      {hint ? <span className="text-xs text-muted-foreground tabular-nums">{hint}</span> : null}
+      {hint ? <span className="text-sm text-muted-foreground tabular-nums">{hint}</span> : null}
       {tariffChanged ? (
         <StatusBadge status="tariff_split" label="Смена тарифа" className="w-fit" />
       ) : null}
@@ -252,10 +252,15 @@ export type IdCellProps = {
 }
 
 export function IdCell({ value, prefix, title, subtitle, href, className }: IdCellProps) {
+  const renderedCode = (
+    <>
+      {prefix ? <span className="font-sans">{prefix}{NBSP}</span> : null}
+      <span className="font-mono tabular-nums">{value}</span>
+    </>
+  )
   const code = (
-    <span className="font-mono text-xs font-medium tracking-tight text-muted-foreground tabular-nums">
-      {prefix ? `${prefix}${NBSP}` : ""}
-      {value}
+    <span className="text-sm font-medium tracking-tight text-muted-foreground">
+      {renderedCode}
     </span>
   )
 
@@ -271,9 +276,8 @@ export function IdCell({ value, prefix, title, subtitle, href, className }: IdCe
               {title}
             </span>
           ) : null}
-          <span className={cn("truncate font-mono tabular-nums", title ? "text-xs text-muted-foreground" : "text-sm font-medium text-primary underline-offset-4 group-hover:underline")}>
-            {prefix ? `${prefix}${NBSP}` : ""}
-            {value}
+          <span className={cn("truncate text-sm", title ? "text-muted-foreground" : "font-medium text-primary underline-offset-4 group-hover:underline")}>
+            {renderedCode}
           </span>
         </Link>
       ) : (
@@ -282,7 +286,7 @@ export function IdCell({ value, prefix, title, subtitle, href, className }: IdCe
           {code}
         </>
       )}
-      {subtitle ? <span className="truncate text-xs text-muted-foreground">{subtitle}</span> : null}
+      {subtitle ? <span className="truncate text-sm text-muted-foreground">{subtitle}</span> : null}
     </div>
   )
 }

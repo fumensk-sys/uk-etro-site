@@ -43,13 +43,6 @@ const TONE_TEXT: Record<Tone, string> = {
   idle: "text-muted-foreground",
 }
 
-const TONE_STRIPE: Record<Tone, string> = {
-  ok: "before:bg-success",
-  warn: "before:bg-warning",
-  bad: "before:bg-destructive",
-  idle: "before:bg-[#4d5348]",
-}
-
 function ageMinutes(iso: string, nowMs: number) {
   return Math.max(0, Math.floor((nowMs - Date.parse(iso)) / 60_000))
 }
@@ -138,13 +131,12 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
 
   const actions = (
     <div className="flex flex-wrap items-center gap-3">
-      <p className="text-xs text-primary-foreground/80 tabular-nums" aria-live="off">
+      <p className="text-sm text-muted-foreground tabular-nums" aria-live="off">
         {snapshot ? `Обновлено в ${clockFormat.format(new Date(generatedMs))}` : "Не обновлялось"}
       </p>
       <Button
         type="button"
         variant="outline"
-        className="min-h-11 min-w-11 border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
         onClick={refreshNow}
         disabled={pending}
       >
@@ -157,19 +149,18 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
   return (
     <div className="space-y-6">
       <SectionHero
-        eyebrow="Переписка · служба"
         title="Почтовый шлюз"
         description="Состояние службы, которая забирает письма из корпоративного почтового ящика и передаёт их на платформу. Страница обновляется каждые 30 секунд."
         actions={actions}
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-primary-foreground/15 bg-primary-foreground/10 px-4 py-3">
-            <p className="text-xs text-primary-foreground/75">Состояние службы</p>
-            <p className="mt-0.5 flex items-center gap-2 text-xl font-semibold" role="status">
+        <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="min-w-0 sm:border-r sm:border-border/70 sm:pr-4">
+            <p className="text-sm text-muted-foreground">Состояние службы</p>
+            <p className={cn("mt-0.5 flex items-center gap-2 text-xl font-semibold", TONE_TEXT[overall.tone])} role="status">
               <OverallIcon className="size-5 shrink-0" aria-hidden="true" />
               {overall.label}
             </p>
-            <p className="mt-0.5 text-xs text-primary-foreground/70">{overallHint}</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">{overallHint}</p>
           </div>
           <dl className="contents">
             <HeroStat label="Размер очереди" value={queueTotal} hint="писем и файлов у шлюза" />
@@ -226,10 +217,7 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
                 {snapshot.errors.map((error) => (
                   <li
                     key={error.id}
-                    className={cn(
-                      "relative overflow-hidden rounded-xl border border-border bg-card py-3 pl-5 pr-4 text-sm before:absolute before:inset-y-0 before:left-0 before:w-1.5",
-                      error.resolvedAt ? "before:bg-border" : "before:bg-warning",
-                    )}
+                    className="rounded-xl border border-border bg-card px-4 py-3 text-sm"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                       <p className="font-medium">
@@ -274,7 +262,7 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
                 {snapshot.quarantine.items.map((item) => (
                   <li
                     key={item.id}
-                    className="relative flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card py-3 pl-5 pr-4 text-sm before:absolute before:inset-y-0 before:left-0 before:w-1.5 before:bg-destructive sm:flex-row sm:items-center sm:justify-between"
+                    className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0">
                       <p className="break-words font-medium">{item.fileName}</p>
@@ -317,10 +305,7 @@ function HeartbeatCard({ heartbeat, verdict, nowMs }: { heartbeat: Heartbeat; ve
   ]
   return (
     <article
-      className={cn(
-        "relative h-full space-y-4 overflow-hidden rounded-2xl border border-border bg-card py-5 pl-7 pr-5 shadow-sm before:absolute before:inset-y-0 before:left-0 before:w-1.5",
-        TONE_STRIPE[verdict.tone],
-      )}
+      className="h-full space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm"
       aria-label={`Почтовый шлюз ${heartbeat.connectorId}`}
     >
       <header className="space-y-1">

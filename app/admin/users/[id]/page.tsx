@@ -181,7 +181,7 @@ export default function AdminUserCardPage() {
           <section className="grid w-full min-w-0 max-w-xl gap-3 rounded-2xl border border-border p-6">
             <h2 className="font-medium">Помещение</h2>
             <select
-              className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+              className="select-native w-full min-w-0"
               value={premiseId}
               onChange={(e) => setPremiseId(e.target.value)}
             >

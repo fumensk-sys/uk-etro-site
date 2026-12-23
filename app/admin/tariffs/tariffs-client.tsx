@@ -157,8 +157,8 @@ export function TariffsClient({ access }: { access: MeterScreenAccess }) {
               <li
                 key={tariff.id}
                 className={cn(
-                  "rounded-xl border bg-card p-4 shadow-sm border-l-4",
-                  tariff.isCurrent ? "border-l-success" : "border-l-border opacity-70",
+                  "rounded-xl border bg-card p-4 shadow-sm",
+                  !tariff.isCurrent && "opacity-70",
                 )}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">

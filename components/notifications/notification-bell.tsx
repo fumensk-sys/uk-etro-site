@@ -24,7 +24,7 @@ export function NotificationBell({ href = "/dashboard/notifications" }: { href?:
     >
       <Bell className="size-5" aria-hidden="true" />
       {unreadCount > 0 && (
-        <span className="absolute right-0.5 top-0.5 min-w-5 rounded-full bg-destructive px-1 text-center text-[11px] font-semibold leading-5 tabular-nums text-white">
+        <span className="absolute right-0.5 top-0.5 min-w-5 rounded-full bg-destructive px-1 text-center text-xs font-semibold leading-5 tabular-nums text-white">
           {unreadCount > 99 ? "99+" : unreadCount}
         </span>
       )}

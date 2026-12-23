@@ -8,7 +8,7 @@ import { requestJson } from "@/components/meters/http"
 import { PhotoThumb } from "@/components/meters/photo"
 import { ReadingDialog } from "@/components/meters/reading-dialog"
 import { ListSkeleton, LoadError, MetersHero } from "@/components/meters/summary-hero"
-import { dateRu, meterPlace, statusBar } from "@/components/meters/view"
+import { dateRu, meterPlace } from "@/components/meters/view"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { StaggerList } from "@/components/ui/motion"
@@ -106,9 +106,8 @@ export function TenantMetersClient() {
           const period = suggestReadingPeriod(today, meter.periodStartDay, meter.readings)
           const due = !meter.isShared && !meter.isArchived && !meter.readings.some((reading) => reading.period === period)
           const cycle = currentCycle(today, meter.periodStartDay)
-          const newest = [...meter.readings].sort((a, b) => (a.readAt < b.readAt ? 1 : -1))[0]
           return (
-            <li key={meter.id} className={cn("space-y-4 rounded-xl border bg-card p-4 shadow-sm", due ? "border-l-4 border-l-warning" : statusBar(newest?.status))}>
+            <li key={meter.id} className={cn("space-y-4 rounded-xl border bg-card p-4 shadow-sm", due && "border-warning/40")}>
               <div className="space-y-2">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <IdCell
@@ -138,7 +137,7 @@ export function TenantMetersClient() {
               {meter.readings.length > 0 ? (
                 <ul className="space-y-3 border-t pt-3 text-sm">
                   {meter.readings.slice(0, 6).map((reading) => (
-                    <li key={reading.id} className={cn("space-y-2 rounded-lg border bg-[var(--surface-sunken)]/45 p-3", statusBar(reading.status))}>
+                    <li key={reading.id} className="space-y-2 rounded-lg border bg-[var(--surface-sunken)]/45 p-3">
                       <div className="flex gap-3">
                         <PhotoThumb
                           url={reading.photoUrl}

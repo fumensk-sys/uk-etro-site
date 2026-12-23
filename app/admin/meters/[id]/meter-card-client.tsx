@@ -16,6 +16,7 @@ import { latestReading } from "@/components/meters/use-last-reading"
 import { StatusPill, dateRu, dateTimeRu, meterPlace, statusBar } from "@/components/meters/view"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { DisplayHeadingText } from "@/components/ui/typography-helpers"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Collapsible, Reveal, StaggerList } from "@/components/ui/motion"
@@ -210,14 +211,13 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
         ← К реестру приборов
       </Link>
       <MetersHero
-        eyebrow="Прибор учёта"
         title={
           <h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">
-            {meter.resourceLabel}, № {meter.serialNumber}
+            <DisplayHeadingText text={`${meter.resourceLabel}, № ${meter.serialNumber}`} />
           </h1>
         }
         description={place}
-        aside={meter.isArchived ? <StatusPill status="SUPERSEDED" label="выведен из учёта" className="bg-primary-foreground/15 text-primary-foreground" /> : null}
+        aside={meter.isArchived ? <StatusPill status="SUPERSEDED" label="выведен из учёта" /> : null}
         stats={[
           { label: "Коэффициент", value: meter.coefficient, hint: `единица: ${meter.unit}` },
           {
@@ -456,7 +456,7 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
         {events.length === 0 ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Замен не было.</p> : null}
         <ul className="space-y-3">
           {events.map((event) => (
-            <li key={event.id} className={cn("rounded-xl border bg-card p-4 text-sm shadow-sm", event.isCancelled ? "border-l-4 border-l-border opacity-70" : "border-l-4 border-l-info")}>
+            <li key={event.id} className={cn("rounded-xl border bg-card p-4 text-sm shadow-sm", event.isCancelled && "opacity-70")}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 space-y-1">
                   <p className={cn("font-medium", event.isCancelled && "line-through")}>

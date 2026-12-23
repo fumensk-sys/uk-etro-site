@@ -225,7 +225,6 @@ export function NotificationFeed({ rulesHref }: { rulesHref?: string }) {
   return (
     <section className="mx-auto max-w-3xl space-y-6" aria-labelledby="notifications-title">
       <PageHeader
-        eyebrow="Лента событий"
         title="Уведомления"
         titleId="notifications-title"
         descriptionLive
@@ -276,7 +275,7 @@ export function NotificationFeed({ rulesHref }: { rulesHref?: string }) {
       {errorMessage && (
         <div
           role="alert"
-          className="flex flex-col gap-3 rounded-xl border border-destructive/40 border-l-4 border-l-destructive bg-destructive/5 p-4 text-sm sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm sm:flex-row sm:items-center sm:justify-between"
         >
           <p className="flex items-start gap-2 text-destructive">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -328,8 +327,8 @@ export function NotificationFeed({ rulesHref }: { rulesHref?: string }) {
                       key={item.id}
                       data-read={item.read ? "true" : "false"}
                       className={cn(
-                        "rounded-xl border border-l-4 p-4 shadow-sm",
-                        item.read ? "border-l-border bg-card/70" : "border-l-info bg-card",
+                        "rounded-xl border p-4 shadow-sm",
+                        item.read ? "border-border bg-card/70" : "border-info/35 bg-card",
                       )}
                     >
                       <div className="flex flex-col gap-3">

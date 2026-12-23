@@ -24,10 +24,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { HeroSurface, InteractiveCard, SlidingTabs, StaggerList } from '@/components/ui/motion'
+import { InteractiveCard, SlidingTabs, StaggerList } from '@/components/ui/motion'
 import { filterHelpdeskHistory, HELPDESK_STATUS_FILTERS } from '@/lib/helpdesk-history'
 import { getRequestCategoryLabel } from '@/lib/labels'
-import { requestStatusView, type RequestStatusGroup } from '@/lib/requests/status-view'
+import { requestStatusView } from '@/lib/requests/status-view'
 import { matchesRequestSearch } from '@/lib/requests/number'
 import { siteConfig } from '@/lib/site-config'
 import { StatusLegend } from '@/components/StatusLegend'
@@ -55,15 +55,6 @@ const priorityConfig = {
   high: { label: 'Высокий', color: 'bg-destructive/10 text-destructive' },
   medium: { label: 'Средний', color: 'bg-info/10 text-info' },
   low: { label: 'Низкий', color: 'bg-muted text-muted-foreground' },
-}
-
-// Статусная полоса слева на карточке: цвет группы статуса, те же токены, что в легенде и пилюле.
-const STRIPE: Record<RequestStatusGroup, string> = {
-  new: 'border-l-info',
-  in_progress: 'border-l-warning',
-  clarification: 'border-l-brass',
-  done: 'border-l-success',
-  rejected: 'border-l-muted-foreground/50',
 }
 
 export default function RequestsPage() {
@@ -226,21 +217,25 @@ export default function RequestsPage() {
             ))}
           </div>
         ) : error ? null : requests.length === 0 ? (
-          <HeroSurface className="overflow-hidden rounded-2xl px-6 py-12 text-center sm:py-16">
-            <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary-foreground/10">
-              <ClipboardList className="size-6" aria-hidden="true" />
-            </span>
-            <h2 className="mt-4 text-xl font-semibold">Заявок пока нет</h2>
-            <p className="mx-auto mt-2 max-w-md text-sm text-primary-foreground/80">
-              Создайте первую заявку, чтобы начать обработку обращения. Фото проблемы можно снять прямо с телефона.
-            </p>
-            <Button asChild size="lg" variant="secondary" className="mt-6">
-              <Link href="/dashboard/requests/new">
-                <Plus />
-                Создать заявку
-              </Link>
-            </Button>
-          </HeroSurface>
+          <Empty className="border bg-card py-12">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <ClipboardList className="size-6" aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>Заявок пока нет</EmptyTitle>
+              <EmptyDescription>
+                Создайте первую заявку, чтобы начать обработку обращения. Фото проблемы можно снять прямо с телефона.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button asChild size="lg">
+                <Link href="/dashboard/requests/new">
+                  <Plus />
+                  Создать заявку
+                </Link>
+              </Button>
+            </EmptyContent>
+          </Empty>
         ) : filteredRequests.length === 0 ? (
           <Empty className="border">
             <EmptyHeader>
@@ -269,7 +264,7 @@ export default function RequestsPage() {
                   <InteractiveCard asChild>
                     <Link
                       href={`/dashboard/requests/${request.id}`}
-                      className={`group block rounded-xl border border-l-4 bg-card p-4 shadow-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${STRIPE[status.group]}`}
+                      className="group block rounded-xl border bg-card p-4 shadow-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                         <div className="min-w-0 flex-1 basis-60">

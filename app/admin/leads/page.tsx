@@ -175,7 +175,7 @@ export default function AdminLeadsPage() {
           <div className="w-full min-w-0 max-w-md space-y-3 rounded-2xl border border-border bg-background p-4">
             <h2 className="font-medium">Создать задачу</h2>
             <Label>Исполнитель</Label>
-            <select className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm" value={assignedToId} onChange={(e) => setAssignedToId(e.target.value)}>
+            <select className="select-native w-full min-w-0" value={assignedToId} onChange={(e) => setAssignedToId(e.target.value)}>
               {staff.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
@@ -183,7 +183,7 @@ export default function AdminLeadsPage() {
               ))}
             </select>
             <Label>Шаблон</Label>
-            <select className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+            <select className="select-native w-full min-w-0" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
               {templates.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
@@ -191,7 +191,7 @@ export default function AdminLeadsPage() {
               ))}
             </select>
             <Label>Помещение</Label>
-            <select className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm" value={premiseId} onChange={(e) => setPremiseId(e.target.value)}>
+            <select className="select-native w-full min-w-0" value={premiseId} onChange={(e) => setPremiseId(e.target.value)}>
               {premises.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.title}

@@ -120,7 +120,7 @@ export function CampusBuildingPicker({
           const val = e.target.value
           handleChoose(val ? (val as CampusSiteKey) : null)
         }}
-        className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+        className="select-native w-full"
       >
         <option value="">Другой адрес (вне 9 корпусов квартала)</option>
         {MASTERPLAN_CAMPUS_BUILDINGS.map((b) => (

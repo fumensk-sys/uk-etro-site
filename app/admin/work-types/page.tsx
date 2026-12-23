@@ -25,7 +25,7 @@ type Form = { name: string; category: string; photosBeforeRequired: boolean; pho
 
 const emptyForm: Form = { name: "", category: "PLUMBING", photosBeforeRequired: false, photosAfterRequired: true, slaHours: "24" }
 
-const selectClass = "h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+const selectClass = "select-native w-full min-w-0"
 
 function toForm(item: WorkType): Form {
   return {

@@ -14,6 +14,7 @@ import { requestJson } from "@/components/meters/http"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Reveal } from "@/components/ui/motion"
+import { DisplayHeadingText } from "@/components/ui/typography-helpers"
 import { Skeleton } from "@/components/ui/skeleton"
 
 type State = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; item: AvailabilityItem | null }
@@ -40,7 +41,7 @@ export function PropertyAvailabilityPanel({ id, enabled, canManage }: { id: stri
 
   const item = state.status === "ready" ? state.item : null
   const back = (
-    <Button asChild variant="outline" className="min-h-11 border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
+    <Button asChild variant="outline">
       <Link href="/admin/properties">
         <ArrowLeft aria-hidden="true" />
         Все объекты
@@ -51,8 +52,7 @@ export function PropertyAvailabilityPanel({ id, enabled, canManage }: { id: stri
   return (
     <div className="space-y-6">
       <SectionHero
-        eyebrow="Карточка помещения"
-        title={item ? `${item.building.name}, помещение ${item.number}` : "Помещение"}
+        title={item ? <DisplayHeadingText text={`${item.building.name}, помещение ${item.number}`} /> : "Помещение"}
         description={item ? item.building.address : "Доступность помещения: публичная видимость, занятость, плановая дата и готовность."}
         actions={back}
       />

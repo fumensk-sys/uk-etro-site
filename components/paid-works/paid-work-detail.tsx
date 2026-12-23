@@ -323,7 +323,7 @@ export function PaidWorkDetail({
           Описание работ от мастера
         </h3>
         {work.submission ? (
-          <blockquote className="rounded-xl border-l-4 border-l-brass bg-background-secondary/70 px-4 py-3" data-testid="paid-work-submission">
+          <blockquote className="rounded-xl border border-border bg-background-secondary/70 px-4 py-3" data-testid="paid-work-submission">
             <p className="whitespace-pre-line break-words text-sm">{work.submission.comment}</p>
             <footer className="mt-2 text-xs text-muted-foreground">
               {work.submission.actor?.name ?? "Мастер"} ·{" "}

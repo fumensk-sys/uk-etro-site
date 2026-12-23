@@ -8,9 +8,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
-import { HeroSurface, InteractiveCard, SlidingTabs, StaggerList } from "@/components/ui/motion"
+import { InteractiveCard, SlidingTabs, StaggerList } from "@/components/ui/motion"
+import { HeroStat, SectionHero } from "@/components/mail/section-hero"
+import { NumberedCode } from "@/components/ui/typography-helpers"
 import { PaidWorkDetail } from "@/components/paid-works/paid-work-detail"
-import { money, PaidWorkStatusPill, STATUS_STRIPE, type PaidWork } from "@/components/paid-works/paid-work"
+import { money, PaidWorkStatusPill, type PaidWork } from "@/components/paid-works/paid-work"
 import { StickyHeader } from "@/components/tenant/sticky-header"
 import { formatRequestNumber, parseRequestNumber } from "@/lib/requests/number"
 import { cn } from "@/lib/utils"
@@ -153,21 +155,16 @@ export default function AdminPaidWorksPage() {
 
   return (
     <div className="space-y-6">
-      <HeroSurface className="overflow-hidden rounded-2xl px-6 py-6 sm:px-8 sm:py-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary-foreground/70">Договорной отдел</p>
-        <h1 className="mt-2 font-display text-2xl leading-tight tracking-tight sm:text-3xl">Платные работы</h1>
-        <p className="mt-2 max-w-2xl text-sm text-primary-foreground/80">
-          Согласование, сумма, оплата и разрешение до оплаты. Исполнитель видит только решение и условия.
-        </p>
-        <dl className="mt-5 grid grid-cols-3 gap-3 sm:max-w-xl">
+      <SectionHero
+        title="Платные работы"
+        description="Согласование, сумма, оплата и разрешение до оплаты. Исполнитель видит только решение и условия."
+      >
+        <dl className="grid grid-cols-3 gap-x-5 gap-y-2 sm:max-w-xl">
           {(["decision", "payment", "permitted"] as const).map((key) => (
-            <div key={key} className="rounded-xl bg-primary-foreground/10 px-3 py-2">
-              <dt className="text-xs text-primary-foreground/75">{FILTER_LABELS[key]}</dt>
-              <dd className="text-2xl font-semibold tabular-nums">{counts[key]}</dd>
-            </div>
+            <HeroStat key={key} label={FILTER_LABELS[key]} value={counts[key]} />
           ))}
         </dl>
-      </HeroSurface>
+      </SectionHero>
 
       <StickyHeader first={false} className="py-2">
         <SlidingTabs
@@ -260,15 +257,14 @@ export default function AdminPaidWorksPage() {
                       aria-pressed={selected?.requestId === item.requestId}
                       onClick={() => choose(item)}
                       className={cn(
-                        "block w-full rounded-xl border border-l-4 bg-card p-4 text-left shadow-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                        STATUS_STRIPE[item.status],
+                        "block w-full rounded-xl border bg-card p-4 text-left shadow-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                         selected?.requestId === item.requestId && "border-primary ring-1 ring-primary",
                       )}
                     >
                       <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
                         <span className="min-w-0 flex-1 basis-48 break-words">
-                          <span className="block font-mono text-xs tabular-nums text-muted-foreground">
-                            {formatRequestNumber(item.requestNumber, item.requestId)}
+                          <span className="block text-sm text-muted-foreground">
+                            <NumberedCode value={formatRequestNumber(item.requestNumber, item.requestId)} />
                           </span>
                           <span className="font-medium">{item.subject}</span>
                         </span>

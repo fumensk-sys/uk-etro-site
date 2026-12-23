@@ -268,7 +268,7 @@ function EdoLinkForm({
               value={selectedContractId}
               onChange={(event) => setSelectedContractId(event.target.value)}
               disabled={loadingContracts}
-              className="min-h-11 w-full rounded-md border border-input bg-card px-3 py-2 text-base text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="select-native w-full"
             >
               <option value="">Без привязки к договору</option>
               {contracts.map((contract) => (

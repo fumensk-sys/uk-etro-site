@@ -162,7 +162,7 @@ export function EmailOutboxLog() {
           <Label htmlFor="email-log-status">Статус</Label>
           <select
             id="email-log-status"
-            className="h-11 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="select-native w-full"
             value={status}
             onChange={(event) => {
               setStatus(event.target.value)

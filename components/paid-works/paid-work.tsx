@@ -106,16 +106,6 @@ const STATUS_MAP: Record<PaidWorkStatusValue, StatusKey> = {
   DECLINED: "rejected",
 }
 
-/** Полоса слева на карточках списка. */
-export const STATUS_STRIPE: Record<PaidWorkStatusValue, string> = {
-  NOT_REQUIRED: "border-l-muted-foreground/50",
-  PENDING: "border-l-warning",
-  AWAITING_PAYMENT: "border-l-info",
-  APPROVED_PAID: "border-l-success",
-  APPROVED_BEFORE_PAYMENT: "border-l-primary",
-  DECLINED: "border-l-destructive",
-}
-
 export function PaidWorkStatusPill({
   status,
   label,

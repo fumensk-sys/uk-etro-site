@@ -64,7 +64,7 @@ export const STATUS = {
   in_progress: { label: "В работе", tone: "progress", icon: Wrench, live: true },
   clarification: { label: "Уточнение", tone: "warning", icon: Clock },
   paused: { label: "Пауза", tone: "neutral", icon: Pause },
-  approval: { label: "На согласовании", tone: "approval", icon: Stamp },
+  approval: { label: "На согласовании", tone: "info", icon: Stamp },
   returned: { label: "Возвращена на доработку", tone: "danger", icon: TriangleAlert },
   done: { label: "Выполнена", tone: "success", icon: CircleCheck },
   rejected: { label: "Отклонена", tone: "danger", icon: CircleX },

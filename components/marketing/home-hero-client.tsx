@@ -274,7 +274,7 @@ export function HomeQuickFinder({ items }: HomeQuickFinderProps) {
           name="purpose"
           value={purpose}
           onChange={(e) => setPurpose(e.target.value)}
-          className="h-12 w-full rounded-xl border border-input bg-surface-1 px-3.5 text-base text-foreground outline-none transition-shadow focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="select-native h-12 w-full rounded-xl bg-surface-1"
         >
           <option value="">Любое назначение</option>
           <option value="office">Офисные помещения</option>
@@ -289,7 +289,7 @@ export function HomeQuickFinder({ items }: HomeQuickFinderProps) {
           name="area"
           value={area}
           onChange={(e) => setArea(e.target.value)}
-          className="h-12 w-full rounded-xl border border-input bg-surface-1 px-3.5 text-base text-foreground outline-none transition-shadow focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="select-native h-12 w-full rounded-xl bg-surface-1"
         >
           <option value="">Любая площадь</option>
           <option value="0-100">До 100 м²</option>
@@ -304,7 +304,7 @@ export function HomeQuickFinder({ items }: HomeQuickFinderProps) {
           name="priceMax"
           value={priceMax}
           onChange={(e) => setPriceMax(e.target.value)}
-          className="h-12 w-full rounded-xl border border-input bg-surface-1 px-3.5 text-base text-foreground outline-none transition-shadow focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="select-native h-12 w-full rounded-xl bg-surface-1"
         >
           <option value="">Любой бюджет</option>
           <option value="150000">До 150 000 ₽/мес</option>

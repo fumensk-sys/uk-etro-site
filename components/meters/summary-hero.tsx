@@ -4,11 +4,10 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { HeroSurface, Reveal } from "@/components/ui/motion"
 
 export type HeroStat = { label: string; value: ReactNode; hint?: ReactNode; href?: string; onClick?: () => void }
 
-/** Тёмная сводка экрана: крупные итоги с tabular-nums. Единственная тёмная секция страницы. */
+/** Плоская шапка разделов учёта ресурсов и начислений: заголовок, краткое описание и компактная строка KPI. */
 export function MetersHero({
   eyebrow,
   title,
@@ -17,7 +16,7 @@ export function MetersHero({
   loading,
   aside,
 }: {
-  eyebrow: string
+  eyebrow?: string
   title: ReactNode
   description?: ReactNode
   stats: HeroStat[]
@@ -25,39 +24,46 @@ export function MetersHero({
   aside?: ReactNode
 }) {
   return (
-    <Reveal trigger="mount">
-      <HeroSurface className="overflow-hidden rounded-xl p-5 shadow-sm sm:p-6" aria-label={`Сводка: ${eyebrow}`}>
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0 space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary-foreground/70">{eyebrow}</p>
-            <div className="text-xl font-semibold leading-tight sm:text-2xl">{title}</div>
-            {description ? <p className="max-w-prose text-sm text-primary-foreground/75">{description}</p> : null}
-          </div>
-          {aside ? <div className="shrink-0">{aside}</div> : null}
+    <header className="space-y-3 border-b border-border/70 pb-4" aria-label={eyebrow ? `Сводка: ${eyebrow}` : undefined}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 max-w-3xl space-y-1">
+          <div className="text-foreground">{title}</div>
+          {description ? (
+            <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground sm:text-[15px]">{description}</p>
+          ) : null}
         </div>
-        <ul className="mt-5 grid grid-cols-2 gap-3 border-t border-primary-foreground/15 pt-4 lg:flex lg:flex-wrap lg:gap-x-10">
+        {aside ? <div className="flex shrink-0 flex-wrap items-center gap-2">{aside}</div> : null}
+      </div>
+      {stats.length > 0 ? (
+        <ul className="grid grid-cols-2 gap-x-5 gap-y-2 border-t border-border/60 pt-3 sm:flex sm:flex-wrap sm:items-baseline sm:gap-y-2">
           {stats.map((stat) => {
             const body = (
               <>
-                <span className="block text-xs text-primary-foreground/70">{stat.label}</span>
-                <span className="block text-xl font-semibold tabular-nums sm:text-2xl lg:text-3xl">
-                  {loading ? <Skeleton className="mt-1 h-8 w-20 bg-primary-foreground/15" /> : stat.value}
+                <span className="block text-sm text-muted-foreground">{stat.label}</span>
+                <span className="mt-0.5 block text-xl font-semibold tabular-nums text-foreground sm:text-2xl">
+                  {loading ? <Skeleton className="mt-1 h-7 w-16" /> : stat.value}
                 </span>
-                {stat.hint ? <span className="block text-xs text-primary-foreground/70">{stat.hint}</span> : null}
+                {stat.hint ? <span className="block text-sm text-muted-foreground">{stat.hint}</span> : null}
               </>
             )
             return (
-              <li key={stat.label} className="min-h-11">
+              <li
+                key={stat.label}
+                className="min-w-0 sm:border-r sm:border-border/70 sm:pr-5 sm:last:border-r-0 sm:last:pr-0"
+              >
                 {stat.onClick ? (
                   <button
                     type="button"
                     onClick={stat.onClick}
-                    className="block min-h-11 w-full rounded-lg text-left outline-none focus-visible:ring-[3px] focus-visible:ring-primary-foreground/60"
+                    className="block min-h-11 w-full rounded-lg text-left transition-colors hover:text-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   >
                     {body}
                   </button>
                 ) : stat.href ? (
-                  <Link href={stat.href} className="block min-h-11 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-primary-foreground/60">
+                  <Link
+                    href={stat.href}
+                    className="block min-h-11 rounded-lg transition-colors hover:text-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  >
                     {body}
                   </Link>
                 ) : (
@@ -67,8 +73,8 @@ export function MetersHero({
             )
           })}
         </ul>
-      </HeroSurface>
-    </Reveal>
+      ) : null}
+    </header>
   )
 }
 

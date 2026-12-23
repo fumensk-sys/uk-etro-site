@@ -28,7 +28,7 @@ type InquiryItem = {
 
 const PAGE_SIZE = 25
 
-const selectClass = "h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm sm:w-auto"
+const selectClass = "select-native w-full min-w-0 sm:w-auto"
 
 /** Обращения ТЗ 3.1.3: список с фильтрами; сотрудник видит только назначенные ему. */
 export default function AdminInquiriesPage() {
@@ -220,8 +220,8 @@ export default function AdminInquiriesPage() {
             <li
               key={item.id}
               className={cn(
-                "overflow-hidden rounded-xl border border-border",
-                isNew && "border-l-4 border-l-warning bg-warning/5",
+                "overflow-hidden rounded-xl border border-border bg-card",
+                isNew && "border-warning/45 bg-warning/5",
               )}
               data-testid={isNew ? "inquiry-card-new" : undefined}
             >

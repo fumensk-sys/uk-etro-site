@@ -24,13 +24,6 @@ function modeTone(mode: EdoStatusPayload["config"]["mode"]): StatusTone {
   return "neutral"
 }
 
-function syncTone(status: EdoStatusPayload["syncState"]["lastStatus"]): StatusTone {
-  if (status === "OK") return "success"
-  if (status === "RUNNING") return "progress"
-  if (status === "ERROR") return "danger"
-  return "neutral"
-}
-
 export function EdoWorkspace({ isAdmin }: { isAdmin: boolean }) {
   const [statusData, setStatusData] = useState<EdoStatusPayload | null>(null)
   const [statusLoading, setStatusLoading] = useState(true)
@@ -120,36 +113,23 @@ export function EdoWorkspace({ isAdmin }: { isAdmin: boolean }) {
   const canSync = mode !== "disabled"
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <SectionHero
-        eyebrow="Электронный документооборот"
         title="ЭДО СБИС"
-        description="Реестр входящих и исходящих электронных документов, печатные формы с локальным хранением (152-ФЗ) и подготовка черновиков для подписания КЭП в СБИС."
+        description="Входящие и исходящие электронные документы, печатные формы (152-ФЗ) и черновики для подписания КЭП."
         actions={
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!canSync || syncing}
-              onClick={() => void handleSync()}
-              className="min-h-11 gap-2 border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
-            >
-              <RefreshCw className={syncing ? "size-4 animate-spin" : "size-4"} aria-hidden="true" />
-              {syncing ? "Синхронизация…" : "Синхронизировать"}
-            </Button>
-            <Button
-              type="button"
-              disabled={!canSync}
-              onClick={() => setDraftOpen(true)}
-              className="min-h-11 gap-2 bg-card text-foreground hover:bg-card/90"
-            >
-              <FilePlus2 className="size-4" aria-hidden="true" />
-              Отправить черновик
-            </Button>
-          </>
+          <Button
+            type="button"
+            disabled={!canSync}
+            onClick={() => setDraftOpen(true)}
+            className="gap-2"
+          >
+            <FilePlus2 className="size-4" aria-hidden="true" />
+            Отправить черновик
+          </Button>
         }
       >
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-4">
           <HeroStat label="Всего документов" value={statusData ? statusData.counts.total : "—"} />
           <HeroStat
             label="Входящие / Исходящие"
@@ -159,67 +139,67 @@ export function EdoWorkspace({ isAdmin }: { isAdmin: boolean }) {
           <HeroStat
             label="Без контрагента"
             value={statusData ? statusData.counts.unlinked : "—"}
-            hint="Требуют ручной привязки"
           />
         </dl>
       </SectionHero>
 
-      {/* Карточка состояния интеграции */}
-      <section aria-labelledby="edo-status-heading" className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+      {/* Компактная полоса состояния интеграции СБИС */}
+      <section aria-labelledby="edo-status-heading" className="rounded-xl border border-border bg-card px-4 py-3 shadow-xs">
         {statusLoading ? (
-          <div className="space-y-3" role="status" aria-busy="true">
+          <div className="flex items-center gap-3" role="status" aria-busy="true">
+            <Skeleton variant="shimmer" className="h-6 w-44 rounded-md" />
             <Skeleton variant="shimmer" className="h-6 w-56 rounded-md" />
-            <Skeleton variant="shimmer" className="h-14 w-full rounded-xl" />
           </div>
         ) : statusError ? (
-          <div className="space-y-3" role="alert">
+          <div className="flex flex-wrap items-center justify-between gap-3" role="alert">
             <p className="text-sm font-medium text-destructive">{statusError}</p>
-            <Button type="button" variant="outline" className="min-h-11 gap-2" onClick={() => setRefreshNonce((n) => n + 1)}>
+            <Button type="button" variant="outline" className="gap-2" onClick={() => setRefreshNonce((n) => n + 1)}>
               <RefreshCw className="size-4" aria-hidden="true" />
               Повторить
             </Button>
           </div>
         ) : statusData ? (
-          <div className="space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 id="edo-status-heading" className="text-base font-semibold text-foreground">
-                    Состояние подключения СБИС
-                  </h2>
-                  <StatusBadge tone={modeTone(statusData.config.mode)}>{statusData.config.modeLabel}</StatusBadge>
-                  <StatusBadge
-                    tone={syncTone(statusData.syncState.lastStatus)}
-                    live={statusData.syncState.lastStatus === "RUNNING"}
-                  >
-                    {statusData.syncState.lastStatusLabel}
-                  </StatusBadge>
-                </div>
-                <p className="text-sm text-muted-foreground tabular-nums">
-                  Последняя синхронизация: {formatEdoDateTime(statusData.syncState.lastSyncedAt)}
+          <div className="space-y-3">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
+                <h2 id="edo-status-heading" className="sr-only">
+                  Состояние подключения СБИС
+                </h2>
+                <StatusBadge
+                  tone={statusData.syncState.lastStatus === "ERROR" ? "danger" : modeTone(statusData.config.mode)}
+                  live={statusData.syncState.lastStatus === "RUNNING"}
+                >
+                  {statusData.syncState.lastStatus === "ERROR"
+                    ? `${statusData.config.modeLabel} · ошибка`
+                    : statusData.config.modeLabel}
+                </StatusBadge>
+                <span className="text-muted-foreground tabular-nums">
+                  {statusData.syncState.lastSyncedAt
+                    ? `синхронизировано ${formatEdoDateTime(statusData.syncState.lastSyncedAt)}`
+                    : "синхронизация ещё не запускалась"}
                   {statusData.config.orgInn
-                    ? ` · Организация ИНН ${statusData.config.orgInn}${statusData.config.orgKpp ? ` / КПП ${statusData.config.orgKpp}` : ""}`
+                    ? ` · ИНН ${statusData.config.orgInn}${statusData.config.orgKpp ? ` / КПП ${statusData.config.orgKpp}` : ""}`
                     : ""}
-                </p>
+                </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {isAdmin ? (
                   <Button
                     type="button"
                     variant="outline"
-                    className="min-h-11 gap-2"
+                    className="gap-2"
                     disabled={testing}
                     onClick={() => void handleTestConnection()}
                   >
                     <PlugZap className="size-4" aria-hidden="true" />
-                    {testing ? "Проверяю связь…" : "Проверить связь"}
+                    {testing ? "Проверяю…" : "Проверить связь"}
                   </Button>
                 ) : null}
                 <Button
                   type="button"
-                  variant="default"
-                  className="min-h-11 gap-2"
+                  variant="outline"
+                  className="gap-2"
                   disabled={!canSync || syncing}
                   onClick={() => void handleSync()}
                 >
