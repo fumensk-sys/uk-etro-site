@@ -18,6 +18,7 @@ import { requestJson } from "@/components/meters/http"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -26,12 +27,14 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { SlidingTabs } from "@/components/ui/motion"
 import { Textarea } from "@/components/ui/textarea"
 import { formatAttachmentTypeLabel } from "@/lib/mail/attachment-mime"
 import {
   MAIL_REQUEST_CATEGORIES,
   MAIL_REQUEST_PRIORITIES,
   cleanMailDescriptionText,
+  formatPremiseLabel,
   isAttachmentCopyableToRequest,
   stripMailSubjectPrefixes,
   type MailRequestCategory,
@@ -51,9 +54,10 @@ type CounterpartyOption = { id: string; name: string; inn: string | null; contra
 
 type PremiseOption = {
   id: string
-  number: string
+  number?: string | null
   title?: string | null
-  building?: { name: string; address?: string } | null
+  address?: string | null
+  building?: { name?: string | null; address?: string | null } | null
 }
 
 type CounterpartyPremiseOption = {
@@ -204,7 +208,7 @@ function CreateRequestForm({
         counterparty?: {
           contracts?: Array<{
             status: string
-            premises: Array<{ premiseId: string; number: string; building: { name: string } }>
+            premises: Array<{ premiseId: string; number?: string | null; title?: string | null; building?: { name?: string | null } | null }>
           }>
         }
       }>(`/api/counterparties/${encodeURIComponent(counterparty.id)}`)
@@ -220,7 +224,7 @@ function CreateRequestForm({
           if (!unique.has(premise.premiseId)) {
             unique.set(premise.premiseId, {
               id: premise.premiseId,
-              label: `${premise.building.name}, пом. ${premise.number}`,
+              label: formatPremiseLabel(premise),
             })
           }
         }
@@ -337,16 +341,29 @@ function CreateRequestForm({
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
       data-testid="mail-create-request-form"
     >
-      <div className="shrink-0 min-w-0 border-b border-border/70 px-5 pt-5 pb-4 sm:px-6 sm:pt-6">
-        <DialogHeader className="text-left">
-          <DialogTitle className="flex items-center gap-2">
-            <Wrench className="size-5 text-primary" aria-hidden="true" />
-            Создать заявку из письма
-          </DialogTitle>
-          <DialogDescription>
-            Поля заполнены из письма. Заявка получит сквозной номер, привяжется к этому письму и попадёт в работу выбранного подразделения.
-          </DialogDescription>
-        </DialogHeader>
+      <div className="shrink-0 min-w-0 border-b border-border/70 px-5 pt-4 pb-3.5 sm:px-6 sm:pt-5">
+        <div className="flex items-start justify-between gap-3">
+          <DialogHeader className="min-w-0 flex-1 text-left">
+            <DialogTitle className="flex items-center gap-2">
+              <Wrench className="size-5 shrink-0 text-primary" aria-hidden="true" />
+              Создать заявку из письма
+            </DialogTitle>
+            <DialogDescription>
+              Поля заполнены из письма. Заявка получит сквозной номер, привяжется к этому письму и попадёт в работу выбранного подразделения.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogClose asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="-mr-1.5 -mt-1.5 min-h-11 min-w-11 shrink-0 text-muted-foreground hover:text-foreground"
+              aria-label="Закрыть окно"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </Button>
+          </DialogClose>
+        </div>
       </div>
 
       <div className="relative min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
@@ -415,7 +432,7 @@ function CreateRequestForm({
             rows={5}
             minLength={2}
             maxLength={10_000}
-            className="text-base leading-relaxed md:text-base"
+            className="max-h-56 min-h-28 overflow-y-auto text-base leading-relaxed md:text-base"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
@@ -431,7 +448,7 @@ function CreateRequestForm({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="min-h-10 gap-1 text-muted-foreground"
+                className="min-h-11 gap-1 text-muted-foreground"
                 onClick={() => selectCounterparty(null)}
               >
                 <X className="size-3.5" aria-hidden="true" />
@@ -516,30 +533,17 @@ function CreateRequestForm({
             <Label htmlFor={objectMode === "premise" ? premiseSelectId : externalAddrId}>
               Помещение или объект
             </Label>
-            <div className="flex gap-1.5" role="group" aria-label="Тип объекта">
-              <button
-                type="button"
-                aria-pressed={objectMode === "premise"}
-                onClick={() => setObjectMode("premise")}
-                className={cn(
-                  "inline-flex min-h-10 items-center rounded-full border px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                  objectMode === "premise" ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-accent",
-                )}
-              >
-                Помещение комплекса
-              </button>
-              <button
-                type="button"
-                aria-pressed={objectMode === "external"}
-                onClick={() => setObjectMode("external")}
-                className={cn(
-                  "inline-flex min-h-10 items-center rounded-full border px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                  objectMode === "external" ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-accent",
-                )}
-              >
-                Внешний адрес
-              </button>
-            </div>
+            <SlidingTabs
+              ariaCurrent="true"
+              activeId={objectMode}
+              items={[
+                { id: "premise", label: "Помещение комплекса" },
+                { id: "external", label: "Внешний адрес" },
+              ]}
+              className="scroll-fade-x pb-0.5"
+              itemClassName="px-3.5 text-sm"
+              onSelect={(id) => setObjectMode(id as "premise" | "external")}
+            />
           </div>
 
           {objectMode === "premise" ? (
@@ -563,8 +567,7 @@ function CreateRequestForm({
               <optgroup label={cpPremises.length > 0 ? "Все помещения комплекса" : "Помещения комплекса"}>
                 {otherPremises.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.building?.name ? `${item.building.name}, пом. ${item.number}` : `Помещение ${item.number}`}
-                    {item.title ? ` (${item.title})` : ""}
+                    {formatPremiseLabel(item)}
                   </option>
                 ))}
               </optgroup>
@@ -668,13 +671,13 @@ function CreateRequestForm({
                   <li key={attachment.id}>
                     <label
                       className={cn(
-                        "flex min-h-11 items-start gap-3 rounded-xl border border-border px-3 py-2.5 text-sm",
+                        "flex min-h-11 items-center gap-3 rounded-xl border border-border px-3 py-2.5 text-sm",
                         copyable ? "cursor-pointer bg-card hover:bg-accent/40" : "cursor-not-allowed bg-[var(--surface-sunken)]/55 opacity-70",
                       )}
                     >
                       <input
                         type="checkbox"
-                        className="mt-1 size-4 shrink-0 accent-primary"
+                        className="size-4 shrink-0 accent-primary"
                         disabled={!copyable}
                         checked={checked}
                         onChange={(event) => toggleAttachment(attachment.id, event.target.checked)}

@@ -25,6 +25,13 @@ import {
   type InlineViewerKind,
 } from "@/lib/documents/file-kind"
 import { sanitizeDocxHtmlClient } from "@/lib/documents/sanitize-docx-html"
+import {
+  formatSpreadsheetCell,
+  isCompactCellDisplay,
+  isNumericCellDisplay,
+  type SpreadsheetCellLike,
+} from "@/lib/documents/spreadsheet-format"
+import { formatBreakableText } from "@/components/mail/mail-shared"
 import { cn } from "@/lib/utils"
 
 export type InlineDocumentFile = {
@@ -44,8 +51,6 @@ const MIN_ZOOM = 0.5
 const MAX_ZOOM = 2.5
 const ZOOM_STEP = 0.25
 
-const NUMERIC_CELL_RE = /^[+-]?\s*\d[\d\s\u00A0]*(?:[.,]\d+)?\s*(?:%|₽|руб\.?)?$/i
-
 type PdfModule = typeof import("pdfjs-dist")
 type PdfDocumentProxy = Awaited<ReturnType<PdfModule["getDocument"]>["promise"]>
 
@@ -62,11 +67,6 @@ async function loadPdfJs(): Promise<PdfModule> {
 
 function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100))
-}
-
-function isNumericDisplay(value: string): boolean {
-  const trimmed = value.trim()
-  return trimmed.length > 0 && NUMERIC_CELL_RE.test(trimmed)
 }
 
 function decodeCsvText(bytes: Uint8Array): string {
@@ -326,8 +326,19 @@ function PdfInlineView({ file }: { file: InlineDocumentFile }) {
           >
             <ChevronLeft className="size-4" aria-hidden="true" />
           </Button>
-          <span className="min-w-[6.5rem] text-center text-sm font-medium tabular-nums text-foreground" aria-live="polite" data-testid="doc-viewer-pdf-page">
-            Стр. {page} из {pageCount}
+          <span
+            className="inline-flex min-w-[7rem] items-center justify-center gap-1.5 text-center text-sm font-medium tabular-nums text-foreground"
+            aria-live="polite"
+            data-testid="doc-viewer-pdf-page"
+          >
+            {renderingPage ? (
+              <>
+                <Spinner className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="text-muted-foreground">Отрисовка…</span>
+              </>
+            ) : (
+              `Стр. ${page} из ${pageCount}`
+            )}
           </span>
           <Button
             type="button"
@@ -394,14 +405,6 @@ function PdfInlineView({ file }: { file: InlineDocumentFile }) {
         aria-label={`Страница ${page} из ${pageCount} документа ${file.name}`}
         className="relative min-h-0 flex-1 overflow-auto overscroll-contain p-3 sm:p-4"
       >
-        {renderingPage ? (
-          <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
-            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-xs">
-              <Spinner className="size-3.5" aria-hidden="true" />
-              Отрисовка страницы…
-            </span>
-          </div>
-        ) : null}
         <div className="flex min-w-full justify-center">
           <canvas
             ref={canvasRef}
@@ -439,7 +442,7 @@ function DocxInlineView({ file }: { file: InlineDocumentFile }) {
           signal: controller.signal,
         })
         if (!response.ok) {
-          throw new Error(response.status === 404 ? "Документ не найден или недоступен." : "Не удалось загрузить документ Word.")
+          throw new Error(response.status === 404 ? "Документ не найден или недоступен." : "Не удалось загрузить документ DOCX.")
         }
         const arrayBuffer = await response.arrayBuffer()
         if (cancelled) return
@@ -470,13 +473,13 @@ function DocxInlineView({ file }: { file: InlineDocumentFile }) {
     }
   }, [file.url, attempt])
 
-  if (status === "loading") return <ViewerLoading label="Открываем документ Word…" />
+  if (status === "loading") return <ViewerLoading label="Открываем документ…" />
   if (status === "error") {
     return (
       <ViewerMessage
         file={file}
         kind="docx"
-        title="Не удалось открыть документ Word"
+        title="Не удалось открыть документ"
         text={errorText || "Попробуйте скачать файл и открыть его в редакторе."}
         onRetry={() => setAttempt((value) => value + 1)}
         isError
@@ -497,7 +500,7 @@ function DocxInlineView({ file }: { file: InlineDocumentFile }) {
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="doc-viewer-docx">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4">
-        <span className="text-sm text-muted-foreground">Документ Word (локальный просмотр)</span>
+        <span className="text-sm text-muted-foreground">Документ (DOCX) · локальный просмотр</span>
         <div className="flex items-center gap-1.5">
           <Button
             type="button"
@@ -542,7 +545,7 @@ function DocxInlineView({ file }: { file: InlineDocumentFile }) {
             "[&_p]:mb-3 [&_p]:leading-relaxed [&_p]:break-words",
             "[&_ul]:mb-3 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-6",
             "[&_ol]:mb-3 [&_ol]:list-decimal [&_ol]:space-y-1 [&_ol]:pl-6",
-            "[&_blockquote]:my-3 [&_blockquote]:border-l-4 [&_blockquote]:border-brass [&_blockquote]:bg-[var(--surface-sunken)]/60 [&_blockquote]:px-4 [&_blockquote]:py-2",
+            "[&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-brass [&_blockquote]:bg-[var(--surface-sunken)]/60 [&_blockquote]:px-4 [&_blockquote]:py-2",
             "[&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4",
             "[&_img]:my-3 [&_img]:max-w-full [&_img]:rounded-lg [&_img]:border [&_img]:border-border",
             "[&_table]:my-4 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:border-collapse [&_table]:text-sm",
@@ -608,6 +611,40 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
           if (!sheet) {
             return { name: sheetName, rows: [], totalRows: 0, totalCols: 0, truncatedRows: false, truncatedCols: false }
           }
+          const ref = sheet["!ref"]
+          if (ref) {
+            const range = XLSX.utils.decode_range(ref)
+            const totalCols = Math.max(0, range.e.c - range.s.c + 1)
+            const colLimit = Math.min(totalCols, MAX_SPREADSHEET_COLS)
+            const nonEmptyRows: string[][] = []
+            let totalRows = 0
+            for (let r = range.s.r; r <= range.e.r; r += 1) {
+              const rowValues: string[] = []
+              let hasContent = false
+              for (let c = 0; c < colLimit; c += 1) {
+                const addr = XLSX.utils.encode_cell({ r, c: range.s.c + c })
+                const cell = sheet[addr] as SpreadsheetCellLike | undefined
+                const text = formatSpreadsheetCell(cell)
+                if (text.trim().length > 0) hasContent = true
+                rowValues.push(text)
+              }
+              if (hasContent) {
+                totalRows += 1
+                if (nonEmptyRows.length < MAX_SPREADSHEET_ROWS) {
+                  nonEmptyRows.push(rowValues)
+                }
+              }
+            }
+            return {
+              name: sheetName,
+              rows: nonEmptyRows,
+              totalRows,
+              totalCols,
+              truncatedRows: totalRows > MAX_SPREADSHEET_ROWS,
+              truncatedCols: totalCols > MAX_SPREADSHEET_COLS,
+            }
+          }
+
           const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
             header: 1,
             raw: false,
@@ -626,7 +663,7 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
             const out: string[] = []
             for (let col = 0; col < colLimit; col += 1) {
               const cell = cells[col]
-              out.push(cell == null ? "" : String(cell))
+              out.push(formatSpreadsheetCell({ t: "s", v: cell == null ? "" : String(cell) }))
             }
             return out
           })
@@ -664,7 +701,7 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
         file={file}
         kind="spreadsheet"
         title="Не удалось открыть таблицу"
-        text={errorText || "Скачайте файл, чтобы открыть его в Excel."}
+        text={errorText || "Скачайте файл, чтобы открыть его в табличном редакторе."}
         onRetry={() => setAttempt((value) => value + 1)}
         isError
       />
@@ -677,9 +714,13 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="doc-viewer-spreadsheet">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-3 py-2 sm:px-4">
         {sheets.length > 1 ? (
-          <div role="tablist" aria-label="Листы книги" className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="tablist"
+            aria-label="Листы книги"
+            className="scroll-fade-x flex min-w-0 flex-1 snap-x snap-proximity items-center gap-1.5 pb-0.5"
+          >
             {sheets.map((sheet, idx) => {
               const selected = idx === activeSheet
               return (
@@ -691,7 +732,7 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
                   data-testid={`doc-viewer-sheet-${idx}`}
                   onClick={() => setActiveSheet(idx)}
                   className={cn(
-                    "inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                    "inline-flex min-h-11 shrink-0 snap-start items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 [@media(hover:hover)_and_(pointer:fine)]:min-h-10",
                     selected
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -703,10 +744,10 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
             })}
           </div>
         ) : (
-          <span className="text-sm font-medium text-foreground">{current?.name || "Таблица"}</span>
+          <span className="truncate text-sm font-medium text-foreground">{current?.name || "Таблица"}</span>
         )}
         {current ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
+          <span className="hidden shrink-0 text-xs text-muted-foreground tabular-nums sm:inline">
             Строк: {current.totalRows.toLocaleString("ru-RU")} · столбцов: {current.totalCols.toLocaleString("ru-RU")}
           </span>
         ) : null}
@@ -721,30 +762,35 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
           tabIndex={0}
           role="region"
           aria-label={`Лист «${current.name}» таблицы ${file.name}`}
-          className="min-h-0 flex-1 overflow-auto overscroll-contain p-3 sm:p-4"
+          className="min-h-0 flex-1 overflow-auto overscroll-contain bg-card"
         >
-          <div className="inline-block min-w-full overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+          <div className="inline-block min-w-full overflow-clip bg-card">
             <table className="w-full border-separate border-spacing-0 text-sm">
-              <thead className="sticky top-0 z-10 bg-[var(--surface-sunken)]">
+              <thead>
                 <tr>
                   <th
                     scope="col"
-                    className="sticky left-0 z-20 w-12 border-b border-r border-border bg-[var(--surface-sunken)] px-2.5 py-2.5 text-right text-xs font-semibold tabular-nums text-muted-foreground"
+                    className="sticky left-0 top-0 z-30 w-12 border-b border-r border-border bg-[var(--surface-sunken)] px-2.5 py-2.5 text-right text-xs font-semibold tabular-nums text-muted-foreground"
                   >
                     №
                   </th>
-                  {headerRow.map((cell, colIndex) => (
-                    <th
-                      key={colIndex}
-                      scope="col"
-                      className={cn(
-                        "max-w-[20rem] border-b border-r border-border/80 bg-[var(--surface-sunken)] px-3 py-2.5 text-left font-semibold text-foreground last:border-r-0",
-                        isNumericDisplay(cell) && "text-right tabular-nums",
-                      )}
-                    >
-                      <span className="block break-words">{cell || `Столбец ${colIndex + 1}`}</span>
-                    </th>
-                  ))}
+                  {headerRow.map((cell, colIndex) => {
+                    const label = cell || `Столбец ${colIndex + 1}`
+                    const compactHeader = isNumericCellDisplay(label) || label.trim().length <= 18
+                    return (
+                      <th
+                        key={colIndex}
+                        scope="col"
+                        className={cn(
+                          "sticky top-0 z-20 border-b border-r border-border/80 bg-[var(--surface-sunken)] px-3 py-2.5 text-left font-semibold text-foreground last:border-r-0",
+                          compactHeader ? "whitespace-nowrap" : "min-w-[9rem] max-w-[18rem]",
+                          isNumericCellDisplay(label) && "text-right tabular-nums",
+                        )}
+                      >
+                        <span className="block break-words">{label}</span>
+                      </th>
+                    )
+                  })}
                 </tr>
               </thead>
               <tbody>
@@ -752,33 +798,46 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
                   <tr key={rowIndex} className="even:bg-[var(--surface-sunken)]/30">
                     <th
                       scope="row"
-                      className="sticky left-0 z-[1] border-b border-r border-border/80 bg-[var(--surface-sunken)]/85 px-2.5 py-2 text-right text-xs font-normal tabular-nums text-muted-foreground"
+                      className="sticky left-0 z-10 border-b border-r border-border/80 bg-[var(--surface-sunken)] px-2.5 py-2 text-right text-xs font-normal tabular-nums text-muted-foreground"
                     >
                       {rowIndex + 2}
                     </th>
-                    {row.map((cell, colIndex) => (
-                      <td
-                        key={colIndex}
-                        className={cn(
-                          "max-w-[22rem] border-b border-r border-border/60 px-3 py-2 align-top text-foreground last:border-r-0",
-                          isNumericDisplay(cell) && "whitespace-nowrap text-right tabular-nums",
-                        )}
-                      >
-                        <span className="block break-words">{cell}</span>
-                      </td>
-                    ))}
+                    {row.map((cell, colIndex) => {
+                      const numeric = isNumericCellDisplay(cell)
+                      const compact = isCompactCellDisplay(cell)
+                      return (
+                        <td
+                          key={colIndex}
+                          className={cn(
+                            "border-b border-r border-border/60 px-3 py-2 align-top text-foreground last:border-r-0",
+                            numeric && "whitespace-nowrap text-right tabular-nums",
+                            !numeric && (compact ? "whitespace-nowrap" : "min-w-[12rem] max-w-[20rem]"),
+                          )}
+                        >
+                          <span className="block break-words">{cell}</span>
+                        </td>
+                      )
+                    })}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {current.truncatedRows || current.truncatedCols ? (
-            <p className="mt-3 text-center text-xs text-muted-foreground tabular-nums">
-              Показаны первые {Math.min(current.totalRows, MAX_SPREADSHEET_ROWS)} строк и {Math.min(current.totalCols, MAX_SPREADSHEET_COLS)} столбцов. Скачайте файл, чтобы открыть таблицу целиком.
-            </p>
-          ) : null}
         </div>
       )}
+
+      {current && (current.truncatedRows || current.truncatedCols) ? (
+        <div className="shrink-0 border-t border-border bg-card px-3 py-2 text-xs text-muted-foreground tabular-nums sm:px-4">
+          <span className="sm:hidden">
+            Строк: {current.totalRows.toLocaleString("ru-RU")} · столбцов: {current.totalCols.toLocaleString("ru-RU")}.{" "}
+          </span>
+          Показаны первые {Math.min(current.totalRows, MAX_SPREADSHEET_ROWS)} строк и {Math.min(current.totalCols, MAX_SPREADSHEET_COLS)} столбцов. Скачайте файл, чтобы открыть таблицу целиком.
+        </div>
+      ) : current ? (
+        <div className="shrink-0 border-t border-border bg-card px-3 py-1.5 text-xs text-muted-foreground tabular-nums sm:hidden">
+          Строк: {current.totalRows.toLocaleString("ru-RU")} · столбцов: {current.totalCols.toLocaleString("ru-RU")}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -1011,15 +1070,18 @@ export function InlineDocumentViewerDialog({
         >
           <div className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2.5 sm:px-5">
             <div className="min-w-0 flex-1">
-              <DialogTitle className="truncate text-base font-semibold text-foreground" title={file.name}>
-                {file.name}
+              <DialogTitle
+                className="line-clamp-2 break-words [overflow-wrap:anywhere] text-sm font-semibold leading-snug text-foreground sm:line-clamp-1 sm:text-base"
+                title={file.name}
+              >
+                {formatBreakableText(file.name)}
               </DialogTitle>
               <DialogDescription className="truncate text-xs text-muted-foreground tabular-nums">
                 {subtitle}
               </DialogDescription>
             </div>
             {files.length > 1 ? (
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
                 <Button
                   type="button"
                   variant="outline"
@@ -1042,7 +1104,7 @@ export function InlineDocumentViewerDialog({
                 </Button>
               </div>
             ) : null}
-            <Button asChild variant="outline" className="min-h-11 shrink-0 gap-1.5 px-3">
+            <Button asChild variant="outline" className="min-h-11 min-w-11 shrink-0 gap-1.5 px-3">
               <a href={file.url} download={file.name} aria-label={`Скачать ${file.name}`} title="Скачать">
                 <Download className="size-4" aria-hidden="true" />
                 <span className="hidden sm:inline">Скачать</span>
@@ -1057,6 +1119,33 @@ export function InlineDocumentViewerDialog({
           <div className="min-h-0 flex-1 overflow-hidden bg-[var(--surface-sunken)]/55">
             <InlineDocumentViewer file={file} />
           </div>
+          {files.length > 1 && index !== null ? (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card px-3 py-2 sm:hidden">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 gap-1 px-3"
+                onClick={() => move(-1)}
+                aria-label="Предыдущий файл"
+              >
+                <ChevronLeft className="size-4" aria-hidden="true" />
+                <span>Назад</span>
+              </Button>
+              <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                Файл {index + 1} из {files.length}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 gap-1 px-3"
+                onClick={() => move(1)}
+                aria-label="Следующий файл"
+              >
+                <span>Далее</span>
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+          ) : null}
         </DialogContent>
       ) : null}
     </Dialog>

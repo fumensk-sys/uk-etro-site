@@ -2,33 +2,56 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   ArrowLeft,
   Ban,
+  ChevronDown,
+  Copy,
   Download,
   Eye,
   ImageOff,
   Link2,
   Lock,
   MessageSquarePlus,
+  MoreHorizontal,
   Paperclip,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   Undo2,
   Unlink,
   Wrench,
 } from "lucide-react"
 import { InlineDocumentViewerDialog, type InlineDocumentFile } from "@/components/documents/inline-document-viewer"
+import { StatusPill } from "@/components/employee/status-pill"
 import { requestJson } from "@/components/meters/http"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { SlidingTabs } from "@/components/ui/motion"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { Textarea } from "@/components/ui/textarea"
-import { StatusPill } from "@/components/employee/status-pill"
-import { DeleteEntityButton } from "@/components/admin/delete-entity-button"
 import { formatAttachmentTypeLabel } from "@/lib/mail/attachment-mime"
+import { buildMailIframeSrcDoc, estimateMailFrameHeight } from "@/lib/mail/html-preview"
 import { formatRequestNumber } from "@/lib/requests/number"
 import { ROLE_LABELS, type ProductionRole } from "@/lib/role-policy"
 import { cn } from "@/lib/utils"
@@ -39,6 +62,7 @@ import {
   DEPARTMENT_KIND_LABELS,
   PARTICIPANT_LABELS,
   attachmentUnavailable,
+  formatBreakableText,
   formatDateTime,
   formatFileSize,
   formatParticipantLabel,
@@ -56,18 +80,17 @@ export type MailHotkeyCommand =
   | { kind: "link-candidate"; candidateIndex: number; seq: number }
   | { kind: "dismiss"; seq: number }
   | { kind: "duplicate"; seq: number }
-  | { kind: "note"; seq: number }
   | { kind: "publish"; seq: number }
 
 type CardState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; message: MailDetail }
 
-type LocalColleagueNote = { id: string; text: string; createdAt: string }
+type LocalPersonalNote = { id: string; text: string; createdAt: string }
 
 function notesStorageKey(messageId: string) {
   return `uketro:mail:internal-notes:${messageId}`
 }
 
-function readLocalNotes(messageId: string): LocalColleagueNote[] {
+function readLocalNotes(messageId: string): LocalPersonalNote[] {
   if (typeof window === "undefined") return []
   try {
     const raw = window.localStorage.getItem(notesStorageKey(messageId))
@@ -75,7 +98,7 @@ function readLocalNotes(messageId: string): LocalColleagueNote[] {
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed)
       ? parsed.filter(
-          (item): item is LocalColleagueNote =>
+          (item): item is LocalPersonalNote =>
             Boolean(item) && typeof item.id === "string" && typeof item.text === "string" && typeof item.createdAt === "string",
         )
       : []
@@ -84,20 +107,17 @@ function readLocalNotes(messageId: string): LocalColleagueNote[] {
   }
 }
 
-function writeLocalNotes(messageId: string, notes: LocalColleagueNote[]) {
+function writeLocalNotes(messageId: string, notes: LocalPersonalNote[]) {
   if (typeof window === "undefined") return
   try {
     if (notes.length === 0) window.localStorage.removeItem(notesStorageKey(messageId))
     else window.localStorage.setItem(notesStorageKey(messageId), JSON.stringify(notes))
   } catch {
-    // Квота или приватный режим — заметка остаётся в памяти текущей вкладки.
+    // Квота или приватный режим — пометка остаётся в памяти текущей вкладки.
   }
 }
 
-/** Очищенный сервером HTML кладётся только в iframe без scripts и same-origin; CSP внутри документа дополнительно режет внешние ресурсы. */
-function buildSrcDoc(html: string) {
-  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><base target="_blank"><style>body{margin:12px;font:14px/1.55 Onest,Arial,sans-serif;color:#20251f;background:#fffefa;word-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%}</style></head><body>${html}</body></html>`
-}
+const ACTION_BTN_CLASS = "min-h-11 gap-1.5 px-3.5 [@media(hover:hover)_and_(pointer:fine)]:min-h-10"
 
 export function MessageCard({
   messageId,
@@ -120,7 +140,7 @@ export function MessageCard({
   canDelete?: boolean
   /** Создание учётной записи арендатора из диалога публикации: только ADMIN. */
   canCreateTenantAccount?: boolean
-  /** Команда с клавиатуры от MailWorkspace (1/2/3, D, M, N, P). */
+  /** Команда с клавиатуры от MailWorkspace (1/2/3, D, M, P). */
   hotkeyCommand?: MailHotkeyCommand | null
 }) {
   const [state, setState] = useState<CardState>({ status: "loading" })
@@ -141,7 +161,7 @@ export function MessageCard({
   const reload = () => setNonce((value) => value + 1)
 
   return (
-    <article className="min-w-0 space-y-5" aria-label="Карточка письма" aria-busy={state.status === "loading"}>
+    <article className="min-w-0 space-y-4" aria-label="Карточка письма" aria-busy={state.status === "loading"}>
       {onBack ? (
         <Button type="button" variant="outline" className="min-h-11 lg:hidden" onClick={onBack}>
           <ArrowLeft aria-hidden="true" />К списку писем
@@ -180,9 +200,9 @@ export function MessageCard({
 function CardSkeleton() {
   return (
     <div className="space-y-3" aria-hidden="true">
-      <Skeleton variant="shimmer" className="h-7 w-3/4" />
+      <Skeleton variant="shimmer" className="h-6 w-3/4" />
       <Skeleton variant="shimmer" className="h-4 w-1/2" />
-      <Skeleton variant="shimmer" className="h-24 w-full" />
+      <Skeleton variant="shimmer" className="h-11 w-full" />
       <Skeleton variant="shimmer" className="h-48 w-full" />
     </div>
   )
@@ -212,7 +232,9 @@ function CardBody({
   canCreateTenantAccount: boolean
   hotkeyCommand: MailHotkeyCommand | null
 }) {
+  const router = useRouter()
   const [view, setView] = useState<"text" | "html">(message.html ? "html" : "text")
+  const [subjectExpanded, setSubjectExpanded] = useState(false)
   const [action, setAction] = useState<Action>(null)
   const [linking, setLinking] = useState(false)
   const [quickLinkBusy, setQuickLinkBusy] = useState<string | null>(null)
@@ -225,14 +247,29 @@ function CardBody({
   const [pubNonce, setPubNonce] = useState(0)
   const [noteOpen, setNoteOpen] = useState(false)
   const [noteDraft, setNoteDraft] = useState("")
-  const [localNotes, setLocalNotes] = useState<LocalColleagueNote[]>(() => readLocalNotes(message.id))
+  const [localNotes, setLocalNotes] = useState<LocalPersonalNote[]>(() => readLocalNotes(message.id))
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState("")
   const noteInputRef = useRef<HTMLTextAreaElement>(null)
   const lastSeqRef = useRef<number>(hotkeyCommand?.seq ?? 0)
-  const srcDoc = useMemo(() => (message.html ? buildSrcDoc(message.html) : null), [message.html])
+
+  const srcDoc = useMemo(() => (message.html ? buildMailIframeSrcDoc(message.html) : null), [message.html])
+  const frameHeight = useMemo(
+    () => (message.html ? estimateMailFrameHeight(message.html, message.text) : 240),
+    [message.html, message.text],
+  )
   const inQueue = message.triageStatus === "AMBIGUOUS" || message.triageStatus === "UNMATCHED" || message.triageStatus === "PENDING"
+  const hasLinks = message.links.length > 0
   const candidates = useMemo(() => message.suggestedCounterparties ?? [], [message.suggestedCounterparties])
   const staffCandidates = useMemo(() => message.suggestedStaff ?? [], [message.suggestedStaff])
   const departmentCandidates = useMemo(() => message.suggestedDepartments ?? [], [message.suggestedDepartments])
+  const hasQuickCandidates =
+    inQueue &&
+    (staffCandidates.length > 0 ||
+      departmentCandidates.length > 0 ||
+      (candidates.length > 0 && message.direction !== "INTERNAL"))
+
   const linkedRequests = useMemo(
     () =>
       message.links
@@ -320,7 +357,7 @@ function CardBody({
     [message.id, onChanged, quickLinkBusy],
   )
 
-  // Реакция на горячие клавиши очереди (1/2/3, D, M, N, P).
+  // Реакция на горячие клавиши очереди (1/2/3, D, M, P).
   useEffect(() => {
     if (!hotkeyCommand || hotkeyCommand.seq === lastSeqRef.current) return
     lastSeqRef.current = hotkeyCommand.seq
@@ -343,20 +380,29 @@ function CardBody({
             presetReason: "Дубль письма",
           })
           break
-        case "note":
-          openNoteForm()
-          break
         case "publish":
           setPublishing(true)
           break
       }
     }, 0)
     return () => window.clearTimeout(timer)
-  }, [hotkeyCommand, candidates, openNoteForm, quickLinkCounterparty])
+  }, [hotkeyCommand, candidates, quickLinkCounterparty])
 
-  const grouped = (["FROM", "REPLY_TO", "TO", "CC"] as const)
-    .map((role) => ({ role, people: message.participants.filter((item) => item.role === role) }))
-    .filter((group) => group.people.length > 0)
+  const grouped = useMemo(
+    () =>
+      (["FROM", "REPLY_TO", "TO", "CC"] as const)
+        .map((role) => ({ role, people: message.participants.filter((item) => item.role === role) }))
+        .filter((group) => group.people.length > 0),
+    [message.participants],
+  )
+
+  const recipientSummary = useMemo(() => {
+    const recipients = message.participants.filter((item) => item.role === "TO")
+    if (recipients.length === 0) return ""
+    const first = recipients[0]!
+    const firstLabel = first.name?.trim() || first.address
+    return recipients.length > 1 ? `${firstLabel} +${recipients.length - 1}` : firstLabel
+  }, [message.participants])
 
   const previewFiles = useMemo<InlineDocumentFile[]>(
     () =>
@@ -383,12 +429,14 @@ function CardBody({
   )
 
   const internalPublicationComments = publications.filter((item) => item.comment?.trim())
+  const hasVisibilityOrNotes =
+    publications.length > 0 || localNotes.length > 0 || internalPublicationComments.length > 0 || noteOpen
 
   function saveLocalNote(event: React.FormEvent) {
     event.preventDefault()
     const clean = noteDraft.trim()
     if (!clean) return
-    const next: LocalColleagueNote[] = [
+    const next: LocalPersonalNote[] = [
       { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, text: clean, createdAt: new Date().toISOString() },
       ...localNotes,
     ]
@@ -396,7 +444,7 @@ function CardBody({
     writeLocalNotes(message.id, next)
     setNoteDraft("")
     setNoteOpen(false)
-    setNotice("Внутренняя заметка для коллег сохранена (арендатор её не видит).")
+    setNotice("Личная пометка сохранена в этом браузере (коллеги и арендатор её не увидят).")
   }
 
   function removeLocalNote(noteId: string) {
@@ -439,10 +487,36 @@ function CardBody({
     return null
   }
 
+  async function runDelete() {
+    setDeleteBusy(true)
+    setDeleteError("")
+    try {
+      const response = await fetch(`/api/mail/messages/${encodeURIComponent(message.id)}`, {
+        method: "DELETE",
+        credentials: "include",
+      })
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string }
+        setDeleteError(data.error || "Не удалось удалить письмо. Попробуйте ещё раз.")
+        return
+      }
+      setDeleteOpen(false)
+      router.refresh()
+      onDeleted?.()
+    } catch {
+      setDeleteError("Нет связи с сервером. Повторите попытку.")
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
+  const subjectText = message.subject || "Без темы"
+  const isLongSubject = subjectText.length > 90
+
   return (
     <>
       <header className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <TriagePill status={message.triageStatus} links={message.links} />
           <DirectionBadge direction={message.direction} showLabel />
           {publications.length > 0 ? (
@@ -451,11 +525,228 @@ function CardBody({
             <StatusBadge status="mail_internal" label="Скрыто от арендатора" />
           )}
         </div>
-        <h2 className="break-words text-xl font-semibold leading-snug">{message.subject || "Без темы"}</h2>
-        <p className="text-sm text-muted-foreground tabular-nums">
-          {senderName(message, message.mailboxTags)} · {formatDateTime(message.sentAt ?? message.receivedAt)}
+
+        <div>
+          <h2
+            title={subjectText}
+            className={cn(
+              "break-words text-lg font-semibold leading-snug text-foreground",
+              !subjectExpanded && "line-clamp-3",
+            )}
+          >
+            {formatBreakableText(subjectText)}
+          </h2>
+          {isLongSubject ? (
+            <button
+              type="button"
+              onClick={() => setSubjectExpanded((value) => !value)}
+              className="mt-0.5 text-xs font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {subjectExpanded ? "Свернуть тему" : "Показать тему целиком"}
+            </button>
+          ) : null}
+        </div>
+
+        <p className="break-words text-sm text-muted-foreground tabular-nums">
+          <span className="font-medium text-foreground">{senderName(message, message.mailboxTags)}</span>
+          {recipientSummary ? <span> → {recipientSummary}</span> : null}
+          <span> · {formatDateTime(message.sentAt ?? message.receivedAt)}</span>
         </p>
+
+        {grouped.length > 0 ? (
+          <details className="group">
+            <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+              <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+              <span>Участники ({message.participants.length})</span>
+            </summary>
+            <div className="mt-2 space-y-1.5 border-t border-border/60 pt-2.5">
+              <dl className="space-y-1.5 text-sm">
+                {grouped.map((group) => (
+                  <div key={group.role} className="grid gap-x-3 sm:grid-cols-[6.5rem_minmax(0,1fr)]">
+                    <dt className="text-muted-foreground">{PARTICIPANT_LABELS[group.role]}</dt>
+                    <dd className="min-w-0 break-words">
+                      {group.people.map((person) => formatParticipantLabel(person, message.mailboxTags)).join(", ")}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="text-xs text-muted-foreground">Скрытые копии почтовый шлюз не передаёт.</p>
+            </div>
+          </details>
+        ) : null}
       </header>
+
+      {/* Липкая панель действий: главная кнопка — «Связать» (или «Создать заявку», если письмо уже связано),
+          «Опубликовать» — контурная, второстепенные действия разбора и удаление — в меню «⋯». */}
+      <div className="sticky top-0 z-20 -mx-1 space-y-2 border-y border-border/70 bg-background/95 px-1 py-2.5 backdrop-blur-sm lg:-top-5 lg:-mx-5 lg:bg-card/95 lg:px-5">
+        <div className="flex flex-wrap items-center gap-2">
+          {!hasLinks ? (
+            <>
+              <Button
+                type="button"
+                variant="default"
+                className={ACTION_BTN_CLASS}
+                data-testid="mail-action-link"
+                onClick={() => setLinking(true)}
+              >
+                <Link2 className="size-4" aria-hidden="true" />
+                Связать
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className={cn(ACTION_BTN_CLASS, "bg-card")}
+                data-testid="mail-action-create-request"
+                onClick={() => setCreatingRequest(true)}
+              >
+                <Wrench className="size-4 text-primary" aria-hidden="true" />
+                {linkedRequests.length > 0 ? "Ещё заявку" : "Создать заявку"}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="default"
+                className={ACTION_BTN_CLASS}
+                data-testid="mail-action-create-request"
+                onClick={() => setCreatingRequest(true)}
+              >
+                <Wrench className="size-4" aria-hidden="true" />
+                {linkedRequests.length > 0 ? "Ещё заявку" : "Создать заявку"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className={cn(ACTION_BTN_CLASS, "bg-card")}
+                data-testid="mail-action-link"
+                onClick={() => setLinking(true)}
+              >
+                <Link2 className="size-4" aria-hidden="true" />
+                Связать
+              </Button>
+            </>
+          )}
+
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(ACTION_BTN_CLASS, "bg-card")}
+            data-testid="mail-action-publish"
+            title="Опубликовать арендатору (клавиша P)"
+            aria-label="Опубликовать арендатору"
+            onClick={() => setPublishing(true)}
+          >
+            <Eye className="size-4 text-brass" aria-hidden="true" />
+            Опубликовать
+          </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="ml-auto min-h-11 min-w-11 shrink-0 bg-card [@media(hover:hover)_and_(pointer:fine)]:min-h-10 [@media(hover:hover)_and_(pointer:fine)]:min-w-10"
+                aria-label="Дополнительные действия с письмом"
+                data-testid="mail-action-more"
+              >
+                <MoreHorizontal className="size-4" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuItem className="min-h-11 sm:min-h-9" onSelect={openNoteForm}>
+                <Lock aria-hidden="true" />
+                <span>Личная пометка</span>
+              </DropdownMenuItem>
+              {inQueue ? (
+                <>
+                  <DropdownMenuSeparator />
+                  {message.triageStatus !== "UNMATCHED" ? (
+                    <DropdownMenuItem
+                      className="min-h-11 sm:min-h-9"
+                      onSelect={() => setAction({ kind: "triage", status: "UNMATCHED" })}
+                    >
+                      <Ban aria-hidden="true" />
+                      <span>Не относится к контрагентам</span>
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuItem
+                    className="min-h-11 sm:min-h-9"
+                    onSelect={() => setAction({ kind: "triage", status: "DISMISSED" })}
+                  >
+                    <Ban aria-hidden="true" />
+                    <span>Отклонить письмо</span>
+                    <DropdownMenuShortcut className="kbd-hint">D</DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="min-h-11 sm:min-h-9"
+                    onSelect={() =>
+                      setAction({
+                        kind: "triage",
+                        status: "DISMISSED",
+                        presetTitle: "Отметить как дубль письма",
+                        presetReason: "Дубль письма",
+                      })
+                    }
+                  >
+                    <Copy aria-hidden="true" />
+                    <span>Отметить как дубль</span>
+                    <DropdownMenuShortcut className="kbd-hint">M</DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              {message.triageStatus === "DISMISSED" ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="min-h-11 sm:min-h-9"
+                    onSelect={() => setAction({ kind: "triage", status: "UNMATCHED" })}
+                  >
+                    <Undo2 aria-hidden="true" />
+                    <span>Вернуть в очередь</span>
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              {canDelete ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    className="min-h-11 sm:min-h-9"
+                    data-testid="mail-delete"
+                    onSelect={() => setDeleteOpen(true)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    <span>Удалить письмо</span>
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        {linkedRequests.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2 text-sm">
+            <span className="text-xs font-medium text-muted-foreground">Связанные заявки:</span>
+            {linkedRequests.map((req) => (
+              <Link
+                key={req.id}
+                href={`/admin/requests/${req.id}`}
+                data-testid="mail-linked-request-badge"
+                className="inline-flex min-h-9 max-w-full min-w-0 items-center gap-2 rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-accent/50"
+              >
+                <Wrench className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                <span className="shrink-0 font-mono tabular-nums">{formatRequestNumber(req.number, req.id)}</span>
+                <span className="min-w-0 max-w-[14rem] flex-1 truncate">{req.subject}</span>
+                <span className="shrink-0">
+                  <StatusPill status={req.status} />
+                </span>
+              </Link>
+            ))}
+          </div>
+        ) : null}
+      </div>
 
       {notice ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-sm text-success" role="status">
@@ -471,280 +762,163 @@ function CardBody({
         </div>
       ) : null}
 
-      {/* Кнопки действий по письму: заметка для коллег, публикация арендатору и создание заявки */}
-      <div className="space-y-2.5 rounded-xl border border-border bg-[var(--surface-sunken)]/50 p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11 gap-2 bg-card"
-            data-testid="mail-action-internal-note"
-            onClick={openNoteForm}
-          >
-            <Lock className="size-4 text-muted-foreground" aria-hidden="true" />
-            Заметка для коллег
-            <kbd className="hidden rounded border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground sm:inline">
-              N
-            </kbd>
-          </Button>
-          <Button
-            type="button"
-            className="min-h-11 gap-2"
-            data-testid="mail-action-publish"
-            onClick={() => setPublishing(true)}
-          >
-            <Eye className="size-4" aria-hidden="true" />
-            Опубликовать арендатору
-            <kbd className="hidden rounded border border-primary-foreground/30 bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
-              P
-            </kbd>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11 gap-2 bg-card"
-            data-testid="mail-action-create-request"
-            onClick={() => setCreatingRequest(true)}
-          >
-            <Wrench className="size-4 text-primary" aria-hidden="true" />
-            {linkedRequests.length > 0 ? "Создать ещё заявку" : "Создать заявку"}
-          </Button>
-        </div>
-
-        {linkedRequests.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5 text-sm">
-            <span className="text-xs font-medium text-muted-foreground">Связанные заявки:</span>
-            {linkedRequests.map((req) => (
-              <Link
-                key={req.id}
-                href={`/admin/requests/${req.id}`}
-                data-testid="mail-linked-request-badge"
-                className="inline-flex min-h-9 max-w-full min-w-0 items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-accent/50"
-              >
-                <Wrench className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                <span className="shrink-0 font-mono tabular-nums">{formatRequestNumber(req.number, req.id)}</span>
-                <span className="min-w-0 max-w-[14rem] flex-1 truncate">{req.subject}</span>
-                <span className="shrink-0">
-                  <StatusPill status={req.status} />
-                </span>
-              </Link>
-            ))}
-          </div>
-        ) : null}
-      </div>
-
-      {/* Визуальное разделение: «Внутреннее — арендатор не видит» (Lock + пунктир) и «Видно арендатору» (Eye + латунная полоса) */}
-      <div className="grid gap-3">
-        <section
-          aria-labelledby="mail-internal-heading"
-          data-testid="mail-internal-section"
-          className="space-y-3 rounded-xl border border-dashed border-border bg-[var(--surface-sunken)]/55 p-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="mail-internal-heading" className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <Lock className="size-4 text-muted-foreground" aria-hidden="true" />
-              Внутреннее — арендатор не видит
-            </h3>
-            {!noteOpen ? (
-              <Button type="button" variant="ghost" size="sm" className="min-h-10 gap-1.5" onClick={openNoteForm}>
-                <MessageSquarePlus className="size-4" aria-hidden="true" />
-                Добавить заметку
-              </Button>
-            ) : null}
-          </div>
-
-          {noteOpen ? (
-            <form onSubmit={saveLocalNote} className="space-y-2.5" data-testid="mail-internal-note-form">
-              <Textarea
-                ref={noteInputRef}
-                rows={3}
-                maxLength={1000}
-                placeholder="Заметка для сотрудников УК (арендатор никогда не увидит этот текст)…"
-                aria-label="Текст внутренней заметки для коллег"
-                value={noteDraft}
-                onChange={(event) => setNoteDraft(event.target.value)}
-              />
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button type="button" variant="outline" className="min-h-10" onClick={() => setNoteOpen(false)}>
-                  Отмена
-                </Button>
-                <Button type="submit" className="min-h-10" disabled={!noteDraft.trim()}>
-                  Сохранить заметку
-                </Button>
-              </div>
-            </form>
-          ) : null}
-
-          {localNotes.length === 0 && internalPublicationComments.length === 0 && !noteOpen ? (
-            <p className="text-sm text-muted-foreground">
-              Внутренних заметок пока нет. Всё содержимое этого блока остаётся внутри УК и не попадает в кабинет арендатора.
-            </p>
-          ) : null}
-
-          {localNotes.length > 0 ? (
-            <ul className="space-y-2">
-              {localNotes.map((note) => (
-                <li key={note.id} className="flex items-start justify-between gap-3 rounded-lg border border-dashed border-border bg-card/85 px-3 py-2 text-sm">
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="whitespace-pre-wrap break-words text-foreground">{note.text}</p>
-                    <p className="text-xs text-muted-foreground tabular-nums">Локальная заметка · {formatDateTime(note.createdAt)}</p>
-                  </div>
+      {/* Быстрые кандидаты для разбора в один клик — плоская полоса без вложенных карточек */}
+      {hasQuickCandidates ? (
+        <div className="space-y-2 border-b border-border/70 pb-3.5">
+          {candidates.length > 0 && message.direction !== "INTERNAL" ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Быстрая привязка к контрагенту
+                <span className="kbd-hint ml-1">(клавиши 1, 2, 3)</span>:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {candidates.slice(0, 3).map((candidate, index) => (
                   <Button
+                    key={candidate.id}
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
-                    aria-label="Удалить заметку"
-                    onClick={() => removeLocalNote(note.id)}
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11 gap-1.5 bg-background [@media(hover:hover)_and_(pointer:fine)]:min-h-9"
+                    disabled={quickLinkBusy !== null}
+                    onClick={() => void quickLinkCounterparty(candidate)}
                   >
-                    <Trash2 className="size-4" aria-hidden="true" />
+                    <kbd className="kbd-hint items-center justify-center rounded border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-xs font-semibold">
+                      {index + 1}
+                    </kbd>
+                    <span className="max-w-[14rem] truncate">{candidate.name}</span>
                   </Button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-
-          {internalPublicationComments.length > 0 ? (
-            <ul className="space-y-2">
-              {internalPublicationComments.map((pub) => (
-                <li key={pub.id} className="rounded-lg border border-dashed border-border bg-card/75 px-3 py-2 text-sm">
-                  <p className="whitespace-pre-wrap break-words text-foreground">{pub.comment}</p>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    Внутренний комментарий к публикации ({pub.counterpartyName}) · {formatDateTime(pub.publishedAt)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </section>
-
-        <section
-          aria-labelledby="mail-published-heading"
-          data-testid="mail-published-section"
-          className="space-y-3 rounded-xl border border-border border-l-4 border-l-[var(--brass)] bg-card p-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="mail-published-heading" className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <Eye className="size-4 text-brass" aria-hidden="true" />
-              Видно арендатору
-            </h3>
-            {publications.length > 0 ? (
-              <StatusBadge status="mail_published" label={`Активных публикаций: ${publications.length}`} />
-            ) : (
-              <StatusBadge status="mail_internal" label="Скрыто от арендатора" />
-            )}
-          </div>
-          {publications.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Арендатору ничего не опубликовано. Привязка письма к контрагенту не открывает его в кабинете арендатора.
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {publications.map((item) => (
-                <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-[var(--surface-sunken)]/45 px-3 py-2 text-sm">
-                  <span className="min-w-0 break-words">
-                    <span className="font-medium text-foreground">{item.counterpartyName}</span>:{" "}
-                    {item.hasExcerpt ? "выдержка" : item.includeBody ? "текст письма" : "без текста"}, вложений:{" "}
-                    <span className="tabular-nums">{item.attachmentIds.length}</span>
-                    <span className="block text-xs text-muted-foreground tabular-nums">{formatDateTime(item.publishedAt)}</span>
-                  </span>
-                  <Button type="button" variant="outline" size="sm" className="min-h-10" onClick={() => void revokePublication(item.id)}>
-                    Отозвать
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
-      <section aria-labelledby="mail-participants" className="rounded-xl border border-border bg-card p-4">
-        <h3 id="mail-participants" className="text-sm font-semibold">
-          Участники
-        </h3>
-        <dl className="mt-2 space-y-1.5 text-sm">
-          {grouped.map((group) => (
-            <div key={group.role} className="grid gap-x-3 sm:grid-cols-[6.5rem_minmax(0,1fr)]">
-              <dt className="text-muted-foreground">{PARTICIPANT_LABELS[group.role]}</dt>
-              <dd className="min-w-0 break-words">
-                {group.people.map((person) => formatParticipantLabel(person, message.mailboxTags)).join(", ")}
-              </dd>
+                ))}
+              </div>
             </div>
-          ))}
-        </dl>
-        <p className="mt-2 text-xs text-muted-foreground">Скрытые копии почтовый шлюз не передаёт.</p>
+          ) : null}
+          {staffCandidates.length > 0 || departmentCandidates.length > 0 ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">Быстрая привязка внутри УК:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {staffCandidates.slice(0, 3).map((staff) => (
+                  <Button
+                    key={staff.id}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11 gap-1.5 bg-background [@media(hover:hover)_and_(pointer:fine)]:min-h-9"
+                    disabled={quickLinkBusy !== null}
+                    onClick={() => void quickLinkStaff(staff)}
+                  >
+                    <span className="max-w-[14rem] truncate">{staffFullName(staff)}</span>
+                  </Button>
+                ))}
+                {departmentCandidates.slice(0, 3).map((dept) => (
+                  <Button
+                    key={dept.id}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11 gap-1.5 bg-background [@media(hover:hover)_and_(pointer:fine)]:min-h-9"
+                    disabled={quickLinkBusy !== null}
+                    onClick={() => void quickLinkDepartment(dept)}
+                  >
+                    <span className="max-w-[14rem] truncate">Отдел: {dept.name}</span>
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* 1. Содержимое письма — сразу на первом экране */}
+      <section aria-labelledby="mail-body" className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="mail-body" className="text-sm font-semibold text-foreground">
+            Содержимое
+          </h3>
+          {message.html ? (
+            <SlidingTabs
+              ariaCurrent="true"
+              activeId={view}
+              onSelect={(id) => setView(id as "text" | "html")}
+              items={[
+                { id: "html", label: "Письмо" },
+                { id: "text", label: "Текст" },
+              ]}
+            />
+          ) : null}
+        </div>
+        {view === "html" && srcDoc ? (
+          <div className="space-y-2">
+            {message.externalImagesBlocked ? (
+              <p className="flex items-center gap-2 rounded-lg bg-secondary px-3 py-2 text-sm text-secondary-foreground" role="note">
+                <ImageOff className="size-4 shrink-0" aria-hidden="true" />
+                Внешние изображения заблокированы
+              </p>
+            ) : null}
+            <iframe
+              title={`Письмо: ${subjectText}`}
+              sandbox=""
+              srcDoc={srcDoc}
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              style={{ height: `${frameHeight}px` }}
+              className="w-full rounded-xl border border-border bg-card"
+            />
+          </div>
+        ) : message.text.trim() ? (
+          <pre className="max-h-[26rem] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-border bg-background/60 p-4 font-sans text-sm leading-relaxed">
+            {message.text}
+          </pre>
+        ) : (
+          <p className="text-sm text-muted-foreground">В письме нет текста.</p>
+        )}
       </section>
 
-      <section aria-labelledby="mail-links" className="space-y-3 rounded-xl border border-border bg-card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="mail-links" className="text-sm font-semibold">
-            Связи
-          </h3>
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => setLinking(true)}>
-            <Link2 aria-hidden="true" />
-            Связать
-          </Button>
-        </div>
-        {inQueue && (staffCandidates.length > 0 || departmentCandidates.length > 0) ? (
-          <div className="space-y-1.5 rounded-lg border border-border/70 bg-[var(--surface-sunken)]/45 p-3">
-            <p className="text-xs font-medium text-muted-foreground">Быстрая привязка внутри УК (сотрудники и подразделения из письма):</p>
-            <div className="flex flex-wrap gap-2">
-              {staffCandidates.slice(0, 3).map((staff) => (
-                <Button
-                  key={staff.id}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="min-h-11 gap-2 bg-card"
-                  disabled={quickLinkBusy !== null}
-                  onClick={() => void quickLinkStaff(staff)}
-                >
-                  <span className="max-w-[14rem] truncate">{staffFullName(staff)}</span>
-                </Button>
-              ))}
-              {departmentCandidates.slice(0, 3).map((dept) => (
-                <Button
-                  key={dept.id}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="min-h-11 gap-2 bg-card"
-                  disabled={quickLinkBusy !== null}
-                  onClick={() => void quickLinkDepartment(dept)}
-                >
-                  <span className="max-w-[14rem] truncate">Подразделение: {dept.name}</span>
-                </Button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        {inQueue && candidates.length > 0 && message.direction !== "INTERNAL" ? (
-          <div className="space-y-1.5 rounded-lg border border-border/70 bg-[var(--surface-sunken)]/45 p-3">
-            <p className="text-xs font-medium text-muted-foreground">Быстрая привязка к кандидату (клавиши 1, 2, 3):</p>
-            <div className="flex flex-wrap gap-2">
-              {candidates.slice(0, 3).map((candidate, index) => (
-                <Button
-                  key={candidate.id}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="min-h-11 gap-2 bg-card"
-                  disabled={quickLinkBusy !== null}
-                  onClick={() => void quickLinkCounterparty(candidate)}
-                >
-                  <kbd className="rounded border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-xs font-semibold">
-                    {index + 1}
-                  </kbd>
-                  <span className="max-w-[14rem] truncate">{candidate.name}</span>
-                </Button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        {message.links.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Письмо ни с чем не связано.</p>
+      {/* 2. Вложения — сразу после содержимого, без левых цветных полос */}
+      <section aria-labelledby="mail-attachments" className="space-y-2.5 border-t border-border/70 pt-4">
+        <h3 id="mail-attachments" className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Paperclip className="size-4 text-muted-foreground" aria-hidden="true" />
+          Вложения <span className="tabular-nums text-muted-foreground">({message.attachments.length})</span>
+        </h3>
+        {message.attachments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Вложений нет.</p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-background/50">
+            {message.attachments.map((attachment) => (
+              <AttachmentRow
+                key={attachment.id}
+                attachment={attachment}
+                onPreview={() => openAttachmentPreview(attachment.id)}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* 3. Связи — плоская секция, с сохранением подписи автопривязки по домену (PR #42) */}
+      <section aria-labelledby="mail-links" className="space-y-2.5 border-t border-border/70 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="mail-links" className="text-sm font-semibold text-foreground">
+            Связи{message.links.length > 0 ? <span className="ml-1.5 font-normal tabular-nums text-muted-foreground">({message.links.length})</span> : null}
+          </h3>
+          {message.links.length > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-11 gap-1.5 [@media(hover:hover)_and_(pointer:fine)]:min-h-9"
+              onClick={() => setLinking(true)}
+            >
+              <Link2 className="size-4" aria-hidden="true" />
+              Добавить связь
+            </Button>
+          ) : null}
+        </div>
+
+        {message.links.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Письмо ни с чем не связано. Связь с контрагентом не публикует письмо арендатору.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border/70">
             {message.links.map((link) => {
               const name =
                 link.counterparty?.name ??
@@ -763,8 +937,8 @@ function CardBody({
                 ? ROLE_LABELS[link.staffUser.role as ProductionRole] ?? link.staffUser.role
                 : null
               return (
-                <li key={link.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2 text-sm">
-                  <span className="min-w-0">
+                <li key={link.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm first:pt-0 last:pb-0">
+                  <span className="min-w-0 flex-1">
                     <span className="block text-xs text-muted-foreground">
                       {kindLabel} ·{" "}
                       {link.method === "AUTO"
@@ -774,7 +948,7 @@ function CardBody({
                         : "вручную"}
                     </span>
                     {link.counterparty ? (
-                      <Link href={`/admin/counterparties/${link.counterparty.id}`} className="font-medium underline-offset-4 hover:underline">
+                      <Link href={`/admin/counterparties/${link.counterparty.id}`} className="break-words font-medium underline-offset-4 hover:underline">
                         {name}
                       </Link>
                     ) : link.staffUser ? (
@@ -808,7 +982,13 @@ function CardBody({
                       <span className="font-medium">{name}</span>
                     )}
                   </span>
-                  <Button type="button" variant="ghost" className="min-h-11" onClick={() => setAction({ kind: "unlink", link })} aria-label={`Отвязать: ${name}`}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="min-h-11 shrink-0 [@media(hover:hover)_and_(pointer:fine)]:min-h-9"
+                    onClick={() => setAction({ kind: "unlink", link })}
+                    aria-label={`Отвязать: ${name}`}
+                  >
                     <Unlink aria-hidden="true" />
                     Отвязать
                   </Button>
@@ -817,84 +997,154 @@ function CardBody({
             })}
           </ul>
         )}
-        <p className="text-xs text-muted-foreground">Связь с арендатором не публикует письмо в его кабинете: публикация выбирается отдельно.</p>
       </section>
 
-      <section aria-labelledby="mail-body" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="mail-body" className="text-sm font-semibold">
-            Содержимое
-          </h3>
-          {message.html ? (
-            <SlidingTabs
-              ariaCurrent="true"
-              activeId={view}
-              onSelect={(id) => setView(id as "text" | "html")}
-              items={[
-                { id: "html", label: "Письмо" },
-                { id: "text", label: "Текст" },
-              ]}
-            />
-          ) : null}
-        </div>
-        {view === "html" && srcDoc ? (
-          <div className="space-y-2">
-            {message.externalImagesBlocked ? (
-              <p className="flex items-center gap-2 rounded-lg bg-secondary px-3 py-2 text-sm text-secondary-foreground" role="note">
-                <ImageOff className="size-4 shrink-0" aria-hidden="true" />
-                Внешние изображения заблокированы
-              </p>
-            ) : null}
-            <iframe
-              title={`Письмо: ${message.subject || "без темы"}`}
-              sandbox=""
-              srcDoc={srcDoc}
-              referrerPolicy="no-referrer"
-              loading="lazy"
-              className="h-[26rem] w-full rounded-xl border border-border bg-card"
-            />
+      {/* 4. Видимость для арендатора и личная пометка (схлопнуты в 1 строку, когда пусто) */}
+      <section aria-label="Публикация и личные пометки" className="space-y-4 border-t border-border/70 pt-4">
+        {!hasVisibilityOrNotes ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+            <span>Личных пометок нет · Арендатору не опубликовано</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-11 gap-1.5 [@media(hover:hover)_and_(pointer:fine)]:min-h-9"
+              onClick={openNoteForm}
+            >
+              <MessageSquarePlus className="size-4" aria-hidden="true" />
+              Добавить пометку
+            </Button>
           </div>
-        ) : message.text.trim() ? (
-          <pre className="max-h-[26rem] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-border bg-card p-4 font-sans text-sm leading-relaxed">
-            {message.text}
-          </pre>
         ) : (
-          <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">В письме нет текста.</p>
+          <>
+            {publications.length > 0 ? (
+              <div className="space-y-2" data-testid="mail-published-section">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Eye className="size-4 text-brass" aria-hidden="true" />
+                  Опубликовано арендатору <span className="font-normal tabular-nums text-muted-foreground">({publications.length})</span>
+                </h3>
+                <ul className="divide-y divide-border/70">
+                  {publications.map((item) => (
+                    <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm first:pt-0 last:pb-0">
+                      <span className="min-w-0 flex-1 break-words">
+                        <span className="font-medium text-foreground">{item.counterpartyName}</span>:{" "}
+                        {item.hasExcerpt ? "выдержка" : item.includeBody ? "текст письма" : "без текста"}, вложений:{" "}
+                        <span className="tabular-nums">{item.attachmentIds.length}</span>
+                        <span className="block text-xs text-muted-foreground tabular-nums">{formatDateTime(item.publishedAt)}</span>
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 shrink-0 [@media(hover:hover)_and_(pointer:fine)]:min-h-9"
+                        onClick={() => void revokePublication(item.id)}
+                      >
+                        Отозвать
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <div className="space-y-2.5" data-testid="mail-internal-section">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Lock className="size-4 text-muted-foreground" aria-hidden="true" />
+                  Личная пометка (видна только на этом компьютере)
+                </h3>
+                {!noteOpen ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11 gap-1.5 [@media(hover:hover)_and_(pointer:fine)]:min-h-9"
+                    onClick={openNoteForm}
+                  >
+                    <MessageSquarePlus className="size-4" aria-hidden="true" />
+                    Добавить пометку
+                  </Button>
+                ) : null}
+              </div>
+
+              {noteOpen ? (
+                <form onSubmit={saveLocalNote} className="space-y-2.5" data-testid="mail-internal-note-form">
+                  <Textarea
+                    ref={noteInputRef}
+                    rows={3}
+                    maxLength={1000}
+                    className="max-h-40 overflow-y-auto text-base md:text-base"
+                    placeholder="Личная пометка для себя — хранится только в этом браузере, коллеги и арендатор её не увидят…"
+                    aria-label="Текст личной пометки"
+                    value={noteDraft}
+                    onChange={(event) => setNoteDraft(event.target.value)}
+                  />
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button type="button" variant="outline" className="min-h-11 [@media(hover:hover)_and_(pointer:fine)]:min-h-10" onClick={() => setNoteOpen(false)}>
+                      Отмена
+                    </Button>
+                    <Button type="submit" className="min-h-11 [@media(hover:hover)_and_(pointer:fine)]:min-h-10" disabled={!noteDraft.trim()}>
+                      Сохранить пометку
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+
+              {localNotes.length > 0 ? (
+                <ul className="divide-y divide-border/70">
+                  {localNotes.map((note) => (
+                    <li key={note.id} className="flex items-start justify-between gap-3 py-2 text-sm first:pt-0 last:pb-0">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="whitespace-pre-wrap break-words text-foreground">{note.text}</p>
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          Только в этом браузере · {formatDateTime(note.createdAt)}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="min-h-11 min-w-11 shrink-0 text-muted-foreground hover:text-destructive [@media(hover:hover)_and_(pointer:fine)]:min-h-9 [@media(hover:hover)_and_(pointer:fine)]:min-w-9"
+                        aria-label="Удалить пометку"
+                        onClick={() => removeLocalNote(note.id)}
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+
+              {internalPublicationComments.length > 0 ? (
+                <ul className="divide-y divide-border/70 border-t border-border/60 pt-2">
+                  {internalPublicationComments.map((pub) => (
+                    <li key={pub.id} className="py-2 text-sm first:pt-0 last:pb-0">
+                      <p className="whitespace-pre-wrap break-words text-foreground">{pub.comment}</p>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        Комментарий к публикации ({pub.counterpartyName}) · {formatDateTime(pub.publishedAt)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </>
         )}
       </section>
 
-      <section aria-labelledby="mail-attachments" className="space-y-3">
-        <h3 id="mail-attachments" className="flex items-center gap-2 text-sm font-semibold">
-          <Paperclip className="size-4" aria-hidden="true" />
-          Вложения <span className="tabular-nums text-muted-foreground">({message.attachments.length})</span>
-        </h3>
-        {message.attachments.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Вложений нет.</p>
-        ) : (
-          <ul className="space-y-2">
-            {message.attachments.map((attachment) => (
-              <AttachmentRow
-                key={attachment.id}
-                attachment={attachment}
-                onPreview={() => openAttachmentPreview(attachment.id)}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-
+      {/* 5. Другие письма цепочки */}
       {message.thread.length > 0 ? (
-        <section aria-labelledby="mail-thread" className="space-y-2">
-          <h3 id="mail-thread" className="text-sm font-semibold">
-            Другие письма цепочки <span className="tabular-nums text-muted-foreground">({message.thread.length})</span>
+        <section aria-labelledby="mail-thread" className="space-y-2 border-t border-border/70 pt-4">
+          <h3 id="mail-thread" className="text-sm font-semibold text-foreground">
+            Другие письма цепочки <span className="font-normal tabular-nums text-muted-foreground">({message.thread.length})</span>
           </h3>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-background/50">
             {message.thread.map((item) => (
               <li key={item.id}>
                 <button
                   type="button"
                   onClick={() => onOpenMessage(item.id)}
-                  className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-border bg-card px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent/60 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="flex min-h-11 w-full items-center gap-3 px-3 py-2.5 text-left text-sm outline-none transition-colors hover:bg-accent/60 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
                 >
                   <DirectionBadge direction={item.direction} />
                   <span className="min-w-0 flex-1">
@@ -908,59 +1158,6 @@ function CardBody({
           </ul>
         </section>
       ) : null}
-
-      <footer className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:flex-wrap">
-        {inQueue ? (
-          <>
-            {message.triageStatus !== "UNMATCHED" ? (
-              <Button type="button" variant="outline" className="min-h-11" onClick={() => setAction({ kind: "triage", status: "UNMATCHED" })}>
-                <Ban aria-hidden="true" />
-                Не относится к контрагентам
-              </Button>
-            ) : null}
-            <Button type="button" variant="outline" className="min-h-11 gap-2" onClick={() => setAction({ kind: "triage", status: "DISMISSED" })}>
-              Отклонить письмо
-              <kbd className="hidden rounded border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground sm:inline">
-                D
-              </kbd>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11 gap-2"
-              onClick={() =>
-                setAction({
-                  kind: "triage",
-                  status: "DISMISSED",
-                  presetTitle: "Отметить как дубль письма",
-                  presetReason: "Дубль письма",
-                })
-              }
-            >
-              Дубль
-              <kbd className="hidden rounded border border-border bg-[var(--surface-sunken)] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground sm:inline">
-                M
-              </kbd>
-            </Button>
-          </>
-        ) : null}
-        {message.triageStatus === "DISMISSED" ? (
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => setAction({ kind: "triage", status: "UNMATCHED" })}>
-            <Undo2 aria-hidden="true" />
-            Вернуть в очередь
-          </Button>
-        ) : null}
-        {canDelete ? (
-          <DeleteEntityButton
-            endpoint={`/api/mail/messages/${encodeURIComponent(message.id)}`}
-            entityLabel={`Письмо «${message.subject || "без темы"}»`}
-            triggerLabel="Удалить письмо"
-            data-testid="mail-delete"
-            className="min-h-11 text-destructive sm:ml-auto"
-            onDeleted={onDeleted}
-          />
-        ) : null}
-      </footer>
 
       <LinkDialog
         open={linking}
@@ -1039,6 +1236,46 @@ function CardBody({
         }}
       />
       <InlineDocumentViewerDialog files={previewFiles} index={previewIndex} onIndexChange={setPreviewIndex} />
+
+      {canDelete ? (
+        <AlertDialog
+          open={deleteOpen}
+          onOpenChange={(next) => {
+            if (deleteBusy) return
+            setDeleteOpen(next)
+            if (!next) setDeleteError("")
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Удалить без возможности восстановления?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Письмо «{subjectText}». Все прикреплённые файлы, история и связи будут удалены. Действие записывается в журнал.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {deleteError ? (
+              <p className="text-sm text-destructive" role="alert">
+                {deleteError}
+              </p>
+            ) : null}
+            <AlertDialogFooter>
+              <AlertDialogCancel className="min-h-11" disabled={deleteBusy}>
+                Отмена
+              </AlertDialogCancel>
+              <AlertDialogAction
+                className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                disabled={deleteBusy}
+                onClick={(event) => {
+                  event.preventDefault()
+                  void runDelete()
+                }}
+              >
+                {deleteBusy ? "Удаление…" : "Удалить"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
     </>
   )
 }
@@ -1056,41 +1293,50 @@ function AttachmentRow({ attachment, onPreview }: { attachment: MailAttachment; 
   return (
     <li
       data-testid="mail-attachment-row"
-      className={cn(
-        "relative flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card py-3 pl-5 pr-3 sm:flex-row sm:items-center sm:justify-between",
-        "before:absolute before:inset-y-0 before:left-0 before:w-1.5",
-        blocked ? (quarantined ? "before:bg-destructive" : "before:bg-warning") : "before:bg-success",
-      )}
+      className="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
     >
-      <div className="min-w-0 text-sm">
+      <div className="min-w-0 flex-1 text-sm">
         {canOpen ? (
           <button
             type="button"
             onClick={onPreview}
+            title={attachment.fileName}
             className="min-h-8 max-w-full break-words text-left font-medium text-foreground underline-offset-4 outline-none transition-colors hover:text-primary hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
-            {attachment.fileName}
+            {formatBreakableText(attachment.fileName)}
           </button>
         ) : (
-          <p className="break-words font-medium">{attachment.fileName}</p>
+          <p className="break-words font-medium" title={attachment.fileName}>
+            {formatBreakableText(attachment.fileName)}
+          </p>
         )}
         <p className="text-xs text-muted-foreground tabular-nums">
           {formatFileSize(attachment.size)} · {typeLabel}
         </p>
         <p className={cn("mt-1 flex items-center gap-1.5 text-xs", blocked ? (quarantined ? "text-destructive" : "text-warning") : "text-success")}>
-          {blocked ? <ShieldAlert className="size-3.5 shrink-0" aria-hidden="true" /> : null}
-          {blocked ?? "Проверен, доступен к просмотру и скачиванию"}
+          {blocked ? (
+            <ShieldAlert className="size-3.5 shrink-0" aria-hidden="true" />
+          ) : (
+            <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
+          )}
+          <span>{blocked ?? "Проверен, доступен к просмотру и скачиванию"}</span>
         </p>
       </div>
       {canOpen && attachment.downloadUrl ? (
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" className="min-h-11" onClick={onPreview} aria-label={`Просмотр: ${attachment.fileName}`}>
-            <Eye aria-hidden="true" />
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className={ACTION_BTN_CLASS}
+            onClick={onPreview}
+            aria-label={`Просмотр: ${attachment.fileName}`}
+          >
+            <Eye className="size-4" aria-hidden="true" />
             Просмотр
           </Button>
-          <Button asChild variant="outline" className="min-h-11">
+          <Button asChild variant="outline" className={ACTION_BTN_CLASS}>
             <a href={attachment.downloadUrl} download={attachment.fileName} aria-label={`Скачать: ${attachment.fileName}`}>
-              <Download aria-hidden="true" />
+              <Download className="size-4" aria-hidden="true" />
               Скачать
             </a>
           </Button>

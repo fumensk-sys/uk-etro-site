@@ -28,4 +28,4 @@ if (( ${#files[@]} == 0 )); then
   echo "Интеграционных тестов нет."
   exit 0
 fi
-npx tsx --test "${files[@]}"
+npx tsx --test --test-concurrency=1 "${files[@]}"

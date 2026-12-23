@@ -26,7 +26,12 @@ export default async function MailQueuePage({ searchParams }: { searchParams: Pr
       <SectionHero
         eyebrow="Переписка"
         title="Разбор почты"
-        description="Письма, которые система не смогла уверенно сопоставить. Свяжите письмо с контрагентом, сотрудником, подразделением УК или заявкой — либо отклоните."
+        className="py-4 sm:py-6"
+        description={
+          <span className="hidden lg:inline">
+            Письма, которые система не смогла уверенно сопоставить. Свяжите письмо с контрагентом, сотрудником, подразделением УК или заявкой — либо отклоните.
+          </span>
+        }
         actions={
           settingsEnabled ? (
             <Button
