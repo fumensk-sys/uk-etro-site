@@ -7,6 +7,11 @@ import type { PrismaClient } from "@prisma/client"
 import type { z } from "zod"
 import { BILLING_RULES_KEY, billingRulesSchema, readBillingRules, writeBillingRules } from "@/lib/billing/settings"
 import {
+  MAIL_DOMAIN_AUTOLINK_SETTING_KEY,
+  mailDomainAutolinkSettingSchema,
+} from "@/lib/mail/domain-autolink"
+import { readDomainAutolinkSetting, writeDomainAutolinkSetting } from "@/lib/mail/domain-autolink-settings"
+import {
   MAILBOX_TAGS_SETTING_KEY,
   mailboxTagsSettingSchema,
   readMailboxTagsSetting,
@@ -64,6 +69,13 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     schema: mailboxTagsSettingSchema,
     read: (db) => readMailboxTagsSetting(db),
     write: (actor, patch, meta, db) => writeMailboxTagsSetting(actor, patch, meta, db),
+  },
+  {
+    key: MAIL_DOMAIN_AUTOLINK_SETTING_KEY,
+    title: "Правила автопривязки входящих писем по домену отправителя",
+    schema: mailDomainAutolinkSettingSchema,
+    read: (db) => readDomainAutolinkSetting(db),
+    write: (actor, patch, meta, db) => writeDomainAutolinkSetting(actor, patch, meta, db),
   },
 ]
 

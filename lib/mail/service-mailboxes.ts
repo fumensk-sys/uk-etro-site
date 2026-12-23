@@ -383,17 +383,20 @@ export function resolveMailMailboxPreview(input: {
  * Принадлежит ли адрес УК «ЭТРО».
  *
  * Критичное правило приоритета: точное совпадение адреса в списке алиасов служебных ящиков УК
- * (например, `uk_zayavka@eag.su`) ВСЕГДА проверяется первым и распознаётся как свой адрес УК,
- * даже если его домен (`eag.su`) является внешним доменом контрагента.
+ * (например, `uk_zayavka@eag.su`) или в списке активных сотрудников УК (`User.email`) ВСЕГДА
+ * проверяется раньше домена и распознаётся как свой адрес УК, даже если его домен (`eag.su`)
+ * является внешним доменом контрагента.
  */
 export function isOwnMailAddress(
   address: string | null | undefined,
   ownDomains: readonly string[],
   tags: readonly MailboxTagConfig[] = DEFAULT_MAILBOX_TAGS,
+  ukStaffEmails?: ReadonlySet<string>,
 ): boolean {
   const clean = normalizeMailAddress(address)
   if (!clean) return false
   if (findMailboxTagByAddress(clean, tags) !== null) return true
+  if (ukStaffEmails?.has(clean)) return true
   const domain = clean.slice(clean.lastIndexOf("@") + 1)
   return ownDomains.some((rawOwn) => {
     const own = rawOwn.trim().toLowerCase()
@@ -402,11 +405,12 @@ export function isOwnMailAddress(
 }
 
 /**
- * Определение направления письма по отправителю и получателям с учётом доменов и алиасов служебных ящиков УК:
- * - внешний отправитель (включая сторонний адрес на домене алиаса, напр. director@eag.su) → алиас УК (uk_zayavka@eag.su) → INBOUND;
+ * Определение направления письма по отправителю и получателям с учётом доменов, алиасов служебных ящиков
+ * и активных email-адресов сотрудников УК:
+ * - внешний отправитель (включая сторонний адрес на домене алиаса, напр. sklyarov@eag.su) → алиас/сотрудник УК → INBOUND;
  * - служебный ящик / алиас / сотрудник УК → внешний получатель → OUTBOUND;
  * - служебный ящик / алиас / сотрудник УК ↔ служебный ящик / алиас / сотрудник УК → INTERNAL.
- * Если ни один участник не относится к своим доменам/алиасам, сохраняется declaredDirection.
+ * Если ни один участник не относится к своим доменам/алиасам/сотрудникам, сохраняется declaredDirection.
  */
 export function classifyMailDirection(input: {
   fromAddress: string | null | undefined
@@ -414,8 +418,10 @@ export function classifyMailDirection(input: {
   ownDomains: readonly string[]
   declaredDirection?: MailDirectionKind
   mailboxTags?: readonly MailboxTagConfig[]
+  ukStaffEmails?: ReadonlySet<string>
 }): MailDirectionKind {
   const tags = input.mailboxTags ?? DEFAULT_MAILBOX_TAGS
+  const staffEmails = input.ukStaffEmails
   const from = normalizeMailAddress(input.fromAddress)
   const recipients = input.recipients
     .map((item) => normalizeMailAddress(item))
@@ -423,8 +429,8 @@ export function classifyMailDirection(input: {
 
   if (!from) return input.declaredDirection ?? "UNKNOWN"
 
-  const fromOwn = isOwnMailAddress(from, input.ownDomains, tags)
-  const ownRecipients = recipients.filter((addr) => isOwnMailAddress(addr, input.ownDomains, tags))
+  const fromOwn = isOwnMailAddress(from, input.ownDomains, tags, staffEmails)
+  const ownRecipients = recipients.filter((addr) => isOwnMailAddress(addr, input.ownDomains, tags, staffEmails))
   const hasOwnParticipant = fromOwn || ownRecipients.length > 0
 
   if (!hasOwnParticipant) {

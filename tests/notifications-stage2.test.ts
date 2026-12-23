@@ -39,7 +39,7 @@ test("stored deadline settings override env and defaults field by field; broken 
 test("settings registry: only known keys, each with a strict schema", () => {
   assert.deepEqual(
     SETTING_DEFINITIONS.map((item) => item.key),
-    ["notifications.deadlines", "requests.recurrence", "billing.rules", "mail.mailbox_tags"],
+    ["notifications.deadlines", "requests.recurrence", "billing.rules", "mail.mailbox_tags", "mail.domain_autolink_rules"],
   )
   assert.equal(findSetting("anything.else"), undefined)
   for (const item of SETTING_DEFINITIONS) assert.equal(item.schema.safeParse({ notAField: true }).success, false, item.key)

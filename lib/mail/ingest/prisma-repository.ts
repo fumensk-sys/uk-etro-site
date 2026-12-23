@@ -86,6 +86,7 @@ export function createPrismaIngestRepository(prisma: PrismaClient): IngestReposi
       }),
 
     async settleBlob({ blob, stored, rejected }) {
+      const completedMessageIds: string[] = []
       await prisma.$transaction(async (tx) => {
         if (blob) {
           await tx.mailBlob.upsert({ where: { sha256: blob.sha256 }, create: blob, update: {} })
@@ -110,13 +111,15 @@ export function createPrismaIngestRepository(prisma: PrismaClient): IngestReposi
         for (const messageId of touched) {
           const waiting = await tx.mailAttachment.count({ where: { messageId, state: "AWAITING_UPLOAD" } })
           if (waiting === 0) {
-            await tx.mailMessage.updateMany({
+            const updated = await tx.mailMessage.updateMany({
               where: { id: messageId, state: "RECEIVING" },
               data: { state: "COMPLETE", completedAt: new Date() },
             })
+            if (updated.count > 0) completedMessageIds.push(messageId)
           }
         }
       })
+      return completedMessageIds
     },
 
     async upsertHeartbeat(record) {

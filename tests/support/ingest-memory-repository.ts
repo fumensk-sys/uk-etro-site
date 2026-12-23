@@ -79,6 +79,7 @@ export function createMemoryIngestRepository() {
       )
     },
     async settleBlob({ blob, stored, rejected }) {
+      const completed: string[] = []
       if (blob && !blobs.has(blob.sha256)) blobs.set(blob.sha256, blob)
       for (const message of messages.values()) {
         for (const attachment of message.attachments) {
@@ -89,8 +90,10 @@ export function createMemoryIngestRepository() {
         }
         if (message.state === "RECEIVING" && !message.attachments.some((attachment) => attachment.state === "AWAITING_UPLOAD")) {
           message.state = "COMPLETE"
+          completed.push(message.id)
         }
       }
+      return completed
     },
     async upsertHeartbeat(record) {
       heartbeats.set(record.connectorId, record)

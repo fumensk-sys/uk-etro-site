@@ -106,7 +106,7 @@ export type IngestRepository = {
     blob: { sha256: string; size: number; detectedType: string; storageKey: string } | null
     stored: Array<{ id: string; detectedType: string }>
     rejected: Array<{ id: string; detectedType: string | null; reason: string }>
-  }): Promise<void>
+  }): Promise<string[] | void>
   upsertHeartbeat(record: HeartbeatRecord): Promise<void>
   upsertErrors(records: ErrorRecord[]): Promise<void>
 }

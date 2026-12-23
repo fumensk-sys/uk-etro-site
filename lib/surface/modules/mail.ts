@@ -14,6 +14,8 @@ export const routes: RouteRule[] = [
   // Переписка (ТЗ 3.6.4–3.6.5): только уполномоченные сотрудники — ADMIN и договорной отдел; мастер и арендатор — 404.
   { path: "/api/mail/messages", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/mailbox-tags", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/mail/domain-autolink", methods: ["GET", "POST", "PATCH", "DELETE"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
+  { path: "/api/mail/domain-autolink/backfill", methods: ["GET", "POST"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   { path: "/api/mail/link-targets", methods: ["GET"], access: ["ADMIN", "CONTRACT_OFFICER"], capability: "mail" },
   // Полное удаление тестового письма — только ADMIN (договорному отделу 404).
   { path: "/api/mail/messages/:id", methods: ["DELETE"], access: ["ADMIN"], capability: "mail" },

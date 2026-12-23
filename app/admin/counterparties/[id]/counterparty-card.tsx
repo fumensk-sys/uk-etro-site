@@ -15,6 +15,7 @@ import {
   isoDay,
   rubles,
 } from "@/components/mail/counterparty-labels"
+import { MailDomainAutolinkManager } from "@/components/mail/domain-autolink-manager"
 import { MailWorkspace } from "@/components/mail/mail-workspace"
 import { SectionHero } from "@/components/mail/section-hero"
 import { Button } from "@/components/ui/button"
@@ -184,7 +185,13 @@ export function CounterpartyCard({
 
       <SlidingTabs ariaCurrent="true" activeId={tab} items={tabs} onSelect={(next) => setTab(next as CounterpartyTab)} />
 
-      {tab === "details" ? <DetailsTab data={data} /> : null}
+      {tab === "details" ? (
+        <DetailsTab
+          data={data}
+          mailEnabled={mailEnabled}
+          onRefresh={() => setNonce((value) => value + 1)}
+        />
+      ) : null}
       {tab === "contracts" ? <ContractsTab data={data} /> : null}
       {tab === "mail" && mailEnabled ? (
         <MailWorkspace
@@ -222,7 +229,15 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function DetailsTab({ data }: { data: Counterparty }) {
+function DetailsTab({
+  data,
+  mailEnabled,
+  onRefresh,
+}: {
+  data: Counterparty
+  mailEnabled: boolean
+  onRefresh: () => void
+}) {
   return (
     <Reveal trigger="mount" className="space-y-6">
       <section aria-labelledby="cp-requisites" className="space-y-3 rounded-2xl border border-border bg-card p-5">
@@ -242,6 +257,19 @@ function DetailsTab({ data }: { data: Counterparty }) {
           {data.comment ? <Fact label="Комментарий">{data.comment}</Fact> : null}
         </dl>
       </section>
+
+      {mailEnabled ? (
+        <MailDomainAutolinkManager
+          mode="counterparty"
+          counterparty={{
+            id: data.id,
+            name: data.name,
+            inn: data.inn,
+            isArchived: data.isArchived,
+          }}
+          onLinked={onRefresh}
+        />
+      ) : null}
 
       <section aria-labelledby="cp-contacts" className="space-y-3">
         <h2 id="cp-contacts" className="font-semibold">
