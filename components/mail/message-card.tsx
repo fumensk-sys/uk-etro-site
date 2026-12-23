@@ -766,7 +766,12 @@ function CardBody({
                 <li key={link.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2 text-sm">
                   <span className="min-w-0">
                     <span className="block text-xs text-muted-foreground">
-                      {kindLabel} · {link.method === "AUTO" ? "по почтовому адресу или цепочке" : "вручную"}
+                      {kindLabel} ·{" "}
+                      {link.method === "AUTO"
+                        ? link.autolinkDomain
+                          ? `автоматически по домену @${link.autolinkDomain}`
+                          : "автоматически по адресу или цепочке"
+                        : "вручную"}
                     </span>
                     {link.counterparty ? (
                       <Link href={`/admin/counterparties/${link.counterparty.id}`} className="font-medium underline-offset-4 hover:underline">

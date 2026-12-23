@@ -45,6 +45,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "mail.triage": "Письмо разобрано",
   "mail.publish": "Письмо опубликовано арендатору",
   "mail.unpublish": "Публикация письма отозвана",
+  "mail.autolink.domain": "Автопривязка письма по домену отправителя",
+  "mail.autolink.backfill": "Привязка ранее полученных писем по домену",
   "emailOutbox.retry": "Повторная отправка письма",
   "meter.create": "Создан прибор учёта",
   "meter.update": "Изменён прибор учёта",
@@ -97,6 +99,8 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   Meter: "Прибор учёта",
   Premise: "Помещение",
   MailMessage: "Письмо",
+  Counterparty: "Контрагент",
+  SiteSetting: "Настройка протокола",
   Tariff: "Тариф",
   ChargeRun: "Расчёт начислений",
   EdoDocument: "Документ ЭДО",
@@ -124,6 +128,10 @@ export const AUDIT_FIELD_LABELS: Record<string, string> = {
   assignedToId: "Исполнитель",
   slaDeadline: "Срок выполнения",
   reason: "Причина",
+  domain: "Домен",
+  counterpartyId: "Контрагент",
+  excludeUkStaff: "Исключать адреса сотрудников УК",
+  linkedCount: "Привязано писем",
 }
 
 export function auditFieldLabel(key: string): string {

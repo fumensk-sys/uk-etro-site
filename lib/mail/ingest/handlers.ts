@@ -33,6 +33,8 @@ export function createIngestHandlers(deps: {
   blobs: BlobStore
   now?: () => Date
   loadMailboxTags?: () => Promise<readonly MailboxTagConfig[]>
+  loadUkStaffEmails?: () => Promise<ReadonlySet<string>>
+  onMessageComplete?: (messageId: string) => Promise<void>
 }) {
   const now = deps.now ?? (() => new Date())
 
@@ -140,13 +142,17 @@ export function createIngestHandlers(deps: {
 
     const normalizedFrom = normalizeAddress(message.from.address)
     const normalizedRecipients = [...message.to, ...message.cc].map((entry) => normalizeAddress(entry.address))
-    const mailboxTags = deps.loadMailboxTags ? await deps.loadMailboxTags() : DEFAULT_MAILBOX_TAGS
+    const [mailboxTags, ukStaffEmails] = await Promise.all([
+      deps.loadMailboxTags ? deps.loadMailboxTags() : Promise.resolve(DEFAULT_MAILBOX_TAGS),
+      deps.loadUkStaffEmails ? deps.loadUkStaffEmails() : Promise.resolve(undefined),
+    ])
     const direction = classifyMailDirection({
       fromAddress: normalizedFrom,
       recipients: normalizedRecipients,
       ownDomains: ownDomains(),
       declaredDirection: message.direction,
       mailboxTags,
+      ukStaffEmails,
     })
 
     const created = await deps.repo.createMessage(
@@ -170,6 +176,9 @@ export function createIngestHandlers(deps: {
       },
       origin,
     )
+    if (created.state === "COMPLETE" && deps.onMessageComplete) {
+      await deps.onMessageComplete(created.id)
+    }
     return messageResponse(created, false, 201)
   }
 
@@ -209,7 +218,10 @@ export function createIngestHandlers(deps: {
     if (existing) {
       // Файл уже хранится: повтор безопасен, ждущие вложения закрываем без новой записи.
       const result = settle(awaiting, existing.detectedType, existing.size)
-      await deps.repo.settleBlob({ blob: null, ...result })
+      const completed = await deps.repo.settleBlob({ blob: null, ...result })
+      if (deps.onMessageComplete && Array.isArray(completed)) {
+        for (const id of completed) await deps.onMessageComplete(id)
+      }
       return ingestJson({ sha256, stored: true, accepted: result.stored.length, rejected: result.rejected.length })
     }
     if (awaiting.length === 0) return ingestError(409, "BLOB_NOT_EXPECTED", "Платформа не ждёт это содержимое.")
@@ -232,12 +244,16 @@ export function createIngestHandlers(deps: {
 
     const detectedType = detectType(written.head)
     const result = settle(awaiting, detectedType, written.size)
+    let completed: string[] | void
     if (result.stored.length > 0 && detectedType) {
       const storageKey = await deps.blobs.commit(written.tempPath, sha256)
-      await deps.repo.settleBlob({ blob: { sha256, size: written.size, detectedType, storageKey }, ...result })
+      completed = await deps.repo.settleBlob({ blob: { sha256, size: written.size, detectedType, storageKey }, ...result })
     } else {
       await deps.blobs.discard(written.tempPath)
-      await deps.repo.settleBlob({ blob: null, ...result })
+      completed = await deps.repo.settleBlob({ blob: null, ...result })
+    }
+    if (deps.onMessageComplete && Array.isArray(completed)) {
+      for (const id of completed) await deps.onMessageComplete(id)
     }
     return ingestJson({ sha256, stored: result.stored.length > 0, accepted: result.stored.length, rejected: result.rejected.length })
   }

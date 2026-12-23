@@ -35,6 +35,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Collapsible, Reveal, StaggerList } from "@/components/ui/motion"
+import { MailDomainAutolinkManager } from "@/components/mail/domain-autolink-manager"
 import { MailboxTagsEditor } from "@/components/settings/mailbox-tags-editor"
 import {
   DEFAULT_MAILBOX_TAGS,
@@ -535,7 +536,7 @@ function SettingsGroup({
 
 /* ---------- Форма ---------- */
 
-function SettingsForm({ initial }: { initial: FormValues }) {
+function SettingsForm({ initial, mailEnabled = false }: { initial: FormValues; mailEnabled?: boolean }) {
   const [baseline, setBaseline] = useState<FormValues>(initial)
   const [saving, setSaving] = useState(false)
   const [resettingRecurrence, setResettingRecurrence] = useState(false)
@@ -1142,11 +1143,16 @@ function SettingsForm({ initial }: { initial: FormValues }) {
           id="group-mailboxes"
           icon={Mail}
           title={GROUP_TITLES.mailboxes}
-          description="Служебные ящики УК, их цветные теги и привязанные email-алиасы для очереди разбора почты."
+          description="Служебные ящики УК, их цветные теги, привязанные алиасы и автопривязка входящих писем по домену отправителя."
           changed={changed.mailboxes}
           hasError={Boolean(errors.mailboxes)}
           onDefaults={() => applyDefaults("mailboxes")}
         >
+          {mailEnabled ? (
+            <div className="space-y-4 border-b border-border pb-6">
+              <MailDomainAutolinkManager mode="global" />
+            </div>
+          ) : null}
           <Controller
             control={control}
             name="mailboxes.tags"
@@ -1204,7 +1210,7 @@ function SettingsForm({ initial }: { initial: FormValues }) {
 
 /* ---------- Загрузка ---------- */
 
-export function ProtocolSettings() {
+export function ProtocolSettings({ mailEnabled = false }: { mailEnabled?: boolean }) {
   const [initial, setInitial] = useState<FormValues | null>(null)
   const [errorMessage, setErrorMessage] = useState("")
   const [reloadKey, setReloadKey] = useState(0)
@@ -1241,7 +1247,7 @@ export function ProtocolSettings() {
     <div className="mx-auto max-w-3xl">
       {initial ? (
         <Reveal trigger="mount">
-          <SettingsForm initial={initial} />
+          <SettingsForm initial={initial} mailEnabled={mailEnabled} />
         </Reveal>
       ) : errorMessage ? (
         <section className="space-y-4" aria-labelledby="settings-error-title">

@@ -10,9 +10,16 @@ import { createWithAuth, type AuthDeps } from "@/lib/api/with-auth"
 import { prisma } from "@/lib/prisma"
 import { getClientAddress } from "@/lib/security/request-security"
 import {
+  addDomainAutolinkRule,
+  listDomainAutolinkRuleViews,
+  removeDomainAutolinkRule,
+  updateDomainAutolinkRule,
+} from "../domain-autolink-settings"
+import {
   createRequestFromMail,
   createRequestFromMailSchema,
 } from "./create-request"
+import { runDomainAutolinkBackfill } from "./domain-autolink-backfill"
 import {
   downloadTenantPublishedAttachment,
   listPublications,
@@ -101,6 +108,46 @@ const publishBody = z
   })
   .strict()
 
+const domainAutolinkListQuery = z.object({
+  counterpartyId: id.optional(),
+})
+
+const domainAutolinkCreateBody = z
+  .object({
+    domain: z.string().trim().min(1, "Укажите почтовый домен.").max(253),
+    counterpartyId: id,
+    excludeUkStaff: z.boolean().optional().default(true),
+  })
+  .strict()
+
+const domainAutolinkUpdateBody = z
+  .object({
+    domain: z.string().trim().min(1, "Укажите почтовый домен.").max(253),
+    counterpartyId: id.optional(),
+    excludeUkStaff: z.boolean(),
+  })
+  .strict()
+
+const domainAutolinkDeleteBody = z
+  .object({
+    domain: z.string().trim().min(1, "Укажите почтовый домен.").max(253),
+    counterpartyId: id.optional(),
+  })
+  .strict()
+
+const domainAutolinkBackfillQuery = z.object({
+  domain: z.string().trim().min(1).max(253).optional(),
+  counterpartyId: id.optional(),
+})
+
+const domainAutolinkBackfillBody = z
+  .object({
+    domain: z.string().trim().min(1).max(253).optional(),
+    counterpartyId: id.optional(),
+    dryRun: z.boolean().optional().default(true),
+  })
+  .strict()
+
 type PublicationParams = { id: string; pubId: string }
 type TenantAttachmentParams = { pubId: string; attachmentId: string }
 type MessageParams = { id: string }
@@ -178,6 +225,57 @@ export function createMailRoutes(deps: MailRouteDeps = {}) {
       return Response.json(
         await createRequestFromMail(client(), actor, params.id, body, meta(request), { env: deps.env }),
         { status: 201 },
+      )
+    }, options),
+
+    listDomainAutolink: withAuth(async ({ request }) => {
+      const query = parseQuery(request, domainAutolinkListQuery)
+      return Response.json(await listDomainAutolinkRuleViews(client(), query), {
+        headers: { "Cache-Control": "no-store" },
+      })
+    }, options),
+
+    createDomainAutolink: withAuth(async ({ request, actor }) => {
+      const body = await parseJson(request, domainAutolinkCreateBody)
+      const rule = await addDomainAutolinkRule(client(), actor, body, meta(request))
+      return Response.json({ rule }, { status: 201 })
+    }, options),
+
+    updateDomainAutolink: withAuth(async ({ request, actor }) => {
+      const body = await parseJson(request, domainAutolinkUpdateBody)
+      const rule = await updateDomainAutolinkRule(client(), actor, body, meta(request))
+      return Response.json({ rule })
+    }, options),
+
+    deleteDomainAutolink: withAuth(async ({ request, actor }) => {
+      const body = await parseJson(request, domainAutolinkDeleteBody)
+      return Response.json(await removeDomainAutolinkRule(client(), actor, body, meta(request)))
+    }, options),
+
+    previewDomainAutolinkBackfill: withAuth(async ({ request, actor }) => {
+      const query = parseQuery(request, domainAutolinkBackfillQuery)
+      return Response.json(
+        await runDomainAutolinkBackfill(client(), {
+          ...query,
+          dryRun: true,
+          actor,
+          meta: meta(request),
+        }),
+        { headers: { "Cache-Control": "no-store" } },
+      )
+    }, options),
+
+    runDomainAutolinkBackfill: withAuth(async ({ request, actor }) => {
+      const body = await parseJson(request, domainAutolinkBackfillBody)
+      return Response.json(
+        await runDomainAutolinkBackfill(client(), {
+          domain: body.domain,
+          counterpartyId: body.counterpartyId,
+          dryRun: body.dryRun,
+          actor,
+          meta: meta(request),
+        }),
+        { headers: { "Cache-Control": "no-store" } },
       )
     }, options),
   }

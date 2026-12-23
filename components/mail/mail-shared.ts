@@ -47,6 +47,7 @@ export type MailCounterpartyLink = {
 export type MailLinkView = {
   id: string
   method: "AUTO" | "MANUAL"
+  autolinkDomain?: string | null
   createdAt: string
   counterparty: MailCounterpartyLink | null
   request: { id: string; number?: number | null; subject: string; status: string } | null

@@ -31,6 +31,8 @@ import {
   resolveMailMailboxPreview,
   type MailboxTagConfig,
 } from "../service-mailboxes"
+import { extractEmailDomain } from "../domain-autolink"
+import { readDomainAutolinkRules } from "../domain-autolink-settings"
 import { readMailboxTags } from "../mailbox-tags-settings"
 import { externalAddresses, ownDomains } from "./matching"
 import { threadKeyOf } from "./thread"
@@ -280,7 +282,8 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
 
   // Кандидаты-контрагенты для быстрой привязки по клавишам 1 / 2 / 3 в очереди разбора.
   const domains = ownDomains()
-  const mailboxTags = await readMailboxTags(db)
+  const [mailboxTags, domainRules] = await Promise.all([readMailboxTags(db), readDomainAutolinkRules(db, domains)])
+  const fromDomain = extractEmailDomain(message.fromAddress)
   const linkedIds = new Set(message.links.map((link) => link.counterparty?.id).filter((value): value is string => Boolean(value)))
   const external = externalAddresses([message.fromAddress, ...message.participants.map((item) => item.address)], domains, mailboxTags)
   const externalDomains = [...new Set(external.map((address) => address.slice(address.lastIndexOf("@") + 1)).filter(Boolean))]
@@ -387,9 +390,18 @@ export async function getMail(db: PrismaClient, actor: Actor, id: string) {
           link.counterparty.portalUser?.isActive &&
           link.counterparty.portalUser?.role === "TENANT",
       )
+      const autolinkDomain =
+        link.method === "AUTO" &&
+        link.counterparty &&
+        message.direction === "INBOUND" &&
+        fromDomain &&
+        domainRules.some((rule) => rule.domain === fromDomain && rule.counterpartyId === link.counterparty?.id)
+          ? fromDomain
+          : null
       return {
         id: link.id,
         method: link.method,
+        autolinkDomain,
         createdAt: link.createdAt,
         request: link.request,
         staffUser: link.staffUser ?? null,

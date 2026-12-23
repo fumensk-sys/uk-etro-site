@@ -9,6 +9,7 @@
  *    (явные предупреждения перед отправкой).
  */
 
+import { PUBLIC_EMAIL_DOMAINS } from "./domain-autolink"
 import { DEFAULT_MAILBOX_TAGS, isUkServiceMailbox, type MailboxTagConfig } from "./service-mailboxes"
 
 export type PublishGuardParticipant = {
@@ -74,35 +75,7 @@ export type PublishGuardResult = {
   warnings: PublishGuardWarning[]
 }
 
-/**
- * Популярные публичные почтовые домены: если адрес контрагента находится на таком сервисе,
- * доверенным считается только конкретный адрес, а не весь публичный домен целиком.
- */
-const PUBLIC_EMAIL_DOMAINS = new Set([
-  "mail.ru",
-  "bk.ru",
-  "inbox.ru",
-  "list.ru",
-  "internet.ru",
-  "yandex.ru",
-  "ya.ru",
-  "yandex.com",
-  "gmail.com",
-  "googlemail.com",
-  "rambler.ru",
-  "lenta.ru",
-  "autorambler.ru",
-  "myrambler.ru",
-  "ro.ru",
-  "icloud.com",
-  "me.com",
-  "outlook.com",
-  "hotmail.com",
-  "live.com",
-  "yahoo.com",
-  "proton.me",
-  "protonmail.com",
-])
+// PUBLIC_EMAIL_DOMAINS импортирован из ./domain-autolink (единый источник истины).
 
 export function isAttachmentPublishable(attachment: Pick<PublishGuardAttachment, "state" | "scanStatus">): boolean {
   return attachment.state === "STORED" && attachment.scanStatus === "CLEAN"
