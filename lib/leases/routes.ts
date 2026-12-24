@@ -111,24 +111,52 @@ export function createLeaseRoutes(deps: LeaseRouteDeps = {}) {
               amendments: { where: { isArchived: false }, orderBy: { date: "asc" } },
             },
           },
-          documents: { orderBy: { date: "desc" } },
+          documents: { orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "asc" }] },
           _count: { select: { mailLinks: true } },
         },
       })
       if (!row) throw new ApiError(404, "NOT_FOUND", "Контрагент не найден.")
-      const document = (item: { id: string; kind: string; number: string; date: Date | null; title: string; fileId: string; signingStatus: string }) => ({
-        id: item.id,
-        kind: item.kind,
-        number: item.number,
-        date: day(item.date),
-        title: item.title,
-        signingStatus: item.signingStatus,
-        downloadUrl: fileUrl(item.fileId),
-      })
       const contractIds = row.leaseContracts.map((contract) => contract.id)
       const contractDocuments = contractIds.length
-        ? await client().externalDocument.findMany({ where: { leaseContractId: { in: contractIds } }, orderBy: { date: "desc" } })
+        ? await client().externalDocument.findMany({
+            where: { leaseContractId: { in: contractIds } },
+            orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+          })
         : []
+      const fileIds = Array.from(
+        new Set([...row.documents, ...contractDocuments].map((item) => item.fileId).filter(Boolean)),
+      )
+      const storedFiles =
+        fileIds.length > 0 && typeof client().storedFile?.findMany === "function"
+          ? await client().storedFile.findMany({
+              where: { id: { in: fileIds } },
+              select: { id: true, originalName: true, mime: true, size: true },
+            })
+          : []
+      const fileById = new Map(storedFiles.map((file) => [file.id, file]))
+      const document = (item: {
+        id: string
+        kind: string
+        number: string
+        date: Date | null
+        title: string
+        fileId: string
+        signingStatus: string
+      }) => {
+        const stored = fileById.get(item.fileId)
+        return {
+          id: item.id,
+          kind: item.kind,
+          number: item.number,
+          date: day(item.date),
+          title: item.title,
+          signingStatus: item.signingStatus,
+          fileName: stored?.originalName ?? null,
+          mimeType: stored?.mime ?? null,
+          sizeBytes: stored?.size ?? null,
+          downloadUrl: fileUrl(item.fileId),
+        }
+      }
       return Response.json({
         counterparty: {
           id: row.id,

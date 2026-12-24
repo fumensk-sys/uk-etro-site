@@ -12,7 +12,15 @@ import { SlidingTabs } from "@/components/ui/motion"
 import { PageHeader } from "@/components/ui/page-header"
 import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 
-type Doc = { id: string; title: string; type: string; fileName: string; createdAt: string; downloadUrl: string }
+type Doc = {
+  id: string
+  title: string
+  type: string
+  fileName: string
+  mimeType?: string | null
+  createdAt: string
+  downloadUrl: string
+}
 type DocsTab = "portal" | "edo"
 
 const DOC_TYPE_LABELS: Record<string, string> = {
@@ -77,7 +85,10 @@ export default function TenantDocumentsPage() {
       visible.map((doc) => ({
         id: doc.id,
         url: doc.downloadUrl,
-        name: doc.fileName || `${doc.title}.pdf`,
+        title: doc.title,
+        fileName: doc.fileName || null,
+        name: doc.fileName || doc.title || "Документ.pdf",
+        mimeType: doc.mimeType ?? "application/pdf",
       })),
     [visible],
   )

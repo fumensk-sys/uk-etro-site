@@ -81,7 +81,15 @@ export function createFileHandlers(deps: FileRouteDeps = {}) {
       }
     }
     // ?variant=thumb — уменьшенная копия того же файла: права уже проверены по оригиналу (ТЗ 3.2.4).
-    const variant = new URL(request.url).searchParams.get("variant")
+    const searchParams = new URL(request.url).searchParams
+    const variant = searchParams.get("variant")
+    const inlineParam = searchParams.get("inline")
+    const disposition =
+      inlineParam === "1" || inlineParam === "true"
+        ? "inline"
+        : inlineParam === "0" || inlineParam === "false"
+          ? "attachment"
+          : undefined
     // Договоры, сканы 1С и финансовые документы платных работ: каждое скачивание — в журнал аудита.
     if (variant === null && actor && SENSITIVE_OWNER_KINDS.has(file.ownerKind)) {
       await (deps.audit ?? audit)({
@@ -96,9 +104,9 @@ export function createFileHandlers(deps: FileRouteDeps = {}) {
       if (variant !== THUMB_VARIANT || !canHaveThumbnail(file.mime)) return notFound()
       const thumb = await (deps.ensureThumbnail ?? ensureThumbnail)(file)
       if (thumb) return serveStoredFile(thumb, { readBytes: deps.readBytes, disposition: "inline" })
-      return serveStoredFile(file, { readBytes: deps.readBytes })
+      return serveStoredFile(file, { readBytes: deps.readBytes, disposition })
     }
-    return serveStoredFile(file, { readBytes: deps.readBytes })
+    return serveStoredFile(file, { readBytes: deps.readBytes, disposition })
   }
   return { GET }
 }

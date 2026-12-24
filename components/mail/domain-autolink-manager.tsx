@@ -298,15 +298,15 @@ export function MailDomainAutolinkManager(props: MailDomainAutolinkManagerProps)
     <section
       aria-labelledby={`${baseId}-heading`}
       data-testid="domain-autolink-manager"
-      className="space-y-4 rounded-2xl border border-border bg-card p-5"
+      className="min-w-0 space-y-4 rounded-2xl border border-border bg-card p-5"
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <h2 id={`${baseId}-heading`} className="flex items-center gap-2 text-base font-semibold text-foreground">
-            <Globe className="size-4 shrink-0 text-primary" aria-hidden="true" />
-            <span>Автопривязка входящих писем по домену отправителя</span>
+      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1 space-y-1.5 sm:basis-[18rem]">
+          <h2 id={`${baseId}-heading`} className="flex min-w-0 items-start gap-2 text-base font-semibold leading-snug text-foreground">
+            <Globe className="mt-1 size-4 shrink-0 text-primary" aria-hidden="true" />
+            <span className="min-w-0 break-words">Автопривязка входящих писем по домену отправителя</span>
           </h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="min-w-0 max-w-full whitespace-normal text-wrap break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-muted-foreground">
             Входящие письма с указанного корпоративного домена отправителя автоматически связываются с контрагентом.
             Служебные ящики УК (включая <span className="font-mono text-foreground">uk_zayavka@eag.su</span>) и
             технические адреса архива исключены.{" "}
@@ -318,7 +318,7 @@ export function MailDomainAutolinkManager(props: MailDomainAutolinkManagerProps)
           <Button
             type="button"
             variant="outline"
-            className="min-h-11 shrink-0"
+            className="h-auto min-h-11 max-w-full shrink-0 whitespace-normal py-2 text-center sm:whitespace-nowrap"
             data-testid="domain-autolink-backfill-trigger"
             onClick={() =>
               setBackfillTarget({
@@ -357,13 +357,13 @@ export function MailDomainAutolinkManager(props: MailDomainAutolinkManagerProps)
       ) : (
         <>
           {rules.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border bg-[var(--surface-sunken)]/50 px-4 py-3 text-sm text-muted-foreground">
+            <p className="min-w-0 rounded-xl border border-dashed border-border bg-[var(--surface-sunken)]/50 px-4 py-3 text-wrap break-words text-sm text-muted-foreground">
               {isCounterpartyMode
                 ? "Для этого контрагента корпоративные домены ещё не заданы. Добавьте домен ниже (например, eag.su)."
                 : "Правила автопривязки по домену ещё не настроены. Выберите контрагента и укажите его корпоративный домен."}
             </p>
           ) : (
-            <ul className="space-y-3" aria-label="Настроенные домены автопривязки">
+            <ul className="min-w-0 space-y-3" aria-label="Настроенные домены автопривязки">
               {rules.map((rule) => {
                 const isBusy = busyDomain === rule.domain
                 const isConfirmingRemove = confirmRemoveDomain === rule.domain
@@ -372,13 +372,13 @@ export function MailDomainAutolinkManager(props: MailDomainAutolinkManagerProps)
                   <li
                     key={rule.domain}
                     data-testid={`domain-autolink-rule-${rule.domain}`}
-                    className="space-y-3 rounded-xl border border-border bg-background/60 p-4"
+                    className="min-w-0 space-y-3 rounded-xl border border-border bg-background/60 p-4"
                   >
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0 space-y-1">
+                    <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                      <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <StatusBadge tone="info" icon={Globe}>
-                            <span className="font-mono">*@{rule.domain}</span>
+                            <span className="break-all font-mono">*@{rule.domain}</span>
                           </StatusBadge>
                           {rule.excludeUkStaff ? (
                             <StatusBadge tone="progress" icon={ShieldCheck}>
@@ -394,7 +394,7 @@ export function MailDomainAutolinkManager(props: MailDomainAutolinkManagerProps)
                           ) : null}
                         </div>
                         {!isCounterpartyMode ? (
-                          <p className="text-sm text-foreground">
+                          <p className="break-words text-sm text-foreground">
                             Контрагент:{" "}
                             <Link
                               href={`/admin/counterparties/${rule.counterpartyId}`}
@@ -473,17 +473,17 @@ export function MailDomainAutolinkManager(props: MailDomainAutolinkManagerProps)
                       </div>
                     </div>
 
-                    <div className="flex items-start gap-3 border-t border-border/60 pt-3">
+                    <div className="flex min-w-0 items-start gap-3 border-t border-border/60 pt-3">
                       <Checkbox
                         id={toggleId}
                         checked={rule.excludeUkStaff}
                         disabled={isBusy}
                         onCheckedChange={(checked) => void handleToggleExcludeStaff(rule, checked === true)}
-                        className="mt-1 size-5"
+                        className="mt-1 size-5 shrink-0"
                       />
-                      <label htmlFor={toggleId} className="cursor-pointer space-y-0.5 text-sm">
+                      <label htmlFor={toggleId} className="min-w-0 flex-1 cursor-pointer space-y-0.5 break-words text-sm">
                         <span className="block font-medium text-foreground">Исключать адреса сотрудников УК</span>
-                        <span className="block text-xs text-muted-foreground">
+                        <span className="block break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
                           Активные сотрудники УК с адресом на домене <span className="font-mono">@{rule.domain}</span>{" "}
                           не привязываются к контрагенту — внутренняя переписка УК сохраняется.
                         </span>
@@ -600,9 +600,9 @@ export function MailDomainAutolinkManager(props: MailDomainAutolinkManagerProps)
                 </div>
               ) : null}
 
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor={domainInputId}>Домен отправителя</Label>
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
                   <Input
                     id={domainInputId}
                     type="text"
@@ -610,7 +610,7 @@ export function MailDomainAutolinkManager(props: MailDomainAutolinkManagerProps)
                     autoCorrect="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    className="h-11 flex-1 bg-card font-mono text-base md:text-base"
+                    className="h-11 min-w-0 flex-1 bg-card font-mono text-base sm:basis-[14rem] md:text-base"
                     placeholder="например: eag.su"
                     aria-describedby={`${domainInputId}-hint${domainError ? ` ${domainInputId}-error` : ""}`}
                     aria-invalid={Boolean(domainError)}
@@ -642,7 +642,7 @@ export function MailDomainAutolinkManager(props: MailDomainAutolinkManagerProps)
                     Добавить домен
                   </Button>
                 </div>
-                <p id={`${domainInputId}-hint`} className="text-xs text-muted-foreground">
+                <p id={`${domainInputId}-hint`} className="min-w-0 text-wrap break-words text-xs text-muted-foreground">
                   Укажите только корпоративный домен (например, <span className="font-mono">eag.su</span>). Публичные
                   сервисы (<span className="font-mono">mail.ru</span>, <span className="font-mono">yandex.ru</span>,{" "}
                   <span className="font-mono">gmail.com</span> и др.) и собственный домен УК запрещены.
@@ -654,21 +654,21 @@ export function MailDomainAutolinkManager(props: MailDomainAutolinkManagerProps)
                     className="flex items-start gap-1.5 text-sm font-medium text-destructive"
                   >
                     <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                    <span>{domainError}</span>
+                    <span className="min-w-0 break-words">{domainError}</span>
                   </p>
                 ) : null}
               </div>
 
-              <div className="flex items-start gap-3">
+              <div className="flex min-w-0 items-start gap-3">
                 <Checkbox
                   id={staffCheckboxId}
                   checked={excludeUkStaff}
                   onCheckedChange={(checked) => setExcludeUkStaff(checked === true)}
-                  className="mt-1 size-5"
+                  className="mt-1 size-5 shrink-0"
                 />
-                <label htmlFor={staffCheckboxId} className="cursor-pointer space-y-0.5 text-sm">
+                <label htmlFor={staffCheckboxId} className="min-w-0 flex-1 cursor-pointer space-y-0.5 break-words text-sm">
                   <span className="block font-medium text-foreground">Исключать адреса сотрудников УК</span>
-                  <span className="block text-xs text-muted-foreground">
+                  <span className="block break-words text-xs text-muted-foreground">
                     Рекомендуется оставить включённым: переписка активных сотрудников УК с адресами на этом домене не
                     будет привязываться к контрагенту.
                   </span>

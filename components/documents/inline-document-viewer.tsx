@@ -18,9 +18,13 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import {
+  extractFileExtension,
   formatDocumentKindLabel,
   formatDocumentSize,
+  isActiveWebFile,
+  parseContentDispositionFileName,
   resolveInlineViewerKind,
+  resolveInlineViewerKindFromResponse,
   withInlineQuery,
   type InlineViewerKind,
 } from "@/lib/documents/file-kind"
@@ -38,11 +42,35 @@ export type InlineDocumentFile = {
   id: string
   url: string
   name: string
+  /** Человекочитаемый заголовок документа для шапки просмотрщика (отдельно от имени файла). */
+  title?: string | null
+  /** Реальное имя файла с расширением (например, из StoredFile.originalName). */
+  fileName?: string | null
   mimeType?: string | null
   detectedType?: string | null
   declaredType?: string | null
   hint?: string | null
   size?: number | null
+}
+
+type ResolvedDocumentMeta = {
+  mimeType?: string | null
+  fileName?: string | null
+  size?: number | null
+}
+
+function viewerDisplayTitle(file: InlineDocumentFile): string {
+  return file.title?.trim() || file.name || file.fileName?.trim() || "Документ"
+}
+
+function viewerSourceFileName(file: InlineDocumentFile): string {
+  return file.fileName?.trim() || file.name
+}
+
+function viewerDownloadAttribute(file: InlineDocumentFile): string {
+  const explicit = file.fileName?.trim()
+  if (explicit) return explicit
+  return extractFileExtension(file.name) ? file.name : ""
 }
 
 const MAX_SPREADSHEET_ROWS = 500
@@ -105,8 +133,10 @@ function ViewerMessage({
   onRetry?: () => void
   isError?: boolean
 }) {
+  const sourceFileName = viewerSourceFileName(file)
+  const downloadName = viewerDownloadAttribute(file)
   const typeLabel = formatDocumentKindLabel({
-    fileName: file.name,
+    fileName: sourceFileName,
     mimeType: file.mimeType,
     detectedType: file.detectedType,
     declaredType: file.declaredType,
@@ -139,7 +169,7 @@ function ViewerMessage({
           </Button>
         ) : null}
         <Button asChild className="min-h-11">
-          <a href={file.url} download={file.name}>
+          <a href={file.url} download={downloadName}>
             <Download aria-hidden="true" />
             Скачать файл
           </a>
@@ -151,7 +181,7 @@ function ViewerMessage({
 
 /* ────────────────────── 1. PDF (pdfjs-dist с локальным worker, единый рендер для десктопа и iOS/Android) ────────────────────── */
 
-function PdfInlineView({ file }: { file: InlineDocumentFile }) {
+function PdfInlineView({ file, initialBytes }: { file: InlineDocumentFile; initialBytes?: Uint8Array | null }) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [errorText, setErrorText] = useState("")
   const [attempt, setAttempt] = useState(0)
@@ -195,15 +225,21 @@ function PdfInlineView({ file }: { file: InlineDocumentFile }) {
       setZoom(1)
 
       try {
-        const response = await fetch(withInlineQuery(file.url), {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: controller.signal,
-        })
-        if (!response.ok) {
-          throw new Error(response.status === 404 ? "Файл не найден или недоступен." : "Не удалось загрузить PDF-документ.")
+        let bytes: Uint8Array
+        if (attempt === 0 && initialBytes && initialBytes.byteLength > 0) {
+          // Копия буфера нужна, потому что pdfjs передаёт ArrayBuffer в worker (transfer/detach).
+          bytes = initialBytes.slice()
+        } else {
+          const response = await fetch(withInlineQuery(file.url), {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          })
+          if (!response.ok) {
+            throw new Error(response.status === 404 ? "Файл не найден или недоступен." : "Не удалось загрузить PDF-документ.")
+          }
+          bytes = new Uint8Array(await response.arrayBuffer())
         }
-        const bytes = new Uint8Array(await response.arrayBuffer())
         if (cancelled) return
 
         const pdfjs = await loadPdfJs()
@@ -237,7 +273,7 @@ function PdfInlineView({ file }: { file: InlineDocumentFile }) {
         void current.destroy().catch(() => undefined)
       }
     }
-  }, [file.url, attempt])
+  }, [file.url, attempt, initialBytes])
 
   useEffect(() => {
     if (status !== "ready") return
@@ -402,7 +438,7 @@ function PdfInlineView({ file }: { file: InlineDocumentFile }) {
         ref={viewportRef}
         tabIndex={0}
         role="region"
-        aria-label={`Страница ${page} из ${pageCount} документа ${file.name}`}
+        aria-label={`Страница ${page} из ${pageCount} документа ${viewerDisplayTitle(file)}`}
         className="relative min-h-0 flex-1 overflow-auto overscroll-contain p-3 sm:p-4"
       >
         <div className="flex min-w-full justify-center">
@@ -419,7 +455,7 @@ function PdfInlineView({ file }: { file: InlineDocumentFile }) {
 
 /* ────────────────────── 2. DOCX (mammoth + жёсткая XSS-санитизация) ────────────────────── */
 
-function DocxInlineView({ file }: { file: InlineDocumentFile }) {
+function DocxInlineView({ file, initialBytes }: { file: InlineDocumentFile; initialBytes?: Uint8Array | null }) {
   const [status, setStatus] = useState<"loading" | "ready" | "empty" | "error">("loading")
   const [errorText, setErrorText] = useState("")
   const [html, setHtml] = useState("")
@@ -436,15 +472,20 @@ function DocxInlineView({ file }: { file: InlineDocumentFile }) {
       setHtml("")
 
       try {
-        const response = await fetch(file.url, {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: controller.signal,
-        })
-        if (!response.ok) {
-          throw new Error(response.status === 404 ? "Документ не найден или недоступен." : "Не удалось загрузить документ DOCX.")
+        let arrayBuffer: ArrayBuffer
+        if (attempt === 0 && initialBytes && initialBytes.byteLength > 0) {
+          arrayBuffer = initialBytes.slice().buffer
+        } else {
+          const response = await fetch(withInlineQuery(file.url), {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          })
+          if (!response.ok) {
+            throw new Error(response.status === 404 ? "Документ не найден или недоступен." : "Не удалось загрузить документ DOCX.")
+          }
+          arrayBuffer = await response.arrayBuffer()
         }
-        const arrayBuffer = await response.arrayBuffer()
         if (cancelled) return
 
         const mammoth = await import("mammoth")
@@ -471,7 +512,7 @@ function DocxInlineView({ file }: { file: InlineDocumentFile }) {
       cancelled = true
       controller.abort()
     }
-  }, [file.url, attempt])
+  }, [file.url, attempt, initialBytes])
 
   if (status === "loading") return <ViewerLoading label="Открываем документ…" />
   if (status === "error") {
@@ -533,7 +574,7 @@ function DocxInlineView({ file }: { file: InlineDocumentFile }) {
       <div
         tabIndex={0}
         role="region"
-        aria-label={`Содержимое документа ${file.name}`}
+        aria-label={`Содержимое документа ${viewerDisplayTitle(file)}`}
         className="min-h-0 flex-1 overflow-auto overscroll-contain p-3 sm:p-6"
       >
         <div
@@ -571,12 +612,13 @@ type ParsedSheet = {
   truncatedCols: boolean
 }
 
-function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
+function SpreadsheetInlineView({ file, initialBytes }: { file: InlineDocumentFile; initialBytes?: Uint8Array | null }) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [errorText, setErrorText] = useState("")
   const [sheets, setSheets] = useState<ParsedSheet[]>([])
   const [activeSheet, setActiveSheet] = useState(0)
   const [attempt, setAttempt] = useState(0)
+  const sourceFileName = viewerSourceFileName(file)
 
   useEffect(() => {
     let cancelled = false
@@ -589,19 +631,25 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
       setActiveSheet(0)
 
       try {
-        const response = await fetch(file.url, {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: controller.signal,
-        })
-        if (!response.ok) {
-          throw new Error(response.status === 404 ? "Таблица не найдена или недоступна." : "Не удалось загрузить таблицу.")
+        let bytes: Uint8Array
+        if (attempt === 0 && initialBytes && initialBytes.byteLength > 0) {
+          bytes = initialBytes
+        } else {
+          const response = await fetch(withInlineQuery(file.url), {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          })
+          if (!response.ok) {
+            throw new Error(response.status === 404 ? "Таблица не найдена или недоступна." : "Не удалось загрузить таблицу.")
+          }
+          bytes = new Uint8Array(await response.arrayBuffer())
         }
-        const bytes = new Uint8Array(await response.arrayBuffer())
         if (cancelled) return
 
         const XLSX = await import("xlsx")
-        const isCsv = /\.csv$/i.test(file.name) || (file.mimeType ?? "").toLowerCase().includes("csv")
+        const isCsv =
+          extractFileExtension(sourceFileName) === "csv" || (file.mimeType ?? "").toLowerCase().includes("csv")
         const workbook = isCsv
           ? XLSX.read(decodeCsvText(bytes), { type: "string", raw: false })
           : XLSX.read(bytes, { type: "array", cellDates: true, cellNF: true })
@@ -692,7 +740,7 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
       cancelled = true
       controller.abort()
     }
-  }, [file.url, file.name, file.mimeType, attempt])
+  }, [file.url, sourceFileName, file.mimeType, attempt, initialBytes])
 
   if (status === "loading") return <ViewerLoading label="Открываем таблицу…" />
   if (status === "error") {
@@ -761,7 +809,7 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
         <div
           tabIndex={0}
           role="region"
-          aria-label={`Лист «${current.name}» таблицы ${file.name}`}
+          aria-label={`Лист «${current.name}» таблицы ${viewerDisplayTitle(file)}`}
           className="min-h-0 flex-1 overflow-auto overscroll-contain bg-card"
         >
           <div className="inline-block min-w-full overflow-clip bg-card">
@@ -844,12 +892,14 @@ function SpreadsheetInlineView({ file }: { file: InlineDocumentFile }) {
 
 /* ────────────────────── 4. Изображения (PNG, JPG, WEBP, GIF) с масштабом ────────────────────── */
 
-function ImageInlineView({ file }: { file: InlineDocumentFile }) {
+function ImageInlineView({ file, initialBytes }: { file: InlineDocumentFile; initialBytes?: Uint8Array | null }) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [objectUrl, setObjectUrl] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [zoomMode, setZoomMode] = useState<"fit" | "custom">("fit")
   const [zoom, setZoom] = useState(1)
+  const displayTitle = viewerDisplayTitle(file)
+  const sourceFileName = viewerSourceFileName(file)
 
   useEffect(() => {
     let cancelled = false
@@ -862,13 +912,19 @@ function ImageInlineView({ file }: { file: InlineDocumentFile }) {
       setZoom(1)
 
       try {
-        const response = await fetch(withInlineQuery(file.url), {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: controller.signal,
-        })
-        if (!response.ok) throw new Error(String(response.status))
-        const blob = await response.blob()
+        let blob: Blob
+        if (attempt === 0 && initialBytes && initialBytes.byteLength > 0) {
+          const copy = initialBytes.slice()
+          blob = new Blob([copy], { type: file.mimeType || "application/octet-stream" })
+        } else {
+          const response = await fetch(withInlineQuery(file.url), {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          })
+          if (!response.ok) throw new Error(String(response.status))
+          blob = await response.blob()
+        }
         if (cancelled) return
         createdUrl = URL.createObjectURL(blob)
         setObjectUrl(createdUrl)
@@ -885,7 +941,7 @@ function ImageInlineView({ file }: { file: InlineDocumentFile }) {
       if (createdUrl) URL.revokeObjectURL(createdUrl)
       setObjectUrl(null)
     }
-  }, [file.url, attempt])
+  }, [file.url, file.mimeType, attempt, initialBytes])
 
   if (status === "loading") return <ViewerLoading label="Загружаем изображение…" />
   if (status === "error" || !objectUrl) {
@@ -905,7 +961,7 @@ function ImageInlineView({ file }: { file: InlineDocumentFile }) {
     <div className="flex h-full min-h-0 flex-col" data-testid="doc-viewer-image">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4">
         <span className="text-sm text-muted-foreground">
-          {formatDocumentKindLabel({ fileName: file.name, mimeType: file.mimeType, detectedType: file.detectedType })}
+          {formatDocumentKindLabel({ fileName: sourceFileName, mimeType: file.mimeType, detectedType: file.detectedType })}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
@@ -958,13 +1014,13 @@ function ImageInlineView({ file }: { file: InlineDocumentFile }) {
       <div
         tabIndex={0}
         role="region"
-        aria-label={`Изображение ${file.name}`}
+        aria-label={`Изображение ${displayTitle}`}
         className="flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain p-3 sm:p-4"
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- файл загружен защищённым запросом через blob: URL */}
         <img
           src={objectUrl}
-          alt={file.name}
+          alt={displayTitle}
           data-testid="file-preview-image"
           className={cn(
             "rounded-lg border border-border bg-card shadow-xs",
@@ -978,19 +1034,144 @@ function ImageInlineView({ file }: { file: InlineDocumentFile }) {
   )
 }
 
+/* ────────────────────── 5. Fallback-определение формата по Content-Type и magic bytes ────────────────────── */
+
+type ProbeState =
+  | { status: "probing" }
+  | { status: "error"; message: string }
+  | { status: "resolved"; kind: InlineViewerKind; file: InlineDocumentFile; bytes: Uint8Array }
+
+function ProbedInlineView({
+  file,
+  onResolvedMeta,
+}: {
+  file: InlineDocumentFile
+  onResolvedMeta?: (meta: ResolvedDocumentMeta) => void
+}) {
+  const [state, setState] = useState<ProbeState>({ status: "probing" })
+  const [attempt, setAttempt] = useState(0)
+  const onResolvedMetaRef = useRef(onResolvedMeta)
+
+  useEffect(() => {
+    onResolvedMetaRef.current = onResolvedMeta
+  }, [onResolvedMeta])
+
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+
+    void (async () => {
+      setState({ status: "probing" })
+      try {
+        const response = await fetch(withInlineQuery(file.url), {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw new Error(response.status === 404 ? "Файл не найден или недоступен." : "Не удалось загрузить файл.")
+        }
+        const contentType = response.headers.get("content-type")
+        const headerFileName = parseContentDispositionFileName(response.headers.get("content-disposition"))
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        if (cancelled) return
+
+        const effectiveFileName = file.fileName?.trim() || headerFileName || file.name
+        const resolved = resolveInlineViewerKindFromResponse({
+          fileName: effectiveFileName,
+          contentType,
+          bytes,
+        })
+        const enrichedFile: InlineDocumentFile = {
+          ...file,
+          fileName: file.fileName?.trim() || headerFileName || file.fileName,
+          mimeType: resolved.mimeType || file.mimeType,
+          size: typeof file.size === "number" ? file.size : bytes.byteLength,
+        }
+        onResolvedMetaRef.current?.({
+          mimeType: enrichedFile.mimeType,
+          fileName: enrichedFile.fileName,
+          size: enrichedFile.size,
+        })
+        setState({ status: "resolved", kind: resolved.kind, file: enrichedFile, bytes })
+      } catch (error: unknown) {
+        if (cancelled || (error as { name?: string })?.name === "AbortError") return
+        setState({
+          status: "error",
+          message: error instanceof Error && error.message ? error.message : "Не удалось загрузить файл.",
+        })
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [file, attempt])
+
+  if (state.status === "probing") {
+    return <ViewerLoading label="Определяем формат документа…" />
+  }
+  if (state.status === "error") {
+    return (
+      <ViewerMessage
+        file={file}
+        kind="unsupported"
+        title="Не удалось открыть документ"
+        text={state.message}
+        onRetry={() => setAttempt((value) => value + 1)}
+        isError
+      />
+    )
+  }
+
+  if (state.kind === "pdf") return <PdfInlineView key={`${file.id}:pdf`} file={state.file} initialBytes={state.bytes} />
+  if (state.kind === "docx") return <DocxInlineView key={`${file.id}:docx`} file={state.file} initialBytes={state.bytes} />
+  if (state.kind === "spreadsheet") {
+    return <SpreadsheetInlineView key={`${file.id}:spreadsheet`} file={state.file} initialBytes={state.bytes} />
+  }
+  if (state.kind === "image") return <ImageInlineView key={`${file.id}:image`} file={state.file} initialBytes={state.bytes} />
+
+  return (
+    <ViewerMessage
+      file={state.file}
+      kind="unsupported"
+      title={viewerDisplayTitle(state.file)}
+      text="Встроенный просмотр для этого формата не поддерживается. Вы можете скачать файл и открыть его на устройстве."
+    />
+  )
+}
+
 /* ────────────────────── Единый переиспользуемый компонент просмотра ────────────────────── */
 
-export function InlineDocumentViewer({ file }: { file: InlineDocumentFile }) {
+export function InlineDocumentViewer({
+  file,
+  onResolvedMeta,
+}: {
+  file: InlineDocumentFile
+  onResolvedMeta?: (meta: ResolvedDocumentMeta) => void
+}) {
+  const sourceFileName = viewerSourceFileName(file)
   const kind = useMemo(
     () =>
       resolveInlineViewerKind({
-        fileName: file.name,
+        fileName: sourceFileName,
         mimeType: file.mimeType,
         detectedType: file.detectedType,
         declaredType: file.declaredType,
         hint: file.hint,
       }),
-    [file.name, file.mimeType, file.detectedType, file.declaredType, file.hint],
+    [sourceFileName, file.mimeType, file.detectedType, file.declaredType, file.hint],
+  )
+  const blockedActive = useMemo(
+    () =>
+      isActiveWebFile({
+        fileName: sourceFileName,
+        mimeType: file.mimeType,
+        detectedType: file.detectedType,
+        declaredType: file.declaredType,
+      }),
+    [sourceFileName, file.mimeType, file.detectedType, file.declaredType],
   )
 
   if (kind === "pdf") return <PdfInlineView key={file.id} file={file} />
@@ -998,11 +1179,15 @@ export function InlineDocumentViewer({ file }: { file: InlineDocumentFile }) {
   if (kind === "spreadsheet") return <SpreadsheetInlineView key={file.id} file={file} />
   if (kind === "image") return <ImageInlineView key={file.id} file={file} />
 
+  if (!blockedActive) {
+    return <ProbedInlineView key={`${file.id}:${file.url}`} file={file} onResolvedMeta={onResolvedMeta} />
+  }
+
   return (
     <ViewerMessage
       file={file}
       kind="unsupported"
-      title={file.name}
+      title={viewerDisplayTitle(file)}
       text="Встроенный просмотр для этого формата не поддерживается. Вы можете скачать файл и открыть его на устройстве."
     />
   )
@@ -1020,6 +1205,28 @@ export function InlineDocumentViewerDialog({
   onIndexChange: (index: number | null) => void
 }) {
   const file = index === null ? null : (files[index] ?? null)
+  const [resolvedEntry, setResolvedEntry] = useState<{ key: string; meta: ResolvedDocumentMeta } | null>(null)
+  const currentKey = file ? `${file.id}:${file.url}` : null
+  const activeMeta = currentKey && resolvedEntry?.key === currentKey ? resolvedEntry.meta : null
+
+  const effectiveFile = useMemo<InlineDocumentFile | null>(() => {
+    if (!file) return null
+    if (!activeMeta) return file
+    return {
+      ...file,
+      mimeType: activeMeta.mimeType || file.mimeType,
+      fileName: file.fileName?.trim() || activeMeta.fileName || file.fileName,
+      size: typeof file.size === "number" ? file.size : activeMeta.size,
+    }
+  }, [file, activeMeta])
+
+  const handleResolvedMeta = useCallback(
+    (meta: ResolvedDocumentMeta) => {
+      if (!currentKey) return
+      setResolvedEntry({ key: currentKey, meta })
+    },
+    [currentKey],
+  )
 
   const move = useCallback(
     (step: number) => {
@@ -1041,28 +1248,31 @@ export function InlineDocumentViewerDialog({
     return () => window.removeEventListener("keydown", handler)
   }, [file, files.length, move])
 
+  const displayTitle = effectiveFile ? viewerDisplayTitle(effectiveFile) : ""
+  const downloadName = effectiveFile ? viewerDownloadAttribute(effectiveFile) : ""
+
   const subtitle = useMemo(() => {
-    if (!file) return ""
+    if (!effectiveFile) return ""
     const parts: string[] = []
     if (files.length > 1 && index !== null) {
       parts.push(`Файл ${index + 1} из ${files.length}`)
     }
     parts.push(
       formatDocumentKindLabel({
-        fileName: file.name,
-        mimeType: file.mimeType,
-        detectedType: file.detectedType,
-        declaredType: file.declaredType,
+        fileName: viewerSourceFileName(effectiveFile),
+        mimeType: effectiveFile.mimeType,
+        detectedType: effectiveFile.detectedType,
+        declaredType: effectiveFile.declaredType,
       }),
     )
-    const size = formatDocumentSize(file.size)
+    const size = formatDocumentSize(effectiveFile.size)
     if (size) parts.push(size)
     return parts.join(" · ")
-  }, [file, files.length, index])
+  }, [effectiveFile, files.length, index])
 
   return (
     <Dialog open={file !== null} onOpenChange={(open) => (!open ? onIndexChange(null) : undefined)}>
-      {file ? (
+      {file && effectiveFile ? (
         <DialogContent
           showCloseButton={false}
           className="flex h-[90dvh] w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
@@ -1072,9 +1282,9 @@ export function InlineDocumentViewerDialog({
             <div className="min-w-0 flex-1">
               <DialogTitle
                 className="line-clamp-2 break-words [overflow-wrap:anywhere] text-sm font-semibold leading-snug text-foreground sm:line-clamp-1 sm:text-base"
-                title={file.name}
+                title={displayTitle}
               >
-                {formatBreakableText(file.name)}
+                {formatBreakableText(displayTitle)}
               </DialogTitle>
               <DialogDescription className="truncate text-xs text-muted-foreground tabular-nums">
                 {subtitle}
@@ -1105,7 +1315,7 @@ export function InlineDocumentViewerDialog({
               </div>
             ) : null}
             <Button asChild variant="outline" className="min-h-11 min-w-11 shrink-0 gap-1.5 px-3">
-              <a href={file.url} download={file.name} aria-label={`Скачать ${file.name}`} title="Скачать">
+              <a href={effectiveFile.url} download={downloadName} aria-label={`Скачать ${displayTitle}`} title="Скачать">
                 <Download className="size-4" aria-hidden="true" />
                 <span className="hidden sm:inline">Скачать</span>
               </a>
@@ -1117,7 +1327,7 @@ export function InlineDocumentViewerDialog({
             </DialogClose>
           </div>
           <div className="min-h-0 flex-1 overflow-hidden bg-[var(--surface-sunken)]/55">
-            <InlineDocumentViewer file={file} />
+            <InlineDocumentViewer file={file} onResolvedMeta={handleResolvedMeta} />
           </div>
           {files.length > 1 && index !== null ? (
             <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card px-3 py-2 sm:hidden">

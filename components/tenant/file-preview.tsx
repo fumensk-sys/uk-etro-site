@@ -15,6 +15,8 @@ export type PreviewFile = {
   id: string
   url: string
   name: string
+  title?: string | null
+  fileName?: string | null
   kind: PreviewKind
   mimeType?: string | null
   size?: number | null
@@ -44,6 +46,8 @@ export function FilePreviewDialog({
         id: file.id,
         url: file.url,
         name: file.name,
+        title: file.title,
+        fileName: file.fileName ?? file.name,
         mimeType: file.mimeType,
         size: file.size,
         hint: file.kind === "image" ? "image" : undefined,

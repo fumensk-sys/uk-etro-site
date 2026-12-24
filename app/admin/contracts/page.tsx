@@ -16,7 +16,16 @@ import {
 } from "@/components/ui/sheet"
 import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 
-type Doc = { id: string; title: string; type: string; fileName: string; createdAt: string; tenantId: string; downloadUrl: string }
+type Doc = {
+  id: string
+  title: string
+  type: string
+  fileName: string
+  mimeType?: string | null
+  createdAt: string
+  tenantId: string
+  downloadUrl: string
+}
 type UserRow = { id: string; firstName: string; lastName: string; role: string }
 
 const PAGE_SIZE = 25
@@ -60,7 +69,10 @@ export default function AdminDocumentsPage() {
       pageDocuments.map((doc) => ({
         id: doc.id,
         url: doc.downloadUrl,
-        name: doc.fileName || `${doc.title}.pdf`,
+        title: doc.title,
+        fileName: doc.fileName || null,
+        name: doc.fileName || doc.title || "Документ.pdf",
+        mimeType: doc.mimeType ?? "application/pdf",
       })),
     [pageDocuments],
   )
