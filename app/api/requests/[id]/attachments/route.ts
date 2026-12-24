@@ -5,7 +5,7 @@ import { saveUploadFile } from "@/lib/file-storage"
 import { detectMime, MIME } from "@/lib/files/signature"
 import { requireCapability } from "@/lib/route-guards"
 import { getRequestAttachmentUrl } from "@/lib/request-attachments"
-import { isStaffRole } from "@/lib/role-policy"
+import { isStaffRole, ROLE_LABELS, type ProductionRole } from "@/lib/role-policy"
 import { requestAccessWhere } from "@/lib/access/requests"
 
 export const runtime = "nodejs"
@@ -36,7 +36,7 @@ export async function POST(
   const { id } = await params
   const existingRequest = await prisma.request.findFirst({
     where: { AND: [{ id }, await requestAccessWhere(user)] },
-    select: { id: true, authorId: true },
+    select: { id: true, authorId: true, status: true },
   })
 
   if (!existingRequest) {
@@ -98,6 +98,26 @@ export async function POST(
     },
   })
 
+  await prisma.requestEvent
+    .create({
+      data: {
+        requestId: id,
+        actorId: user.id,
+        action: "attachment_added",
+        fromStatus: existingRequest.status,
+        toStatus: existingRequest.status,
+        payload: {
+          attachmentId: attachment.id,
+          fileName: attachment.fileName,
+          size: file.size,
+        },
+      },
+    })
+    .catch(() => undefined)
+
+  const uploaderName = `${user.firstName} ${user.lastName}`.trim() || "Сотрудник УК"
+  const roleLabel = ROLE_LABELS[user.role as ProductionRole] ?? null
+
   return NextResponse.json(
     {
       attachment: {
@@ -105,7 +125,20 @@ export async function POST(
         fileUrl: getRequestAttachmentUrl(id, attachment.id),
         fileName: attachment.fileName,
         kind: detected === MIME.jpeg || detected === MIME.png ? "image" : "document",
+        mimeType: detected,
+        size: file.size,
         createdAt: attachment.createdAt.toISOString(),
+        ...(isStaff
+          ? {
+              uploadedBy: { id: user.id, name: uploaderName, role: user.role, roleLabel },
+              source: "staff" as const,
+              sourceLabel: roleLabel ?? "Сотрудник УК",
+            }
+          : {
+              uploadedBy: { id: user.id, name: uploaderName, role: user.role, roleLabel },
+              source: "author" as const,
+              sourceLabel: roleLabel ?? "Арендатор",
+            }),
       },
     },
     { status: 201 }

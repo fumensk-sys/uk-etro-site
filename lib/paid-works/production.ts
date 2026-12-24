@@ -306,6 +306,13 @@ export const paidWorkProductionDeps: PaidWorkDeps = {
         },
         select: { id: true },
       })
+      const nonFinancialComment =
+        event.type === "INCLUDED" ||
+        event.type === "REQUIRED" ||
+        event.type === "DECLINED" ||
+        event.type === "PERMITTED_BEFORE_PAYMENT"
+          ? event.comment
+          : null
       await recordPaidWorkHistory(tx, {
         requestId,
         actorId: commit.actorId,
@@ -317,6 +324,11 @@ export const paidWorkProductionDeps: PaidWorkDeps = {
         meta: commit.meta,
         before: auditView(previous),
         after: auditView({ ...previous, ...fields }),
+        payload: {
+          eventType: event.type,
+          ...(commit.reason ? { reason: commit.reason } : {}),
+          ...(nonFinancialComment ? { comment: nonFinancialComment } : {}),
+        },
       })
       return { eventId: created.id }
     }).catch((error: unknown) => {
@@ -328,7 +340,19 @@ export const paidWorkProductionDeps: PaidWorkDeps = {
   },
   async onDecision(requestId, resolution, user, decision) {
     const actor = { id: user.id, role: user.role, departmentId: user.departmentId ?? null }
-    const payload = resolution === "decline_approval" ? { reason: decision.reason ?? "" } : {}
+    const nonFinancialComment =
+      decision.eventType === "INCLUDED" ||
+      decision.eventType === "REQUIRED" ||
+      decision.eventType === "DECLINED" ||
+      decision.eventType === "PERMITTED_BEFORE_PAYMENT"
+        ? decision.comment
+        : null
+    const payload = {
+      ...(resolution === "decline_approval" ? { reason: decision.reason ?? "" } : {}),
+      ...(decision.eventType ? { decision: decision.eventType } : {}),
+      ...(decision.paidWorkStatus ? { paidWorkStatus: decision.paidWorkStatus } : {}),
+      ...(nonFinancialComment ? { comment: nonFinancialComment } : {}),
+    }
     const options = { idempotencyKey: `paid-work:${decision.decisionId}:${resolution}`, meta: decision.meta }
     for (let attempt = 0; ; attempt += 1) {
       const current = await prisma.request.findUnique({ where: { id: requestId }, select: { status: true } })

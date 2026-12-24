@@ -189,6 +189,15 @@ export function planTransition(input: {
       }
       eventPayload.assigneeId = assigneeId
       eventPayload.previousAssigneeId = request.assignedToId
+      if (typeof payload.reason === "string" && payload.reason.trim()) {
+        eventPayload.reason = payload.reason.trim().slice(0, 2000)
+      }
+      if (typeof payload.slaDeadline === "string" && !Number.isNaN(Date.parse(payload.slaDeadline))) {
+        eventPayload.slaDeadline = new Date(payload.slaDeadline).toISOString()
+      }
+      if (typeof payload.previousSlaDeadline === "string" && !Number.isNaN(Date.parse(payload.previousSlaDeadline))) {
+        eventPayload.previousSlaDeadline = new Date(payload.previousSlaDeadline).toISOString()
+      }
       if (request.assignedToId) eventType = "request.reassigned"
       assignedToId = assigneeId
       // Во время согласования назначение не снимает его (ТЗ 3.2.3).
@@ -196,24 +205,39 @@ export function planTransition(input: {
       break
     }
     case "accept":
+      if (request.assignedToId) eventPayload.assigneeId = request.assignedToId
       toStatus = "ACCEPTED"
       break
     case "start":
     case "resume":
+      if (request.assignedToId) eventPayload.assigneeId = request.assignedToId
       toStatus = "IN_PROGRESS"
       break
     case "submit_for_approval":
       eventPayload.assigneeId = request.assignedToId
       toStatus = "ON_APPROVAL"
       break
-    case "approve":
+    case "approve": {
+      if (typeof payload.decision === "string" && payload.decision.trim()) {
+        eventPayload.decision = payload.decision.trim().slice(0, 64)
+      }
+      if (typeof payload.paidWorkStatus === "string" && payload.paidWorkStatus.trim()) {
+        eventPayload.paidWorkStatus = payload.paidWorkStatus.trim().slice(0, 64)
+      }
       // Если исполнителя сменили во время согласования, новый должен принять заявку заново.
       toStatus =
         input.assigneeAtSubmission !== undefined && input.assigneeAtSubmission !== request.assignedToId
           ? "ASSIGNED"
           : "ACCEPTED"
       break
+    }
     case "decline_approval":
+      if (typeof payload.decision === "string" && payload.decision.trim()) {
+        eventPayload.decision = payload.decision.trim().slice(0, 64)
+      }
+      if (typeof payload.paidWorkStatus === "string" && payload.paidWorkStatus.trim()) {
+        eventPayload.paidWorkStatus = payload.paidWorkStatus.trim().slice(0, 64)
+      }
       toStatus = "ACCEPTED"
       break
     case "pause": {
@@ -230,6 +254,9 @@ export function planTransition(input: {
       if (parsed.data.acceptedByName) eventPayload.acceptedByName = parsed.data.acceptedByName
       if (parsed.data.acceptanceReason) eventPayload.acceptanceReason = parsed.data.acceptanceReason
       eventPayload.acceptedAt = parsed.data.acceptedAt ?? null
+      if (typeof payload.signatureId === "string" && payload.signatureId.trim()) {
+        eventPayload.hasSignature = true
+      }
       toStatus = "DONE"
       break
     }

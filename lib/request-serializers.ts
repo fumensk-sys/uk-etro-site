@@ -35,8 +35,31 @@ function toUiStatus(status: RequestStatus) {
 // (lib/file-storage.ts): по нему отличаем фото от документа, не читая файл.
 const DOCUMENT_EXTENSIONS = /\.(pdf|docx?|xlsx?|pptx?|csv)$/i
 
+const ATTACHMENT_MIME_BY_EXT: Record<string, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  doc: "application/msword",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xls: "application/vnd.ms-excel",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  csv: "text/csv",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+}
+
 export function attachmentKind(fileUrl: string): "image" | "document" {
   return DOCUMENT_EXTENSIONS.test(fileUrl) ? "document" : "image"
+}
+
+export function attachmentMimeType(fileUrl: string, fileName?: string): string | null {
+  const fromUrl = /\.([a-z0-9]+)(?:\?|$)/i.exec(fileUrl)?.[1]?.toLowerCase()
+  if (fromUrl && ATTACHMENT_MIME_BY_EXT[fromUrl]) return ATTACHMENT_MIME_BY_EXT[fromUrl]
+  const fromName = fileName ? /\.([a-z0-9]+)$/i.exec(fileName)?.[1]?.toLowerCase() : undefined
+  if (fromName && ATTACHMENT_MIME_BY_EXT[fromName]) return ATTACHMENT_MIME_BY_EXT[fromName]
+  return null
 }
 
 function getUserName(user?: Pick<User, "firstName" | "lastName"> | null) {
@@ -99,6 +122,7 @@ export function serializeRequest(request: RequestWithRelations) {
         fileUrl: getRequestAttachmentUrl(request.id, attachment.id),
         fileName: attachment.fileName,
         kind: attachmentKind(attachment.fileUrl),
+        mimeType: attachmentMimeType(attachment.fileUrl, attachment.fileName),
         createdAt: attachment.createdAt.toISOString(),
       })) ?? [],
     comments:
@@ -107,7 +131,7 @@ export function serializeRequest(request: RequestWithRelations) {
         comment: comment.comment,
         createdAt: comment.createdAt.toISOString(),
         userId: comment.userId,
-        userName: getUserName(comment.user) ?? "User",
+        userName: getUserName(comment.user) ?? "Пользователь",
         userRole: comment.user?.role ?? null,
         user: comment.user
           ? {

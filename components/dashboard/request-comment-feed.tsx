@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Separator } from "@/components/ui/separator"
+import { formatRequestDateTime } from "@/lib/requests/format-time"
+import { ROLE_LABELS, type ProductionRole } from "@/lib/role-policy"
 import { getUserInitials } from "@/lib/user-initials"
 
 export type FeedComment = {
@@ -18,15 +20,9 @@ export type FeedComment = {
   user?: { role?: string | null } | null
 }
 
-const ROLE_LABEL: Record<string, string> = {
-  ADMIN: "Администратор",
-  EMPLOYEE: "Сотрудник",
-  TENANT: "Арендатор",
-}
-
 function roleLabel(item: FeedComment) {
-  const role = item.userRole || item.user?.role || ""
-  return ROLE_LABEL[role] || role || "Участник"
+  const role = (item.userRole || item.user?.role || "").trim().toUpperCase() as ProductionRole
+  return ROLE_LABELS[role] || "Участник"
 }
 
 export function RequestCommentFeed(props: {
@@ -52,16 +48,11 @@ export function RequestCommentFeed(props: {
               </Avatar>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium">{item.userName}</span>
-                  <span className="text-xs text-muted-foreground">{roleLabel(item)}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {new Date(item.createdAt).toLocaleString("ru-RU", {
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
+                  <span className="text-sm font-medium text-foreground">{item.userName}</span>
+                  <span className="text-sm text-muted-foreground">{roleLabel(item)}</span>
+                  <time dateTime={item.createdAt} className="text-xs tabular-nums text-muted-foreground">
+                    {formatRequestDateTime(item.createdAt)}
+                  </time>
                 </div>
                 <p className="mt-1 break-words text-sm text-muted-foreground">{item.comment}</p>
               </div>

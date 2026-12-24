@@ -193,7 +193,14 @@ export type PaidWorkDeps = {
     requestId: string,
     resolution: PaidWorkResolution,
     actor: StaffUser,
-    decision: { decisionId: string; reason: string | null; meta: PaidWorkMeta },
+    decision: {
+      decisionId: string
+      reason: string | null
+      meta: PaidWorkMeta
+      eventType?: PaidWorkEventKind
+      paidWorkStatus?: PaidWorkStatusValue
+      comment?: string | null
+    },
   ) => Promise<PaidWorkTransition | null>
   /** Сохраняет файл через lib/files и документ согласования; null — заявки нет. Ошибки файла — ApiError. */
   addDocument: (input: PaidWorkDocumentInput) => Promise<{ documentId: string; replayed: boolean } | null>
@@ -426,6 +433,9 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
           decisionId: applied.eventId,
           reason,
           meta: requestMeta,
+          eventType: planned.event.type,
+          paidWorkStatus: to ?? from,
+          comment: planned.event.comment,
         })
       } catch (error) {
         deps.logError?.("Решение по платным работам записано, заявка не вернулась исполнителю", {

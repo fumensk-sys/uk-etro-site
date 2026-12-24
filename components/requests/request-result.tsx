@@ -1,11 +1,16 @@
 'use client'
 
 import { useRef, useState, type KeyboardEvent } from 'react'
-import { CircleCheck, RotateCw, Star } from 'lucide-react'
+import { CircleCheck, Eye, RotateCw, Star } from 'lucide-react'
+import {
+  InlineDocumentViewerDialog,
+  type InlineDocumentFile,
+} from '@/components/documents/inline-document-viewer'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { formatRequestDateTime } from '@/lib/requests/format-time'
 import { cn } from '@/lib/utils'
 
 // Результат выполненной заявки (ТЗ 3.2.5 и 3.1.4): приёмка на объекте, комментарий исполнителя
@@ -17,10 +22,11 @@ export type RequestResultView = {
   acceptedAt: string | null
   acceptanceReason: string | null
   comment: string | null
+  hasSignature?: boolean
+  signatureUrl?: string | null
 }
 
-const formatTime = (value: string) =>
-  new Date(value).toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const formatTime = (value: string) => formatRequestDateTime(value)
 
 const RATING_WORDS = ['', 'Плохо', 'Не очень', 'Нормально', 'Хорошо', 'Отлично']
 
@@ -157,13 +163,30 @@ export function RequestResult<T>({
   ratingHint?: string
   onRated: (request: T) => void
 }) {
+  const [signaturePreviewIndex, setSignaturePreviewIndex] = useState<number | null>(null)
+  const signatureFiles: InlineDocumentFile[] = result.signatureUrl
+    ? [
+        {
+          id: `signature-${requestId}`,
+          url: result.signatureUrl,
+          name: 'Подпись принимающего.png',
+          title: result.acceptedByName
+            ? `Подпись принимающего: ${result.acceptedByName}`
+            : 'Подпись принимающего',
+          fileName: 'подпись-принимающего.png',
+          mimeType: 'image/png',
+          hint: 'image',
+        },
+      ]
+    : []
+
   return (
     <Card data-testid="request-result" className="border-success/35">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg">
+        <h2 data-slot="card-title" className="flex items-center gap-2 text-lg font-semibold leading-snug">
           <CircleCheck className="size-5 text-success" aria-hidden="true" />
           Результат работ
-        </CardTitle>
+        </h2>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <p>
@@ -177,12 +200,27 @@ export function RequestResult<T>({
           </div>
         ) : null}
         {result.acceptanceLabel ? (
-          <div className="rounded-xl border bg-card px-3 py-2" data-testid="request-acceptance">
+          <div className="space-y-2 rounded-xl border bg-card px-3 py-2.5" data-testid="request-acceptance">
             <p>
               {result.acceptanceLabel}
               {result.acceptedByName ? `: ${result.acceptedByName}` : ''}
               {result.acceptedAt ? <>, <time dateTime={result.acceptedAt} className="tabular-nums">{formatTime(result.acceptedAt)}</time></> : ''}.
             </p>
+            {result.hasSignature ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium text-success">Подпись принимающего получена</span>
+                {result.signatureUrl ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    onClick={() => setSignaturePreviewIndex(0)}
+                  >
+                    <Eye className="size-4" aria-hidden="true" /> Посмотреть подпись
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             {result.acceptanceReason ? (
               <p className="mt-1 whitespace-pre-line text-muted-foreground">Причина: {result.acceptanceReason}</p>
             ) : null}
@@ -191,7 +229,7 @@ export function RequestResult<T>({
         {rating ? (
           <div className="space-y-1" data-testid="request-rating">
             <p className="flex flex-wrap items-center gap-2" aria-label={`Оценка: ${rating} из 5`}>
-              <span className="text-muted-foreground">Ваша оценка:</span>
+              <span className="text-muted-foreground">Оценка:</span>
               <Stars value={rating} />
               <span className="font-medium tabular-nums">{rating} из 5</span>
             </p>
@@ -203,6 +241,13 @@ export function RequestResult<T>({
           <p className="text-muted-foreground">{ratingHint}</p>
         ) : null}
       </CardContent>
+      {signatureFiles.length > 0 ? (
+        <InlineDocumentViewerDialog
+          files={signatureFiles}
+          index={signaturePreviewIndex}
+          onIndexChange={setSignaturePreviewIndex}
+        />
+      ) : null}
     </Card>
   )
 }
