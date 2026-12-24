@@ -40,7 +40,7 @@ test("formatViewingPreference формирует понятную русскую
   const day = getUpcomingViewingDays(new Date("2026-12-14T04:00:00Z"), 1)[0]
   assert.equal(
     formatViewingPreference(day, VIEWING_TIME_SLOTS[1]),
-    "Удобное время просмотра: понедельник, 14 декабря, 12:00–15:00 (Новосибирск).",
+    "Удобное время просмотра: понедельник, 14 декабря, 11:00–14:00 (Новосибирск).",
   )
   assert.equal(formatViewingPreference(null, null), "")
 })

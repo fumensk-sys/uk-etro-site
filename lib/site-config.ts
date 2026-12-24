@@ -27,7 +27,7 @@ export const siteConfig = {
   addressFull: approvedAddress,
   officeAddress: "ул. Планетная, 30 к1А, оф. 502",
   officeAddressFull: "г. Новосибирск, ул. Планетная, 30 к1А, оф. 502",
-  workHours: "Пн–Пт, 9:00–18:00",
+  workHours: "Пн–Пт, 08:00–17:00",
   mapUrl: "https://yandex.ru/maps/?pt=82.95910,55.05013&z=17&l=map",
   twoGisUrl: "https://go.2gis.com/wZ8Rm",
 

@@ -9,7 +9,7 @@ export interface ViewingDayOption {
   fullLabel: string
 }
 
-export const VIEWING_TIME_SLOTS = ["9:00–12:00", "12:00–15:00", "15:00–18:00"] as const
+export const VIEWING_TIME_SLOTS = ["08:00–11:00", "11:00–14:00", "14:00–17:00"] as const
 export type ViewingTimeSlot = (typeof VIEWING_TIME_SLOTS)[number]
 
 const WEEKDAYS_SHORT = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"] as const
