@@ -83,12 +83,24 @@ export function MetersClient({ access, initialTab }: { access: MeterScreenAccess
     let cancelled = false
     void Promise.all([
       requestJson<Page<MeterDto>>("/api/meters?pageSize=1"),
-      requestJson<Page<QueueReadingDto>>("/api/meters/readings?status=SUBMITTED&pageSize=1"),
-      requestJson<Page<QueueReadingDto>>("/api/meters/readings?status=RETURNED&pageSize=1"),
+      access.canViewBilling
+        ? requestJson<Page<QueueReadingDto>>("/api/meters/readings?status=SUBMITTED&pageSize=1")
+        : Promise.resolve(null),
+      access.canViewBilling
+        ? requestJson<Page<QueueReadingDto>>("/api/meters/readings?status=RETURNED&pageSize=1")
+        : Promise.resolve(null),
     ]).then(([meters, submitted, returned]) => {
       if (cancelled) return
+      if (!meters.ok) {
+        setStats(null)
+        return
+      }
+      if (!access.canViewBilling) {
+        setStats({ meters: meters.data.total, submitted: 0, returned: 0 })
+        return
+      }
       setStats(
-        meters.ok && submitted.ok && returned.ok
+        submitted?.ok && returned?.ok
           ? { meters: meters.data.total, submitted: submitted.data.total, returned: returned.data.total }
           : null,
       )
@@ -96,7 +108,7 @@ export function MetersClient({ access, initialTab }: { access: MeterScreenAccess
     return () => {
       cancelled = true
     }
-  }, [statsKey])
+  }, [access.canViewBilling, statsKey])
 
   function switchTab(next: string) {
     const value = next === "queue" ? "queue" : "registry"
@@ -117,23 +129,29 @@ export function MetersClient({ access, initialTab }: { access: MeterScreenAccess
         title={<h1 className="font-display text-2xl leading-[1.15] tracking-tight sm:text-[1.75rem]">Приборы учёта</h1>}
         description="Реестр приборов, показания с фото и проверка перед расчётом начислений."
         loading={stats === null}
-        stats={[
-          { label: "Приборов в учёте", value: stats?.meters ?? "—" },
-          { label: "Показаний на проверке", value: stats?.submitted ?? "—", onClick: () => switchTab("queue") },
-          { label: "Возвращено на исправление", value: stats?.returned ?? "—" },
-        ]}
+        stats={
+          access.canViewBilling
+            ? [
+                { label: "Приборов в учёте", value: stats?.meters ?? "—" },
+                { label: "Показаний на проверке", value: stats?.submitted ?? "—", onClick: () => switchTab("queue") },
+                { label: "Возвращено на исправление", value: stats?.returned ?? "—" },
+              ]
+            : [{ label: "Приборов в учёте", value: stats?.meters ?? "—" }]
+        }
       />
 
-      <SlidingTabs
-        items={[
-          { id: "registry", label: "Реестр" },
-          { id: "queue", label: "Показания" },
-        ]}
-        activeId={tab}
-        onSelect={switchTab}
-        ariaCurrent="page"
-        className="-mx-1 px-1 pb-0.5"
-      />
+      {access.canViewBilling ? (
+        <SlidingTabs
+          items={[
+            { id: "registry", label: "Реестр" },
+            { id: "queue", label: "Показания" },
+          ]}
+          activeId={tab}
+          onSelect={switchTab}
+          ariaCurrent="page"
+          className="-mx-1 px-1 pb-0.5"
+        />
+      ) : null}
 
       {notice ? (
         <p className="rounded-lg border border-success/30 bg-success/5 px-4 py-3 text-sm" role="status">

@@ -249,8 +249,8 @@ function employeeProxy(env: Record<string, string>) {
   })
 }
 
-test("А4: мастер на /admin и /admin/* попадает в кабинет сотрудника, а со ссылки на заявку — на задание", async () => {
-  const proxy = employeeProxy({ UKETRO_FEATURE_EMPLOYEE_CABINET: "true" })
+test("А4: мастер на /admin и /admin/* попадает в кабинет сотрудника, со ссылки на заявку — на задание, со счётчиков — на /employee/meters, а тарифы/начисления дают 404", async () => {
+  const proxy = employeeProxy({ UKETRO_FEATURE_EMPLOYEE_CABINET: "true", UKETRO_FEATURE_METERS: "true" })
   const root = await proxy(new NextRequest("https://uketro.ru/admin"))
   assert.equal(root.status, 307)
   assert.equal(new URL(root.headers.get("location")!).pathname, "/employee")
@@ -258,8 +258,17 @@ test("А4: мастер на /admin и /admin/* попадает в кабине
   assert.equal(new URL(list.headers.get("location")!).pathname, "/employee")
   const card = await proxy(new NextRequest("https://uketro.ru/admin/requests/r42"))
   assert.equal(new URL(card.headers.get("location")!).pathname, "/employee/tasks/r42")
+  const meters = await proxy(new NextRequest("https://uketro.ru/admin/meters"))
+  assert.equal(meters.status, 307)
+  assert.equal(new URL(meters.headers.get("location")!).pathname, "/employee/meters")
+  const tariffs = await proxy(new NextRequest("https://uketro.ru/admin/tariffs"))
+  assert.equal(tariffs.status, 404)
+  const charges = await proxy(new NextRequest("https://uketro.ru/admin/charges"))
+  assert.equal(charges.status, 404)
   const own = await proxy(new NextRequest("https://uketro.ru/employee"))
   assert.equal(own.headers.get("location"), null, "свой кабинет открывается")
+  const ownMeters = await proxy(new NextRequest("https://uketro.ru/employee/meters"))
+  assert.equal(ownMeters.headers.get("location"), null, "мобильный раздел счётчиков открывается")
 })
 
 test("А4: без кабинета сотрудника мастер работает в /admin, как раньше", async () => {

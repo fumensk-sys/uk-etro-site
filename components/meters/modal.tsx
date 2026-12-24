@@ -92,7 +92,7 @@ export function MeterModal({
       className="m-0 mt-auto max-h-none w-full max-w-none overscroll-contain border-0 bg-transparent p-3 text-foreground backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/40 sm:m-auto sm:max-w-lg"
     >
       <form
-        className="max-h-[92vh] w-full min-w-0 space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-4 shadow-lg"
+        className="max-h-[92dvh] w-full min-w-0 space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg"
         aria-label={title}
         onSubmit={(event) => {
           event.preventDefault()

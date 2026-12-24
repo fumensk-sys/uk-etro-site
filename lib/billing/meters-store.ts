@@ -180,6 +180,8 @@ export interface MeterReader {
   listMeters(filter: MeterFilter, page: PageRequest): Promise<{ items: MeterRecord[]; total: number }>
   /** Последнее действующее показание по каждому прибору — одним запросом (без N+1). */
   lastReadings(meterIds: readonly string[]): Promise<Record<string, ReadingRecord | null>>
+  /** Последнее подтверждённое показание по каждому прибору — одним запросом (без N+1). */
+  lastConfirmedReadings?(meterIds: readonly string[]): Promise<Record<string, ReadingRecord | null>>
   /** Действующие версии показаний; с history — все версии. */
   listReadings(meterId: string, options?: { history?: boolean }): Promise<ReadingRecord[]>
   getReading(id: string): Promise<ReadingRecord | null>

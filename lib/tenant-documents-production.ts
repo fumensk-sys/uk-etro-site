@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { getUploadsDirectory } from "@/lib/file-storage"
+import { canManageRentalDesk } from "@/lib/role-policy"
 import { tenantDocumentKey } from "@/lib/tenant-documents"
 import { createTenantDocumentHandlers } from "@/lib/tenant-documents-route"
 import { sendMailSafe } from "@/lib/mailer"
@@ -21,8 +22,21 @@ function resolveDoc(storageKey: string) {
 export const tenantDocumentHandlers = createTenantDocumentHandlers({
   requireUser: (request) => requireCurrentUser(request),
   listDocuments: async (user) => {
-    const where = user.role === "ADMIN" ? {} : { tenantId: user.id }
+    const where = canManageRentalDesk(user.role) ? {} : { tenantId: user.id }
     return prisma.tenantDocument.findMany({ where, orderBy: { createdAt: "desc" } })
+  },
+  listTenants: async () => {
+    const rows = await prisma.user.findMany({
+      where: { isActive: true, role: "TENANT" },
+      select: { id: true, firstName: true, lastName: true, companyName: true },
+      orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    })
+    return rows.map((row) => ({
+      id: row.id,
+      firstName: row.firstName,
+      lastName: row.lastName,
+      companyName: row.companyName ?? "",
+    }))
   },
   async createDocument(input) {
     const storedName = `${Date.now()}-${randomUUID()}.pdf`

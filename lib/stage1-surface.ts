@@ -1,5 +1,5 @@
 import { getCapability, type Capability } from "./capabilities"
-import { LEAD_DESK_ROLES, STAFF_ROLES, type ProductionRole } from "./role-policy"
+import { LEAD_DESK_ROLES, RENTAL_DESK_ROLES, STAFF_ROLES, type ProductionRole } from "./role-policy"
 import { MODULE_ROUTES, allModuleRoutes } from "./surface/registry"
 import { findRouteRule, type RouteRule } from "./surface/types"
 
@@ -9,6 +9,7 @@ export type Stage1Role = ProductionRole
 const STAFF: Stage1Role[] = [...STAFF_ROLES]
 const ALL_ROLES: Stage1Role[] = ["TENANT", ...STAFF_ROLES]
 const LEAD_DESK: Stage1Role[] = [...LEAD_DESK_ROLES]
+const RENTAL_DESK: Stage1Role[] = [...RENTAL_DESK_ROLES]
 
 export type Stage1SurfaceDecision =
   | {
@@ -49,8 +50,8 @@ const ADMIN_PLACEHOLDERS: Array<{
   capability: Capability
   requiredRoles: Stage1Role[]
 }> = [
-  { prefix: "/admin/properties", capability: "adminProperties", requiredRoles: ["ADMIN"] },
-  { prefix: "/admin/contracts", exact: true, capability: "adminDocuments", requiredRoles: ["ADMIN"] },
+  { prefix: "/admin/properties", capability: "adminProperties", requiredRoles: RENTAL_DESK },
+  { prefix: "/admin/contracts", exact: true, capability: "adminDocuments", requiredRoles: RENTAL_DESK },
   { prefix: "/admin/requests", capability: "helpdesk", requiredRoles: STAFF },
   { prefix: "/admin/reports", exact: true, capability: "reports", requiredRoles: ["ADMIN"] },
   { prefix: "/admin/templates", exact: true, capability: "helpdesk", requiredRoles: ["ADMIN"] },
@@ -124,26 +125,29 @@ function classifyApi(
   if (pathname === "/api/helpdesk/premises" && method === "GET") {
     return allow(ALL_ROLES)
   }
-  if (pathname === "/api/tenant-documents" && (method === "GET" || method === "POST")) {
-    return allow(["ADMIN", "TENANT"])
+  if (pathname === "/api/tenant-documents" && method === "GET") {
+    return allow([...RENTAL_DESK, "TENANT"])
+  }
+  if (pathname === "/api/tenant-documents" && method === "POST") {
+    return allow(RENTAL_DESK)
   }
   if (/^\/api\/tenant-documents\/[^/]+$/.test(pathname) && method === "DELETE") {
     return allow(["ADMIN"])
   }
   if (/^\/api\/tenant-documents\/[^/]+\/download$/.test(pathname) && method === "GET") {
-    return allow(["ADMIN", "TENANT"])
+    return allow([...RENTAL_DESK, "TENANT"])
   }
   if (pathname === "/api/admin/properties" && (method === "GET" || method === "POST")) {
-    return allow(["ADMIN"])
+    return allow(RENTAL_DESK)
   }
   if (/^\/api\/admin\/properties\/[^/]+$/.test(pathname) && method === "PATCH") {
-    return allow(["ADMIN"])
+    return allow(RENTAL_DESK)
   }
   if (/^\/api\/admin\/properties\/[^/]+\/photos$/.test(pathname) && (method === "GET" || method === "POST")) {
-    return allow(["ADMIN"])
+    return allow(RENTAL_DESK)
   }
   if (/^\/api\/admin\/properties\/[^/]+\/photos\/[^/]+$/.test(pathname) && (method === "GET" || method === "DELETE")) {
-    return allow(["ADMIN"])
+    return allow(RENTAL_DESK)
   }
   if (pathname === "/api/requests" && (method === "GET" || method === "POST")) {
     return allow(ALL_ROLES)
@@ -177,16 +181,16 @@ function classifyApi(
     return allow(["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"])
   }
   if (pathname === "/api/admin/contracts" && (method === "GET" || method === "POST")) {
-    return allow(["ADMIN"])
+    return allow(RENTAL_DESK)
   }
   if (/^\/api\/admin\/contracts\/[^/]+$/.test(pathname) && method === "PATCH") {
-    return allow(["ADMIN"])
+    return allow(RENTAL_DESK)
   }
   if (pathname === "/api/tenant-contracts" && method === "GET") {
     return allow(["TENANT"])
   }
   if (/^\/api\/admin\/documents\/[^/]+\/replace$/.test(pathname) && method === "POST") {
-    return allow(["ADMIN"])
+    return allow(RENTAL_DESK)
   }
   if (/^\/api\/request-templates\/[^/]+$/.test(pathname)) {
     return allow(STAFF)

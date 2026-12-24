@@ -102,11 +102,93 @@ test("correspondence and the 1C registry: only ADMIN and the contracts departmen
   }
 })
 
+test("rental desk properties, contracts and tenant documents: ADMIN and CONTRACT_OFFICER, DELETE stays ADMIN-only", () => {
+  const rentalDeskExact = new Set([
+    "GET /api/admin/properties",
+    "POST /api/admin/properties",
+    "PATCH /api/admin/properties/:id",
+    "GET /api/admin/properties/:id/photos",
+    "POST /api/admin/properties/:id/photos",
+    "GET /api/admin/properties/:id/photos/:photoId",
+    "DELETE /api/admin/properties/:id/photos/:photoId",
+    "GET /api/admin/contracts",
+    "POST /api/admin/contracts",
+    "PATCH /api/admin/contracts/:id",
+    "POST /api/admin/documents/:id/replace",
+    "POST /api/tenant-documents",
+  ])
+  for (const routeKey of rentalDeskExact) {
+    const entry = inventory.find((item) => key(item) === routeKey)
+    assert.ok(entry, `отсутствует маршрут: ${routeKey}`)
+    assert.deepEqual([...entry.roles].sort(), ["ADMIN", "CONTRACT_OFFICER"], routeKey)
+  }
+
+  for (const routeKey of ["GET /api/tenant-documents", "GET /api/tenant-documents/:id/download"]) {
+    const entry = inventory.find((item) => key(item) === routeKey)
+    assert.ok(entry, `отсутствует маршрут: ${routeKey}`)
+    assert.deepEqual([...entry.roles].sort(), ["ADMIN", "CONTRACT_OFFICER", "TENANT"], routeKey)
+  }
+
+  const deleteDoc = inventory.find((item) => key(item) === "DELETE /api/tenant-documents/:id")
+  assert.ok(deleteDoc)
+  assert.deepEqual(deleteDoc.roles, ["ADMIN"], "удаление документа из БД — только ADMIN")
+})
+
+test("field employee meter boundaries: read active meters and submit readings with photo, no management or billing", () => {
+  const allowedForEmployee = [
+    "GET /api/meters",
+    "GET /api/meters/options",
+    "GET /api/meters/:id",
+    "GET /api/meters/:id/readings",
+    "POST /api/meters/photos",
+    "POST /api/meters/:id/readings",
+    "PATCH /api/meters/:id/readings/:readingId",
+  ]
+  for (const routeKey of allowedForEmployee) {
+    const entry = inventory.find((item) => key(item) === routeKey)
+    assert.ok(entry, `отсутствует маршрут: ${routeKey}`)
+    assert.ok(entry.roles.includes("EMPLOYEE"), `${routeKey} должен быть открыт EMPLOYEE`)
+  }
+
+  const deniedForEmployee = [
+    "POST /api/meters",
+    "PATCH /api/meters/:id",
+    "PUT /api/meters/:id/shares",
+    "POST /api/meters/:id/events",
+    "PATCH /api/meters/:id/events/:eventId",
+    "GET /api/meters/readings",
+    "GET /api/meters/export",
+    "GET /api/tariffs",
+    "POST /api/tariffs",
+    "PATCH /api/tariffs/:id",
+    "GET /api/charges",
+    "POST /api/charges",
+    "GET /api/charges/:id",
+    "PATCH /api/charges/:id",
+    "GET /api/charges/:id/export",
+  ]
+  for (const routeKey of deniedForEmployee) {
+    const entry = inventory.find((item) => key(item) === routeKey)
+    assert.ok(entry, `отсутствует маршрут: ${routeKey}`)
+    assert.ok(!entry.roles.includes("EMPLOYEE"), `${routeKey} не должен быть открыт EMPLOYEE`)
+  }
+})
+
 test("staff-only and admin-only write routes", () => {
+  const rentalDeskWrites = new Set([
+    "POST /api/admin/properties",
+    "PATCH /api/admin/properties/:id",
+    "POST /api/admin/properties/:id/photos",
+    "DELETE /api/admin/properties/:id/photos/:photoId",
+    "POST /api/admin/contracts",
+    "PATCH /api/admin/contracts/:id",
+    "POST /api/admin/documents/:id/replace",
+  ])
   const adminWrites = inventory.filter(
     (entry) =>
       entry.method !== "GET" &&
       entry.surface !== "notFound" &&
+      !rentalDeskWrites.has(key(entry)) &&
       /^\/api\/(admin\/|services|work-types|tariffs|charges|departments|users|inquiries\/routing-rules|meters$|meters\/:id$|meters\/:id\/(events|shares))/.test(entry.path),
   )
   assert.ok(adminWrites.length > 10)

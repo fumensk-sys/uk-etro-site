@@ -23,9 +23,14 @@ test("tenant cannot read another tenant document", () => {
   )
 })
 
-test("admin and owning tenant can read a tenant document", () => {
+test("admin, contract officer and owning tenant can read a tenant document", () => {
   assert.equal(assertCanReadTenantDocument({ id: "t1", role: "TENANT" }, { tenantId: "t1" }), true)
   assert.equal(assertCanReadTenantDocument({ id: "a1", role: "ADMIN" }, { tenantId: "t1" }), true)
+  assert.equal(assertCanReadTenantDocument({ id: "c1", role: "CONTRACT_OFFICER" }, { tenantId: "t1" }), true)
+  assert.throws(
+    () => assertCanReadTenantDocument({ id: "e1", role: "EMPLOYEE" }, { tenantId: "t1" }),
+    /FORBIDDEN/,
+  )
 })
 
 function memoryDocs() {
@@ -42,7 +47,11 @@ function memoryDocs() {
       if (!role) return null
       return { id, role }
     },
-    listDocuments: async (user) => user.role === "ADMIN" ? [...rows.values()] : [...rows.values()].filter((row) => row.tenantId === user.id),
+    listDocuments: async (user) =>
+      user.role === "ADMIN" || user.role === "CONTRACT_OFFICER"
+        ? [...rows.values()]
+        : [...rows.values()].filter((row) => row.tenantId === user.id),
+    listTenants: async () => [{ id: "t1", firstName: "Иван", lastName: "Арендаторов", companyName: "ООО Альфа" }],
     createDocument: async (input) => {
       const storageKey = tenantDocumentKey(input.tenantId, `${seq}.pdf`)
       files.set(storageKey, input.bytes)
@@ -159,10 +168,59 @@ test("EMPLOYEE cannot upload documents", async () => {
   assert.equal(response.status, 403)
 })
 
-test("document UI pages call the tenant-documents API", () => {
+test("CONTRACT_OFFICER can list, upload and download documents, receives tenants and canDelete=false, cannot DELETE", async () => {
+  const api = memoryDocs()
+  const form = new FormData()
+  form.set("tenantId", "t1")
+  form.set("title", "Договор отдела аренды")
+  form.set("type", "CONTRACT")
+  form.set("file", new File([Buffer.from("%PDF-1.4")], "contract.pdf", { type: "application/pdf" }))
+
+  const uploaded = await api.POST(request("/api/tenant-documents", { method: "POST", role: "CONTRACT_OFFICER", body: form }))
+  assert.equal(uploaded.status, 201)
+  const docId = (await uploaded.json()).document.id as string
+
+  const officerList = await api.GET(request("/api/tenant-documents", { role: "CONTRACT_OFFICER" }))
+  assert.equal(officerList.status, 200)
+  const officerBody = await officerList.json()
+  assert.equal(officerBody.documents.length, 1)
+  assert.equal(officerBody.canDelete, false)
+  assert.deepEqual(officerBody.tenants, [{ id: "t1", firstName: "Иван", lastName: "Арендаторов", companyName: "ООО Альфа" }])
+
+  const adminList = await api.GET(request("/api/tenant-documents", { role: "ADMIN" }))
+  assert.equal((await adminList.json()).canDelete, true)
+
+  const tenantList = await api.GET(request("/api/tenant-documents", { role: "TENANT", user: "t1" }))
+  const tenantBody = await tenantList.json()
+  assert.equal("tenants" in tenantBody, false, "арендатору не отдаётся список арендаторов")
+  assert.equal("canDelete" in tenantBody, false)
+
+  const downloaded = await api.DOWNLOAD(
+    request(`/api/tenant-documents/${docId}/download`, { role: "CONTRACT_OFFICER" }),
+    { params: Promise.resolve({ id: docId }) },
+  )
+  assert.equal(downloaded.status, 200)
+
+  // Удаление документов из БД остаётся строго ADMIN-only.
+  const delOfficer = await api.DELETE(
+    request(`/api/tenant-documents/${docId}`, { method: "DELETE", role: "CONTRACT_OFFICER" }),
+    { params: Promise.resolve({ id: docId }) },
+  )
+  assert.equal(delOfficer.status, 403)
+
+  const delAdmin = await api.DELETE(
+    request(`/api/tenant-documents/${docId}`, { method: "DELETE", role: "ADMIN" }),
+    { params: Promise.resolve({ id: docId }) },
+  )
+  assert.equal(delAdmin.status, 200)
+})
+
+test("document UI pages call the tenant-documents API and hide delete when !canDelete", () => {
   const admin = readFileSync(join(process.cwd(), "app/admin/contracts/page.tsx"), "utf8")
   const tenant = readFileSync(join(process.cwd(), "app/dashboard/contracts/page.tsx"), "utf8")
   assert.match(admin, /\/api\/tenant-documents/)
+  assert.match(admin, /canDelete/)
+  assert.doesNotMatch(admin, /\/api\/users/)
   assert.match(tenant, /\/api\/tenant-documents/)
   assert.doesNotMatch(admin, /FeaturePlaceholder/)
 })

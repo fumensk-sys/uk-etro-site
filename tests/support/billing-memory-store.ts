@@ -110,7 +110,13 @@ export function createMemoryMeterStore(seed: Partial<MemoryState> = {}) {
           const scope = filter.premiseScope
           if (!(row.premiseId && scope.includes(row.premiseId)) && !sharesOf(row.id).some((id) => scope.includes(id))) return false
         }
-        if (filter.search && !row.serialNumber.includes(filter.search) && !row.groupName.includes(filter.search)) return false
+        if (filter.search) {
+          const q = filter.search.toLowerCase()
+          const premiseNumber = row.premiseId ? (state.premises.find((item) => item.id === row.premiseId)?.number ?? "") : ""
+          const buildingName = state.buildings.find((item) => item.id === row.buildingId)?.name ?? ""
+          const haystack = `${row.serialNumber} ${row.groupName} ${premiseNumber} ${buildingName}`.toLowerCase()
+          if (!haystack.includes(q)) return false
+        }
         return true
       })
       return { items: rows.slice(page.skip, page.skip + page.take).map(toMeter), total: rows.length }
@@ -118,6 +124,15 @@ export function createMemoryMeterStore(seed: Partial<MemoryState> = {}) {
     async lastReadings(meterIds) {
       const result: Record<string, ReadingRecord | null> = Object.fromEntries([...new Set(meterIds)].map((id) => [id, null]))
       for (const row of state.readings.filter((item) => item.activeKey !== null && meterIds.includes(item.meterId)).sort(byDateDesc)) {
+        if (result[row.meterId] == null) result[row.meterId] = toReading(row)
+      }
+      return result
+    },
+    async lastConfirmedReadings(meterIds) {
+      const result: Record<string, ReadingRecord | null> = Object.fromEntries([...new Set(meterIds)].map((id) => [id, null]))
+      for (const row of state.readings
+        .filter((item) => item.activeKey !== null && item.status === "CONFIRMED" && meterIds.includes(item.meterId))
+        .sort(byDateDesc)) {
         if (result[row.meterId] == null) result[row.meterId] = toReading(row)
       }
       return result

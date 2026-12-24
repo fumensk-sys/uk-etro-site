@@ -34,9 +34,13 @@ export function findRouteRule(
   pathname: string,
   method: string,
 ): RouteRule | null {
+  let wildcardMatch: RouteRule | null = null
   for (const rule of rules) {
     if (!matchRoutePath(rule.path, pathname)) continue
-    if ((rule.methods as readonly string[]).includes(method)) return rule
+    if (!(rule.methods as readonly string[]).includes(method)) continue
+    // Точное правило (например /employee/meters за флагом meters) приоритетнее общего /employee/*.
+    if (!rule.path.endsWith("/*")) return rule
+    wildcardMatch ??= rule
   }
-  return null
+  return wildcardMatch
 }

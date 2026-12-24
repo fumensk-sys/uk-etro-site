@@ -150,25 +150,45 @@ test.describe("разделы администратора закрыты для
     { account: "employee", method: "get", path: "/api/admin/properties" },
     { account: "employee", method: "post", path: "/api/request-templates" },
     { account: "employee", method: "get", path: "/api/tenant-documents" },
-    // Роли Этапа 2 (ТЗ 2.3, PR #3): персонал без управления учётными записями и разделов администратора.
-    ...(["deptHead", "contractOfficer"] as const).flatMap((account) => [
-      { account, method: "get", path: "/api/users" },
-      { account, method: "get", path: "/api/admin/reports" },
-      { account, method: "get", path: "/api/admin/properties" },
-      { account, method: "get", path: "/api/admin/contracts" },
-      { account, method: "post", path: "/api/request-templates" },
-      { account, method: "get", path: "/api/tenant-documents" },
-    ] as const),
+    // Руководитель подразделения: без управления учётными записями, объектов и документов.
+    { account: "deptHead", method: "get", path: "/api/users" },
+    { account: "deptHead", method: "get", path: "/api/admin/reports" },
+    { account: "deptHead", method: "get", path: "/api/admin/properties" },
+    { account: "deptHead", method: "get", path: "/api/admin/contracts" },
+    { account: "deptHead", method: "post", path: "/api/request-templates" },
+    { account: "deptHead", method: "get", path: "/api/tenant-documents" },
+    // Договорной отдел: «Объекты» и «Документы» открыты, но учётные записи, отчёты, шаблоны и DELETE документов — только ADMIN.
+    { account: "contractOfficer", method: "get", path: "/api/users" },
+    { account: "contractOfficer", method: "get", path: "/api/admin/reports" },
+    { account: "contractOfficer", method: "post", path: "/api/request-templates" },
+    { account: "contractOfficer", method: "delete", path: `/api/tenant-documents/${IDS.tenantDocA}` },
   ] as const
 
   for (const { account, method, path } of cases) {
     test(`${account}: ${method.toUpperCase()} ${path} → 404`, async ({ apiAs }) => {
       const client = await apiAs(account)
-      const response = await client[method](path, method === "get" ? undefined : { headers: JSON_HEADERS, data: {} })
+      const response = await client[method](
+        path,
+        method === "get" ? undefined : method === "delete" ? { headers: SAME_ORIGIN } : { headers: JSON_HEADERS, data: {} },
+      )
       const body = await expectJsonError(response, [404])
       expect(body.error).toBe("FEATURE_DISABLED")
     })
   }
+
+  test("договорному отделу открыты «Объекты» и «Документы», но удаление документа запрещено", async ({ apiAs }) => {
+    const officer = await apiAs("contractOfficer")
+    for (const path of [
+      "/api/admin/properties",
+      "/api/admin/contracts",
+      "/api/tenant-documents",
+      `/api/tenant-documents/${IDS.tenantDocA}/download`,
+    ]) {
+      expect((await officer.get(path)).status(), path).toBe(200)
+    }
+    const del = await officer.delete(`/api/tenant-documents/${IDS.tenantDocA}`, { headers: SAME_ORIGIN })
+    expect(DENIED).toContain(del.status())
+  })
 
   test("администратору те же API доступны", async ({ apiAs }) => {
     const admin = await apiAs("admin")
@@ -281,16 +301,29 @@ test.describe("Этап 2: права по контракту платформы
     await expectJsonError(response, [404])
   })
 
-  test("тарифы и начисления не видят мастер и арендатор (ТЗ 3.4.3, 3.5.4)", async ({ apiAs }) => {
+  test("тарифы, начисления и управление приборами закрыты мастеру; чтение активных приборов открыто (ТЗ 3.4.3, 3.5.4)", async ({ apiAs }) => {
     // Денежные данные модуля приборов — BILLING_VIEW_ROLES (lib/billing/access.ts): ADMIN, DEPT_HEAD, CONTRACT_OFFICER.
     for (const account of ["employee", "tenantA"] as const) {
       const client = await apiAs(account)
-      for (const path of ["/api/tariffs", "/api/charges", "/api/meters/export?period=2026-10"]) {
+      for (const path of ["/api/tariffs", "/api/charges", "/api/meters/export?period=2026-10", "/api/meters/readings"]) {
         expect.soft((await client.get(path)).status(), `${account}: ${path}`).toBe(404)
       }
     }
+    // Мастеру запрещены создание/редактирование приборов, подтверждение показаний и финансовые разделы.
+    const employee = await apiAs("employee")
+    expect.soft((await employee.get("/admin/tariffs")).status(), "employee: /admin/tariffs").toBe(404)
+    expect.soft((await employee.get("/admin/charges")).status(), "employee: /admin/charges").toBe(404)
+    expect.soft((await employee.post("/api/meters", { headers: JSON_HEADERS, data: {} })).status(), "employee: POST /api/meters").toBe(404)
+    expect.soft((await employee.patch("/api/meters/e2e-missing", { headers: JSON_HEADERS, data: {} })).status(), "employee: PATCH /api/meters/:id").toBe(404)
+    expect.soft(
+      DENIED.includes((await employee.patch("/api/meters/e2e-missing/readings/r1", { headers: JSON_HEADERS, data: { action: "CONFIRM" } })).status()),
+      "employee: CONFIRM reading denied",
+    ).toBe(true)
+
     // С выключенным модулем приборов (флаги production) всем 404 — это проверяет flags.spec.ts.
     if (!isFeatureOn("METERS")) return
+    expect.soft((await employee.get("/api/meters")).status(), "employee: GET /api/meters").toBe(200)
+    expect.soft((await employee.get("/api/meters/options")).status(), "employee: GET /api/meters/options").toBe(200)
     for (const account of ["admin", "deptHead", "contractOfficer"] as const) {
       const client = await apiAs(account)
       for (const path of ["/api/tariffs", "/api/charges"]) {

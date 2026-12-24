@@ -10,7 +10,7 @@ import { parseJson, parseQuery } from "@/lib/api/validation"
 import { createWithAuth, type Actor, type AppRole, type AuthDeps } from "@/lib/api/with-auth"
 import { FILE_POLICIES, fileUrl, saveFile } from "@/lib/files"
 import { getClientAddress } from "@/lib/security/request-security"
-import { METER_MANAGER_ROLES, METER_VIEW_ROLES, READING_SUBMIT_ROLES, STAFF_ROLES } from "./access"
+import { BILLING_VIEW_ROLES, METER_MANAGER_ROLES, METER_VIEW_ROLES, READING_SUBMIT_ROLES } from "./access"
 import {
   consumptionQuerySchema,
   meterCreateSchema,
@@ -122,7 +122,7 @@ export function createMeterRoutes(deps: MeterRouteDeps = {}) {
       const page = parsePagination(request)
       const { items, total } = await service.listReadingQueue(context(request, actor), query, page)
       return Response.json(pageResult(items, total, page))
-    }, options(STAFF_ROLES)),
+    }, options(BILLING_VIEW_ROLES)),
 
     consumption: withAuth<IdParams>(async ({ request, actor, params }) => {
       const { period } = parseQuery(request, consumptionQuerySchema)

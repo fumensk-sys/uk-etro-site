@@ -10,7 +10,7 @@
 import { ApiError } from "@/lib/api/errors"
 import type { Actor } from "@/lib/api/with-auth"
 import { getMeterUnit } from "@/lib/labels"
-import { canCorrectReading, isStaff, meterAccess, photoRequiredFor, type MeterAction } from "./access"
+import { BILLING_VIEW_ROLES, canCorrectReading, isStaff, meterAccess, photoRequiredFor, type MeterAction } from "./access"
 import { calculateMeterConsumption, validateShares } from "./calc"
 import { Rational } from "./decimal"
 import { eventDto, meterDto, meterListDto, queueReadingDto, readingDto, STAFF_VIEW, type MeterView } from "./meters-dto"
@@ -258,15 +258,30 @@ export async function listMeters(
     buildingId: query.buildingId,
     premiseId: query.premiseId,
     resource: query.resource,
-    archived: isStaff(ctx.actor) ? (query.archived ?? false) : false,
+    // Мастер (EMPLOYEE) и арендатор работают только с активными приборами учёта.
+    archived: isStaff(ctx.actor) && ctx.actor.role !== "EMPLOYEE" ? (query.archived ?? false) : false,
     search: query.q || undefined,
   }
   if (ctx.actor.role === "TENANT") filter.premiseScope = premiseIds
   const { items, total } = await ctx.store.listMeters(filter, page)
   const view = viewFor(ctx, premiseIds)
-  // Последние показания — одним пакетным запросом: строки реестра больше не ходят за ними по одной.
-  const lastReadings = await ctx.store.lastReadings(items.map((meter) => meter.id))
-  return { items: items.map((meter) => meterListDto(meter, view, lastReadings[meter.id] ?? null)), total }
+  // Последние и последние подтверждённые показания — пакетным запросом без N+1.
+  const meterIds = items.map((meter) => meter.id)
+  const [lastReadings, lastConfirmedReadings] = await Promise.all([
+    ctx.store.lastReadings(meterIds),
+    ctx.store.lastConfirmedReadings ? ctx.store.lastConfirmedReadings(meterIds) : Promise.resolve(null),
+  ])
+  return {
+    items: items.map((meter) =>
+      meterListDto(
+        meter,
+        view,
+        lastReadings[meter.id] ?? null,
+        lastConfirmedReadings ? (lastConfirmedReadings[meter.id] ?? null) : undefined,
+      ),
+    ),
+    total,
+  }
 }
 
 export async function getMeterCard(ctx: MetersContext, meterId: string) {
@@ -641,7 +656,7 @@ export async function listReadingQueue(
   query: { status?: "SUBMITTED" | "CONFIRMED" | "RETURNED" | "ALL"; period?: Period; buildingId?: string; meterId?: string },
   page: PageRequest,
 ) {
-  if (!isStaff(ctx.actor)) fail(404, "NOT_FOUND", "Не найдено.")
+  if (!BILLING_VIEW_ROLES.includes(ctx.actor.role)) fail(404, "NOT_FOUND", "Не найдено.")
   const status = query.status === "ALL" ? undefined : (query.status ?? "SUBMITTED")
   const { items, total } = await ctx.store.listReadingQueue(
     { status, period: query.period, buildingId: query.buildingId, meterId: query.meterId },

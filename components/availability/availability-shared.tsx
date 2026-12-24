@@ -97,7 +97,7 @@ export function PremiseAvailabilityCard({
   focused?: boolean
   onOpen: (dialog: AvailabilityDialogState) => void
   headingLevel?: 2 | 3
-  /** Название ведёт в карточку помещения /admin/properties/<id> (раздел «Объекты» открыт только ADMIN). */
+  /** Название ведёт в карточку помещения /admin/properties/<id> (раздел «Объекты» открыт ADMIN и договорному отделу). */
   cardLink?: boolean
 }) {
   const Heading = headingLevel === 2 ? "h2" : "h3"

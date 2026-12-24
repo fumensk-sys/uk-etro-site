@@ -17,10 +17,10 @@ function hrefs(role: Parameters<typeof getStage1NavItems>[0]) {
 
 test("each role sees only the approved Stage-1 links", () => {
   assert.deepEqual(hrefs("ADMIN"), ["/admin", "/admin/users", "/admin/properties", "/admin/contracts", "/admin/leads", "/admin/requests", "/admin/reports", "/admin/templates"])
-  // «Входящие» с телефонами заявителей (152-ФЗ): только администратору и договорному отделу.
+  // «Входящие» с телефонами заявителей (152-ФЗ) и «Объекты»/«Документы»: администратору и договорному отделу.
   assert.deepEqual(hrefs("EMPLOYEE"), ["/admin", "/admin/requests"])
   assert.deepEqual(hrefs("DEPT_HEAD"), ["/admin", "/admin/requests"])
-  assert.deepEqual(hrefs("CONTRACT_OFFICER"), ["/admin", "/admin/leads", "/admin/requests"])
+  assert.deepEqual(hrefs("CONTRACT_OFFICER"), ["/admin", "/admin/properties", "/admin/contracts", "/admin/leads", "/admin/requests"])
   assert.deepEqual(hrefs("TENANT"), ["/dashboard", "/dashboard/contracts", "/dashboard/requests"])
 })
 
@@ -41,7 +41,14 @@ test("premise availability link appears for staff the layout lets into the secti
     getStage1NavItems(role, { premiseAvailability: true }).map((item) => item.href)
   assert.deepEqual(withAvailability("ADMIN").slice(0, 4), ["/admin", "/admin/users", "/admin/properties", "/admin/availability"])
   assert.deepEqual(withAvailability("DEPT_HEAD"), ["/admin", "/admin/requests", "/admin/availability"])
-  assert.deepEqual(withAvailability("CONTRACT_OFFICER"), ["/admin", "/admin/leads", "/admin/requests", "/admin/availability"])
+  assert.deepEqual(withAvailability("CONTRACT_OFFICER"), [
+    "/admin",
+    "/admin/properties",
+    "/admin/availability",
+    "/admin/contracts",
+    "/admin/leads",
+    "/admin/requests",
+  ])
   assert.deepEqual(withAvailability("EMPLOYEE"), ["/admin", "/admin/requests", "/admin/availability"])
   assert.equal(withAvailability("TENANT").includes("/admin/availability"), false)
   assert.equal(getStage1NavItems("ADMIN").some((item) => item.href === "/admin/availability"), false)

@@ -40,6 +40,7 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
   }
 
   const managesTeam = (await managedDepartmentsFor({ id: currentUser.id, role: currentUser.role })).length > 0
+  const showMeters = getCapability("meters").enabled
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
@@ -47,7 +48,7 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
       <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
         {children}
       </div>
-      <EmployeeBottomNav showTeam={managesTeam} />
+      <EmployeeBottomNav showTeam={managesTeam} showMeters={showMeters} />
       <ServiceWorkerRegister />
     </div>
   )

@@ -55,7 +55,9 @@ test("DEPT_HEAD and CONTRACT_OFFICER are staff roles without account management"
     assert.equal(isSupportedAuthRole(role), true)
     assert.deepEqual(
       getStage1NavItems(role as "DEPT_HEAD" | "CONTRACT_OFFICER").map((item) => item.href),
-      role === "CONTRACT_OFFICER" ? ["/admin", "/admin/leads", "/admin/requests"] : ["/admin", "/admin/requests"],
+      role === "CONTRACT_OFFICER"
+        ? ["/admin", "/admin/properties", "/admin/contracts", "/admin/leads", "/admin/requests"]
+        : ["/admin", "/admin/requests"],
     )
   }
 })
