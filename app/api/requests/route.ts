@@ -228,6 +228,18 @@ export async function POST(request: Request) {
         slaDeadline,
         isPlanned: isStaff ? Boolean(body.isPlanned) : false,
         recurrence,
+        events: {
+          create: {
+            actorId: user.id,
+            action: "create",
+            toStatus: RequestStatus.NEW,
+            payload: {
+              ...(assignedToId ? { assignedToId } : {}),
+              slaDeadline: slaDeadline.toISOString(),
+              isPlanned: isStaff ? Boolean(body.isPlanned) : false,
+            },
+          },
+        },
       },
       include: {
         author: {

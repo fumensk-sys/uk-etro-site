@@ -8,7 +8,7 @@ import { isStaffRole } from "@/lib/role-policy"
 import { canAssignTo } from "@/lib/requests/assignees"
 import { getCapability } from "@/lib/capabilities"
 import { ApiError, apiErrorResponse } from "@/lib/api/errors"
-import { transition } from "@/lib/requests/state-machine"
+import { recordRequestEvent, transition } from "@/lib/requests/state-machine"
 import { createAdminDeleteHandler } from "@/lib/admin-delete/handler"
 import { deleteRequest } from "@/lib/requests/delete"
 
@@ -120,10 +120,23 @@ export async function PATCH(
   // До перехода: машина состояний проверяет права по подразделению заявки.
   if (adoptedDepartmentId) await prisma.request.update({ where: { id }, data: { departmentId: adoptedDepartmentId } })
 
+  const actor = { id: user.id, role: user.role, departmentId: user.departmentId ?? null }
+  const current = await prisma.request.findUnique({
+    where: { id },
+    select: { status: true, assignedToId: true, slaDeadline: true },
+  })
+  const deadlineChanged =
+    data.slaDeadline !== undefined &&
+    current?.slaDeadline !== undefined &&
+    data.slaDeadline.getTime() !== current.slaDeadline.getTime()
+  const nextDeadlineIso = deadlineChanged && data.slaDeadline ? data.slaDeadline.toISOString() : undefined
+  const previousDeadlineIso = deadlineChanged && current?.slaDeadline ? current.slaDeadline.toISOString() : undefined
+  let deadlineLoggedInTransition = false
+  let unassignedFromId: string | null = null
+
   // С кабинетом сотрудника назначение идёт через машину состояний (решение PM 06.11): заявка «Назначена»,
   // событие assign в истории, уведомление исполнителю. Снять исполнителя можно только у «Новой» заявки.
   if (getCapability("employeeCabinet").enabled && data.assignedToId !== undefined) {
-    const current = await prisma.request.findUnique({ where: { id }, select: { status: true, assignedToId: true } })
     if (data.assignedToId === null) {
       if (current?.assignedToId && current.status !== "NEW") {
         return NextResponse.json(
@@ -131,24 +144,43 @@ export async function PATCH(
           { status: 409 },
         )
       }
+      if (current?.assignedToId) unassignedFromId = current.assignedToId
     } else if (current?.assignedToId !== data.assignedToId || current?.status === "NEW") {
       try {
         await transition(
           id,
           "assign",
-          { id: user.id, role: user.role, departmentId: user.departmentId ?? null },
-          { assigneeId: data.assignedToId },
+          actor,
+          {
+            assigneeId: data.assignedToId,
+            ...(nextDeadlineIso ? { slaDeadline: nextDeadlineIso, previousSlaDeadline: previousDeadlineIso } : {}),
+          },
           { meta: { ip: request.headers.get("x-forwarded-for"), userAgent: request.headers.get("user-agent") } },
         )
+        deadlineLoggedInTransition = Boolean(nextDeadlineIso)
       } catch (error) {
         if (error instanceof ApiError) return apiErrorResponse(error)
         throw error
       }
+      delete data.assignedToId
+    } else {
+      delete data.assignedToId
     }
-    delete data.assignedToId
+  } else if (data.assignedToId === null && current?.assignedToId) {
+    unassignedFromId = current.assignedToId
   }
 
   if (Object.keys(data).length > 0) await prisma.request.update({ where: { id }, data })
+
+  if (unassignedFromId) {
+    await recordRequestEvent(id, actor, "unassign", { previousAssigneeId: unassignedFromId }).catch(() => undefined)
+  }
+  if (nextDeadlineIso && !deadlineLoggedInTransition) {
+    await recordRequestEvent(id, actor, "deadline_updated", {
+      slaDeadline: nextDeadlineIso,
+      previousSlaDeadline: previousDeadlineIso,
+    }).catch(() => undefined)
+  }
 
   return NextResponse.json({
     request: await loadRequestCard(id, user),

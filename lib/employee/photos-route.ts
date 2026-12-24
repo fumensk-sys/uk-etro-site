@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { Prisma } from "@prisma/client"
+import { Prisma, type RequestStatus } from "@prisma/client"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { ApiError, apiErrorResponse, errorResponse } from "@/lib/api/errors"
 import { getCapability } from "@/lib/capabilities"
@@ -248,7 +248,29 @@ export const prismaPhotoStore: PhotoStore = {
       } else if ((await tx.requestPhoto.count({ where: { requestId: data.requestId, stage: data.stage } })) >= MAX_PHOTOS_PER_STAGE) {
         return "limit" as const
       }
-      return { photo: await tx.requestPhoto.create({ data, select: photoSelect }), replacedFileIds }
+      const photo = await tx.requestPhoto.create({ data, select: photoSelect })
+      if (data.stage === "BEFORE" || data.stage === "AFTER") {
+        const status = locked.status as RequestStatus
+        await tx.requestEvent.createMany({
+          data: [
+            {
+              requestId: data.requestId,
+              actorId: data.uploadedById,
+              action: "photo_uploaded",
+              fromStatus: status,
+              toStatus: status,
+              payload: {
+                photoId: photo.id,
+                stage: stageFromDb(data.stage),
+                fileId: photo.fileId,
+              } as Prisma.InputJsonValue,
+              idempotencyKey: `photo:${photo.fileId}`,
+            },
+          ],
+          skipDuplicates: true,
+        })
+      }
+      return { photo, replacedFileIds }
     }),
   removeLocked: ({ id, requestId, uploadedById }) =>
     prisma.$transaction(async (tx) => {
