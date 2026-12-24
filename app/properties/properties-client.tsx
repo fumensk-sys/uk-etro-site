@@ -90,9 +90,10 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   const resolveInitialSiteKey = () => {
     const raw = searchParams.get("building")
     if (!raw || raw === "all") return "all"
-    if (buildingGroupBySiteKey.has(raw)) return raw
+    const normalized = raw === "krasina-69" ? "planetnaya-30k1b" : raw
+    if (buildingGroupBySiteKey.has(normalized)) return normalized
     // Поддержка старых ссылок ?building=<buildingId> из БД
-    const byLegacyId = buildings.find((item) => item.buildingIds.includes(raw))
+    const byLegacyId = buildings.find((item) => item.buildingIds.includes(normalized))
     return byLegacyId ? byLegacyId.siteKey : "all"
   }
 
@@ -273,7 +274,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
                 Помещения в аренду
               </h1>
               <p className="mt-1 max-w-2xl text-sm text-muted-foreground sm:text-base">
-                Офисы, торговые и выставочные площади в квартале ул. Планетной, 30, ул. Красина, 69 и пр-та Дзержинского, 1/4.
+                Офисы, торговые и выставочные площади в квартале ул. Планетной, 30, корп. 1Б и пр-та Дзержинского, 1/4.
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-baseline gap-x-5 gap-y-1 text-sm text-muted-foreground tabular-nums">

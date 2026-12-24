@@ -8,6 +8,7 @@ const requestCategoryLabels: Record<string, string> = {
   PLUMBING: "Сантехника",
   ELECTRICAL: "Электрика",
   CLEANING: "Клининг",
+  CONSTRUCTION: "Строительные работы",
   OTHER: "Прочее",
   SECURITY: "Охрана",
   VENTILATION: "Вентиляция",
@@ -26,10 +27,25 @@ export const plannedTaskCategories = [
   "MAINTENANCE",
   "PLUMBING",
   "ELECTRICAL",
+  "CONSTRUCTION",
   "CLEANING",
   "SECURITY",
   "VENTILATION",
   "GENERAL",
+] as const
+
+export const adminRequestFilterCategories = [
+  "PLUMBING",
+  "ELECTRICAL",
+  "CONSTRUCTION",
+  "VENTILATION",
+  "CLEANING",
+  "SECURITY",
+  "INSPECTION",
+  "MAINTENANCE",
+  "GENERAL",
+  "DOCUMENTS",
+  "OTHER",
 ] as const
 
 const requestStatusLabels: Record<string, string> = {

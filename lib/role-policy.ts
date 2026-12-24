@@ -49,7 +49,7 @@ export function isProductionRole(role: string): role is ProductionRole {
   return (PRODUCTION_ROLES as readonly string[]).includes(role)
 }
 
-// «Входящие» (лиды аренды) содержат ФИО, телефоны и почту заявителей (152-ФЗ): их видят только
+// «Заявки на аренду» (лиды аренды) содержат ФИО, телефоны и почту заявителей (152-ФЗ): их видят только
 // администратор и договорной отдел. Руководителям подразделений, мастерам и арендаторам — закрыто.
 export const LEAD_DESK_ROLES = ["ADMIN", "CONTRACT_OFFICER"] as const
 
@@ -128,10 +128,10 @@ function insertAfter(items: NavItem[], href: string, item: NavItem) {
   items.splice(index === -1 ? items.length : index + 1, 0, item)
 }
 
-// Модули чата 2 (ТЗ 3.1, 3.4): обращения — после «Входящие», платные работы — после «Заявки»,
+// Модули чата 2 (ТЗ 3.1, 3.4): обращения — после «Заявок на аренду», платные работы — после «Заявки»,
 // управление витриной услуг — администратору после «Шаблоны». Только при включённом флаге модуля.
 function addRequestModuleItems(items: NavItem[], role: ProductionRole, options: NavOptions) {
-  // «Обращения» идут за «Входящими»; у роли без «Входящих» — сразу после кабинета.
+  // «Обращения» идут за «Заявками на аренду»; у роли без этого раздела — сразу после кабинета.
   if (options.inquiries) {
     insertAfter(items, items.some((item) => item.href === "/admin/leads") ? "/admin/leads" : "/admin", { name: "Обращения", href: "/admin/inquiries" })
   }
@@ -156,8 +156,19 @@ function addMailModuleItems(items: NavItem[], role: ProductionRole, options: Nav
  * Какой пункт меню подсвечен: тот, чей адрес совпадает с путём или самый длинный из
  * тех, с которых путь начинается. Иначе «Кабинет» (/admin, /dashboard) горел бы на
  * всех вложенных страницах вместе с их собственным пунктом.
+ * Вкладки «Начисления» (/admin/charges) и «Тарифы» (/admin/tariffs) живут внутри
+ * раздела «Приборы учёта» (/admin/meters), поэтому подсвечивают этот пункт меню.
  */
 export function activeNavHref(hrefs: readonly string[], pathname: string): string | null {
+  if (
+    hrefs.includes("/admin/meters") &&
+    (pathname === "/admin/charges" ||
+      pathname.startsWith("/admin/charges/") ||
+      pathname === "/admin/tariffs" ||
+      pathname.startsWith("/admin/tariffs/"))
+  ) {
+    return "/admin/meters"
+  }
   let best: string | null = null
   for (const href of hrefs) {
     const matches = pathname === href || pathname.startsWith(`${href}/`)
@@ -176,7 +187,7 @@ export function getStage1NavItems(
       { name: "Пользователи", href: "/admin/users" },
       { name: "Объекты", href: "/admin/properties" },
       { name: "Документы", href: "/admin/contracts" },
-      { name: "Входящие", href: "/admin/leads" },
+      { name: "Заявки на аренду", href: "/admin/leads" },
       { name: "Заявки", href: "/admin/requests" },
       { name: "Отчёты", href: "/admin/reports" },
       { name: "Шаблоны", href: "/admin/templates" },
@@ -187,10 +198,10 @@ export function getStage1NavItems(
     if (options.premiseAvailability) {
       items.splice(items.findIndex((item) => item.href === "/admin/properties") + 1, 0, { name: "Доступность", href: "/admin/availability" })
     }
-    // Учёт ресурсов (чат 5, ТЗ 3.5) — сразу после «Заявок»; тарифы открываются из этих разделов.
+    // Учёт ресурсов (чат 5, ТЗ 3.5) — сразу после «Заявок»; «Тарифы» и «Начисления» открываются верхними вкладками внутри раздела.
     if (options.meters) {
       const at = items.findIndex((item) => item.href === "/admin/requests") + 1
-      items.splice(at, 0, { name: "Приборы учёта", href: "/admin/meters" }, { name: "Начисления", href: "/admin/charges" })
+      items.splice(at, 0, { name: "Приборы учёта", href: "/admin/meters" })
     }
     addRequestModuleItems(items, role, options)
     addMailModuleItems(items, role, options)
@@ -214,7 +225,7 @@ export function getStage1NavItems(
       insertAfter(
         items,
         items.some((item) => item.href === "/admin/contracts") ? "/admin/contracts" : "/admin",
-        { name: "Входящие", href: "/admin/leads" },
+        { name: "Заявки на аренду", href: "/admin/leads" },
       )
     }
     addRequestModuleItems(items, role, options)
@@ -230,10 +241,9 @@ export function getStage1NavItems(
         items.push({ name: "Доступность", href: "/admin/availability" })
       }
     }
-    // Показания вносят сотрудники и руководители; денежные данные — без исполнителя (lib/billing/access.ts).
+    // Показания вносят сотрудники и руководители; «Тарифы» и «Начисления» открываются верхними вкладками внутри раздела.
     if (options.meters) {
       items.push({ name: "Приборы учёта", href: "/admin/meters" })
-      if (role !== "EMPLOYEE") items.push({ name: "Начисления", href: "/admin/charges" })
     }
     if (options.notifications) items.push({ name: "Уведомления", href: "/admin/notifications" })
     return items

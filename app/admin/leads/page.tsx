@@ -114,8 +114,8 @@ export default function AdminLeadsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Входящие заявки"
-        description="Публичные заявки на аренду УК ЭТРО."
+        title="Заявки на аренду"
+        description="Публичные заявки на аренду помещений УК «ЭТРО»."
         actions={
           <Button
             type="button"
@@ -139,7 +139,7 @@ export default function AdminLeadsPage() {
         }
       />
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
-      {isLoading && leads.length === 0 ? <ListRowsSkeleton rows={4} label="Загрузка входящих заявок" /> : null}
+      {isLoading && leads.length === 0 ? <ListRowsSkeleton rows={4} label="Загрузка заявок на аренду" /> : null}
       <ul className="space-y-3">
         {leads.map((lead) => (
           <li key={lead.id} className="rounded-xl border border-border px-4 py-3">

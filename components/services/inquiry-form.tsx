@@ -17,6 +17,11 @@ import {
 } from "@/lib/inquiries/attachment-limits"
 import { INQUIRY_CONSENT } from "@/lib/inquiries/consent"
 import { INQUIRY_HONEYPOT_FIELD, INQUIRY_TOKEN_FIELD, INQUIRY_TOKEN_HEADER } from "@/lib/inquiries/form-fields"
+import {
+  validateMeaningfulText,
+  validatePublicEmail,
+  validateRussianPhone,
+} from "@/lib/public-form-validation"
 import type { ServiceChoice } from "@/lib/services/public"
 import { siteConfig } from "@/lib/site-config"
 import { cn } from "@/lib/utils"
@@ -148,8 +153,65 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
     setFileProblems([])
   }
 
+  function clearFieldError(field: string) {
+    setFieldErrors((current) => (current[field] ? { ...current, [field]: "" } : current))
+  }
+
+  function validateClientFields(): Record<string, string> {
+    const errors: Record<string, string> = {}
+    if (!fixedOffer && !choice) {
+      errors.service = "Выберите услугу или направление работ."
+    }
+    if (!name.trim() && !organization.trim()) {
+      errors.name = "Укажите имя или организацию."
+    } else {
+      const contactCheck = validateMeaningfulText(name.trim() || organization.trim(), {
+        minLength: 2,
+        minLetters: 2,
+        tooShortMessage: "Укажите имя или название организации (не короче 2 символов).",
+      })
+      if (!contactCheck.ok) errors[name.trim() ? "name" : "organization"] = contactCheck.error
+    }
+    const phoneCheck = validateRussianPhone(phone)
+    if (!phoneCheck.ok) errors.phone = phoneCheck.error
+    if (email.trim()) {
+      const emailCheck = validatePublicEmail(email)
+      if (!emailCheck.ok) errors.email = emailCheck.error
+    }
+    if (addressRequired) {
+      const addressCheck = validateMeaningfulText(objectAddress, {
+        minLength: 5,
+        minLetters: 3,
+        tooShortMessage: "Укажите адрес объекта (не короче 5 символов).",
+      })
+      if (!addressCheck.ok) errors.objectAddress = addressCheck.error
+    }
+    const commentCheck = validateMeaningfulText(comment, {
+      minLength: 10,
+      maxLength: 4000,
+      tooShortMessage: "Опишите суть задачи (не короче 10 символов).",
+      nonsenseMessage: "Опишите суть задачи осмысленным текстом (не короче 10 символов).",
+    })
+    if (!commentCheck.ok) errors.comment = commentCheck.error
+    if (!consent) {
+      errors.consent = "Нужно согласие на обработку персональных данных."
+    }
+    return errors
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const clientErrors = validateClientFields()
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors)
+      setError("Проверьте заполнение обязательных полей формы.")
+      const firstField = Object.keys(clientErrors)[0]
+      if (firstField) {
+        const el = document.getElementById(id(firstField))
+        el?.focus()
+      }
+      return
+    }
     if (!token) {
       setError(tokenFailed ? fallbackError : "Форма ещё загружается. Попробуйте через секунду.")
       if (tokenFailed) void loadToken()
@@ -277,7 +339,10 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
             className={selectClass}
             required
             value={choice}
-            onChange={(event) => setChoice(event.target.value)}
+            onChange={(event) => {
+              setChoice(event.target.value)
+              clearFieldError("service")
+            }}
             {...invalid("service")}
           >
             <option value="" disabled>
@@ -314,7 +379,11 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
             autoComplete="organization"
             className="h-11 text-base"
             value={organization}
-            onChange={(event) => setOrganization(event.target.value)}
+            onChange={(event) => {
+              setOrganization(event.target.value)
+              clearFieldError("organization")
+              clearFieldError("name")
+            }}
             {...invalid("organization")}
           />
           {fieldError("organization")}
@@ -326,7 +395,10 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
             autoComplete="name"
             className="h-11 text-base"
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value)
+              clearFieldError("name")
+            }}
             {...invalid("name")}
           />
           {fieldError("name")}
@@ -341,7 +413,15 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
             required
             className="h-11 text-base"
             value={phone}
-            onChange={setPhone}
+            onChange={(val) => {
+              setPhone(val)
+              clearFieldError("phone")
+            }}
+            onBlur={() => {
+              if (!phone.trim()) return
+              const check = validateRussianPhone(phone)
+              if (!check.ok) setFieldErrors((cur) => ({ ...cur, phone: check.error }))
+            }}
             {...invalid("phone")}
           />
           {fieldError("phone")}
@@ -354,7 +434,15 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
             autoComplete="email"
             className="h-11 text-base"
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value)
+              clearFieldError("email")
+            }}
+            onBlur={() => {
+              if (!email.trim()) return
+              const check = validatePublicEmail(email)
+              if (!check.ok) setFieldErrors((cur) => ({ ...cur, email: check.error }))
+            }}
             {...invalid("email")}
           />
           {fieldError("email") ?? (
@@ -372,21 +460,39 @@ export function InquiryForm({ scope, choices, fixedOffer, defaultChoice = "", id
           className="h-11 text-base"
           required={addressRequired}
           value={objectAddress}
-          onChange={(event) => setObjectAddress(event.target.value)}
+          onChange={(event) => {
+            setObjectAddress(event.target.value)
+            clearFieldError("objectAddress")
+          }}
           {...invalid("objectAddress")}
         />
         {fieldError("objectAddress")}
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor={id("comment")}>Описание задачи</Label>
+        <Label htmlFor={id("comment")}>Описание задачи *</Label>
         <Textarea
           id={id("comment")}
           rows={4}
-          placeholder="Что нужно сделать, площадь, удобные сроки"
+          required
+          minLength={10}
+          placeholder="Опишите суть задачи (от 10 символов): что нужно сделать, площадь, удобные сроки"
           className="text-base"
           value={comment}
-          onChange={(event) => setComment(event.target.value)}
+          onChange={(event) => {
+            setComment(event.target.value)
+            clearFieldError("comment")
+          }}
+          onBlur={() => {
+            if (!comment.trim()) return
+            const check = validateMeaningfulText(comment, {
+              minLength: 10,
+              maxLength: 4000,
+              tooShortMessage: "Опишите суть задачи (не короче 10 символов).",
+              nonsenseMessage: "Опишите суть задачи осмысленным текстом (не короче 10 символов).",
+            })
+            if (!check.ok) setFieldErrors((cur) => ({ ...cur, comment: check.error }))
+          }}
           {...invalid("comment")}
         />
         {fieldError("comment")}

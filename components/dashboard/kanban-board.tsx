@@ -59,6 +59,8 @@ interface KanbanRequest {
   recurrence?: "NONE" | "WEEKLY" | "MONTHLY"
   authorName: string | null
   assignedToName?: string | null
+  departmentId?: string | null
+  departmentName?: string | null
 }
 
 interface KanbanBoardProps {
@@ -277,6 +279,14 @@ export function KanbanBoard({
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className="truncate">{getRequestCategoryLabel(request.category)}</span>
+                          {request.departmentName ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate" title={request.departmentName}>
+                                {request.departmentName}
+                              </span>
+                            </>
+                          ) : null}
                           {request.isPlanned ? (
                             <span className="inline-flex items-center gap-1 font-medium text-brass">
                               {request.recurrence && request.recurrence !== "NONE" ? (

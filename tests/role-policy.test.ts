@@ -81,4 +81,8 @@ test("one menu item is highlighted: the exact or the longest matching address", 
   const tenant = ["/dashboard", "/dashboard/requests", "/dashboard/contracts"]
   assert.equal(activeNavHref(tenant, "/dashboard/requests/r1"), "/dashboard/requests")
   assert.equal(activeNavHref(tenant, "/employee"), null)
+  const withMeters = ["/admin", "/admin/requests", "/admin/meters"]
+  assert.equal(activeNavHref(withMeters, "/admin/charges"), "/admin/meters")
+  assert.equal(activeNavHref(withMeters, "/admin/charges/run-1"), "/admin/meters")
+  assert.equal(activeNavHref(withMeters, "/admin/tariffs"), "/admin/meters")
 })

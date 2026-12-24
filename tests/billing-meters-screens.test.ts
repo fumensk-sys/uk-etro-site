@@ -120,19 +120,20 @@ test("employee bottom nav shows 3 tabs for EMPLOYEE and 4 tabs for DEPT_HEAD whe
   )
 })
 
-test("navigation: meters for staff, charges without the field employee, meters for the tenant, nothing without the flag", () => {
+test("navigation: meters entry in sidebar for staff (charges via top tabs), meters for tenant, nothing without the flag", () => {
   const hrefs = (role: Parameters<typeof getStage1NavItems>[0], meters = true) =>
     getStage1NavItems(role, { meters }).map((item) => item.href)
   const admin = hrefs("ADMIN")
-  assert.deepEqual(admin.slice(admin.indexOf("/admin/requests"), admin.indexOf("/admin/requests") + 3), [
+  assert.deepEqual(admin.slice(admin.indexOf("/admin/requests"), admin.indexOf("/admin/requests") + 2), [
     "/admin/requests",
     "/admin/meters",
-    "/admin/charges",
   ])
-  assert.deepEqual(hrefs("DEPT_HEAD").slice(-2), ["/admin/meters", "/admin/charges"])
-  assert.deepEqual(hrefs("CONTRACT_OFFICER").slice(-2), ["/admin/meters", "/admin/charges"])
+  assert.deepEqual(hrefs("DEPT_HEAD").slice(-1), ["/admin/meters"])
+  assert.deepEqual(hrefs("CONTRACT_OFFICER").slice(-1), ["/admin/meters"])
   assert.deepEqual(hrefs("EMPLOYEE").slice(-1), ["/admin/meters"])
-  assert.equal(hrefs("EMPLOYEE").includes("/admin/charges"), false)
+  for (const role of ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"] as const) {
+    assert.equal(hrefs(role).includes("/admin/charges"), false, `${role}: «Начисления» открываются вкладкой в «Приборах учёта»`)
+  }
   assert.deepEqual(hrefs("TENANT"), ["/dashboard", "/dashboard/contracts", "/dashboard/requests", "/dashboard/meters"])
   for (const role of ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE", "TENANT"] as const) {
     const off = hrefs(role, false)

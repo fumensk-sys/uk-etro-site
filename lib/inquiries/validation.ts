@@ -1,5 +1,10 @@
 import { z } from "zod"
 import {
+  validateMeaningfulText,
+  validatePublicEmail,
+  validateRussianPhone,
+} from "@/lib/public-form-validation"
+import {
   INQUIRY_STATUSES,
   LEAD_SOURCES,
   SERVICE_CATEGORIES,
@@ -29,8 +34,6 @@ const text = (max: number) =>
     .trim()
     .max(max, `Не длиннее ${max} символов`)
 
-const PHONE_PATTERN = /^[+\d\s().-]+$/
-
 export const publicInquirySchema = z
   .object({
     serviceOfferId: z.preprocess(emptyAsUndefined, text(64).optional()),
@@ -38,14 +41,8 @@ export const publicInquirySchema = z
     scope: z.preprocess(emptyAsUndefined, z.enum(SERVICE_SCOPES, { message: "Неизвестная территория услуги" }).optional()),
     name: text(120).default(""),
     organization: text(200).default(""),
-    phone: text(32)
-      .min(1, "Укажите телефон")
-      .refine((value) => PHONE_PATTERN.test(value), "Телефон: только цифры, пробелы, скобки, дефис и +")
-      .refine((value) => {
-        const digits = value.replace(/\D/g, "").length
-        return digits >= 10 && digits <= 15
-      }, "Проверьте номер телефона"),
-    email: z.preprocess(emptyAsUndefined, text(254).email("Проверьте адрес электронной почты").optional()),
+    phone: text(32).min(1, "Укажите телефон"),
+    email: z.preprocess(emptyAsUndefined, text(254).optional()),
     objectAddress: text(300).default(""),
     comment: text(4000).default(""),
     consent: z.preprocess(
@@ -54,8 +51,47 @@ export const publicInquirySchema = z
     ),
   })
   .superRefine((value, context) => {
+    if (!value.serviceOfferId && !value.category) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["category"],
+        message: "Выберите услугу или направление работ.",
+      })
+    }
     if (!value.name && !value.organization) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["name"], message: "Укажите имя или организацию" })
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["name"], message: "Укажите имя или организацию." })
+    } else {
+      const contactCheck = validateMeaningfulText(value.name || value.organization, {
+        minLength: 2,
+        minLetters: 2,
+        tooShortMessage: "Укажите имя или название организации (не короче 2 символов).",
+      })
+      if (!contactCheck.ok) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [value.name ? "name" : "organization"],
+          message: contactCheck.error,
+        })
+      }
+    }
+    const phoneCheck = validateRussianPhone(value.phone)
+    if (!phoneCheck.ok) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["phone"], message: phoneCheck.error })
+    }
+    if (value.email) {
+      const emailCheck = validatePublicEmail(value.email)
+      if (!emailCheck.ok) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: ["email"], message: emailCheck.error })
+      }
+    }
+    const commentCheck = validateMeaningfulText(value.comment, {
+      minLength: 10,
+      maxLength: 4000,
+      tooShortMessage: "Опишите суть задачи (не короче 10 символов).",
+      nonsenseMessage: "Опишите суть задачи осмысленным текстом (не короче 10 символов).",
+    })
+    if (!commentCheck.ok) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["comment"], message: commentCheck.error })
     }
   })
 

@@ -122,6 +122,9 @@ function classifyApi(
   if (/^\/api\/users\/[^/]+$/.test(pathname) && (method === "GET" || method === "PUT")) {
     return allow(["ADMIN"])
   }
+  if (/^\/api\/users\/[^/]+\/invite$/.test(pathname) && method === "POST") {
+    return allow(["ADMIN"])
+  }
   if (pathname === "/api/helpdesk/premises" && method === "GET") {
     return allow(ALL_ROLES)
   }

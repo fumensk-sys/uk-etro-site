@@ -48,9 +48,9 @@ test.describe("кабинет администратора @smoke", () => {
     await expect(page.getByText(TEXT.tenantDocB)).toBeVisible()
   })
 
-  test("входящие заявки с сайта и выгрузка CSV", async ({ page }) => {
+  test("заявки на аренду с сайта и выгрузка CSV", async ({ page }) => {
     await page.goto("/admin/leads")
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Входящие заявки")
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Заявки на аренду")
     await expect(page.getByText(TEXT.lead).first()).toBeVisible()
 
     const downloadPromise = page.waitForEvent("download")

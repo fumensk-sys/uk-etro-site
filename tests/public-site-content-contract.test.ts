@@ -78,6 +78,27 @@ test("home about and footer do not promise disabled next-stage modules", () => {
   assert.doesNotMatch(rendered, /интеграц/i)
   assert.doesNotMatch(rendered, /Практик/)
   assert.doesNotMatch(rendered, /Дзержинского, 1\/3/)
+  assert.doesNotMatch(rendered, /Красина,?\s*69/i)
+  assert.doesNotMatch(rendered, /180\s*000/)
+})
+
+test("storefront avoids erroneous Krasina 69 address and shows honest available-for-rent metrics", () => {
+  for (const rel of [
+    "app/page.tsx",
+    "app/about/page.tsx",
+    "app/properties/properties-client.tsx",
+    "components/marketing/campus-masterplan-scene.tsx",
+    "lib/campus-masterplan-geometry.ts",
+    "data/catalog/production-catalog-20260824.json",
+  ]) {
+    assert.doesNotMatch(read(rel), /Красина,?\s*69/i, `${rel} не должен содержать ошибочный адрес Красина, 69`)
+  }
+  assert.match(read("lib/campus-masterplan-geometry.ts"), /ул\. Планетная, 30, корп\. 1Б/)
+  const aboutPage = read("app/about/page.tsx")
+  assert.doesNotMatch(aboutPage, /корпусов.*в управлении|в управлении<\/dt>/i)
+  assert.doesNotMatch(aboutPage, /м² коммерческих площадей/i)
+  assert.match(aboutPage, /MASTERPLAN_CAMPUS_BUILDINGS/)
+  assert.match(aboutPage, /доступно к аренде/i)
 })
 
 test("home links to UK services and services outside the territory only with the showcase on", () => {

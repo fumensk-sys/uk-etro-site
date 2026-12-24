@@ -19,7 +19,7 @@ type WorkType = {
 }
 
 // Совпадает с WORK_TYPE_CATEGORIES в lib/employee/work-types-route.ts
-const CATEGORIES = ["PLUMBING", "ELECTRICAL", "VENTILATION", "CLEANING", "SECURITY", "INSPECTION", "MAINTENANCE", "GENERAL", "OTHER"]
+const CATEGORIES = ["PLUMBING", "ELECTRICAL", "CONSTRUCTION", "VENTILATION", "CLEANING", "SECURITY", "INSPECTION", "MAINTENANCE", "GENERAL", "OTHER"]
 
 type Form = { name: string; category: string; photosBeforeRequired: boolean; photosAfterRequired: boolean; slaHours: string }
 

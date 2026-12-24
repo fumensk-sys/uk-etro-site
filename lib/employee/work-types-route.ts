@@ -26,6 +26,7 @@ export type WorkTypeRecord = {
 export const WORK_TYPE_CATEGORIES = [
   "PLUMBING",
   "ELECTRICAL",
+  "CONSTRUCTION",
   "VENTILATION",
   "CLEANING",
   "SECURITY",

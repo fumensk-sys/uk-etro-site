@@ -80,8 +80,13 @@ test("formatShortPremiseAddress убирает регион, город и ви�
     "ул. Планетная, 30",
   )
   assert.equal(
+    formatShortPremiseAddress("Новосибирская обл., Новосибирск, ул. Планетная, 30, корп. 1Б — помещение "),
+    "ул. Планетная, 30, корп. 1Б",
+  )
+  assert.equal(
     formatShortPremiseAddress("Новосибирская обл., Новосибирск, ул. Красина, 69 — помещение "),
-    "ул. Красина, 69",
+    "ул. Планетная, 30, корп. 1Б",
+    "ошибочный адрес с внешних карт автоматически приводится к официальному",
   )
 })
 
@@ -99,12 +104,16 @@ test("resolveCampusSiteKey сопоставляет основные и двой
     "planetnaya-30k2b",
   )
   assert.equal(
+    resolveCampusSiteKey({ address: "Новосибирская обл., Новосибирск, ул. Планетная, 30, корп. 1Б", buildingAddress: "Новосибирская обл., Новосибирск, ул. Планетная, 30, корп. 1Б", buildingName: "Торгово-выставочный комплекс" }),
+    "planetnaya-30k1b",
+  )
+  assert.equal(
     resolveCampusSiteKey({ address: "Новосибирская обл., Новосибирск, ул. Красина, 69", buildingAddress: "Новосибирская обл., Новосибирск, ул. Красина, 69", buildingName: "Торгово-выставочный комплекс" }),
-    "krasina-69",
+    "planetnaya-30k1b",
   )
   assert.equal(
     resolveCampusSiteKey({ address: "ул. Планетная, 30/1", buildingAddress: "ул. Планетная, 30/1", buildingName: "ТВК" }),
-    "krasina-69",
+    "planetnaya-30k1b",
   )
   assert.equal(
     resolveCampusSiteKey({ address: "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4", buildingAddress: "Новосибирская обл., Новосибирск, пр-т Дзержинского, 1/4", buildingName: "ТЦ «Практика»" }),
@@ -123,8 +132,8 @@ test("groupMasterplanBuildings объединяет три записи по п�
       id: "1",
       buildingId: "b-tvk",
       buildingName: "Торгово-выставочный комплекс",
-      buildingAddress: "Новосибирская обл., Новосибирск, ул. Красина, 69",
-      address: "Новосибирская обл., Новосибирск, ул. Красина, 69",
+      buildingAddress: "Новосибирская обл., Новосибирск, ул. Планетная, 30, корп. 1Б",
+      address: "Новосибирская обл., Новосибирск, ул. Планетная, 30, корп. 1Б",
       area: 3961.7,
       status: "free",
     }),
@@ -179,7 +188,7 @@ test("groupMasterplanBuildings объединяет три записи по п�
   assert.equal(groups.length, 4, "ровно 4 физических корпуса на генплане без дублей")
   assert.deepEqual(
     groups.map((g) => g.siteKey),
-    ["krasina-69", "planetnaya-30", "dzerzhinskogo-1-4", "planetnaya-30k2b"],
+    ["planetnaya-30k1b", "planetnaya-30", "dzerzhinskogo-1-4", "planetnaya-30k2b"],
   )
 
   const praktika = groups.find((g) => g.siteKey === "dzerzhinskogo-1-4")!

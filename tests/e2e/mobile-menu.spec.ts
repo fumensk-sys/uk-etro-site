@@ -112,7 +112,7 @@ test.describe("мобильное меню: кабинет и витрина", (
     expect(metrics!.bg).toBe("rgb(241, 238, 230)")
     expect(metrics!.height).toBeGreaterThanOrEqual(metrics!.viewportHeight - 2)
 
-    await drawer.getByRole("link", { name: "Заявки" }).click()
+    await drawer.getByRole("link", { name: "Заявки", exact: true }).click()
     await expect(page).toHaveURL(/\/admin\/requests$/)
     await expect(drawer).toBeHidden()
   })

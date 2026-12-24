@@ -43,6 +43,7 @@ const personSelect = { id: true, firstName: true, lastName: true, role: true } a
 const cardInclude = {
   author: { select: userSelect },
   assignedTo: { select: userSelect },
+  department: { select: { id: true, name: true } },
   premise: { include: { building: { select: { id: true, name: true, address: true } } } },
   workType: { select: { id: true, name: true, photosBeforeRequired: true, photosAfterRequired: true } },
   comments: { include: { user: { select: userSelect } }, orderBy: { createdAt: "asc" } },

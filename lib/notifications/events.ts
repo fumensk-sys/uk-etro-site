@@ -383,7 +383,7 @@ export const EVENT_DEFINITIONS: Record<NotificationEventType, EventDefinition> =
     audiences: ["ROLE_ADMIN"],
     channels: FEED_AND_EMAIL,
     title: "Новое обращение с сайта",
-    body: "Через форму на сайте поступило обращение. Откройте раздел «Входящие».",
+    body: "Через форму на сайте поступило обращение. Откройте раздел «Заявки на аренду».",
   }, []),
   "connector.stalled": def("Остановка обмена с почтой", "3.6.10", "system", "Требуется внимание администратора", {
     audiences: ["ROLE_ADMIN"],

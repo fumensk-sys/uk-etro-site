@@ -16,6 +16,7 @@ const CATEGORY_KIND: Record<string, DepartmentKind> = {
 const KNOWN_CATEGORIES = [
   "PLUMBING",
   "ELECTRICAL",
+  "CONSTRUCTION",
   "CLEANING",
   "SECURITY",
   "VENTILATION",

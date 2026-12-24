@@ -17,11 +17,24 @@ function hrefs(role: Parameters<typeof getStage1NavItems>[0]) {
 
 test("each role sees only the approved Stage-1 links", () => {
   assert.deepEqual(hrefs("ADMIN"), ["/admin", "/admin/users", "/admin/properties", "/admin/contracts", "/admin/leads", "/admin/requests", "/admin/reports", "/admin/templates"])
-  // «Входящие» с телефонами заявителей (152-ФЗ) и «Объекты»/«Документы»: администратору и договорному отделу.
+  // «Заявки на аренду» с телефонами заявителей (152-ФЗ) и «Объекты»/«Документы»: администратору и договорному отделу.
   assert.deepEqual(hrefs("EMPLOYEE"), ["/admin", "/admin/requests"])
   assert.deepEqual(hrefs("DEPT_HEAD"), ["/admin", "/admin/requests"])
   assert.deepEqual(hrefs("CONTRACT_OFFICER"), ["/admin", "/admin/properties", "/admin/contracts", "/admin/leads", "/admin/requests"])
   assert.deepEqual(hrefs("TENANT"), ["/dashboard", "/dashboard/contracts", "/dashboard/requests"])
+
+  const adminLeads = getStage1NavItems("ADMIN").find((item) => item.href === "/admin/leads")
+  const officerLeads = getStage1NavItems("CONTRACT_OFFICER").find((item) => item.href === "/admin/leads")
+  assert.equal(adminLeads?.name, "Заявки на аренду")
+  assert.equal(officerLeads?.name, "Заявки на аренду")
+})
+
+test("sidebar hides duplicate charges link while keeping meters entry for all staff", () => {
+  for (const role of ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"] as const) {
+    const items = getStage1NavItems(role, { meters: true })
+    assert.equal(items.some((item) => item.href === "/admin/meters" && item.name === "Приборы учёта"), true, role)
+    assert.equal(items.some((item) => item.href === "/admin/charges"), false, `${role} should access charges via meters tabs`)
+  }
 })
 
 test("employee cabinet link appears for EMPLOYEE and DEPT_HEAD only when its flag is on", () => {

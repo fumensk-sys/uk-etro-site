@@ -80,12 +80,23 @@ function roundTenth(value: number): number {
   return Math.round(value * 10) / 10
 }
 
+const LEGACY_EXTERNAL_MAP_TVK_ADDRESS = /(?<![а-яёa-z0-9])(?:ул\.?\s*)?красин[а-яё]*[\s,.-]*69(?![0-9])/giu
+
+/**
+ * Заменяет устаревший ошибочный адрес корпуса ТВК с внешних карт
+ * на официальный адрес УК «ЭТРО» — ул. Планетная, 30, корп. 1Б.
+ */
+export function normalizeOfficialPremiseAddress(rawAddress: string): string {
+  if (!rawAddress) return ""
+  return rawAddress.replace(LEGACY_EXTERNAL_MAP_TVK_ADDRESS, "ул. Планетная, 30, корп. 1Б")
+}
+
 /**
  * Превращает громоздкий адрес из БД/1С («Новосибирская обл., Новосибирск, Планетная ул., 30 — помещение »)
  * в лаконичный и полностью читаемый адрес для карточек («ул. Планетная, 30» или «пр-т Дзержинского, 1/4 · пом. Ц-1»).
  */
 export function formatShortPremiseAddress(rawAddress: string, premiseNumber?: string): string {
-  const cleaned = rawAddress.replace(/\s+/g, " ").trim()
+  const cleaned = normalizeOfficialPremiseAddress(rawAddress).replace(/\s+/g, " ").trim()
   if (!cleaned) return ""
 
   // Отделяем хвост «— помещение ...» (в JS \b не работает для кириллицы)
@@ -185,11 +196,11 @@ export function resolveCampusSiteKey(
     return "uk-office"
   }
 
-  // Торгово-выставочный комплекс — ул. Красина, 69 (= Планетная, 30/1)
+  // Торгово-выставочный комплекс — ул. Планетная, 30, корп. 1Б (= Планетная, 30/1)
   if (
-    /(?:красин[а-я]*[^0-9]*69(?![0-9]))|(?:планетн[а-я]*[^0-9]*30\s*\/\s*1(?![0-9]))/u.test(addr)
+    /(?:30[\s,.-]*к(?:орп\.?)?\s*1\s*б(?![а-яa-z0-9]))|(?:планетн[а-я]*[^0-9]*30\s*\/\s*1(?![0-9]))|(?:красин[а-я]*[^0-9]*69(?![0-9]))/u.test(addr)
   ) {
-    return "krasina-69"
+    return "planetnaya-30k1b"
   }
 
   // Бизнес-центр на Планетной — точный адрес Планетная, 30 (без других литер/корпусов)

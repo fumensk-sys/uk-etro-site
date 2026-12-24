@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import {
   Building2,
@@ -34,6 +34,13 @@ import {
   getCampusBuildingGeometry,
   type CampusBuilding3D,
 } from "@/lib/campus-masterplan-geometry"
+import {
+  PUBLIC_FORM_HONEYPOT_FIELD,
+  PUBLIC_FORM_STARTED_AT_FIELD,
+  validateMeaningfulText,
+  validatePublicEmail,
+  validateRussianPhone,
+} from "@/lib/public-form-validation"
 import { siteConfig } from "@/lib/site-config"
 
 const OFFICE_CAMERA_OVERVIEW = { cx: 0.51, cy: 0.56, s: 1.02 } as const
@@ -58,9 +65,12 @@ export function ContactsClient() {
   const [isLoading, setIsLoading] = useState(false)
   const [consent, setConsent] = useState(false)
   const [error, setError] = useState("")
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [trap, setTrap] = useState("")
   const [copied, setCopied] = useState(false)
   const [officeZoomed, setOfficeZoomed] = useState(false)
   const [subjectOverride, setSubjectOverride] = useState<string | null>(null)
+  const startedAtRef = useRef<number>(0)
   const [form, setForm] = useState({
     name: "",
     company: "",
@@ -69,6 +79,10 @@ export function ContactsClient() {
     subject: "",
     message: "",
   })
+
+  useEffect(() => {
+    startedAtRef.current = Date.now()
+  }, [])
 
   const officeGeo = getCampusBuildingGeometry("uk-office")
 
@@ -89,6 +103,7 @@ export function ContactsClient() {
       setSubjectOverride(e.target.value)
     }
     setForm((prev) => ({ ...prev, [field]: e.target.value }))
+    setFieldErrors((cur) => (cur[field] ? { ...cur, [field]: "" } : cur))
   }
 
   const handleCopyAddress = useCallback(async () => {
@@ -118,10 +133,56 @@ export function ContactsClient() {
     setOfficeZoomed((prev) => !prev)
   }, [])
 
+  function validateClient(): Record<string, string> {
+    const errors: Record<string, string> = {}
+    const nameCheck = validateMeaningfulText(form.name, {
+      minLength: 2,
+      maxLength: 200,
+      minLetters: 2,
+      tooShortMessage: "Укажите ваше имя (не короче 2 символов).",
+    })
+    if (!nameCheck.ok) errors.name = nameCheck.error
+
+    const emailCheck = validatePublicEmail(form.email)
+    if (!emailCheck.ok) errors.email = emailCheck.error
+
+    if (form.phone.trim()) {
+      const phoneCheck = validateRussianPhone(form.phone)
+      if (!phoneCheck.ok) errors.phone = phoneCheck.error
+    }
+
+    const subjectCheck = validateMeaningfulText(subject, {
+      minLength: 3,
+      maxLength: 300,
+      minLetters: 3,
+      tooShortMessage: "Укажите тему обращения или интересующий объект (не короче 3 символов).",
+    })
+    if (!subjectCheck.ok) errors.subject = subjectCheck.error
+
+    const messageCheck = validateMeaningfulText(form.message, {
+      minLength: 10,
+      maxLength: 5000,
+      tooShortMessage: "Опишите ваш вопрос подробнее (не короче 10 символов).",
+      nonsenseMessage: "Напишите осмысленное сообщение (не короче 10 символов).",
+    })
+    if (!messageCheck.ok) errors.message = messageCheck.error
+
+    return errors
+  }
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    const errors = validateClient()
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors)
+      setError("Проверьте заполнение обязательных полей формы.")
+      const firstKey = Object.keys(errors)[0]
+      if (firstKey) document.getElementById(firstKey)?.focus()
+      return
+    }
     setIsLoading(true)
     setError("")
+    setFieldErrors({})
 
     try {
       const controller = new AbortController()
@@ -131,7 +192,14 @@ export function ContactsClient() {
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({ ...form, subject, consent: true, source: "contacts" }),
+        body: JSON.stringify({
+          ...form,
+          subject,
+          consent: true,
+          source: "contacts",
+          [PUBLIC_FORM_HONEYPOT_FIELD]: trap,
+          [PUBLIC_FORM_STARTED_AT_FIELD]: startedAtRef.current || Date.now(),
+        }),
       })
       clearTimeout(timer)
 
@@ -145,6 +213,9 @@ export function ContactsClient() {
       setIsSubmitted(true)
       setForm({ name: "", company: "", email: "", phone: "", subject: "", message: "" })
       setSubjectOverride(null)
+      setTrap("")
+      setConsent(false)
+      startedAtRef.current = Date.now()
       toast.success("Сообщение отправлено")
     } catch {
       setError(`Не удалось отправить. Позвоните ${siteConfig.phone} или напишите ${siteConfig.email}.`)
@@ -196,29 +267,43 @@ export function ContactsClient() {
                   <Button
                     variant="outline"
                     className="mt-7 min-h-11 rounded-full"
-                    onClick={() => setIsSubmitted(false)}
+                    onClick={() => {
+                      setIsSubmitted(false)
+                      setFieldErrors({})
+                      setError("")
+                      startedAtRef.current = Date.now()
+                    }}
                   >
                     Отправить ещё одно
                   </Button>
                 </div>
               ) : (
-                <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+                <form onSubmit={handleSubmit} noValidate className="relative mt-6 space-y-5">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="name">Имя *</Label>
                       <Input
                         id="name"
+                        autoComplete="name"
                         placeholder="Иван Иванов"
                         required
                         value={form.name}
                         onChange={setField("name")}
+                        aria-invalid={fieldErrors.name ? true : undefined}
+                        aria-describedby={fieldErrors.name ? "contacts-name-error" : undefined}
                         className="h-11 text-base"
                       />
+                      {fieldErrors.name ? (
+                        <p id="contacts-name-error" className="text-sm text-destructive">
+                          {fieldErrors.name}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="company">Компания</Label>
                       <Input
                         id="company"
+                        autoComplete="organization"
                         placeholder="ООО «Компания»"
                         value={form.company}
                         onChange={setField("company")}
@@ -232,43 +317,115 @@ export function ContactsClient() {
                       <Input
                         id="email"
                         type="email"
-                        placeholder="ivan@example.com"
+                        autoComplete="email"
+                        placeholder="ivan@company.ru"
                         required
                         value={form.email}
                         onChange={setField("email")}
+                        onBlur={() => {
+                          if (!form.email.trim()) return
+                          const check = validatePublicEmail(form.email)
+                          if (!check.ok) setFieldErrors((cur) => ({ ...cur, email: check.error }))
+                        }}
+                        aria-invalid={fieldErrors.email ? true : undefined}
+                        aria-describedby={fieldErrors.email ? "contacts-email-error" : undefined}
                         className="h-11 text-base"
                       />
+                      {fieldErrors.email ? (
+                        <p id="contacts-email-error" className="text-sm text-destructive">
+                          {fieldErrors.email}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="phone">Телефон</Label>
                       <PhoneInput
                         id="phone"
                         value={form.phone}
-                        onChange={(value) => setForm((current) => ({ ...current, phone: value }))}
+                        onChange={(value) => {
+                          setForm((current) => ({ ...current, phone: value }))
+                          setFieldErrors((cur) => (cur.phone ? { ...cur, phone: "" } : cur))
+                        }}
+                        onBlur={() => {
+                          if (!form.phone.trim()) return
+                          const check = validateRussianPhone(form.phone)
+                          if (!check.ok) setFieldErrors((cur) => ({ ...cur, phone: check.error }))
+                        }}
+                        aria-invalid={fieldErrors.phone ? true : undefined}
+                        aria-describedby={fieldErrors.phone ? "contacts-phone-error" : undefined}
                         className="h-11 text-base"
                       />
+                      {fieldErrors.phone ? (
+                        <p id="contacts-phone-error" className="text-sm text-destructive">
+                          {fieldErrors.phone}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="subject">Тема</Label>
+                    <Label htmlFor="subject">Тема обращения *</Label>
                     <Input
                       id="subject"
-                      placeholder="Чем мы можем помочь?"
+                      required
+                      minLength={3}
+                      placeholder="Например: аренда офиса или вопрос по эксплуатации"
                       value={subject}
                       onChange={setField("subject")}
+                      aria-invalid={fieldErrors.subject ? true : undefined}
+                      aria-describedby={fieldErrors.subject ? "contacts-subject-error" : undefined}
                       className="h-11 text-base"
                     />
+                    {fieldErrors.subject ? (
+                      <p id="contacts-subject-error" className="text-sm text-destructive">
+                        {fieldErrors.subject}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="message">Сообщение *</Label>
                     <Textarea
                       id="message"
-                      placeholder="Опишите ваш вопрос или запрос…"
+                      placeholder="Опишите ваш вопрос или интересующий объект (от 10 символов)…"
                       rows={5}
                       required
+                      minLength={10}
                       value={form.message}
                       onChange={setField("message")}
+                      onBlur={() => {
+                        if (!form.message.trim()) return
+                        const check = validateMeaningfulText(form.message, {
+                          minLength: 10,
+                          maxLength: 5000,
+                          tooShortMessage: "Опишите ваш вопрос подробнее (не короче 10 символов).",
+                          nonsenseMessage: "Напишите осмысленное сообщение (не короче 10 символов).",
+                        })
+                        if (!check.ok) setFieldErrors((cur) => ({ ...cur, message: check.error }))
+                      }}
+                      aria-invalid={fieldErrors.message ? true : undefined}
+                      aria-describedby={fieldErrors.message ? "contacts-message-error" : undefined}
                       className="text-base"
+                    />
+                    {fieldErrors.message ? (
+                      <p id="contacts-message-error" className="text-sm text-destructive">
+                        {fieldErrors.message}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -left-[10000px] top-0 h-0 w-0 overflow-hidden opacity-0"
+                  >
+                    <label htmlFor="contacts-trap">Не заполняйте это поле</label>
+                    <input
+                      id="contacts-trap"
+                      name={PUBLIC_FORM_HONEYPOT_FIELD}
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={trap}
+                      onChange={(e) => setTrap(e.target.value)}
+                      className="h-0 w-0 opacity-0"
                     />
                   </div>
 

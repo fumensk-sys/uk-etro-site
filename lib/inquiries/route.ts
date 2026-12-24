@@ -150,7 +150,7 @@ export function createInquiryHandlers(deps: InquiryHandlersDeps) {
   /** Отказ по токену формы — одинаковый для заголовка (до чтения тела) и поля JSON. */
   function tokenFailure(token: Extract<FormTokenCheck, { ok: false }>): NextResponse {
     if (token.reason === "too-fast") {
-      return apiError(400, "FORM_TOO_FAST", "Форма отправлена слишком быстро. Проверьте данные и отправьте ещё раз.")
+      return apiError(400, "FORM_TOO_FAST", "Не удалось подтвердить отправку формы. Проверьте данные и попробуйте ещё раз.")
     }
     return apiError(400, "FORM_EXPIRED", "Форма устарела. Отправьте её ещё раз.")
   }
