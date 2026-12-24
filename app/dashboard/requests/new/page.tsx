@@ -21,7 +21,6 @@ import { getRequestCategoryLabel } from '@/lib/labels'
 import { siteConfig } from '@/lib/site-config'
 import type { SerializedTemplate, TemplateField } from '@/lib/request-templates'
 import { Reveal } from '@/components/ui/motion'
-import { StickyHeader } from '@/components/tenant/sticky-header'
 import { requestNumber } from '@/components/tenant/request-number'
 import {
   createUploadItem,
@@ -290,14 +289,12 @@ export default function NewRequestPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <StickyHeader>
-        <PageHeader
-          backHref="/dashboard/requests"
-          backLabel="Вернуться к заявкам"
-          title="Новая заявка"
-          description="Опишите проблему или запрос: мы передадим его исполнителю."
-        />
-      </StickyHeader>
+      <PageHeader
+        backHref="/dashboard/requests"
+        backLabel="Вернуться к заявкам"
+        title="Новая заявка"
+        description="Опишите проблему или запрос: мы передадим его исполнителю."
+      />
 
       {noContract ? (
         <div role="status" data-testid="new-request-no-contract" className="rounded-xl border border-border bg-card px-4 py-4 text-sm">

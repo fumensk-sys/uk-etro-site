@@ -159,7 +159,7 @@ export default function AdminPaidWorksPage() {
         title="Платные работы"
         description="Согласование, сумма, оплата и разрешение до оплаты. Исполнитель видит только решение и условия."
       >
-        <dl className="grid grid-cols-3 gap-x-5 gap-y-2 sm:max-w-xl">
+        <dl className="grid grid-cols-3 gap-2 sm:max-w-xl">
           {(["decision", "payment", "permitted"] as const).map((key) => (
             <HeroStat key={key} label={FILTER_LABELS[key]} value={counts[key]} />
           ))}

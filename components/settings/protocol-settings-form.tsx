@@ -711,12 +711,19 @@ function SettingsForm({ initial, mailEnabled = false }: { initial: FormValues; m
 
   return (
     <form onSubmit={submit} noValidate className="space-y-6" aria-describedby="settings-intro">
-      <div id="settings-top" className="scroll-mt-4 space-y-1 border-b border-border/70 pb-4">
-        <h1 className="font-display text-2xl leading-tight tracking-tight text-foreground sm:text-3xl">Настройки протокола</h1>
-        <p id="settings-intro" className="max-w-2xl text-sm text-muted-foreground sm:text-[15px]">
-          Сроки, плановые задачи, правила начислений и теги почтовых ящиков. Изменения вступают в силу сразу после сохранения; каждое изменение записывается в журнал аудита.
-        </p>
-      </div>
+      <header
+        id="settings-top"
+        className="surface-forest cabinet-forest-header scroll-mt-4 overflow-hidden rounded-2xl px-5 py-4 lg:px-6 lg:py-4"
+      >
+        <div className="space-y-1">
+          <h1 className="font-display text-2xl leading-[1.15] tracking-tight text-[#f3f1e9] sm:text-[1.75rem]">
+            Настройки протокола
+          </h1>
+          <p id="settings-intro" className="max-w-2xl text-sm leading-snug text-[#dce2d6]">
+            Сроки, плановые задачи, правила начислений и теги почтовых ящиков. Изменения вступают в силу сразу после сохранения и фиксируются в журнале аудита.
+          </p>
+        </div>
+      </header>
 
       {formError && (
         <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">

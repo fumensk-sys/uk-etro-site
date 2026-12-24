@@ -93,7 +93,7 @@ export function TariffsClient({ access }: { access: MeterScreenAccess }) {
       <BillingTabs active="/admin/tariffs" showBilling />
       <MetersHero
         eyebrow="Цены на ресурсы"
-        title={<h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">Тарифы</h1>}
+        title={<h1 className="font-display text-2xl leading-[1.15] tracking-tight sm:text-[1.75rem]">Тарифы</h1>}
         description="Цена за единицу ресурса без НДС, ставка НДС и сроки действия. Тариф здания применяется вместо общего. Исправление создаёт новую версию: подтверждённые расчёты остаются с той версией, по которой считались."
         loading={items === null && !error}
         stats={[

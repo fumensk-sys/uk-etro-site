@@ -313,7 +313,7 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
       </Link>
       <MetersHero
         title={
-          <h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">
+          <h1 className="font-display text-2xl leading-[1.15] tracking-tight sm:text-[1.75rem]">
             <DisplayHeadingText text={`${run.building.name}, ${run.periodLabel}`} />
           </h1>
         }

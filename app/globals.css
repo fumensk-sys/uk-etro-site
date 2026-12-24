@@ -653,6 +653,25 @@
   }
 }
 
+/* Компактная фирменная шапка разделов кабинетов поверх surface-forest:
+   переопределяет токены дочерних контролов (кнопки, ссылки, подписи) под тёмно-зелёный фон
+   с контрастом WCAG AA >= 4.5:1, не меняя фон самой шапки (--primary = #2c4a33). */
+.cabinet-forest-header > * {
+  --foreground: #f3f1e9;
+  --muted-foreground: #dce2d6;
+  --primary: #f7f5ef;
+  --primary-foreground: #1c3121;
+  --secondary: rgba(255, 255, 255, 0.16);
+  --secondary-foreground: #f3f1e9;
+  --accent: rgba(255, 255, 255, 0.18);
+  --accent-foreground: #f3f1e9;
+  --muted: rgba(255, 255, 255, 0.14);
+  --background: rgba(255, 255, 255, 0.11);
+  --card: rgba(255, 255, 255, 0.11);
+  --border: rgba(255, 255, 255, 0.22);
+  --ring: #f3f1e9;
+}
+
 /* Шиммер для Skeleton: полоса света по базовому цвету, без цветных градиентов */
 @keyframes shimmer {
   from {
@@ -985,24 +1004,12 @@ img {
   }
 }
 
-/* Индикация горизонтальной прокрутки для вкладок и лент фильтров (Modern Web Guidance: fade-маска по scroll-timeline) */
-@property --fade-start {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 0px;
-}
+/* Индикация горизонтальной прокрутки для вкладок и лент фильтров:
+   маска действует строго на правом крае — левый край и активная первая вкладка всегда 100% чёткие. */
 @property --fade-end {
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
-}
-@keyframes scroll-fade-reveal-start {
-  from {
-    --fade-start: 0px;
-  }
-  to {
-    --fade-start: var(--fade-size);
-  }
 }
 @keyframes scroll-fade-hide-end {
   from {
@@ -1019,20 +1026,20 @@ img {
 }
 @supports ((animation-timeline: scroll(self inline)) and (animation-range: 0px 1px)) {
   .scroll-fade-x {
-    --fade-size: 2.25rem;
+    --fade-size: 2rem;
     scrollbar-width: none;
-    mask:
-      linear-gradient(#000, #000) no-clip subtract,
-      linear-gradient(to right, #000, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
-      linear-gradient(to right, transparent, #000) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
-    animation-name: scroll-fade-reveal-start, scroll-fade-hide-end;
+    mask-image: linear-gradient(
+      to right,
+      #000 0%,
+      #000 calc(100% - var(--fade-end)),
+      transparent 100%
+    );
+    animation-name: scroll-fade-hide-end;
     animation-duration: 1ms;
     animation-timing-function: linear;
     animation-fill-mode: both;
     animation-timeline: scroll(self inline);
-    animation-range:
-      0% var(--fade-size),
-      calc(100% - var(--fade-size)) 100%;
+    animation-range: calc(100% - var(--fade-size)) 100%;
   }
   .scroll-fade-x::-webkit-scrollbar {
     display: none;

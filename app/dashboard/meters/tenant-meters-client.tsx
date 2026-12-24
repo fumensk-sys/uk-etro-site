@@ -1,6 +1,6 @@
 "use client"
 
-import { Camera, Gauge } from "lucide-react"
+import { Camera, Clock, Gauge } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { IdCell, PeriodCell, ReadingCell, StatusCell } from "@/components/billing/cells"
 import { currentCycle, readingDeadline, suggestReadingPeriod } from "@/components/meters/format"
@@ -12,10 +12,10 @@ import { dateRu, meterPlace } from "@/components/meters/view"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { StaggerList } from "@/components/ui/motion"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { formatPercentRu } from "@/lib/billing/format-cells"
 import type { MeterDto, ReadingDto } from "@/lib/billing/meters-dto"
 import { CUSTOMER_TIME_ZONE, formatPeriodRu, todayIn } from "@/lib/billing/period"
-import { cn } from "@/lib/utils"
 
 type MeterWithReadings = MeterDto & { readings: ReadingDto[] }
 
@@ -70,13 +70,13 @@ export function TenantMetersClient() {
     <div className="space-y-6">
       <MetersHero
         eyebrow="Кабинет арендатора"
-        title={<h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">Счётчики</h1>}
-        description="Передавайте показания за расчётный период и до 10-го числа после его конца. Приложите фото прибора: так показание проверят быстрее."
+        title={<h1 className="font-display text-2xl leading-[1.15] tracking-tight sm:text-[1.75rem]">Счётчики</h1>}
+        description="Передавайте показания до 10-го числа после расчётного периода — с фото проверка быстрее."
         loading={summary === null && !error}
         stats={[
-          { label: "Приборов в ваших помещениях", value: summary?.total ?? "—" },
-          { label: "Ждём ваше показание", value: summary?.due ?? "—" },
-          { label: "Нужно исправить", value: summary?.returned ?? "—" },
+          { label: "Приборов", value: summary?.total ?? "—" },
+          { label: "Ждём показание", value: summary?.due ?? "—" },
+          { label: "Исправить", value: summary?.returned ?? "—" },
         ]}
       />
       {notice ? (
@@ -107,8 +107,8 @@ export function TenantMetersClient() {
           const due = !meter.isShared && !meter.isArchived && !meter.readings.some((reading) => reading.period === period)
           const cycle = currentCycle(today, meter.periodStartDay)
           return (
-            <li key={meter.id} className={cn("space-y-4 rounded-xl border bg-card p-4 shadow-sm", due && "border-warning/40")}>
-              <div className="space-y-2">
+            <li key={meter.id} className="space-y-4 rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5">
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <IdCell
                     title={meter.resourceLabel}
@@ -116,7 +116,7 @@ export function TenantMetersClient() {
                     value={meter.serialNumber}
                     subtitle={meterPlace(meter)}
                   />
-                  {due ? <StatusCell status="MISSING" label="Ждём показание" /> : null}
+                  {due ? <StatusBadge tone="warning" icon={Clock} label="Ждём показание" /> : null}
                 </div>
                 <PeriodCell
                   range={`Период ${cycle.label}`}
@@ -129,56 +129,67 @@ export function TenantMetersClient() {
                 ) : null}
               </div>
               {!meter.isShared && !meter.isArchived ? (
-                <Button type="button" size="lg" variant={due ? "default" : "outline"} className="w-full sm:w-auto" onClick={() => setDialog({ meter })}>
+                <Button
+                  type="button"
+                  size="default"
+                  variant={due ? "default" : "outline"}
+                  className="w-full rounded-xl sm:w-auto"
+                  onClick={() => setDialog({ meter })}
+                >
                   <Camera aria-hidden="true" />
                   Передать показание
                 </Button>
               ) : null}
               {meter.readings.length > 0 ? (
-                <ul className="space-y-3 border-t pt-3 text-sm">
-                  {meter.readings.slice(0, 6).map((reading) => (
-                    <li key={reading.id} className="space-y-2 rounded-lg border bg-[var(--surface-sunken)]/45 p-3">
-                      <div className="flex gap-3">
-                        <PhotoThumb
-                          url={reading.photoUrl}
-                          alt={`Фото показаний за ${formatPeriodRu(reading.period)}`}
-                          className="size-16"
-                          emptyLabel="Без фото"
-                        />
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <ReadingCell
-                            value={reading.value}
-                            unit={meter.unit}
-                            coefficient={meter.coefficient}
-                            align="left"
-                            emphasize
-                            className="text-xl"
-                            hint={`${formatPeriodRu(reading.period)} · снято ${dateRu(reading.readAt)}`}
+                <div className="border-t border-border/70 pt-3">
+                  <p className="mb-2 text-xs font-medium text-muted-foreground">Последние показания</p>
+                  <ul className="divide-y divide-border/70 text-sm">
+                    {meter.readings.slice(0, 6).map((reading) => (
+                      <li key={reading.id} className="space-y-2 py-2.5 first:pt-0 last:pb-0">
+                        <div className="flex items-start gap-3">
+                          <PhotoThumb
+                            url={reading.photoUrl}
+                            alt={`Фото показаний за ${formatPeriodRu(reading.period)}`}
+                            className="size-14 shrink-0 rounded-lg border-border/60"
+                            emptyLabel="Без фото"
                           />
-                          <StatusCell status={reading.status} label={reading.statusLabel} />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                              <ReadingCell
+                                value={reading.value}
+                                unit={meter.unit}
+                                coefficient={meter.coefficient}
+                                align="left"
+                                emphasize
+                                className="text-lg"
+                                hint={`${formatPeriodRu(reading.period)} · снято ${dateRu(reading.readAt)}`}
+                              />
+                              <StatusCell status={reading.status} label={reading.statusLabel} />
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                      {reading.returnReason ? (
-                        <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive">
-                          Что исправить: {reading.returnReason}
-                        </p>
-                      ) : null}
-                      {reading.submittedBy && reading.status !== "CONFIRMED" && !meter.isArchived ? (
-                        <Button
-                          type="button"
-                          size="lg"
-                          variant={reading.status === "RETURNED" ? "default" : "outline"}
-                          className="w-full sm:w-auto"
-                          onClick={() => setDialog({ meter, correcting: reading })}
-                        >
-                          {reading.status === "RETURNED" ? "Исправить и отправить снова" : "Исправить"}
-                        </Button>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
+                        {reading.returnReason ? (
+                          <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive">
+                            Что исправить: {reading.returnReason}
+                          </p>
+                        ) : null}
+                        {reading.submittedBy && reading.status !== "CONFIRMED" && !meter.isArchived ? (
+                          <Button
+                            type="button"
+                            size="default"
+                            variant={reading.status === "RETURNED" ? "default" : "outline"}
+                            className="w-full rounded-xl sm:w-auto"
+                            onClick={() => setDialog({ meter, correcting: reading })}
+                          >
+                            {reading.status === "RETURNED" ? "Исправить и отправить снова" : "Исправить"}
+                          </Button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ) : (
-                <p className="border-t pt-3 text-sm text-muted-foreground">
+                <p className="border-t border-border/70 pt-3 text-sm text-muted-foreground">
                   Показаний пока нет. Передайте первое кнопкой выше — после проверки оно появится здесь.
                 </p>
               )}

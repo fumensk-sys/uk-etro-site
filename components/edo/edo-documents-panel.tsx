@@ -174,7 +174,7 @@ export function EdoDocumentsPanel({
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <search aria-label="Фильтры реестра документов ЭДО">
         <div className="space-y-2.5 rounded-xl border border-border bg-card p-3 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">

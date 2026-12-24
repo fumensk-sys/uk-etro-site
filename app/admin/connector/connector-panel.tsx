@@ -43,6 +43,13 @@ const TONE_TEXT: Record<Tone, string> = {
   idle: "text-muted-foreground",
 }
 
+const TONE_ON_FOREST: Record<Tone, string> = {
+  ok: "text-[#cdebd4]",
+  warn: "text-[#f8ccb4]",
+  bad: "text-[#f8b9b4]",
+  idle: "text-[#dce2d6]",
+}
+
 function ageMinutes(iso: string, nowMs: number) {
   return Math.max(0, Math.floor((nowMs - Date.parse(iso)) / 60_000))
 }
@@ -153,14 +160,14 @@ export function ConnectorPanel({ snapshot: initialSnapshot, failure: initialFail
         description="Состояние службы, которая забирает письма из корпоративного почтового ящика и передаёт их на платформу. Страница обновляется каждые 30 секунд."
         actions={actions}
       >
-        <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="min-w-0 sm:border-r sm:border-border/70 sm:pr-4">
-            <p className="text-sm text-muted-foreground">Состояние службы</p>
-            <p className={cn("mt-0.5 flex items-center gap-2 text-xl font-semibold", TONE_TEXT[overall.tone])} role="status">
-              <OverallIcon className="size-5 shrink-0" aria-hidden="true" />
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="min-w-0 rounded-xl border border-foreground/15 bg-foreground/10 px-3.5 py-2">
+            <p className="truncate text-[13px] leading-tight text-[#dce2d6]">Состояние службы</p>
+            <p className={cn("mt-0.5 flex items-center gap-2 text-lg font-semibold leading-tight sm:text-xl", TONE_ON_FOREST[overall.tone])} role="status">
+              <OverallIcon className="size-4 shrink-0" aria-hidden="true" />
               {overall.label}
             </p>
-            <p className="mt-0.5 text-sm text-muted-foreground">{overallHint}</p>
+            <p className="mt-0.5 truncate text-xs leading-tight text-[#dce2d6]">{overallHint}</p>
           </div>
           <dl className="contents">
             <HeroStat label="Размер очереди" value={queueTotal} hint="писем и файлов у шлюза" />

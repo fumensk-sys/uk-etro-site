@@ -113,10 +113,10 @@ export function EdoWorkspace({ isAdmin }: { isAdmin: boolean }) {
   const canSync = mode !== "disabled"
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <SectionHero
         title="ЭДО СБИС"
-        description="Входящие и исходящие электронные документы, печатные формы (152-ФЗ) и черновики для подписания КЭП."
+        description="Электронные документы СБИС, печатные формы (152-ФЗ) и черновики КЭП."
         actions={
           <Button
             type="button"
@@ -129,22 +129,22 @@ export function EdoWorkspace({ isAdmin }: { isAdmin: boolean }) {
           </Button>
         }
       >
-        <dl className="grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-4">
-          <HeroStat label="Всего документов" value={statusData ? statusData.counts.total : "—"} />
+        <dl className="flex flex-wrap items-stretch gap-2">
+          <HeroStat label="Всего" value={statusData ? statusData.counts.total : "—"} />
           <HeroStat
-            label="Входящие / Исходящие"
+            label="Вход. / исх."
             value={statusData ? `${statusData.counts.inbound} / ${statusData.counts.outbound}` : "—"}
           />
           <HeroStat label="Подписано" value={statusData ? statusData.counts.byStatus.SIGNED : "—"} />
           <HeroStat
-            label="Без контрагента"
+            label="Без привязки"
             value={statusData ? statusData.counts.unlinked : "—"}
           />
         </dl>
       </SectionHero>
 
       {/* Компактная полоса состояния интеграции СБИС */}
-      <section aria-labelledby="edo-status-heading" className="rounded-xl border border-border bg-card px-4 py-3 shadow-xs">
+      <section aria-labelledby="edo-status-heading" className="rounded-xl border border-border bg-card px-4 py-2.5 shadow-xs">
         {statusLoading ? (
           <div className="flex items-center gap-3" role="status" aria-busy="true">
             <Skeleton variant="shimmer" className="h-6 w-44 rounded-md" />

@@ -31,7 +31,6 @@ import { requestStatusView } from '@/lib/requests/status-view'
 import { matchesRequestSearch } from '@/lib/requests/number'
 import { siteConfig } from '@/lib/site-config'
 import { StatusLegend } from '@/components/StatusLegend'
-import { StickyHeader } from '@/components/tenant/sticky-header'
 import { requestNumber } from '@/components/tenant/request-number'
 
 type RequestItem = {
@@ -138,21 +137,19 @@ export default function RequestsPage() {
 
   return (
     <div className="space-y-6">
-      <StickyHeader>
-        <PageHeader
-          title="История заявок"
-          description="Все обращения с фильтром по статусу"
-          descriptionClassName="hidden sm:block"
-          actions={
-            <Button asChild size="lg" className="shrink-0">
-              <Link href="/dashboard/requests/new">
-                <Plus />
-                Создать заявку
-              </Link>
-            </Button>
-          }
-        />
-      </StickyHeader>
+      <PageHeader
+        title="История заявок"
+        description="Все обращения с фильтром по статусу"
+        descriptionClassName="hidden sm:block"
+        actions={
+          <Button asChild size="lg" className="shrink-0">
+            <Link href="/dashboard/requests/new">
+              <Plus />
+              Создать заявку
+            </Link>
+          </Button>
+        }
+      />
 
       {!hasPremise ? (
         <p className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">

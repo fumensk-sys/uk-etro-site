@@ -178,10 +178,10 @@ export function CounterpartyCard({
         }
         actions={back}
       >
-        <dl className="grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3 lg:max-w-2xl">
+        <dl className="flex flex-wrap items-stretch gap-2">
           <HeroStat label="Договоров" value={data.contracts.length} />
           <HeroStat label="Писем" value={mailEnabled ? data.mailCount : "—"} />
-          <HeroStat label="Источник данных" value={<span className="text-base font-medium">{EXTERNAL_SYSTEM_LABELS[data.externalSystem] ?? data.externalSystem}</span>} />
+          <HeroStat label="Источник" value={<span className="text-sm font-medium sm:text-base">{EXTERNAL_SYSTEM_LABELS[data.externalSystem] ?? data.externalSystem}</span>} />
         </dl>
       </SectionHero>
 

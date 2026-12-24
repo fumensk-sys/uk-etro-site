@@ -111,7 +111,7 @@ export function AvailabilityClient({ canManage, focusId }: { canManage: boolean;
         description="Что видно на сайте и когда помещения освобождаются. Скрытые помещения остаются в учёте и сводке. Окончание договора само по себе помещение не открывает: нужна подтверждённая дата готовности."
       >
         {summary ? (
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <HeroStat label="Всего помещений" value={summary.total} />
             <HeroStat label="Свободно" value={summary.free} />
             <HeroStat label="Скоро освободится" value={summary.soon} />

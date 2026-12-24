@@ -212,7 +212,7 @@ export function MeterCardClient({ access, meterId }: { access: MeterScreenAccess
       </Link>
       <MetersHero
         title={
-          <h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">
+          <h1 className="font-display text-2xl leading-[1.15] tracking-tight sm:text-[1.75rem]">
             <DisplayHeadingText text={`${meter.resourceLabel}, № ${meter.serialNumber}`} />
           </h1>
         }

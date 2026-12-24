@@ -111,10 +111,10 @@ export function MetersClient({ access, initialTab }: { access: MeterScreenAccess
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <BillingTabs active="/admin/meters" showBilling={access.canViewBilling} />
       <MetersHero
-        title={<h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">Приборы учёта</h1>}
+        title={<h1 className="font-display text-2xl leading-[1.15] tracking-tight sm:text-[1.75rem]">Приборы учёта</h1>}
         description="Реестр приборов, показания с фото и проверка перед расчётом начислений."
         loading={stats === null}
         stats={[

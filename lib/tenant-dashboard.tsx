@@ -93,32 +93,34 @@ export function TenantDashboardView({
 
   return (
     <div className="space-y-6">
-      {/* Компактная рабочая шапка кабинета без громоздкого маркетингового баннера */}
-      <header className="flex flex-col gap-4 border-b border-border/75 pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="font-display text-3xl leading-tight tracking-tight text-foreground sm:text-4xl">
-            {firstName ? `Добро пожаловать, ${firstName}!` : "Добро пожаловать!"}
-          </h1>
-          <p className="mt-1.5 text-base text-muted-foreground">
-            Договоры, документы и заявки по вашему помещению.
-          </p>
-          {model.contractNumber ? (
-            <p className="mt-2 text-sm font-medium text-foreground tabular-nums">
-              Договор {model.contractNumber}
-              {model.contractDates ? ` · ${model.contractDates}` : ""}
+      {/* Компактная фирменная шапка кабинета (surface-forest) */}
+      <header className="surface-forest cabinet-forest-header overflow-hidden rounded-2xl px-5 py-4 lg:px-6 lg:py-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-1">
+            <h1 className="font-display text-2xl leading-[1.15] tracking-tight text-[#f3f1e9] sm:text-[1.75rem]">
+              {firstName ? `Добро пожаловать, ${firstName}!` : "Добро пожаловать!"}
+            </h1>
+            <p className="text-sm leading-snug text-[#dce2d6]">
+              Договоры, документы и заявки по вашему помещению.
             </p>
+            {model.contractNumber ? (
+              <p className="inline-flex w-fit items-center rounded-xl border border-foreground/15 bg-foreground/10 px-3 py-1 text-sm font-medium text-[#f3f1e9] tabular-nums">
+                Договор {model.contractNumber}
+                {model.contractDates ? ` · ${model.contractDates}` : ""}
+              </p>
+            ) : null}
+          </div>
+
+          {requestsAvailable ? (
+            <Link
+              href="/dashboard/requests/new"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-medium text-primary-foreground shadow-xs outline-none transition-[background-color,transform] duration-150 hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <FilePlus2 className="size-4" aria-hidden="true" />
+              Создать заявку
+            </Link>
           ) : null}
         </div>
-
-        {requestsAvailable ? (
-          <Link
-            href="/dashboard/requests/new"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-medium text-primary-foreground shadow-xs outline-none transition-[background-color,transform] duration-150 hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <FilePlus2 className="size-4" aria-hidden="true" />
-            Создать заявку
-          </Link>
-        ) : null}
       </header>
 
       {model.unboundMessage ? (

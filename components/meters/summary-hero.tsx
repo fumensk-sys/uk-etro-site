@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 export type HeroStat = { label: string; value: ReactNode; hint?: ReactNode; href?: string; onClick?: () => void }
 
-/** Плоская шапка разделов учёта ресурсов и начислений: заголовок, краткое описание и компактная строка KPI. */
+/** Компактная фирменная шапка разделов учёта ресурсов и начислений (surface-forest) с плашками KPI. */
 export function MetersHero({
   eyebrow,
   title,
@@ -23,57 +23,80 @@ export function MetersHero({
   loading?: boolean
   aside?: ReactNode
 }) {
+  const hasAnyHint = stats.some((stat) => Boolean(stat.hint))
+
   return (
-    <header className="space-y-3 border-b border-border/70 pb-4" aria-label={eyebrow ? `Сводка: ${eyebrow}` : undefined}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 max-w-3xl space-y-1">
-          <div className="text-foreground">{title}</div>
-          {description ? (
-            <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground sm:text-[15px]">{description}</p>
-          ) : null}
+    <header
+      className="surface-forest cabinet-forest-header overflow-hidden rounded-2xl px-5 py-3.5 lg:px-6 lg:py-3.5"
+      aria-label={eyebrow ? `Сводка: ${eyebrow}` : undefined}
+    >
+      <div className="space-y-2.5">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 max-w-3xl space-y-0.5">
+            <div className="text-[#f3f1e9]">{title}</div>
+            {description ? (
+              <p className="max-w-[70ch] text-sm leading-snug text-[#dce2d6]">{description}</p>
+            ) : null}
+          </div>
+          {aside ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{aside}</div> : null}
         </div>
-        {aside ? <div className="flex shrink-0 flex-wrap items-center gap-2">{aside}</div> : null}
-      </div>
-      {stats.length > 0 ? (
-        <ul className="grid grid-cols-2 gap-x-5 gap-y-2 border-t border-border/60 pt-3 sm:flex sm:flex-wrap sm:items-baseline sm:gap-y-2">
-          {stats.map((stat) => {
-            const body = (
-              <>
-                <span className="block text-sm text-muted-foreground">{stat.label}</span>
-                <span className="mt-0.5 block text-xl font-semibold tabular-nums text-foreground sm:text-2xl">
-                  {loading ? <Skeleton className="mt-1 h-7 w-16" /> : stat.value}
+        {stats.length > 0 ? (
+          <ul
+            className={
+              hasAnyHint
+                ? "grid grid-cols-1 gap-2 sm:grid-cols-3"
+                : "flex flex-wrap items-stretch gap-2"
+            }
+          >
+            {stats.map((stat) => {
+              const compact = !hasAnyHint
+              const body = compact ? (
+                <span className="flex items-baseline justify-between gap-2.5">
+                  <span className="text-[13px] leading-snug text-[#dce2d6]">{stat.label}</span>
+                  <span className="shrink-0 text-base font-semibold leading-snug tabular-nums text-[#f3f1e9] sm:text-lg">
+                    {loading ? <Skeleton className="h-5 w-10 bg-foreground/20" /> : stat.value}
+                  </span>
                 </span>
-                {stat.hint ? <span className="block text-sm text-muted-foreground">{stat.hint}</span> : null}
-              </>
-            )
-            return (
-              <li
-                key={stat.label}
-                className="min-w-0 sm:border-r sm:border-border/70 sm:pr-5 sm:last:border-r-0 sm:last:pr-0"
-              >
-                {stat.onClick ? (
-                  <button
-                    type="button"
-                    onClick={stat.onClick}
-                    className="block min-h-11 w-full rounded-lg text-left transition-colors hover:text-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  >
-                    {body}
-                  </button>
-                ) : stat.href ? (
-                  <Link
-                    href={stat.href}
-                    className="block min-h-11 rounded-lg transition-colors hover:text-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  >
-                    {body}
-                  </Link>
-                ) : (
-                  body
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      ) : null}
+              ) : (
+                <>
+                  <span className="block truncate text-[13px] leading-tight text-[#dce2d6]">{stat.label}</span>
+                  <span className="mt-0.5 block text-lg font-semibold leading-tight tabular-nums text-[#f3f1e9] sm:text-xl">
+                    {loading ? <Skeleton className="mt-0.5 h-5 w-14 bg-foreground/20" /> : stat.value}
+                  </span>
+                  {stat.hint ? <span className="mt-0.5 block truncate text-xs leading-tight text-[#dce2d6]">{stat.hint}</span> : null}
+                </>
+              )
+              const chipClass = compact
+                ? "rounded-xl border border-foreground/15 bg-foreground/10 px-3.5 py-1.5"
+                : "h-full rounded-xl border border-foreground/15 bg-foreground/10 px-3.5 py-2"
+              return (
+                <li key={stat.label} className={compact ? "min-w-0" : "min-w-0"}>
+                  {stat.onClick ? (
+                    <button
+                      type="button"
+                      onClick={stat.onClick}
+                      className={`inline-flex min-h-10 [@media(pointer:coarse)]:min-h-11 items-center ${chipClass} w-full text-left transition-colors hover:bg-foreground/16 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50`}
+                    >
+                      {body}
+                    </button>
+                  ) : stat.href ? (
+                    <Link
+                      href={stat.href}
+                      className={`inline-flex min-h-10 [@media(pointer:coarse)]:min-h-11 items-center ${chipClass} w-full transition-colors hover:bg-foreground/16 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50`}
+                    >
+                      {body}
+                    </Link>
+                  ) : (
+                    <div className={compact ? `inline-flex min-h-9 items-center ${chipClass}` : chipClass}>
+                      {body}
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        ) : null}
+      </div>
     </header>
   )
 }
