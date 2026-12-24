@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { canManageRentalDesk } from "@/lib/role-policy"
 import { requireCapability } from "@/lib/route-guards"
 import { buildContentDisposition } from "@/lib/file-utils"
 import {
@@ -11,6 +12,7 @@ import {
 const noStore = { "Cache-Control": "no-store" }
 
 type Actor = { id: string; role: string } | null
+type TenantOption = { id: string; firstName: string; lastName: string; companyName?: string }
 type DocRow = {
   id: string
   tenantId: string
@@ -35,6 +37,7 @@ export function createTenantDocumentHandlers(deps: {
   findDocument: (id: string) => Promise<DocRow | null>
   deleteDocument: (id: string) => Promise<DocRow | null>
   readDocument: (storageKey: string) => Promise<Buffer | null>
+  listTenants?: () => Promise<TenantOption[]>
   tenantExists: (id: string) => Promise<boolean>
 }) {
   async function actor(request: Request): Promise<{ error: NextResponse } | { user: { id: string; role: string } }> {
@@ -50,18 +53,33 @@ export function createTenantDocumentHandlers(deps: {
   async function GET(request: Request): Promise<NextResponse> {
     const gate = await actor(request)
     if ("error" in gate) return gate.error
-    if (gate.user.role !== "ADMIN" && gate.user.role !== "TENANT") {
+    const isManager = canManageRentalDesk(gate.user.role)
+    if (!isManager && gate.user.role !== "TENANT") {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
     }
-    const rows = await deps.listDocuments(gate.user)
+    const [rows, tenants] = await Promise.all([
+      deps.listDocuments(gate.user),
+      isManager && deps.listTenants ? deps.listTenants() : Promise.resolve(undefined),
+    ])
     const sorted = [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-    return NextResponse.json({ documents: sorted.map(serializeTenantDocument) }, { headers: noStore })
+    const documents = sorted.map(serializeTenantDocument)
+    if (!isManager) {
+      return NextResponse.json({ documents }, { headers: noStore })
+    }
+    return NextResponse.json(
+      {
+        documents,
+        canDelete: gate.user.role === "ADMIN",
+        ...(tenants ? { tenants } : {}),
+      },
+      { headers: noStore },
+    )
   }
 
   async function POST(request: Request): Promise<NextResponse> {
     const gate = await actor(request)
     if ("error" in gate) return gate.error
-    if (gate.user.role !== "ADMIN") {
+    if (!canManageRentalDesk(gate.user.role)) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
     }
     const form = await request.formData()

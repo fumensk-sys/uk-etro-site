@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import type { PrismaClient } from "@prisma/client"
 import type { Actor } from "../lib/api/with-auth"
+import { EmployeeBottomNav } from "../components/employee/bottom-nav"
 import { createMeterOptionsRoute } from "../lib/billing/meters-options"
 import { getStage1NavItems } from "../lib/role-policy"
 import { getStage1Surface } from "../lib/stage1-surface"
@@ -72,19 +75,49 @@ test("meter form options: hidden without the flag and from tenants; staff get bu
   assert.ok(electricity.unit)
 })
 
-test("surface: meter screens for staff, tariffs and charges without the field employee, all behind the flag", () => {
+test("surface: meter screens for staff, employee mobile meters behind meters flag, tariffs and charges without the field employee", () => {
   const staff = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"]
   const billing = ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"]
-  for (const path of ["/admin/meters", "/admin/meters/m1", "/admin/tariffs", "/admin/charges", "/admin/charges/r1", "/api/meters/options"]) {
+  const employeeCabinet = ["EMPLOYEE", "DEPT_HEAD"]
+  for (const path of ["/employee/meters", "/admin/meters", "/admin/meters/m1", "/admin/tariffs", "/admin/charges", "/admin/charges/r1", "/api/meters/options"]) {
     assert.equal(getStage1Surface(path, "GET", { env: {} }).kind, "notFound", path)
   }
+  // Без флага meters страница /employee/meters закрыта даже при включённом employeeCabinet.
+  assert.deepEqual(
+    getStage1Surface("/employee/meters", "GET", { env: { UKETRO_FEATURE_EMPLOYEE_CABINET: "true" } }),
+    { kind: "notFound", feature: "meters" },
+  )
+  assert.deepEqual(getStage1Surface("/employee/meters", "GET", { env: ON }), { kind: "allow", requiredRoles: employeeCabinet })
   assert.deepEqual(getStage1Surface("/admin/meters", "GET", { env: ON }), { kind: "allow", requiredRoles: staff })
   assert.deepEqual(getStage1Surface("/admin/meters/m1", "GET", { env: ON }), { kind: "allow", requiredRoles: staff })
   assert.deepEqual(getStage1Surface("/api/meters/options", "GET", { env: ON }), { kind: "allow", requiredRoles: staff })
+  assert.deepEqual(getStage1Surface("/api/meters/readings", "GET", { env: ON }), { kind: "allow", requiredRoles: billing })
   assert.deepEqual(getStage1Surface("/admin/tariffs", "GET", { env: ON }), { kind: "allow", requiredRoles: billing })
   assert.deepEqual(getStage1Surface("/admin/charges", "GET", { env: ON }), { kind: "allow", requiredRoles: billing })
   assert.deepEqual(getStage1Surface("/admin/charges/r1", "GET", { env: ON }), { kind: "allow", requiredRoles: billing })
   assert.equal(getStage1Surface("/admin/meters/m1/readings", "GET", { env: ON }).kind, "notFound")
+})
+
+test("employee bottom nav shows 3 tabs for EMPLOYEE and 4 tabs for DEPT_HEAD when meters is enabled", () => {
+  const employeeHtml = renderToStaticMarkup(createElement(EmployeeBottomNav, { showTeam: false, showMeters: true }))
+  assert.deepEqual(
+    [...employeeHtml.matchAll(/href="([^"]+)"/g)].map((match) => match[1]),
+    ["/employee", "/employee/meters", "/employee/profile"],
+  )
+  assert.match(employeeHtml, /Счётчики/)
+  assert.doesNotMatch(employeeHtml, /Команда/)
+
+  const deptHeadHtml = renderToStaticMarkup(createElement(EmployeeBottomNav, { showTeam: true, showMeters: true }))
+  assert.deepEqual(
+    [...deptHeadHtml.matchAll(/href="([^"]+)"/g)].map((match) => match[1]),
+    ["/employee", "/employee/team", "/employee/meters", "/employee/profile"],
+  )
+
+  const metersOffHtml = renderToStaticMarkup(createElement(EmployeeBottomNav, { showTeam: false, showMeters: false }))
+  assert.deepEqual(
+    [...metersOffHtml.matchAll(/href="([^"]+)"/g)].map((match) => match[1]),
+    ["/employee", "/employee/profile"],
+  )
 })
 
 test("navigation: meters for staff, charges without the field employee, meters for the tenant, nothing without the flag", () => {

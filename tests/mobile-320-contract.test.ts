@@ -22,6 +22,7 @@ const files = [
   "components/employee/signature-pad.tsx",
   "components/employee/return-sheet.tsx",
   "app/employee/team/page.tsx",
+  "app/employee/meters/employee-meters-client.tsx",
   "components/employee/offline-banner.tsx",
   "app/admin/work-types/page.tsx",
   "app/admin/availability/availability-client.tsx",

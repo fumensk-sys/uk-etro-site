@@ -136,12 +136,12 @@ test("known next-stage UI pages are placeholders with required roles", () => {
   })
   assert.deepEqual(decision("/admin/properties"), {
     kind: "placeholder",
-    requiredRoles: ["ADMIN"],
+    requiredRoles: ["ADMIN", "CONTRACT_OFFICER"],
     capability: "adminProperties",
   })
   assert.deepEqual(decision("/admin/contracts"), {
     kind: "placeholder",
-    requiredRoles: ["ADMIN"],
+    requiredRoles: ["ADMIN", "CONTRACT_OFFICER"],
     capability: "adminDocuments",
   })
   assert.deepEqual(decision("/admin/requests"), {
@@ -195,6 +195,8 @@ test("wrong or missing session cannot render tenant or admin placeholders", () =
   assert.equal(canRenderStage1Surface(admin, null), false)
   assert.equal(canRenderStage1Surface(admin, "TENANT"), false)
   assert.equal(canRenderStage1Surface(admin, "EMPLOYEE"), false)
+  assert.equal(canRenderStage1Surface(admin, "DEPT_HEAD"), false)
+  assert.equal(canRenderStage1Surface(admin, "CONTRACT_OFFICER"), true)
   assert.equal(canRenderStage1Surface(admin, "ADMIN"), true)
 })
 
@@ -311,7 +313,8 @@ test("summary tiles link only to sections the role can open", () => {
   const sections = ["/admin/requests", "/admin/reports", "/admin/contracts", "/admin/properties"]
   const open = (role: Parameters<typeof canOpenPage>[1]) => sections.filter((path) => canOpenPage(path, role, env))
   assert.deepEqual(open("ADMIN"), sections)
-  for (const role of ["DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"] as const) {
+  assert.deepEqual(open("CONTRACT_OFFICER"), ["/admin/requests", "/admin/contracts", "/admin/properties"])
+  for (const role of ["DEPT_HEAD", "EMPLOYEE"] as const) {
     assert.deepEqual(open(role), ["/admin/requests"], role)
   }
   assert.deepEqual(open("TENANT"), [])

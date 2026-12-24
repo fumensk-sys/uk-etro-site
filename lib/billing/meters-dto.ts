@@ -68,14 +68,31 @@ export function lastReadingBrief(reading: ReadingRecord | null | undefined): Las
   }
 }
 
-/** Элемент реестра: поля прибора и последнее показание из одного пакетного запроса. */
-export function meterListDto(meter: MeterRecord, view: MeterView, lastReading: ReadingRecord | null | undefined) {
-  return { ...meterDto(meter, view), lastReading: lastReadingBrief(lastReading) }
+/** Элемент реестра: поля прибора, последнее и последнее подтверждённое показание из одного пакетного запроса. */
+export function meterListDto(
+  meter: MeterRecord,
+  view: MeterView,
+  lastReading: ReadingRecord | null | undefined,
+  lastConfirmedReading?: ReadingRecord | null | undefined,
+) {
+  return {
+    ...meterDto(meter, view),
+    lastReading: lastReadingBrief(lastReading),
+    lastConfirmedReading: lastReadingBrief(
+      lastConfirmedReading !== undefined
+        ? lastConfirmedReading
+        : lastReading?.status === "CONFIRMED"
+          ? lastReading
+          : null,
+    ),
+  }
 }
 
 export type MeterDto = ReturnType<typeof meterDto> & {
   /** Заполняется только в списке реестра (GET /api/meters). */
   lastReading?: LastReadingBrief | null
+  /** Последнее подтверждённое показание (GET /api/meters). */
+  lastConfirmedReading?: LastReadingBrief | null
 }
 
 function person(ref: PersonRef | null, view: MeterView): PersonRef | null {

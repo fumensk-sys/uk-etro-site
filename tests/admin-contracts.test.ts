@@ -121,6 +121,33 @@ test("unknown premise is 422", async () => {
   assert.equal(response.status, 422)
 })
 
+test("CONTRACT_OFFICER can list, create and archive contracts, while DEPT_HEAD and TENANT get 403", async () => {
+  const { api, audits } = memory()
+  const created = await api.POST(req("/api/admin/contracts", {
+    method: "POST",
+    role: "CONTRACT_OFFICER",
+    body: { tenantId: "t1", premiseId: "p1", number: "Д-2", dateStart: "2026-02-01" },
+  }))
+  assert.equal(created.status, 201)
+  const id = (await created.json()).contract.id as string
+
+  const listed = await api.GET(req("/api/admin/contracts", { role: "CONTRACT_OFFICER" }))
+  assert.equal(listed.status, 200)
+  assert.equal((await listed.json()).contracts.length, 1)
+
+  const archived = await api.PATCH(
+    req(`/api/admin/contracts/${id}`, { method: "PATCH", role: "CONTRACT_OFFICER", body: { status: "ARCHIVED" } }),
+    { params: Promise.resolve({ id }) },
+  )
+  assert.equal(archived.status, 200)
+  assert.equal((await archived.json()).contract.status, "ARCHIVED")
+  assert.equal(audits.some((event) => event.type === "CONTRACT_CREATED"), true)
+
+  for (const role of ["DEPT_HEAD", "TENANT"]) {
+    assert.equal((await api.GET(req("/api/admin/contracts", { role }))).status, 403, role)
+  }
+})
+
 test("admin users UI binds a contract", () => {
   const source = readFileSync(join(process.cwd(), "app/admin/users/page.tsx"), "utf8")
   assert.match(source, /\/api\/admin\/contracts/)

@@ -28,7 +28,15 @@ const STATE_TABS: Array<{ id: "" | InternalState; label: string }> = [
   { id: "MAINTENANCE", label: "На ремонте" },
 ]
 
-export function AvailabilityClient({ canManage, focusId }: { canManage: boolean; focusId: string | null }) {
+export function AvailabilityClient({
+  canManage,
+  canOpenProperty = canManage,
+  focusId,
+}: {
+  canManage: boolean
+  canOpenProperty?: boolean
+  focusId: string | null
+}) {
   const [items, setItems] = useState<AvailabilityItem[]>([])
   const [summary, setSummary] = useState<AvailabilitySummary | null>(null)
   const [rule, setRule] = useState<DisplayRule>("ALL")
@@ -229,7 +237,7 @@ export function AvailabilityClient({ canManage, focusId }: { canManage: boolean;
         <StaggerList as="ul" trigger="mount" className="space-y-3">
           {visible.map((item) => (
             <li key={item.id} className="min-w-0">
-              <PremiseAvailabilityCard item={item} canManage={canManage} focused={focusId === item.id} onOpen={open} cardLink={canManage} />
+              <PremiseAvailabilityCard item={item} canManage={canManage} focused={focusId === item.id} onOpen={open} cardLink={canOpenProperty} />
             </li>
           ))}
         </StaggerList>

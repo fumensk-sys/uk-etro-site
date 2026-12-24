@@ -6,12 +6,15 @@ import {
   isCampusSiteKey,
   type CampusSiteKey,
 } from "@/lib/campus-masterplan-geometry"
+import { isCabinetOnlyAddress } from "@/lib/catalog-engineering"
 import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
+import { canManageRentalDesk } from "@/lib/role-policy"
 import { buildContentDisposition } from "@/lib/file-utils"
 
 type Actor = { id: string; role: string } | null
 type PropertyRow = Parameters<typeof serializeAdminProperty>[0]
 type PhotoRow = { id: string; premiseId: string; storageKey: string }
+type TenantOption = { id: string; firstName: string; lastName: string; companyName?: string }
 
 const noStore = { "Cache-Control": "no-store" }
 
@@ -51,6 +54,7 @@ export function createAdminPropertyHandlers(deps: {
   findPhoto: (premiseId: string, photoId: string) => Promise<PhotoRow | null>
   deletePhoto: (photoId: string) => Promise<PhotoRow | null>
   readPhoto: (storageKey: string) => Promise<Buffer | null>
+  listTenants?: () => Promise<TenantOption[]>
   tenantExists?: (id: string) => Promise<boolean>
   writeAudit?: (event: { type: string; success: boolean }) => Promise<void>
 }) {
@@ -68,8 +72,8 @@ export function createAdminPropertyHandlers(deps: {
     return { user }
   }
 
-  function forbidIfNotAdmin(user: { role: string }) {
-    if (user.role !== "ADMIN") {
+  function forbidIfNotManager(user: { role: string }) {
+    if (!canManageRentalDesk(user.role)) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
     }
     return null
@@ -78,18 +82,24 @@ export function createAdminPropertyHandlers(deps: {
   async function GET(request: Request) {
     const gate = await actor(request)
     if ("error" in gate && gate.error) return gate.error
-    const forbidden = forbidIfNotAdmin(gate.user!)
+    const forbidden = forbidIfNotManager(gate.user!)
     if (forbidden) return forbidden
     const isArchived = new URL(request.url).searchParams.get("archived") === "true"
-    const rows = await deps.listProperties(isArchived)
+    const [rows, tenants] = await Promise.all([
+      deps.listProperties(isArchived),
+      deps.listTenants ? deps.listTenants() : Promise.resolve(undefined),
+    ])
     const properties: AdminProperty[] = rows.map(serializeAdminProperty)
-    return NextResponse.json({ properties }, { headers: noStore })
+    return NextResponse.json(
+      tenants ? { properties, tenants } : { properties },
+      { headers: noStore },
+    )
   }
 
   async function POST(request: Request) {
     const gate = await actor(request)
     if ("error" in gate && gate.error) return gate.error
-    const forbidden = forbidIfNotAdmin(gate.user!)
+    const forbidden = forbidIfNotManager(gate.user!)
     if (forbidden) return forbidden
     const body = (await request.json()) as Record<string, unknown>
     const title = String(body.title ?? "").trim()
@@ -107,7 +117,11 @@ export function createAdminPropertyHandlers(deps: {
     if (rawVisibility && rawVisibility !== "AUTO" && rawVisibility !== "SHOWN" && rawVisibility !== "HIDDEN") {
       return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
     }
-    const visibility = rawVisibility ? (rawVisibility as AdminPropertyVisibility) : undefined
+    const visibility: AdminPropertyVisibility | undefined = isCabinetOnlyAddress(address)
+      ? "HIDDEN"
+      : rawVisibility
+        ? (rawVisibility as AdminPropertyVisibility)
+        : undefined
     if (!title || !address || !number || !Number.isFinite(floor) || !Number.isFinite(area) || area <= 0) {
       return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
     }
@@ -118,7 +132,7 @@ export function createAdminPropertyHandlers(deps: {
   async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
     const gate = await actor(request)
     if ("error" in gate && gate.error) return gate.error
-    const forbidden = forbidIfNotAdmin(gate.user!)
+    const forbidden = forbidIfNotManager(gate.user!)
     if (forbidden) return forbidden
     const { id } = await context.params
     const existing = await deps.findProperty(id)
@@ -170,6 +184,11 @@ export function createAdminPropertyHandlers(deps: {
       }
       patch.tenantId = tenantId
     }
+    // Защитный инвариант: для закрытых корпусов ЛК (в т.ч. ул. Планетная, 30 к6) visibility = HIDDEN нельзя снять.
+    const effectiveAddress = patch.address ?? existing.address ?? existing.building?.address ?? ""
+    if (isCabinetOnlyAddress(effectiveAddress)) {
+      patch.visibility = "HIDDEN"
+    }
     const updated = await deps.updateProperty(id, patch, { actorId: gate.user!.id })
     if (!updated) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
     if ("tenantId" in patch && deps.writeAudit) {
@@ -181,7 +200,7 @@ export function createAdminPropertyHandlers(deps: {
   async function POST_PHOTO(request: Request, context: { params: Promise<{ id: string }> }) {
     const gate = await actor(request)
     if ("error" in gate && gate.error) return gate.error
-    const forbidden = forbidIfNotAdmin(gate.user!)
+    const forbidden = forbidIfNotManager(gate.user!)
     if (forbidden) return forbidden
     const { id } = await context.params
     const existing = await deps.findProperty(id)
@@ -198,7 +217,7 @@ export function createAdminPropertyHandlers(deps: {
   async function GET_PHOTOS(request: Request, context: { params: Promise<{ id: string }> }) {
     const gate = await actor(request)
     if ("error" in gate && gate.error) return gate.error
-    const forbidden = forbidIfNotAdmin(gate.user!)
+    const forbidden = forbidIfNotManager(gate.user!)
     if (forbidden) return forbidden
     const { id } = await context.params
     const photos = (await deps.listPhotos(id)).map((photo) => ({
@@ -211,7 +230,7 @@ export function createAdminPropertyHandlers(deps: {
   async function GET_PHOTO(request: Request, context: { params: Promise<{ id: string; photoId: string }> }) {
     const gate = await actor(request)
     if ("error" in gate && gate.error) return gate.error
-    const forbidden = forbidIfNotAdmin(gate.user!)
+    const forbidden = forbidIfNotManager(gate.user!)
     if (forbidden) return forbidden
     const { id, photoId } = await context.params
     const photo = await deps.findPhoto(id, photoId)
@@ -231,7 +250,7 @@ export function createAdminPropertyHandlers(deps: {
   async function DELETE_PHOTO(request: Request, context: { params: Promise<{ id: string; photoId: string }> }) {
     const gate = await actor(request)
     if ("error" in gate && gate.error) return gate.error
-    const forbidden = forbidIfNotAdmin(gate.user!)
+    const forbidden = forbidIfNotManager(gate.user!)
     if (forbidden) return forbidden
     const { id, photoId } = await context.params
     const photo = await deps.findPhoto(id, photoId)

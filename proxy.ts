@@ -194,7 +194,11 @@ export function createProxy(deps: {
       getCapability("employeeCabinet", env).enabled
     ) {
       const taskId = /^\/admin\/requests\/([^/]+)$/.exec(pathname)?.[1]
-      const target = taskId ? `/employee/tasks/${taskId}` : "/employee"
+      const target = taskId
+        ? `/employee/tasks/${taskId}`
+        : (pathname === "/admin/meters" || pathname.startsWith("/admin/meters/")) && getCapability("meters", env).enabled
+          ? "/employee/meters"
+          : "/employee"
       return withResetHeaders(pathname, NextResponse.redirect(new URL(target, getPublicOrigin(request, env))))
     }
 

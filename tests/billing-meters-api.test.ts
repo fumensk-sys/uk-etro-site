@@ -333,3 +333,49 @@ test("photo upload returns a file id for the reading", async () => {
   const empty = await upload(new FormData())
   assert.equal((await empty.json()).code, "FILE_REQUIRED")
 })
+
+test("EMPLOYEE reads only active meters, searches by premise, submits readings with photo, and is blocked from management and review", async () => {
+  const { routes } = setup()
+  const activeId = await createMeter(routes, { serialNumber: "E-101", premiseId: "p101" })
+  const archivedId = await createMeter(routes, { serialNumber: "E-201", premiseId: "p201" })
+  const archiveRes = await call(routes.updateMeter, "admin", {
+    method: "PATCH",
+    params: { id: archivedId },
+    body: { isArchived: true },
+  })
+  assert.equal(archiveRes.status, 200)
+
+  // Подтверждённое показание за август + новое на проверке за сентябрь → в списке приходят оба.
+  const aug = await reading(routes, "emp", activeId, { period: "2026-08", readAt: "2026-08-31", value: "100", photoFileId: "f1" })
+  assert.equal(aug.status, 201)
+  await review(routes, "admin", activeId, aug.body.reading.id, { action: "CONFIRM" })
+  const sep = await reading(routes, "emp", activeId, { period: "2026-09", readAt: "2026-09-30", value: "145", photoFileId: "f2" })
+  assert.equal(sep.status, 201)
+
+  // Даже с archived=true мастер видит только активные приборы и ищет по номеру помещения.
+  const archivedAttempt = await call(routes.listMeters, "emp", { query: "?archived=true" })
+  assert.equal(archivedAttempt.status, 200)
+  assert.deepEqual(archivedAttempt.body.items.map((item: { id: string }) => item.id), [activeId])
+  assert.equal(archivedAttempt.body.items[0].lastReading.value, "145")
+  assert.equal(archivedAttempt.body.items[0].lastReading.status, "SUBMITTED")
+  assert.equal(archivedAttempt.body.items[0].lastConfirmedReading.value, "100")
+  assert.equal(archivedAttempt.body.items[0].lastConfirmedReading.status, "CONFIRMED")
+
+  const byPremise = await call(routes.listMeters, "emp", { query: "?q=101" })
+  assert.equal(byPremise.status, 200)
+  assert.deepEqual(byPremise.body.items.map((item: { id: string }) => item.id), [activeId])
+
+  // Управление приборами, общая очередь проверки и подтверждение/возврат строго закрыты для EMPLOYEE.
+  assert.equal((await call(routes.createMeter, "emp", { body: { serialNumber: "X-1", resource: "COLD_WATER", buildingId: "b1", installedAt: "2026-01-15", initialValue: "0" } })).status, 404)
+  assert.equal((await call(routes.updateMeter, "emp", { method: "PATCH", params: { id: activeId }, body: { note: "x" } })).status, 404)
+  assert.equal((await call(routes.setShares, "emp", { method: "PUT", params: { id: activeId }, body: { shares: [] } })).status, 404)
+  assert.equal((await call(routes.createEvent, "emp", { params: { id: activeId }, body: { kind: "RESET", occurredAt: "2026-10-01", finalValue: "150", initialValue: "0" } })).status, 404)
+  assert.equal((await call(routes.readingQueue, "emp", { query: "?status=SUBMITTED" })).status, 404)
+  assert.equal((await review(routes, "emp", activeId, sep.body.reading.id, { action: "CONFIRM" })).status, 403)
+  assert.equal((await review(routes, "emp", activeId, sep.body.reading.id, { action: "RETURN", reason: "нет" })).status, 403)
+
+  // Чужое показание (от администратора) мастер исправить не может.
+  const other = await reading(routes, "admin", activeId, { period: "2026-07", readAt: "2026-07-31", value: "50" })
+  assert.equal(other.status, 201)
+  assert.equal((await review(routes, "emp", activeId, other.body.reading.id, { action: "CORRECT", value: "55", reason: "чужое" })).status, 403)
+})

@@ -26,7 +26,7 @@ type Doc = {
   tenantId: string
   downloadUrl: string
 }
-type UserRow = { id: string; firstName: string; lastName: string; role: string }
+type TenantOption = { id: string; firstName: string; lastName: string; companyName?: string }
 
 const PAGE_SIZE = 25
 
@@ -38,7 +38,8 @@ const DOC_TYPE_LABELS: Record<string, string> = {
 
 export default function AdminDocumentsPage() {
   const [documents, setDocuments] = useState<Doc[]>([])
-  const [tenants, setTenants] = useState<UserRow[]>([])
+  const [tenants, setTenants] = useState<TenantOption[]>([])
+  const [canDelete, setCanDelete] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [page, setPage] = useState(1)
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -94,18 +95,20 @@ export default function AdminDocumentsPage() {
 
   async function load() {
     try {
-      const [docsRes, usersRes] = await Promise.all([
-        fetch("/api/tenant-documents", { credentials: "include", cache: "no-store" }),
-        fetch("/api/users", { credentials: "include", cache: "no-store" }),
-      ])
-      const docs = await docsRes.json().catch(() => ({})) as { documents?: Doc[]; error?: string }
-      const users = await usersRes.json().catch(() => ({})) as { users?: UserRow[] }
+      const docsRes = await fetch("/api/tenant-documents", { credentials: "include", cache: "no-store" })
+      const docs = (await docsRes.json().catch(() => ({}))) as {
+        documents?: Doc[]
+        tenants?: TenantOption[]
+        canDelete?: boolean
+        error?: string
+      }
       if (!docsRes.ok) {
         setErrorMessage(docs.error || "Не удалось загрузить документы.")
         return
       }
       setDocuments(docs.documents ?? [])
-      setTenants((users.users ?? []).filter((user) => user.role === "TENANT"))
+      setTenants(docs.tenants ?? [])
+      setCanDelete(Boolean(docs.canDelete))
     } finally {
       setIsLoading(false)
     }
@@ -146,7 +149,11 @@ export default function AdminDocumentsPage() {
   }
 
   async function remove(id: string) {
-    await fetch(`/api/tenant-documents/${id}`, { method: "DELETE", credentials: "include" })
+    const response = await fetch(`/api/tenant-documents/${id}`, { method: "DELETE", credentials: "include" })
+    if (!response.ok) {
+      setErrorMessage("Не удалось удалить документ.")
+      return
+    }
     await load()
   }
 
@@ -227,7 +234,9 @@ export default function AdminDocumentsPage() {
                   const file = e.target.files?.[0]
                   if (file) void replacePdf(doc.id, file)
                 }} />
-                <Button type="button" variant="outline" onClick={() => void remove(doc.id)}>Удалить</Button>
+                {canDelete ? (
+                  <Button type="button" variant="outline" onClick={() => void remove(doc.id)}>Удалить</Button>
+                ) : null}
               </div>
             </li>
           ))}
@@ -275,7 +284,10 @@ export default function AdminDocumentsPage() {
                 <select id="tenantId" className="select-native w-full" value={tenantId} onChange={(e) => setTenantId(e.target.value)} required>
                   <option value="">Выберите</option>
                   {tenants.map((tenant) => (
-                    <option key={tenant.id} value={tenant.id}>{tenant.firstName} {tenant.lastName}</option>
+                    <option key={tenant.id} value={tenant.id}>
+                      {`${tenant.firstName} ${tenant.lastName}`.trim()}
+                      {tenant.companyName ? ` · ${tenant.companyName}` : ""}
+                    </option>
                   ))}
                 </select>
               </div>

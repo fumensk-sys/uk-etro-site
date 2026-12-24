@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { canManageRentalDesk } from "@/lib/role-policy"
 import { requireCapability } from "@/lib/route-guards"
 
 const noStore = { "Cache-Control": "no-store" }
@@ -15,7 +16,7 @@ export function createDocumentReplaceHandler(deps: {
     if (disabled) return disabled
     const user = await deps.requireUser(request)
     if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore })
-    if (user.role !== "ADMIN") return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
+    if (!canManageRentalDesk(user.role)) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
     const { id } = await context.params
     const row = await deps.findDocument(id)
     if (!row) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })

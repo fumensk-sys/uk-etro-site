@@ -47,18 +47,38 @@ test("ADMIN replaces PDF and writes DOCUMENT_REPLACED without keeping old bytes"
   assert.deepEqual(audits, ["DOCUMENT_REPLACED"])
 })
 
-test("EMPLOYEE cannot replace a document", async () => {
-  const handler = createDocumentReplaceHandler({
-    env: { UKETRO_FEATURE_DOCUMENTS: "true" },
-    requireUser: async () => ({ id: "e", role: "EMPLOYEE" }),
-    findDocument: async () => ({ id: "d1", tenantId: "t1", fileName: "a.pdf", storageKey: "documents/t1/a.pdf" }),
-    replaceBytes: async () => { throw new Error("no") },
-    writeAudit: async () => {},
-  })
+test("CONTRACT_OFFICER can replace PDF, while EMPLOYEE and DEPT_HEAD cannot", async () => {
+  const store = { key: "documents/t1/old.pdf", bytes: Buffer.from("OLD"), fileName: "old.pdf" }
+  const makeHandler = (role: string) =>
+    createDocumentReplaceHandler({
+      env: { UKETRO_FEATURE_DOCUMENTS: "true" },
+      requireUser: async () => ({ id: "u1", role }),
+      findDocument: async () => ({ id: "d1", tenantId: "t1", fileName: store.fileName, storageKey: store.key }),
+      replaceBytes: async (_key, fileName, bytes) => {
+        store.bytes = Buffer.from(bytes)
+        store.fileName = fileName
+      },
+      writeAudit: async () => {},
+    })
+
+  for (const role of ["EMPLOYEE", "DEPT_HEAD"]) {
+    const form = new FormData()
+    form.set("file", new File([Buffer.from("%PDF")], "b.pdf", { type: "application/pdf" }))
+    const response = await makeHandler(role)(
+      new Request("https://uketro.ru/x", { method: "POST", body: form }),
+      { params: Promise.resolve({ id: "d1" }) },
+    )
+    assert.equal(response.status, 403, role)
+  }
+
   const form = new FormData()
-  form.set("file", new File([Buffer.from("%PDF")], "b.pdf", { type: "application/pdf" }))
-  const response = await handler(new Request("https://uketro.ru/x", { method: "POST", body: form }), { params: Promise.resolve({ id: "d1" }) })
-  assert.equal(response.status, 403)
+  form.set("file", new File([Buffer.from("%PDF-NEW")], "updated.pdf", { type: "application/pdf" }))
+  const ok = await makeHandler("CONTRACT_OFFICER")(
+    new Request("https://uketro.ru/x", { method: "POST", body: form }),
+    { params: Promise.resolve({ id: "d1" }) },
+  )
+  assert.equal(ok.status, 200)
+  assert.equal(store.fileName, "updated.pdf")
 })
 
 test("admin documents list has replace action", () => {

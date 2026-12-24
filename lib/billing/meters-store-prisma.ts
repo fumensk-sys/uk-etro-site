@@ -155,6 +155,8 @@ function meterWhere(filter: MeterFilter): Prisma.MeterWhereInput {
       OR: [
         { serialNumber: { contains: filter.search, mode: "insensitive" } },
         { groupName: { contains: filter.search, mode: "insensitive" } },
+        { premise: { is: { number: { contains: filter.search, mode: "insensitive" } } } },
+        { building: { name: { contains: filter.search, mode: "insensitive" } } },
       ],
     })
   }
@@ -200,6 +202,20 @@ function createReader(db: Db): MeterReader {
       if (ids.length === 0) return result
       const rows = await db.meterReading.findMany({
         where: { meterId: { in: ids }, activeKey: { not: null } },
+        include: readingInclude,
+        orderBy: [{ readAt: "desc" }, { version: "desc" }],
+      })
+      for (const row of rows) {
+        if (result[row.meterId] == null) result[row.meterId] = toReading(row)
+      }
+      return result
+    },
+    async lastConfirmedReadings(meterIds) {
+      const ids = [...new Set(meterIds)]
+      const result: Record<string, ReadingRecord | null> = Object.fromEntries(ids.map((id) => [id, null]))
+      if (ids.length === 0) return result
+      const rows = await db.meterReading.findMany({
+        where: { meterId: { in: ids }, activeKey: { not: null }, status: "CONFIRMED" },
         include: readingInclude,
         orderBy: [{ readAt: "desc" }, { version: "desc" }],
       })

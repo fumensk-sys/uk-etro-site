@@ -14,13 +14,14 @@ type Row = {
   address: string
   floor: number
   area: number
+  visibility?: "AUTO" | "SHOWN" | "HIDDEN"
   isArchived: boolean
   tenantId: string | null
 }
 
 function memoryApi() {
   const premises = new Map<string, Row>([
-    ["p1", { id: "p1", buildingId: "b1", number: "1", title: "Офис", address: "ул. 1", floor: 2, area: 40, isArchived: false, tenantId: null }],
+    ["p1", { id: "p1", buildingId: "b1", number: "1", title: "Офис", address: "ул. 1", floor: 2, area: 40, visibility: "AUTO", isArchived: false, tenantId: null }],
   ])
   const photos = new Map<string, { id: string; premiseId: string; storageKey: string }>()
   const files = new Map<string, Buffer>()
@@ -32,6 +33,7 @@ function memoryApi() {
       if (!role) return null
       return { id: "actor", role }
     },
+    listTenants: async () => [{ id: "t1", firstName: "Иван", lastName: "Арендаторов", companyName: "ООО Альфа" }],
     listProperties: async (isArchived) =>
       [...premises.values()].filter((row) => row.isArchived === isArchived),
     createProperty: async (input) => {
@@ -43,6 +45,7 @@ function memoryApi() {
         address: input.address,
         floor: input.floor,
         area: input.area,
+        visibility: input.visibility ?? "AUTO",
         isArchived: false,
         tenantId: null,
       }
@@ -334,4 +337,119 @@ test("ADMIN can bind a property to a 3D campus corpus via siteKey and invalid si
     }),
   )
   assert.equal(invalid.status, 400)
+})
+
+test("CONTRACT_OFFICER manages properties, 3D siteKey and photos, gets tenants list, and cannot unhide 30 к6", async () => {
+  const api = memoryApi()
+
+  // Чтение списка + выпадающий список арендаторов без /api/users.
+  const listed = await api.GET(request("/api/admin/properties", { role: "CONTRACT_OFFICER" }))
+  assert.equal(listed.status, 200)
+  const listBody = await listed.json()
+  assert.equal(listBody.properties.length, 1)
+  assert.deepEqual(listBody.tenants, [{ id: "t1", firstName: "Иван", lastName: "Арендаторов", companyName: "ООО Альфа" }])
+
+  // Создание, привязка к 3D-корпусу, редактирование, архив и восстановление.
+  const created = await api.POST(
+    request("/api/admin/properties", {
+      method: "POST",
+      role: "CONTRACT_OFFICER",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Офис отдела аренды",
+        siteKey: "planetnaya-30k5",
+        number: "501",
+        floor: 2,
+        area: 65,
+      }),
+    }),
+  )
+  assert.equal(created.status, 201)
+  const propId = (await created.json()).property.id as string
+
+  const archived = await api.PATCH(
+    request(`/api/admin/properties/${propId}`, {
+      method: "PATCH",
+      role: "CONTRACT_OFFICER",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ isArchived: true }),
+    }),
+    { params: Promise.resolve({ id: propId }) },
+  )
+  assert.equal(archived.status, 200)
+  assert.equal((await archived.json()).property.isArchived, true)
+
+  const restored = await api.PATCH(
+    request(`/api/admin/properties/${propId}`, {
+      method: "PATCH",
+      role: "CONTRACT_OFFICER",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ isArchived: false }),
+    }),
+    { params: Promise.resolve({ id: propId }) },
+  )
+  assert.equal(restored.status, 200)
+  assert.equal((await restored.json()).property.isArchived, false)
+
+  // Фотографии: загрузка, чтение, удаление.
+  const form = new FormData()
+  form.set("file", new File([Buffer.from("jpeg-bytes")], "room.jpg", { type: "image/jpeg" }))
+  const uploaded = await api.POST_PHOTO(
+    request(`/api/admin/properties/${propId}/photos`, { method: "POST", role: "CONTRACT_OFFICER", body: form }),
+    { params: Promise.resolve({ id: propId }) },
+  )
+  assert.equal(uploaded.status, 201)
+  const photoId = (await uploaded.json()).photo.id as string
+  const photosRes = await api.GET_PHOTOS(
+    request(`/api/admin/properties/${propId}/photos`, { role: "CONTRACT_OFFICER" }),
+    { params: Promise.resolve({ id: propId }) },
+  )
+  assert.equal(photosRes.status, 200)
+  assert.equal((await photosRes.json()).photos.length, 1)
+  const deletedPhoto = await api.DELETE_PHOTO(
+    request(`/api/admin/properties/${propId}/photos/${photoId}`, { method: "DELETE", role: "CONTRACT_OFFICER" }),
+    { params: Promise.resolve({ id: propId, photoId }) },
+  )
+  assert.equal(deletedPhoto.status, 200)
+
+  // Защитный инвариант ул. Планетная, 30 к6: visibility = HIDDEN нельзя снять ни при создании, ни при PATCH.
+  const created30k6 = await api.POST(
+    request("/api/admin/properties", {
+      method: "POST",
+      role: "CONTRACT_OFFICER",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Помещение 30 к6",
+        address: "ул. Планетная, 30 к6",
+        number: "6-1",
+        floor: 1,
+        area: 100,
+        visibility: "SHOWN",
+      }),
+    }),
+  )
+  assert.equal(created30k6.status, 201)
+  const prop30k6 = (await created30k6.json()).property as { id: string; visibility: string }
+  assert.equal(prop30k6.visibility, "HIDDEN")
+
+  const unhideAttempt = await api.PATCH(
+    request(`/api/admin/properties/${prop30k6.id}`, {
+      method: "PATCH",
+      role: "CONTRACT_OFFICER",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ visibility: "AUTO" }),
+    }),
+    { params: Promise.resolve({ id: prop30k6.id }) },
+  )
+  assert.equal(unhideAttempt.status, 200)
+  assert.equal((await unhideAttempt.json()).property.visibility, "HIDDEN")
+
+  // DEPT_HEAD и TENANT по-прежнему получают 403.
+  for (const role of ["DEPT_HEAD", "TENANT"]) {
+    assert.equal((await api.GET(request("/api/admin/properties", { role }))).status, 403, role)
+  }
+
+  // Экран «Объекты» не вызывает ADMIN-only /api/users.
+  const source = readFileSync(join(process.cwd(), "app/admin/properties/page.tsx"), "utf8")
+  assert.doesNotMatch(source, /\/api\/users/)
 })

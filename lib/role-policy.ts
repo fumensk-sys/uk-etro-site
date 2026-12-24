@@ -53,8 +53,16 @@ export function isProductionRole(role: string): role is ProductionRole {
 // администратор и договорной отдел. Руководителям подразделений, мастерам и арендаторам — закрыто.
 export const LEAD_DESK_ROLES = ["ADMIN", "CONTRACT_OFFICER"] as const
 
+// Разделы договорного отдела: «Объекты» (/admin/properties) и «Документы» (/admin/contracts).
+// Удаление документов из БД остаётся только за ADMIN.
+export const RENTAL_DESK_ROLES = ["ADMIN", "CONTRACT_OFFICER"] as const
+
 export function canUseLeadDesk(role: string | null | undefined): boolean {
   return typeof role === "string" && (LEAD_DESK_ROLES as readonly string[]).includes(role)
+}
+
+export function canManageRentalDesk(role: string | null | undefined): boolean {
+  return typeof role === "string" && (RENTAL_DESK_ROLES as readonly string[]).includes(role)
 }
 
 export function isStaffRole(role: string | null | undefined): role is StaffRole {
@@ -194,13 +202,34 @@ export function getStage1NavItems(
   }
   if (role === "EMPLOYEE" || role === "DEPT_HEAD" || role === "CONTRACT_OFFICER") {
     const items = [{ name: "Кабинет", href: "/admin" }, { name: "Заявки", href: "/admin/requests" }]
-    if (canUseLeadDesk(role)) items.splice(1, 0, { name: "Входящие", href: "/admin/leads" })
+    if (role === "CONTRACT_OFFICER") {
+      items.splice(
+        1,
+        0,
+        { name: "Объекты", href: "/admin/properties" },
+        { name: "Документы", href: "/admin/contracts" },
+      )
+    }
+    if (canUseLeadDesk(role)) {
+      insertAfter(
+        items,
+        items.some((item) => item.href === "/admin/contracts") ? "/admin/contracts" : "/admin",
+        { name: "Входящие", href: "/admin/leads" },
+      )
+    }
     addRequestModuleItems(items, role, options)
     addMailModuleItems(items, role, options)
     // Кабинет сотрудника (чат 3) — мастеру и руководителю подразделения.
     if (options.employeeCabinet && role !== "CONTRACT_OFFICER") items.push({ name: "Мои задания", href: "/employee" })
     // Доступность помещений (чат 5, ТЗ 3.7.2) — договорному отделу и руководителю или замещающему договорного подразделения.
-    if (options.premiseAvailability) items.push({ name: "Доступность", href: "/admin/availability" })
+    if (options.premiseAvailability) {
+      const propertiesIndex = items.findIndex((item) => item.href === "/admin/properties")
+      if (propertiesIndex !== -1) {
+        items.splice(propertiesIndex + 1, 0, { name: "Доступность", href: "/admin/availability" })
+      } else {
+        items.push({ name: "Доступность", href: "/admin/availability" })
+      }
+    }
     // Показания вносят сотрудники и руководители; денежные данные — без исполнителя (lib/billing/access.ts).
     if (options.meters) {
       items.push({ name: "Приборы учёта", href: "/admin/meters" })

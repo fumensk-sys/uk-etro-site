@@ -41,6 +41,7 @@ type PropertyCard = {
   tenantId: string | null
 }
 type PhotoRow = { id: string; storageKey: string; publicSrc?: string }
+type TenantOption = { id: string; firstName: string; lastName: string; companyName?: string }
 
 const emptyForm: {
   title: string
@@ -76,7 +77,7 @@ export default function AdminPropertiesPage() {
   const [coverId, setCoverId] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState("")
   const [isLoading, setIsLoading] = useState(true)
-  const [tenants, setTenants] = useState<Array<{ id: string; firstName: string; lastName: string; role: string }>>([])
+  const [tenants, setTenants] = useState<TenantOption[]>([])
 
   const load = useCallback(async (view: "active" | "archive") => {
     setIsLoading(true)
@@ -85,15 +86,17 @@ export default function AdminPropertiesPage() {
       : "/api/admin/properties?archived=false"
     try {
       const response = await fetch(endpoint, { credentials: "include", cache: "no-store" })
-      const data = (await response.json().catch(() => ({}))) as { properties?: PropertyCard[]; error?: string }
+      const data = (await response.json().catch(() => ({}))) as {
+        properties?: PropertyCard[]
+        tenants?: TenantOption[]
+        error?: string
+      }
       if (!response.ok) {
         setErrorMessage(data.error || "Не удалось загрузить объекты.")
         return
       }
       setProperties(data.properties ?? [])
-      const usersRes = await fetch("/api/users", { credentials: "include", cache: "no-store" })
-      const users = (await usersRes.json().catch(() => ({}))) as { users?: Array<{ id: string; firstName: string; lastName: string; role: string }> }
-      setTenants((users.users ?? []).filter((user) => user.role === "TENANT"))
+      setTenants(data.tenants ?? [])
     } finally {
       setIsLoading(false)
     }
@@ -219,8 +222,14 @@ export default function AdminPropertiesPage() {
   }
 
   async function removePhoto(propertyId: string, photoId: string) {
-    await fetch(`/api/admin/properties/${propertyId}/photos/${photoId}`, { method: "DELETE", credentials: "include" })
+    const response = await fetch(`/api/admin/properties/${propertyId}/photos/${photoId}`, { method: "DELETE", credentials: "include" })
+    if (!response.ok) {
+      setErrorMessage("Не удалось удалить фото.")
+      toast.error("Не удалось удалить фото.")
+      return
+    }
     setPhotos((current) => current.filter((photo) => photo.id !== photoId))
+    toast.success("Фотография удалена")
   }
 
   const filteredProperties = useMemo(() => {
@@ -403,7 +412,10 @@ export default function AdminPropertiesPage() {
                 >
                   <option value="">Не привязан — Свободно</option>
                   {tenants.map((tenant) => (
-                    <option key={tenant.id} value={tenant.id}>{tenant.firstName} {tenant.lastName}</option>
+                    <option key={tenant.id} value={tenant.id}>
+                      {`${tenant.firstName} ${tenant.lastName}`.trim()}
+                      {tenant.companyName ? ` · ${tenant.companyName}` : ""}
+                    </option>
                   ))}
                 </select>
                 <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-foreground">

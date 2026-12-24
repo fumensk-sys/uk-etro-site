@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { canManageRentalDesk } from "@/lib/role-policy"
 import { requireCapability } from "@/lib/route-guards"
 
 const noStore = { "Cache-Control": "no-store" }
@@ -46,7 +47,7 @@ export function createAdminContractHandlers(deps: {
     if (disabled) return { error: disabled }
     const user = await deps.requireUser(request)
     if (!user) return { error: NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore }) }
-    if (user.role !== "ADMIN") return { error: NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore }) }
+    if (!canManageRentalDesk(user.role)) return { error: NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore }) }
     return { user }
   }
 

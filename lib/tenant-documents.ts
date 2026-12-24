@@ -1,3 +1,5 @@
+import { canManageRentalDesk } from "./role-policy"
+
 export const TENANT_DOCUMENT_TYPES = ["CONTRACT", "ACT", "INVOICE"] as const
 export type TenantDocumentType = (typeof TENANT_DOCUMENT_TYPES)[number]
 
@@ -9,7 +11,7 @@ export function assertCanReadTenantDocument(
   user: { id: string; role: string },
   document: { tenantId: string },
 ) {
-  if (user.role === "ADMIN") return true
+  if (canManageRentalDesk(user.role)) return true
   if (user.role === "TENANT" && user.id === document.tenantId) return true
   throw new Error("FORBIDDEN")
 }
