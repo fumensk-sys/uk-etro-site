@@ -805,10 +805,10 @@ export type RequestCardPermissions = {
   canRate: boolean
   /** Раздел «Платные работы» (ТЗ 3.4): ADMIN и CONTRACT_OFFICER при флаге paidWorks. */
   canManagePaidWork: boolean
-  /** Дозагрузка вложений/материалов в карточке заявки. */
-  canUploadAttachment: boolean
+  /** Дозагрузка вложений/материалов в карточке заявки (отдаётся персоналу УК). */
+  canUploadAttachment?: boolean
   /** Просмотр ссылок на связанные письма переписки (ADMIN и CONTRACT_OFFICER при флаге mail). */
-  canViewMail: boolean
+  canViewMail?: boolean
 }
 
 type Env = NodeJS.ProcessEnv | Record<string, string | undefined>

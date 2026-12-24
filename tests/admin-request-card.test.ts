@@ -531,6 +531,7 @@ test("loadRequestCard отдаёт фото до/после (на любом с�
     assert.doesNotMatch(JSON.stringify(card), /Секретный-счёт-45000|file-invoice-1|msg-77/, viewer.role)
     if (viewer.role === "TENANT") {
       assert.equal("photoReport" in card, false, "арендатору не отдаётся внутренний photoReport")
+      assert.deepEqual(card.permissions, { canCancel: false, canRate: false, canManagePaidWork: false })
     }
   }
 })

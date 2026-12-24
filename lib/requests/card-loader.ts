@@ -20,6 +20,7 @@ import {
   type CardPerson,
   type EnrichedRequestAttachment,
   type RequestAttachmentSource,
+  type RequestCardPermissions,
   type RequestMailLinkItem,
   type RequestPaidWorkDocumentItem,
   type RequestPhotoItem,
@@ -398,13 +399,21 @@ export function createLoadRequestCard(deps: RequestCardLoaderDeps = {}) {
 
     const result = requestResult(found, events, staff ? { signatures } : undefined)
 
+    const responsePermissions: RequestCardPermissions = staff
+      ? permissions
+      : {
+          canCancel: permissions.canCancel,
+          canRate: permissions.canRate,
+          canManagePaidWork: permissions.canManagePaidWork,
+        }
+
     return {
       ...serialized,
       attachments: enrichedAttachments,
       ...(photoReport ? { photoReport } : {}),
       history,
       result,
-      permissions,
+      permissions: responsePermissions,
       // Полная картина и материалы согласования — только договорному отделу и ADMIN;
       // остальным ролям финансовые документы и суммы не отдаются.
       paidWork: permissions.canManagePaidWork ? requestPaidWork(found) : null,
