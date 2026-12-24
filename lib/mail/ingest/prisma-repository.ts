@@ -5,7 +5,17 @@ const messageSelect = {
   id: true,
   state: true,
   attachments: {
-    select: { partKey: true, state: true, reason: true, sha256: true, size: true },
+    select: {
+      id: true,
+      partKey: true,
+      fileName: true,
+      contentId: true,
+      scanStatus: true,
+      state: true,
+      reason: true,
+      sha256: true,
+      size: true,
+    },
     orderBy: { partKey: "asc" },
   },
 } satisfies Prisma.MailMessageSelect
@@ -79,6 +89,58 @@ export function createPrismaIngestRepository(prisma: PrismaClient): IngestReposi
       }
     },
 
+    async repairAttachments(messageId, updates) {
+      if (updates.length === 0) {
+        const message = await prisma.mailMessage.findUniqueOrThrow({ where: { id: messageId }, select: messageSelect })
+        return { message, completed: false }
+      }
+      return prisma.$transaction(async (tx) => {
+        for (const item of updates) {
+          await tx.mailAttachment.updateMany({
+            where: {
+              id: item.id,
+              messageId,
+              scanStatus: { in: ["ERROR", "NOT_SCANNED"] },
+              state: { not: "STORED" },
+            },
+            data: {
+              detectedType: item.detectedType,
+              size: item.size,
+              sha256: item.sha256,
+              scanStatus: item.scanStatus,
+              scanEngine: item.scanEngine,
+              scanSignature: item.scanSignature,
+              scannedAt: item.scannedAt,
+              state: item.state,
+              reason: item.reason,
+            },
+          })
+        }
+        const awaitingCount = await tx.mailAttachment.count({ where: { messageId, state: "AWAITING_UPLOAD" } })
+        let completed = false
+        if (awaitingCount > 0) {
+          await tx.mailMessage.updateMany({
+            where: { id: messageId, state: "COMPLETE" },
+            data: { state: "RECEIVING" },
+          })
+        } else {
+          const current = await tx.mailMessage.findUnique({
+            where: { id: messageId },
+            select: { state: true, completedAt: true },
+          })
+          if (current?.state === "RECEIVING") {
+            const transitioned = await tx.mailMessage.updateMany({
+              where: { id: messageId, state: "RECEIVING" },
+              data: { state: "COMPLETE", ...(current.completedAt ? {} : { completedAt: new Date() }) },
+            })
+            completed = transitioned.count > 0
+          }
+        }
+        const message = await tx.mailMessage.findUniqueOrThrow({ where: { id: messageId }, select: messageSelect })
+        return { message, completed }
+      })
+    },
+
     findAwaiting: (sha256) =>
       prisma.mailAttachment.findMany({
         where: { sha256, state: "AWAITING_UPLOAD" },
@@ -111,11 +173,17 @@ export function createPrismaIngestRepository(prisma: PrismaClient): IngestReposi
         for (const messageId of touched) {
           const waiting = await tx.mailAttachment.count({ where: { messageId, state: "AWAITING_UPLOAD" } })
           if (waiting === 0) {
-            const updated = await tx.mailMessage.updateMany({
-              where: { id: messageId, state: "RECEIVING" },
-              data: { state: "COMPLETE", completedAt: new Date() },
+            const current = await tx.mailMessage.findUnique({
+              where: { id: messageId },
+              select: { state: true, completedAt: true },
             })
-            if (updated.count > 0) completedMessageIds.push(messageId)
+            if (current?.state === "RECEIVING") {
+              const updated = await tx.mailMessage.updateMany({
+                where: { id: messageId, state: "RECEIVING" },
+                data: { state: "COMPLETE", ...(current.completedAt ? {} : { completedAt: new Date() }) },
+              })
+              if (updated.count > 0) completedMessageIds.push(messageId)
+            }
           }
         }
       })

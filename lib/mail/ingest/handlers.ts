@@ -4,7 +4,10 @@ import { ingestError, ingestJson, readJson, validationError } from "./http"
 import { contentFingerprint, normalizeAddress, normalizeMessageId, normalizeSubject } from "./normalize"
 import {
   UniqueConflictError,
+  type AttachmentRepairUpdate,
+  type AttachmentState,
   type IngestRepository,
+  type MessageAttachmentView,
   type MessageView,
   type NewAttachment,
   type OriginInput,
@@ -18,6 +21,7 @@ import {
   lookupQuerySchema,
   messageRequestSchema,
   sha256ParamSchema,
+  type AttachmentInput,
   type LookupResponse,
   type MessageRequest,
   type MessageResponse,
@@ -27,6 +31,93 @@ import {
 // делает withMachine; здесь — проверка схемы, дедупликация и решения по вложениям.
 
 type Ctx<P> = { request: Request; params: P }
+type ExistingBlobInfo = { size: number; detectedType: string }
+
+function normalizeAttachmentName(value: string): string {
+  return value.trim().toLowerCase()
+}
+
+function normalizeContentId(value: string | null | undefined): string | null {
+  if (!value) return null
+  const trimmed = value.trim().replace(/^<+/, "").replace(/>+$/, "").trim().toLowerCase()
+  return trimmed.length > 0 ? trimmed : null
+}
+
+function isRepairableAttachment(attachment: MessageAttachmentView): boolean {
+  return (attachment.scanStatus === "ERROR" || attachment.scanStatus === "NOT_SCANNED") && attachment.state !== "STORED"
+}
+
+function resolveAttachmentState(
+  attachment: AttachmentInput,
+  fileNameForPolicy: string,
+  blobs: Map<string, ExistingBlobInfo>,
+): { state: AttachmentState; reason: string | null; detectedType: string | null } {
+  const decision = decideAttachment(
+    fileNameForPolicy === attachment.fileName ? attachment : { ...attachment, fileName: fileNameForPolicy },
+  )
+  if (decision.state !== "UPLOAD") {
+    return { state: decision.state, reason: decision.reason, detectedType: null }
+  }
+  const blob = blobs.get(attachment.sha256)
+  if (!blob) {
+    return { state: "AWAITING_UPLOAD", reason: null, detectedType: null }
+  }
+  if (blob.size !== attachment.size) {
+    return { state: "REJECTED", reason: "SIZE_MISMATCH", detectedType: null }
+  }
+  const matches = expectedTypeFor(fileNameForPolicy) === blob.detectedType
+  return {
+    state: matches ? "STORED" : "REJECTED",
+    reason: matches ? null : "TYPE_MISMATCH",
+    detectedType: blob.detectedType,
+  }
+}
+
+// Сопоставление вложений уже принятого письма с повторным payload коннектора (1-к-1).
+// Криптографический sha256 приоритетнее эвристик по имени/размеру/индексу.
+export function matchAttachmentsForRepair(
+  existing: readonly MessageAttachmentView[],
+  incoming: readonly AttachmentInput[],
+): Map<string, AttachmentInput> {
+  const matched = new Map<string, AttachmentInput>()
+  const usedIncoming = new Set<number>()
+
+  const passes: Array<(ex: MessageAttachmentView, inc: AttachmentInput) => boolean> = [
+    (ex, inc) => ex.partKey === inc.partKey && ex.sha256 === inc.sha256,
+    (ex, inc) => {
+      const cid = normalizeContentId(ex.contentId)
+      return ex.sha256 === inc.sha256 && cid !== null && cid === normalizeContentId(inc.contentId)
+    },
+    (ex, inc) => ex.sha256 === inc.sha256 && normalizeAttachmentName(ex.fileName) === normalizeAttachmentName(inc.fileName),
+    (ex, inc) => ex.sha256 === inc.sha256 && ex.size === inc.size,
+    (ex, inc) =>
+      ex.partKey === inc.partKey &&
+      normalizeAttachmentName(ex.fileName) === normalizeAttachmentName(inc.fileName) &&
+      ex.size === inc.size,
+    (ex, inc) => {
+      const cid = normalizeContentId(ex.contentId)
+      return cid !== null && cid === normalizeContentId(inc.contentId) && ex.size === inc.size
+    },
+    (ex, inc) => normalizeAttachmentName(ex.fileName) === normalizeAttachmentName(inc.fileName) && ex.size === inc.size,
+    (ex, inc) => ex.partKey === inc.partKey && normalizeAttachmentName(ex.fileName) === normalizeAttachmentName(inc.fileName),
+    (ex, inc) => {
+      const cid = normalizeContentId(ex.contentId)
+      return cid !== null && cid === normalizeContentId(inc.contentId)
+    },
+  ]
+
+  for (const predicate of passes) {
+    for (const ex of existing) {
+      if (matched.has(ex.id)) continue
+      const index = incoming.findIndex((inc, idx) => !usedIncoming.has(idx) && predicate(ex, inc))
+      if (index >= 0) {
+        matched.set(ex.id, incoming[index])
+        usedIncoming.add(index)
+      }
+    }
+  }
+  return matched
+}
 
 export function createIngestHandlers(deps: {
   repo: IngestRepository
@@ -68,10 +159,54 @@ export function createIngestHandlers(deps: {
     }
   }
 
+  async function repairExistingMessage(
+    existing: MessageView,
+    incomingAttachments: readonly AttachmentInput[],
+  ): Promise<MessageView> {
+    const repairable = existing.attachments.filter(isRepairableAttachment)
+    if (repairable.length === 0 || incomingAttachments.length === 0) return existing
+
+    const matched = matchAttachmentsForRepair(existing.attachments, incomingAttachments)
+    const candidates: Array<{ existing: MessageAttachmentView; incoming: AttachmentInput }> = []
+    for (const item of repairable) {
+      const incoming = matched.get(item.id)
+      if (!incoming) continue
+      if (incoming.scan.status !== "CLEAN" && incoming.scan.status !== "INFECTED") continue
+      candidates.push({ existing: item, incoming })
+    }
+    if (candidates.length === 0) return existing
+
+    const blobs = await deps.repo.findBlobs(candidates.map(({ incoming }) => incoming.sha256))
+    const updates: AttachmentRepairUpdate[] = candidates.map(({ existing: item, incoming }) => {
+      const resolved = resolveAttachmentState(incoming, item.fileName, blobs)
+      return {
+        id: item.id,
+        detectedType: resolved.detectedType,
+        size: incoming.size,
+        sha256: incoming.sha256,
+        scanStatus: incoming.scan.status,
+        scanEngine: incoming.scan.engine ?? null,
+        scanSignature: incoming.scan.signature ?? null,
+        scannedAt: incoming.scan.scannedAt ? new Date(incoming.scan.scannedAt) : null,
+        state: resolved.state,
+        reason: resolved.reason,
+      }
+    })
+
+    const repaired = await deps.repo.repairAttachments(existing.id, updates)
+    if (repaired.completed && deps.onMessageComplete) {
+      await deps.onMessageComplete(repaired.message.id)
+    }
+    return repaired.message
+  }
+
   async function acceptMessage(input: MessageRequest, sourceId: string): Promise<Response> {
     const origin = originFrom(input, sourceId)
     const known = await deps.repo.findByOrigin(sourceId, input.item.key)
-    if (known) return messageResponse(known, true, 200)
+    if (known) {
+      const repaired = await repairExistingMessage(known, input.message.attachments)
+      return messageResponse(repaired, true, 200)
+    }
 
     const message = input.message
     const messageId = normalizeMessageId(message.messageId)
@@ -86,37 +221,18 @@ export function createIngestHandlers(deps: {
     const sameContent = await deps.repo.findByDedupKey(dedupKey)
     if (sameContent) {
       await deps.repo.addOrigin(sameContent.id, origin)
-      return messageResponse(sameContent, true, 200)
+      const repaired = await repairExistingMessage(sameContent, input.message.attachments)
+      return messageResponse(repaired, true, 200)
     }
 
     const blobs = await deps.repo.findBlobs(message.attachments.map((attachment) => attachment.sha256))
     const attachments: NewAttachment[] = message.attachments.map((attachment) => {
-      const decision = decideAttachment(attachment)
-      let state: NewAttachment["state"]
-      let reason: string | null = null
-      let detectedType: string | null = null
-      if (decision.state !== "UPLOAD") {
-        state = decision.state
-        reason = decision.reason
-      } else {
-        const blob = blobs.get(attachment.sha256)
-        if (!blob) {
-          state = "AWAITING_UPLOAD"
-        } else if (blob.size !== attachment.size) {
-          state = "REJECTED"
-          reason = "SIZE_MISMATCH"
-        } else {
-          detectedType = blob.detectedType
-          const matches = expectedTypeFor(attachment.fileName) === blob.detectedType
-          state = matches ? "STORED" : "REJECTED"
-          reason = matches ? null : "TYPE_MISMATCH"
-        }
-      }
+      const resolved = resolveAttachmentState(attachment, attachment.fileName, blobs)
       return {
         partKey: attachment.partKey,
         fileName: attachment.fileName,
         declaredType: attachment.contentType,
-        detectedType,
+        detectedType: resolved.detectedType,
         size: attachment.size,
         sha256: attachment.sha256,
         contentId: attachment.contentId ?? null,
@@ -125,8 +241,8 @@ export function createIngestHandlers(deps: {
         scanEngine: attachment.scan.engine ?? null,
         scanSignature: attachment.scan.signature ?? null,
         scannedAt: attachment.scan.scannedAt ? new Date(attachment.scan.scannedAt) : null,
-        state,
-        reason,
+        state: resolved.state,
+        reason: resolved.reason,
       }
     })
 

@@ -2,11 +2,37 @@
 
 export type AttachmentState = "AWAITING_UPLOAD" | "STORED" | "QUARANTINED" | "REJECTED"
 export type MessageState = "RECEIVING" | "COMPLETE"
+export type ScanStatus = "CLEAN" | "INFECTED" | "ERROR" | "NOT_SCANNED"
+
+export type MessageAttachmentView = {
+  id: string
+  partKey: string
+  fileName: string
+  contentId: string | null
+  scanStatus: ScanStatus
+  state: AttachmentState
+  reason: string | null
+  sha256: string
+  size: number
+}
 
 export type MessageView = {
   id: string
   state: MessageState
-  attachments: Array<{ partKey: string; state: AttachmentState; reason: string | null; sha256: string; size: number }>
+  attachments: MessageAttachmentView[]
+}
+
+export type AttachmentRepairUpdate = {
+  id: string
+  detectedType: string | null
+  size: number
+  sha256: string
+  scanStatus: ScanStatus
+  scanEngine: string | null
+  scanSignature: string | null
+  scannedAt: Date | null
+  state: AttachmentState
+  reason: string | null
 }
 
 export type OriginInput = {
@@ -28,7 +54,7 @@ export type NewAttachment = {
   sha256: string
   contentId: string | null
   inline: boolean
-  scanStatus: "CLEAN" | "INFECTED" | "ERROR" | "NOT_SCANNED"
+  scanStatus: ScanStatus
   scanEngine: string | null
   scanSignature: string | null
   scannedAt: Date | null
@@ -101,6 +127,10 @@ export type IngestRepository = {
   findBlobs(sha256: string[]): Promise<Map<string, { size: number; detectedType: string }>>
   createMessage(message: NewMessage, origin: OriginInput): Promise<MessageView>
   addOrigin(messageId: string, origin: OriginInput): Promise<void>
+  repairAttachments(
+    messageId: string,
+    updates: AttachmentRepairUpdate[],
+  ): Promise<{ message: MessageView; completed: boolean }>
   findAwaiting(sha256: string): Promise<AwaitingAttachment[]>
   settleBlob(input: {
     blob: { sha256: string; size: number; detectedType: string; storageKey: string } | null
