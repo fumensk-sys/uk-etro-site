@@ -1,6 +1,17 @@
 import { isCreatableRole, type ProductionRole } from "@/lib/role-policy"
 
-const ALLOWED = new Set(["firstName", "lastName", "email", "phone", "role", "password", "name", "premiseId", "contract"])
+const ALLOWED = new Set([
+  "firstName",
+  "lastName",
+  "email",
+  "phone",
+  "role",
+  "password",
+  "name",
+  "premiseId",
+  "contract",
+  "sendInvite",
+])
 
 export type UserCreateContract = {
   number: string
@@ -18,6 +29,7 @@ export type UserCreateValue = {
   password: string
   premiseId?: string
   contract?: UserCreateContract
+  sendInvite?: boolean
 }
 
 export function parseUserCreate(
@@ -59,6 +71,11 @@ export function parseUserCreate(
     return { ok: false, status: 422, error: "CONTRACT_NEEDS_PREMISE" }
   }
 
+  if ("sendInvite" in body && typeof body.sendInvite !== "boolean") {
+    return { ok: false, status: 422, error: "INVALID_SEND_INVITE" }
+  }
+  const sendInvite = body.sendInvite === true
+
   return {
     ok: true,
     value: {
@@ -71,6 +88,7 @@ export function parseUserCreate(
       password,
       premiseId,
       contract,
+      ...(sendInvite ? { sendInvite: true } : {}),
     },
   }
 }

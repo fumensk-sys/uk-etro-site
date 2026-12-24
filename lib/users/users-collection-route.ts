@@ -10,11 +10,16 @@ import {
   assertAdminAccountManager,
 } from "@/lib/role-policy"
 import { serializeUser, splitFullName, userRequisiteSelect, type SerializedUser } from "@/lib/user-serializers"
-import { createManagedUserAccount } from "@/lib/users/create-account"
+import { createManagedUserAccount, generateTemporaryPassword } from "@/lib/users/create-account"
 import { parseUserCreate } from "@/lib/users/user-create"
 import { parseUserListRequest, userListOrderBy, userListWhere } from "@/lib/users/user-list-query"
 import { setPremiseTenant } from "@/lib/premises/tenancy"
 import { revalidateCatalog } from "@/lib/premises/revalidate"
+import {
+  sendPortalUserInvite,
+  type AccountInviteResult,
+  type PortalUserInviteInput,
+} from "@/lib/auth/password-reset-service"
 
 function unauthorized() {
   return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 })
@@ -68,6 +73,7 @@ export function createUsersCollectionHandlers(deps: {
   }>
   writeSecurityAudit: typeof writeSecurityAudit
   hashPassword: typeof hashPassword
+  sendInvite?: (input: PortalUserInviteInput) => Promise<AccountInviteResult>
 }) {
   async function GET(request: Request) {
     const currentUser = await deps.requireCurrentUser(request)
@@ -111,6 +117,11 @@ export function createUsersCollectionHandlers(deps: {
     const firstName = parsed.value.firstName?.trim() || derived.firstName
     const lastName = parsed.value.lastName?.trim() || derived.lastName
 
+    const initialPassword =
+      parsed.value.sendInvite && !parsed.value.password
+        ? generateTemporaryPassword(20)
+        : parsed.value.password
+
     const account = await createManagedUserAccount(
       currentUser,
       {
@@ -119,7 +130,7 @@ export function createUsersCollectionHandlers(deps: {
         lastName,
         phone: parsed.value.phone,
         role: parsed.value.role,
-        password: parsed.value.password,
+        password: initialPassword,
         requirePhoneAndLastName: true,
       },
       {
@@ -158,16 +169,33 @@ export function createUsersCollectionHandlers(deps: {
       }
     }
 
-    return NextResponse.json({ user: serializeUser({
-      ...created,
-      role: created.role as UserRole,
-      companyName: created.companyName ?? "",
-      inn: created.inn ?? "",
-      kpp: created.kpp ?? "",
-      legalAddress: created.legalAddress ?? "",
-      createdAt: created.createdAt ?? new Date(0),
-      premiseId,
-    }) }, { status: 201 })
+    let inviteStatus: AccountInviteResult | undefined
+    if (parsed.value.sendInvite) {
+      inviteStatus = deps.sendInvite
+        ? await deps.sendInvite({
+            userId: created.id,
+            email: created.email,
+            firstName: created.firstName,
+            lastName: created.lastName,
+            role: created.role,
+            actorId: currentUser.id,
+          })
+        : "not-configured"
+    }
+
+    return NextResponse.json({
+      user: serializeUser({
+        ...created,
+        role: created.role as UserRole,
+        companyName: created.companyName ?? "",
+        inn: created.inn ?? "",
+        kpp: created.kpp ?? "",
+        legalAddress: created.legalAddress ?? "",
+        createdAt: created.createdAt ?? new Date(0),
+        premiseId,
+      }),
+      ...(inviteStatus ? { inviteStatus } : {}),
+    }, { status: 201 })
   }
 
   return { GET, POST }
@@ -231,6 +259,7 @@ const production = createUsersCollectionHandlers({
   },
   writeSecurityAudit,
   hashPassword,
+  sendInvite: sendPortalUserInvite,
 })
 
 export const GET = production.GET

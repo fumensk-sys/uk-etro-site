@@ -17,7 +17,9 @@ import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { BuildingPortrait } from "@/components/marketing/building-portrait"
 import { Breadcrumb } from "@/components/Breadcrumb"
+import { MASTERPLAN_CAMPUS_BUILDINGS } from "@/lib/campus-masterplan-geometry"
 import { getCatalogStats } from "@/lib/catalog"
+import { formatArea } from "@/lib/format-ru"
 import {
   documentsText,
   feedbackText,
@@ -81,6 +83,7 @@ export default async function AboutPage() {
   const services = servicesFor(cabinet)
   const principles = principlesFor(cabinet)
   const stats = await getCatalogStats()
+  const campusCount = MASTERPLAN_CAMPUS_BUILDINGS.length
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -103,28 +106,28 @@ export default async function AboutPage() {
                   Мы объединяем помещения, договоры, показания счётчиков и службу эксплуатации в единой системе.
                 </p>
 
-                <dl className="mt-8 grid grid-cols-3 gap-6 border-t border-border/70 pt-6">
+                <dl className="mt-8 grid grid-cols-1 gap-5 border-t border-border/70 pt-6 sm:grid-cols-3 sm:gap-6">
                   <div>
                     <dd className="font-sans text-3xl font-semibold tracking-tight text-primary tabular-nums sm:text-4xl">
-                      {stats.buildings}
+                      {campusCount}
                     </dd>
                     <dt className="mt-1 text-sm text-muted-foreground">
-                      {pluralRu(stats.buildings, ["корпус", "корпуса", "корпусов"])} в управлении
+                      {pluralRu(campusCount, ["корпус", "корпуса", "корпусов"])} в 3D-каталоге квартала
                     </dt>
                   </div>
                   <div>
                     <dd className="font-sans text-3xl font-semibold tracking-tight text-primary tabular-nums sm:text-4xl">
-                      {stats.totalArea.toLocaleString("ru-RU")}
+                      {stats.freeCount}
                     </dd>
-                    <dt className="mt-1 text-sm text-muted-foreground">м² коммерческих площадей</dt>
+                    <dt className="mt-1 text-sm text-muted-foreground">
+                      {pluralRu(stats.freeCount, ["помещение доступно", "помещения доступны", "помещений доступно"])} к аренде
+                    </dt>
                   </div>
                   <div>
                     <dd className="font-sans text-3xl font-semibold tracking-tight text-primary tabular-nums sm:text-4xl">
-                      {stats.premises}
+                      {formatArea(stats.freeArea)}
                     </dd>
-                    <dt className="mt-1 text-sm text-muted-foreground">
-                      {pluralRu(stats.premises, ["помещение", "помещения", "помещений"])} в каталоге
-                    </dt>
+                    <dt className="mt-1 text-sm text-muted-foreground">доступно к аренде на витрине</dt>
                   </div>
                 </dl>
               </div>

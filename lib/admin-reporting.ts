@@ -10,6 +10,7 @@ export const REPORT_MAX_ROWS = 1_000
 export const reportCategoryValues = [
   "PLUMBING",
   "ELECTRICAL",
+  "CONSTRUCTION",
   "CLEANING",
   "SECURITY",
   "VENTILATION",

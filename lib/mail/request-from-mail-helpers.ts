@@ -8,6 +8,7 @@ export const MAIL_REQUEST_CATEGORIES = [
   { id: "GENERAL", label: "Общие вопросы" },
   { id: "PLUMBING", label: "Сантехника" },
   { id: "ELECTRICAL", label: "Электрика" },
+  { id: "CONSTRUCTION", label: "Строительные работы" },
   { id: "VENTILATION", label: "Вентиляция" },
   { id: "CLEANING", label: "Клининг" },
   { id: "SECURITY", label: "Охрана" },

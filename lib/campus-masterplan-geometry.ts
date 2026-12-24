@@ -6,7 +6,7 @@
  */
 
 export type CampusSiteKey =
-  | "krasina-69"
+  | "planetnaya-30k1b"
   | "planetnaya-30"
   | "dzerzhinskogo-1-4"
   | "planetnaya-30k2b"
@@ -280,13 +280,13 @@ export const MASTERPLAN_CONTEXT_BUILDINGS: readonly ContextBuilding3D[] = [{"id"
 
 export const MASTERPLAN_CAMPUS_BUILDINGS: readonly CampusBuilding3D[] = [
   {
-    "siteKey": "krasina-69",
+    "siteKey": "planetnaya-30k1b",
     "osmWayId": 53275100,
     "order": 1,
     "isOffice": false,
     "canonicalName": "Торгово-выставочный комплекс",
-    "shortAddress": "ул. Красина, 69",
-    "canonicalAddress": "ул. Красина, 69",
+    "shortAddress": "ул. Планетная, 30, корп. 1Б",
+    "canonicalAddress": "ул. Планетная, 30, корп. 1Б",
     "altAddress": "ул. Планетная, 30/1",
     "floors": 2,
     "heightPx": 13,

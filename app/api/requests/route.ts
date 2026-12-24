@@ -47,6 +47,12 @@ const requestListInclude = {
       role: true,
     },
   },
+  department: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
   premise: {
     include: {
       building: {
@@ -258,6 +264,12 @@ export async function POST(request: Request) {
             lastName: true,
             email: true,
             role: true,
+          },
+        },
+        department: {
+          select: {
+            id: true,
+            name: true,
           },
         },
         premise: {

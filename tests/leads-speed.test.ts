@@ -31,7 +31,12 @@ test("lead POST without SMTP returns under 300ms and never calls delayed transpo
   const response = await api.POST(new Request("https://uketro.ru/api/leads", {
     method: "POST",
     headers: { "content-type": "application/json", origin: "https://uketro.ru" },
-    body: JSON.stringify({ name: "N", phone: "P", consent: true, comment: "x" }),
+    body: JSON.stringify({
+      name: "Иван Петров",
+      phone: "+7 (913) 482-19-35",
+      consent: true,
+      comment: "Интересует аренда офисного помещения 80 м²",
+    }),
   }))
   const elapsed = Date.now() - started
   assert.equal(response.status, 201)
@@ -57,17 +62,28 @@ test("consent is required and audit has no PII", async () => {
   const denied = await api.POST(new Request("https://uketro.ru/api/leads", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "N", phone: "P", consent: false }),
+    body: JSON.stringify({
+      name: "Иван Петров",
+      phone: "+7 (913) 482-19-35",
+      comment: "Интересует аренда офиса на длительный срок",
+      consent: false,
+    }),
   }))
   assert.equal(denied.status, 400)
-  await api.POST(new Request("https://uketro.ru/api/leads", {
+  const created = await api.POST(new Request("https://uketro.ru/api/leads", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "SecretName", phone: "+7999", consent: true }),
+    body: JSON.stringify({
+      name: "SecretName",
+      phone: "+7 (913) 482-19-35",
+      comment: "Интересует аренда торгового помещения",
+      consent: true,
+    }),
   }))
+  assert.equal(created.status, 201)
   const payload = JSON.stringify(audits)
   assert.equal(payload.includes("SecretName"), false)
-  assert.equal(payload.includes("+7999"), false)
+  assert.equal(payload.includes("913"), false)
   assert.equal(audits.some((event) => event.type === "LEAD_CREATED"), true)
 })
 

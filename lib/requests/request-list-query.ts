@@ -15,6 +15,7 @@ export type RequestListFilters = {
   premiseId: string | null
   authorId: string | null
   assignedToId: string | null
+  departmentId?: string | null
 }
 
 export type RequestListRequest =
@@ -32,6 +33,7 @@ export const REQUEST_PAGE_PARAMS = [
   "premiseId",
   "authorId",
   "assignedToId",
+  "departmentId",
 ] as const
 export const MAX_SEARCH_LENGTH = 100
 const MAX_SEARCH_TERMS = 5
@@ -72,8 +74,8 @@ export function parseRequestListRequest(request: Request): RequestListRequest {
     return { kind: "invalid", error: `Недопустимый приоритет. Допустимы: ${PRIORITIES.join(", ")}.` }
   }
 
-  const ids: Partial<Record<"category" | "premiseId" | "authorId" | "assignedToId", string | null>> = {}
-  for (const name of ["category", "premiseId", "authorId", "assignedToId"] as const) {
+  const ids: Partial<Record<"category" | "premiseId" | "authorId" | "assignedToId" | "departmentId", string | null>> = {}
+  for (const name of ["category", "premiseId", "authorId", "assignedToId", "departmentId"] as const) {
     const parsed = idParam(params, name)
     if ("error" in parsed) return { kind: "invalid", error: parsed.error }
     ids[name] = parsed.value
@@ -89,6 +91,7 @@ export function parseRequestListRequest(request: Request): RequestListRequest {
       premiseId: ids.premiseId ?? null,
       authorId: ids.authorId ?? null,
       assignedToId: ids.assignedToId ?? null,
+      departmentId: ids.departmentId ?? null,
     },
     pagination: parsePagination(request),
   }
@@ -123,7 +126,9 @@ export function requestListWhere(filters: RequestListFilters): Prisma.RequestWhe
   if (filters.category) conditions.push({ type: filters.category })
   if (filters.premiseId) conditions.push({ premiseId: filters.premiseId })
   if (filters.authorId) conditions.push({ authorId: filters.authorId })
-  if (filters.assignedToId) conditions.push({ assignedToId: filters.assignedToId })
+  if (filters.assignedToId === "unassigned") conditions.push({ assignedToId: null })
+  else if (filters.assignedToId) conditions.push({ assignedToId: filters.assignedToId })
+  if (filters.departmentId) conditions.push({ departmentId: filters.departmentId })
   // Склеиваем «№ 1024» и «# 1024» в один токен, чтобы знак номера не терялся при разбиении по пробелам.
   const normalizedQuery = filters.q.replace(/([№#])\s+(\d{1,9})/g, "$1$2")
   for (const term of normalizedQuery.split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_TERMS)) {

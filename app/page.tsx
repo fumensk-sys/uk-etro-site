@@ -122,9 +122,9 @@ export default async function HomePage() {
 
   const verifiedFacts = [
     stats.freeCount > 0
-      ? `Свободно: ${stats.freeCount} ${pluralRu(stats.freeCount, ["помещение", "помещения", "помещений"])} (${formatArea(stats.freeArea)})`
-      : `В каталоге: ${stats.premises} ${pluralRu(stats.premises, ["помещение", "помещения", "помещений"])}`,
-    `${campusCount} корпусов делового квартала`,
+      ? `Доступно к аренде: ${stats.freeCount} ${pluralRu(stats.freeCount, ["помещение", "помещения", "помещений"])} (${formatArea(stats.freeArea)})`
+      : `На витрине: ${stats.premises} ${pluralRu(stats.premises, ["помещение", "помещения", "помещений"])}`,
+    `${campusCount} ${pluralRu(campusCount, ["корпус", "корпуса", "корпусов"])} в 3D-каталоге`,
     `На рынке с ${siteConfig.marketSince} года · прямая аренда без комиссии`,
     "Собственная служба эксплуатации",
   ]
@@ -203,8 +203,8 @@ export default async function HomePage() {
                 </h2>
                 <p className="mt-2 text-base text-muted-foreground tabular-nums">
                   {stats.freeCount > 0
-                    ? `Доступны к просмотру и заезду: ${stats.freeCount} ${pluralRu(stats.freeCount, ["помещение", "помещения", "помещений"])} общей площадью ${formatArea(stats.freeArea)}.`
-                    : "Актуальные помещения в квартале на ул. Планетной, 30 и ул. Красина, 69."}
+                    ? `Доступны к аренде и просмотру: ${stats.freeCount} ${pluralRu(stats.freeCount, ["помещение", "помещения", "помещений"])} общей площадью ${formatArea(stats.freeArea)}.`
+                    : "Актуальные помещения в квартале на ул. Планетной, 30, корп. 1Б и пр-те Дзержинского, 1/4."}
                 </p>
               </div>
               <Button variant="outline" asChild className="group/all min-h-11 rounded-full">

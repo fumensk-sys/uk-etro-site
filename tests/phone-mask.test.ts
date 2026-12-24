@@ -29,12 +29,26 @@ test("маска: Backspace по скобке и дефису удаляет ц�
   assert.equal(caretAfterDigits("+7 (913) 9", 4), 7)
 })
 
-test("серверная проверка принимает формат +7 (913) 999-99-99", () => {
+test("серверная проверка принимает корректный формат +7 (913) 482-19-35 и отсекает мусорные номера", () => {
   const result = publicInquirySchema.safeParse({
-    phone: "+7 (913) 999-99-99",
+    category: "CLEANING",
+    phone: "+7 (913) 482-19-35",
     name: "Пётр",
+    comment: "Требуется регулярная уборка офисных помещений",
     consent: "true",
     scope: "EXTERNAL",
   })
   assert.equal(result.success, true, result.success ? "" : JSON.stringify(result.error.issues))
+
+  for (const garbage of ["1111111111", "0000000000", "+7 (999) 999-99-99", "+7 (900) 000-00-00", "1234567890"]) {
+    const bad = publicInquirySchema.safeParse({
+      category: "CLEANING",
+      phone: garbage,
+      name: "Пётр",
+      comment: "Требуется регулярная уборка офисных помещений",
+      consent: "true",
+      scope: "TERRITORY",
+    })
+    assert.equal(bad.success, false, `номер-мусор должен отклоняться: ${garbage}`)
+  }
 })

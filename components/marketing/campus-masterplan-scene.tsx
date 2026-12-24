@@ -149,7 +149,7 @@ export const CampusMasterplanScene = memo(function CampusMasterplanScene({
   compact = false,
   hideLandmarks = false,
   className,
-  ariaLabel = "Архитектурный 3D-генплан квартала ул. Планетная, 30, ул. Красина, 69 и пр-та Дзержинского, 1/4 в Новосибирске",
+  ariaLabel = "Архитектурный 3D-генплан квартала ул. Планетная, 30, корп. 1Б и пр-та Дзержинского, 1/4 в Новосибирске",
 }: CampusMasterplanSceneProps) {
   const uid = useId().replace(/:/g, "")
   const viewportRef = useRef<HTMLDivElement>(null)

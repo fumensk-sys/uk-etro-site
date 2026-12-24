@@ -21,6 +21,7 @@ const EMPTY: RequestListFilters = {
   premiseId: null,
   authorId: null,
   assignedToId: null,
+  departmentId: null,
 }
 
 test("без параметров страницы, поиска и фильтров — полный список, как раньше", () => {
@@ -76,17 +77,19 @@ test("условие: фильтры через AND, каждое слово п�
     premiseId: "prm-1",
     authorId: "usr-1",
     assignedToId: "usr-2",
+    departmentId: "dep-1",
   })
   const conditions = (where as { AND: Array<Record<string, unknown>> }).AND
-  assert.deepEqual(conditions.slice(0, 6), [
+  assert.deepEqual(conditions.slice(0, 7), [
     { status: { in: ["NEW", "ASSIGNED"] } },
     { priority: "HIGH" },
     { type: "plumbing" },
     { premiseId: "prm-1" },
     { authorId: "usr-1" },
     { assignedToId: "usr-2" },
+    { departmentId: "dep-1" },
   ])
-  const terms = conditions.slice(6) as Array<{ OR: Array<Record<string, unknown>> }>
+  const terms = conditions.slice(7) as Array<{ OR: Array<Record<string, unknown>> }>
   assert.equal(terms.length, 5, "не больше 5 слов поиска")
   assert.deepEqual(terms[0].OR[0], { id: "Течёт" })
   assert.deepEqual(terms[0].OR[1], { subject: { contains: "Течёт", mode: "insensitive" } })
@@ -99,4 +102,15 @@ test("условие: фильтры через AND, каждое слово п�
 
 test("порядок страниц устойчив: новые сверху, при равном времени — по id", () => {
   assert.deepEqual(requestListOrderBy, [{ createdAt: "desc" }, { id: "asc" }])
+})
+
+test("фильтр assignedToId=unassigned и departmentId поддерживаются в постраничном API", () => {
+  const parsed = parse("?assignedToId=unassigned&departmentId=dep-maint")
+  assert.equal(parsed.kind, "page")
+  if (parsed.kind !== "page") return
+  assert.equal(parsed.filters.assignedToId, "unassigned")
+  assert.equal(parsed.filters.departmentId, "dep-maint")
+  assert.deepEqual(requestListWhere(parsed.filters), {
+    AND: [{ assignedToId: null }, { departmentId: "dep-maint" }],
+  })
 })

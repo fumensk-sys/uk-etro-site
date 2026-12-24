@@ -1,14 +1,22 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { CalendarDays, CheckCircle2, Clock, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import { PhoneInput } from "@/components/forms/phone-input"
+import {
+  PUBLIC_FORM_HONEYPOT_FIELD,
+  PUBLIC_FORM_STARTED_AT_FIELD,
+  validateMeaningfulText,
+  validatePublicEmail,
+  validateRussianPhone,
+} from "@/lib/public-form-validation"
 import { siteConfig } from "@/lib/site-config"
 import {
   VIEWING_TIME_SLOTS,
@@ -57,10 +65,14 @@ export function PropertyRequestDialog({
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
   const [email, setEmail] = useState("")
+  const [comment, setComment] = useState("")
+  const [trap, setTrap] = useState("")
   const [consent, setConsent] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [error, setError] = useState("")
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const openedAtRef = useRef<number>(0)
 
   const upcomingDays = useMemo(() => getUpcomingViewingDays(new Date(), 10), [])
   const selectedDay = useMemo(
@@ -68,15 +80,59 @@ export function PropertyRequestDialog({
     [selectedDayIso, upcomingDays],
   )
 
+  function clearFieldError(field: string) {
+    setFieldErrors((current) => (current[field] ? { ...current, [field]: "" } : current))
+  }
+
+  function validateClient(): Record<string, string> {
+    const errors: Record<string, string> = {}
+    const nameCheck = validateMeaningfulText(name, {
+      minLength: 2,
+      maxLength: 120,
+      minLetters: 2,
+      tooShortMessage: "Укажите ваше имя (не короче 2 символов).",
+    })
+    if (!nameCheck.ok) errors.name = nameCheck.error
+
+    const phoneCheck = validateRussianPhone(phone)
+    if (!phoneCheck.ok) errors.phone = phoneCheck.error
+
+    if (email.trim()) {
+      const emailCheck = validatePublicEmail(email)
+      if (!emailCheck.ok) errors.email = emailCheck.error
+    }
+
+    const commentCheck = validateMeaningfulText(comment, {
+      minLength: 10,
+      maxLength: 2000,
+      tooShortMessage: "Уточните ваш вопрос или цель аренды (не короче 10 символов).",
+      nonsenseMessage: "Опишите ваш запрос по помещению осмысленным текстом (не короче 10 символов).",
+    })
+    if (!commentCheck.ok) errors.comment = commentCheck.error
+
+    return errors
+  }
+
   const submitLead = async () => {
+    const errors = validateClient()
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors)
+      setError("Проверьте заполнение обязательных полей формы.")
+      const firstKey = Object.keys(errors)[0]
+      if (firstKey) document.getElementById(`request-${firstKey}`)?.focus()
+      return
+    }
+
     setIsLoading(true)
     setError("")
+    setFieldErrors({})
 
     const viewingText = formatViewingPreference(selectedDay, selectedSlot)
     const intentPrefix = initialIntent ? `${initialIntent}: ` : "Аренда "
     const fullComment = [
       `${intentPrefix}«${propertyTitle}» (${propertyAddress}).`,
       viewingText,
+      comment.trim(),
     ]
       .filter(Boolean)
       .join(" ")
@@ -96,6 +152,8 @@ export function PropertyRequestDialog({
           comment: fullComment,
           consent: true,
           source: "property-request",
+          [PUBLIC_FORM_HONEYPOT_FIELD]: trap,
+          [PUBLIC_FORM_STARTED_AT_FIELD]: openedAtRef.current || Date.now(),
         }),
       })
       clearTimeout(timer)
@@ -126,9 +184,13 @@ export function PropertyRequestDialog({
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
-        if (!next) {
+        if (next) {
+          openedAtRef.current = Date.now()
+        } else {
           setIsSubmitted(false)
           setError("")
+          setFieldErrors({})
+          setTrap("")
         }
       }}
     >
@@ -173,7 +235,7 @@ export function PropertyRequestDialog({
               </DialogDescription>
             </DialogHeader>
 
-            <form onSubmit={handleSubmit} className="min-w-0 space-y-5">
+            <form onSubmit={handleSubmit} noValidate className="relative min-w-0 space-y-5">
               {/* Шаг 1: выбор удобного дня и времени просмотра (Asia/Novosibirsk) */}
               {!initialIntent ? (
                 <fieldset className="min-w-0 max-w-full space-y-3 overflow-hidden rounded-xl border border-border/80 bg-surface-1 p-3.5">
@@ -255,12 +317,23 @@ export function PropertyRequestDialog({
                   <Label htmlFor="request-name">Имя *</Label>
                   <Input
                     id="request-name"
+                    autoComplete="name"
                     placeholder="Иван"
                     required
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => {
+                      setName(e.target.value)
+                      clearFieldError("name")
+                    }}
+                    aria-invalid={fieldErrors.name ? true : undefined}
+                    aria-describedby={fieldErrors.name ? "request-name-error" : undefined}
                     className="h-11 text-base"
                   />
+                  {fieldErrors.name ? (
+                    <p id="request-name-error" className="text-sm text-destructive">
+                      {fieldErrors.name}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="request-phone">Телефон *</Label>
@@ -268,21 +341,102 @@ export function PropertyRequestDialog({
                     id="request-phone"
                     required
                     value={phone}
-                    onChange={setPhone}
+                    onChange={(value) => {
+                      setPhone(value)
+                      clearFieldError("phone")
+                    }}
+                    onBlur={() => {
+                      if (!phone.trim()) return
+                      const check = validateRussianPhone(phone)
+                      if (!check.ok) setFieldErrors((cur) => ({ ...cur, phone: check.error }))
+                    }}
+                    aria-invalid={fieldErrors.phone ? true : undefined}
+                    aria-describedby={fieldErrors.phone ? "request-phone-error" : undefined}
                     className="h-11 text-base"
                   />
+                  {fieldErrors.phone ? (
+                    <p id="request-phone-error" className="text-sm text-destructive">
+                      {fieldErrors.phone}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="request-email">Электронная почта</Label>
                   <Input
                     id="request-email"
                     type="email"
+                    autoComplete="email"
                     placeholder="ivan@company.ru"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value)
+                      clearFieldError("email")
+                    }}
+                    onBlur={() => {
+                      if (!email.trim()) return
+                      const check = validatePublicEmail(email)
+                      if (!check.ok) setFieldErrors((cur) => ({ ...cur, email: check.error }))
+                    }}
+                    aria-invalid={fieldErrors.email ? true : undefined}
+                    aria-describedby={fieldErrors.email ? "request-email-error" : undefined}
                     className="h-11 text-base"
                   />
+                  {fieldErrors.email ? (
+                    <p id="request-email-error" className="text-sm text-destructive">
+                      {fieldErrors.email}
+                    </p>
+                  ) : null}
                 </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="request-comment">Комментарий / цель аренды *</Label>
+                  <Textarea
+                    id="request-comment"
+                    rows={3}
+                    required
+                    minLength={10}
+                    placeholder="Например: планируем аренду под офис, уточнить условия и договориться о просмотре"
+                    value={comment}
+                    onChange={(e) => {
+                      setComment(e.target.value)
+                      clearFieldError("comment")
+                    }}
+                    onBlur={() => {
+                      if (!comment.trim()) return
+                      const check = validateMeaningfulText(comment, {
+                        minLength: 10,
+                        maxLength: 2000,
+                        tooShortMessage: "Уточните ваш вопрос или цель аренды (не короче 10 символов).",
+                        nonsenseMessage: "Опишите ваш запрос по помещению осмысленным текстом (не короче 10 символов).",
+                      })
+                      if (!check.ok) setFieldErrors((cur) => ({ ...cur, comment: check.error }))
+                    }}
+                    aria-invalid={fieldErrors.comment ? true : undefined}
+                    aria-describedby={fieldErrors.comment ? "request-comment-error" : undefined}
+                    className="text-base"
+                  />
+                  {fieldErrors.comment ? (
+                    <p id="request-comment-error" className="text-sm text-destructive">
+                      {fieldErrors.comment}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -left-[10000px] top-0 h-0 w-0 overflow-hidden opacity-0"
+              >
+                <label htmlFor="request-trap">Не заполняйте это поле</label>
+                <input
+                  id="request-trap"
+                  name={PUBLIC_FORM_HONEYPOT_FIELD}
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={trap}
+                  onChange={(e) => setTrap(e.target.value)}
+                  className="h-0 w-0 opacity-0"
+                />
               </div>
 
               {error ? (

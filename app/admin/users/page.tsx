@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { Plus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
@@ -61,6 +62,7 @@ const emptyForm = {
   phone: "",
   role: "TENANT" as ProductionRole,
   password: "",
+  sendInvite: false,
   premiseId: "",
   contractNumber: "",
   dateStart: "",
@@ -83,6 +85,7 @@ export default function AdminUsersPage() {
   const [form, setForm] = useState(emptyForm)
   const [createOpen, setCreateOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [inviteNotice, setInviteNotice] = useState("")
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState({
     firstName: "",
@@ -162,6 +165,7 @@ export default function AdminUsersPage() {
     event.preventDefault()
     setIsSaving(true)
     setErrorMessage("")
+    setInviteNotice("")
     try {
       const response = await fetch("/api/users", {
         method: "POST",
@@ -174,6 +178,7 @@ export default function AdminUsersPage() {
           phone: form.phone,
           role: form.role,
           password: form.password,
+          ...(form.sendInvite ? { sendInvite: true } : {}),
           ...(form.role === "TENANT" && form.premiseId
             ? {
                 premiseId: form.premiseId,
@@ -184,13 +189,35 @@ export default function AdminUsersPage() {
             : {}),
         }),
       })
-      const data = (await response.json().catch(() => ({}))) as { error?: string }
-      if (!response.ok) {
-        throw new Error(data.error || "Не удалось создать пользователя.")
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string
+        inviteStatus?: "sent" | "queued" | "not-configured" | "failed"
       }
+      if (!response.ok) {
+        throw new Error(apiErrorText(data.error, "Не удалось создать пользователя."))
+      }
+      const createdEmail = form.email.trim().toLowerCase()
       setForm(emptyForm)
       setCreateOpen(false)
-      toast.success("Пользователь создан")
+      if (data.inviteStatus === "sent") {
+        const message = `Пользователь создан, приглашение отправлено на ${createdEmail}.`
+        setInviteNotice(message)
+        toast.success(message)
+      } else if (data.inviteStatus === "queued") {
+        const message = `Пользователь создан, приглашение для ${createdEmail} поставлено в очередь отправки.`
+        setInviteNotice(message)
+        toast.success(message)
+      } else if (data.inviteStatus === "not-configured") {
+        const message = "Пользователь создан, но отправка писем сейчас не настроена — приглашение не отправлено."
+        setErrorMessage(message)
+        toast.warning(message)
+      } else if (data.inviteStatus === "failed") {
+        const message = "Пользователь создан, но отправить приглашение не удалось — повторите отправку из списка."
+        setErrorMessage(message)
+        toast.warning(message)
+      } else {
+        toast.success("Пользователь создан")
+      }
       await loadUsers()
     } catch (error) {
       const message = error instanceof Error ? error.message : "Не удалось создать пользователя."
@@ -198,6 +225,39 @@ export default function AdminUsersPage() {
       toast.error(message)
     } finally {
       setIsSaving(false)
+    }
+  }
+
+  async function sendInvite(user: UserRecord) {
+    setErrorMessage("")
+    setInviteNotice("")
+    try {
+      const response = await fetch(`/api/users/${encodeURIComponent(user.id)}/invite`, {
+        method: "POST",
+        credentials: "include",
+      })
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean
+        status?: "sent" | "queued" | "not-configured" | "failed"
+        message?: string
+        error?: string
+      }
+      if (!response.ok) {
+        const message = apiErrorText(data.error, "Не удалось отправить приглашение.")
+        setErrorMessage(message)
+        toast.error(message)
+        return
+      }
+      const message =
+        data.status === "queued"
+          ? `Приглашение для ${user.email} поставлено в очередь отправки.`
+          : `Приглашение отправлено на ${user.email}.`
+      setInviteNotice(message)
+      toast.success(message)
+    } catch {
+      const message = "Не удалось отправить приглашение. Проверьте соединение и повторите попытку."
+      setErrorMessage(message)
+      toast.error(message)
     }
   }
 
@@ -351,7 +411,16 @@ export default function AdminUsersPage() {
         }
       />
 
-      {errorMessage ? <p className="text-sm text-destructive" role="alert">{errorMessage}</p> : null}
+      {errorMessage ? (
+        <p className="rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
+          {errorMessage}
+        </p>
+      ) : null}
+      {inviteNotice ? (
+        <p className="rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm text-primary" role="status">
+          {inviteNotice}
+        </p>
+      ) : null}
 
       <section aria-labelledby="users-list-heading" className="space-y-4">
         <h2 id="users-list-heading" className="sr-only">Список пользователей</h2>
@@ -420,20 +489,32 @@ export default function AdminUsersPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" asChild>
+                  <Button type="button" variant="outline" className="min-h-11" asChild>
                     <a href={`/admin/users/${user.id}`}>Карточка</a>
                   </Button>
-                  <Button type="button" variant="outline" onClick={() => startEdit(user)}>Редактировать</Button>
+                  <Button type="button" variant="outline" className="min-h-11" onClick={() => startEdit(user)}>Редактировать</Button>
                   {user.isActive ? (
-                    <ConfirmActionButton
-                      triggerLabel="Деактивировать"
-                      title={`Деактивировать пользователя ${user.firstName} ${user.lastName}?`}
-                      description="Вход в систему будет закрыт, активные сессии прекратятся. Позже пользователя можно снова активировать."
-                      confirmLabel="Деактивировать"
-                      onConfirm={() => setActive(user.id, false)}
-                    />
+                    <>
+                      <ConfirmActionButton
+                        triggerLabel="Отправить приглашение"
+                        title={`Отправить приглашение ${user.firstName} ${user.lastName}?`}
+                        description={`На адрес ${user.email} будет отправлена одноразовая ссылка для самостоятельной установки пароля (действует 24 часа). Пароль в письме не передаётся.`}
+                        confirmLabel="Отправить приглашение"
+                        className="min-h-11"
+                        data-testid={`invite-user-${user.id}`}
+                        onConfirm={() => sendInvite(user)}
+                      />
+                      <ConfirmActionButton
+                        triggerLabel="Деактивировать"
+                        title={`Деактивировать пользователя ${user.firstName} ${user.lastName}?`}
+                        description="Вход в систему будет закрыт, активные сессии прекратятся. Позже пользователя можно снова активировать."
+                        confirmLabel="Деактивировать"
+                        className="min-h-11"
+                        onConfirm={() => setActive(user.id, false)}
+                      />
+                    </>
                   ) : (
-                    <Button type="button" variant="outline" onClick={() => void setActive(user.id, true)}>
+                    <Button type="button" variant="outline" className="min-h-11" onClick={() => void setActive(user.id, true)}>
                       Активировать
                     </Button>
                   )}
@@ -596,9 +677,42 @@ export default function AdminUsersPage() {
                   ))}
                 </select>
               </div>
+              <div className="flex items-start gap-2 rounded-xl border border-border/80 bg-surface-1 px-3 py-2.5">
+                <label
+                  htmlFor="create-send-invite"
+                  data-checkbox-hit=""
+                  className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center"
+                >
+                  <Checkbox
+                    id="create-send-invite"
+                    checked={form.sendInvite}
+                    onCheckedChange={(checked) => setForm({ ...form, sendInvite: checked === true })}
+                  />
+                </label>
+                <div className="min-w-0 pt-2">
+                  <Label htmlFor="create-send-invite" className="cursor-pointer text-sm font-medium">
+                    Отправить приглашение на почту
+                  </Label>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Пользователь получит одноразовую ссылку и сам задаст пароль (не короче 12 символов).
+                  </p>
+                </div>
+              </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="password">Временный пароль</Label>
-                <Input id="password" name="temporaryPassword" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} minLength={12} required />
+                <Label htmlFor="password">
+                  {form.sendInvite ? "Временный пароль (необязательно)" : "Временный пароль"}
+                </Label>
+                <Input
+                  id="password"
+                  name="temporaryPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  minLength={form.sendInvite && !form.password ? undefined : 12}
+                  required={!form.sendInvite}
+                  placeholder={form.sendInvite ? "сгенерируется автоматически" : "не короче 12 символов"}
+                />
               </div>
               {form.role === "TENANT" ? (
                 <div className="grid gap-2">

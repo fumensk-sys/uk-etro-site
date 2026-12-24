@@ -8,10 +8,15 @@ export const ASSIGNEE_ROLES: readonly UserRole[] = ["EMPLOYEE", "DEPT_HEAD"]
 export type AssigneeActor = { id: string; role: string; departmentId: string | null }
 
 export type AssigneeOption = { id: string; name: string; role: UserRole; departmentId: string | null }
+export type FilterDepartmentOption = { id: string; name: string }
 
 type AssigneesDb = {
   department: {
-    findMany(args: { where: object; select: { headId: true; deputyId: true } }): Promise<Array<{ headId: string | null; deputyId: string | null }>>
+    findMany(args: {
+      where: object
+      select: Record<string, boolean>
+      orderBy?: object[]
+    }): Promise<Array<{ id?: string; name?: string; headId?: string | null; deputyId?: string | null }>>
   }
   user: {
     findMany(args: {
@@ -70,4 +75,29 @@ export async function canAssignTo(
 ): Promise<boolean> {
   const options = await listAssignableUsers(actor, managedDepartmentIds, db)
   return options.some((option) => option.id === assigneeId)
+}
+
+/**
+ * Активные подразделения для фильтра доски заявок:
+ * администратору — все активные, руководителю — только подразделения в его области видимости.
+ */
+export async function listFilterDepartments(
+  actor: AssigneeActor,
+  managedDepartmentIds: readonly string[],
+  db: AssigneesDb = prisma as unknown as AssigneesDb,
+): Promise<FilterDepartmentOption[]> {
+  if (!canAssignRequests(actor.role)) return []
+  if (actor.role !== "ADMIN" && managedDepartmentIds.length === 0) return []
+  const where: Record<string, unknown> =
+    actor.role === "ADMIN"
+      ? { isActive: true }
+      : { isActive: true, id: { in: [...managedDepartmentIds] } }
+  const rows = await db.department.findMany({
+    where,
+    select: { id: true, name: true },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+  })
+  return rows
+    .filter((row): row is { id: string; name: string } => Boolean(row.id && row.name))
+    .map((row) => ({ id: row.id, name: row.name }))
 }

@@ -23,6 +23,7 @@ test("audit event contract includes the approved stage-1 types", () => {
     "SESSION_REVOKED",
     "USER_CREATED",
     "USER_DEACTIVATED",
+    "USER_INVITE_SENT",
     "USER_UPDATED",
   ])
 })

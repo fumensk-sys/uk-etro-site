@@ -14,6 +14,7 @@ type RequestWithRelations = Omit<PrismaRequest, "number"> & {
   number?: number | null
   author?: Pick<User, "id" | "firstName" | "lastName" | "email" | "role"> | null
   assignedTo?: Pick<User, "id" | "firstName" | "lastName" | "email" | "role"> | null
+  department?: { id: string; name: string } | null
   premise?: (Premise & {
     building?: Pick<Building, "id" | "name" | "address"> | null
   }) | null
@@ -90,6 +91,8 @@ export function serializeRequest(request: RequestWithRelations) {
     assignedToId: request.assignedToId,
     authorName: getUserName(request.author),
     assignedToName: getUserName(request.assignedTo),
+    departmentId: request.departmentId ?? null,
+    departmentName: request.department?.name ?? null,
     premiseId: request.premiseId,
     // Внешняя заявка (ТЗ 3.4) — адрес объекта заказчика вместо помещения
     externalAddress: request.externalAddress ?? "",

@@ -3,10 +3,12 @@ import bcrypt from "bcrypt"
 import { revokeAllUserSessions } from "./session-service"
 import { isSmtpConfigured, sendMailSafe, sendPasswordResetMail } from "../mailer"
 import { getConfiguredPublicOrigin } from "../public-url"
+import { ROLE_LABELS, isProductionRole } from "../role-policy"
 import { writeSecurityAudit, type SecurityAuditEvent } from "../security/audit-log"
 
 const TOKEN_TTL_MS = 30 * 60 * 1000
-const INVITE_TOKEN_TTL_MS = 24 * 60 * 60 * 1000
+export const INVITE_TOKEN_TTL_MS = 24 * 60 * 60 * 1000
+export const PORTAL_INVITE_SUBJECT = "Приглашение в портал УК „ЭТРО“ (uketro.ru)"
 
 export type AccountInviteResult = "sent" | "queued" | "not-configured" | "failed"
 
@@ -274,4 +276,113 @@ export async function sendTenantAccountInvite(input: {
   if (delivery.queued) return "queued"
   await repository.invalidateToken(created.id).catch(() => undefined)
   return delivery.reason === "not-configured" ? "not-configured" : "failed"
+}
+
+export type PortalUserInviteInput = {
+  userId: string
+  email: string
+  firstName?: string
+  lastName?: string
+  role?: string
+  actorId?: string | null
+}
+
+type InviteMailDelivery = {
+  delivered?: boolean
+  queued?: boolean
+  reason?: string
+}
+
+export function makePortalUserInviteService(deps: {
+  repository: Pick<PasswordResetRepository, "createToken" | "invalidateToken">
+  isMailConfigured: () => boolean
+  sendMail: (
+    message: { to: string; subject: string; text: string },
+    options: { category: string; sensitive: boolean; expiresAt: Date },
+  ) => Promise<InviteMailDelivery>
+  clock?: () => Date
+  randomToken?: () => string
+  getPublicOrigin?: () => string
+  writeSecurityAudit?: (event: SecurityAuditEvent) => Promise<void>
+}) {
+  const clock = deps.clock ?? (() => new Date())
+  const randomToken = deps.randomToken ?? (() => randomBytes(32).toString("base64url"))
+  const publicOrigin = deps.getPublicOrigin ?? (() => getConfiguredPublicOrigin())
+  const writeAudit = deps.writeSecurityAudit ?? writeSecurityAudit
+
+  return async function sendPortalUserInviteImpl(input: PortalUserInviteInput): Promise<AccountInviteResult> {
+    if (!deps.isMailConfigured()) return "not-configured"
+
+    const normalizedEmail = input.email.trim().toLowerCase()
+    const raw = randomToken()
+    const expiresAt = new Date(clock().getTime() + INVITE_TOKEN_TTL_MS)
+    const created = await deps.repository.createToken({
+      userId: input.userId,
+      tokenHash: hashToken(raw),
+      expiresAt,
+    })
+
+    const origin = publicOrigin()
+    const resetLink = `${origin}/reset-password#token=${raw}`
+    const fullName = [input.firstName?.trim(), input.lastName?.trim()].filter(Boolean).join(" ")
+    const greeting = fullName ? `Здравствуйте, ${fullName}!` : "Здравствуйте!"
+    const roleLabel =
+      input.role && isProductionRole(input.role) ? ROLE_LABELS[input.role] : null
+    const rolePart = roleLabel ? `, роль: ${roleLabel}` : ""
+
+    const delivery = await deps.sendMail(
+      {
+        to: normalizedEmail,
+        subject: PORTAL_INVITE_SUBJECT,
+        text:
+          `${greeting}\n\n` +
+          `Для вас открыт доступ в портал УК «ЭТРО» (${origin}, логин: ${normalizedEmail}${rolePart}).\n\n` +
+          `Чтобы самостоятельно установить пароль (не короче 12 символов) и войти в портал, перейдите по одноразовой ссылке:\n` +
+          `${resetLink}\n\n` +
+          `Ссылка действует 24 часа. Пароль в письме не передаётся. Если срок действия ссылки истечёт, запросите новую на странице входа через «Забыли пароль?».`,
+      },
+      {
+        category: "auth.user-invite",
+        sensitive: true,
+        expiresAt,
+      },
+    )
+
+    let outcome: AccountInviteResult
+    if (delivery.delivered) outcome = "sent"
+    else if (delivery.queued) outcome = "queued"
+    else {
+      await deps.repository.invalidateToken(created.id).catch(() => undefined)
+      outcome = delivery.reason === "not-configured" ? "not-configured" : "failed"
+    }
+
+    try {
+      await writeAudit({
+        type: "USER_INVITE_SENT",
+        success: outcome === "sent" || outcome === "queued",
+        userId: input.userId,
+        normalizedEmail,
+        metadata: {
+          outcome,
+          ...(input.actorId ? { actorId: input.actorId } : {}),
+        },
+      })
+    } catch {
+      console.error("[security-audit] persist failed")
+    }
+
+    return outcome
+  }
+}
+
+/**
+ * Приглашение сотрудника или пользователя портала УК «ЭТРО» через PasswordResetToken + EmailOutbox
+ * (поддерживает direct_smtp и connector_relay, не передаёт пароль в открытом виде).
+ */
+export function sendPortalUserInvite(input: PortalUserInviteInput): Promise<AccountInviteResult> {
+  return makePortalUserInviteService({
+    repository: createPrismaPasswordResetRepository(),
+    isMailConfigured: () => isSmtpConfigured(),
+    sendMail: (message, options) => sendMailSafe(message, options),
+  })(input)
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Генератор статической 2.5D-аксонометрической (3D-макет) векторной геометрии
- * генплана квартала УК «ЭТРО» (ул. Планетная, 30 / ул. Красина, 69 / пр-т Дзержинского, 1/4)
+ * генплана квартала УК «ЭТРО» (ул. Планетная, 30 / ул. Планетная, 30, корп. 1Б / пр-т Дзержинского, 1/4)
  * на основе актуальных полигонов OpenStreetMap (ways + multipolygon relations + building:part),
  * сверенных с 3D-картой 2ГИС.
  *
@@ -52,7 +52,7 @@ const SUN_Y = SUN_RAW[1] / SUN_LEN
 /**
  * Постройки из устаревшего OSM, отсутствующие на актуальной 3D-карте 2ГИС и новом аэрорендере
  * (снесённые / несостоявшиеся проекты, включая оба снесённых объекта с красными перечёркнутыми ромбиками):
- * - way/53275123  — пустой двор между 30 к5 и Красина, 69 / офисом УК;
+ * - way/53275123  — пустой двор между 30 к5 и 30, корп. 1Б / офисом УК;
  * - way/147134319 — открытый проезд южнее 30 к8 у «Росстройтех»;
  * - way/53275158  — пустая площадка северо-восточнее «Ум 7»;
  * - way/145016463 — непостроенный треугольный 15-эт. объект пр-т Дзержинского, 1/3 перед Softline;
@@ -95,14 +95,14 @@ const SUPPLEMENTAL_2GIS_BUILDINGS = []
  */
 const CAMPUS_WAY_CONFIG = [
   {
-    siteKey: "krasina-69",
+    siteKey: "planetnaya-30k1b",
     osmType: "way",
     osmWayId: 53275100,
     order: 1,
     isOffice: false,
     canonicalName: "Торгово-выставочный комплекс",
-    shortAddress: "ул. Красина, 69",
-    canonicalAddress: "ул. Красина, 69",
+    shortAddress: "ул. Планетная, 30, корп. 1Б",
+    canonicalAddress: "ул. Планетная, 30, корп. 1Б",
     altAddress: "ул. Планетная, 30/1",
     floors: 2,
     pinLatLon: [55.05142, 82.95885],
@@ -163,7 +163,7 @@ const CAMPUS_WAY_CONFIG = [
     shortAddress: "ул. Планетная, 30 к1А",
     canonicalAddress: "ул. Планетная, 30 к1А",
     altAddress: null,
-    // 5-этажный корпус с красной кровлей сразу южнее ул. Красина, 69 (офис УК 502)
+    // 5-этажный корпус с красной кровлей сразу южнее ул. Планетная, 30, корп. 1Б (офис УК 502)
     floors: 5,
     pinLatLon: [55.05013, 82.95915],
     hasSkylight: false,
@@ -720,7 +720,7 @@ function extrudeBuilding3D(rawRing, floors, options = {}) {
   const insetRing = areaAbs > 220 ? insetPolygon(roofRing, options.isCampus ? 1.8 : 1.2) : null
   const parapetD = insetRing ? pointsToSvgPath(insetRing, true) : null
 
-  // Центральный световой фонарь на кровле ТВК (ул. Красина, 69) — строго по оси кровли
+  // Центральный световой фонарь на кровле ТВК (ул. Планетная, 30, корп. 1Б) — строго по оси кровли
   let skylightD = null
   if (options.hasSkylight) {
     const p1 = projectGround(55.05225, 82.95858)
@@ -1566,7 +1566,7 @@ async function main() {
       id: "krasina",
       label: "ул. Красина",
       kind: "street",
-      // Вдоль ул. Красина на уровне северной половины Красина, 69 — полностью свободно от пина #1 и плашки «УК»
+      // Вдоль ул. Красина на уровне северной половины 30, корп. 1Б — полностью свободно от пина #1 и плашки «УК»
       pos: projectGround(55.05195, 82.96028),
       angle: axisAngleDeg(55.0525, 82.95965, 55.0496, 82.96045),
     },
@@ -1603,7 +1603,7 @@ async function main() {
  */
 
 export type CampusSiteKey =
-  | "krasina-69"
+  | "planetnaya-30k1b"
   | "planetnaya-30"
   | "dzerzhinskogo-1-4"
   | "planetnaya-30k2b"

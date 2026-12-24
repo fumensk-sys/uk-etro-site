@@ -47,14 +47,21 @@ import { toast } from "sonner"
 import { Label } from "@/components/ui/label"
 import { Search, LayoutGrid, List, MoreHorizontal, Plus, SlidersHorizontal } from "lucide-react"
 import {
+  adminRequestFilterCategories,
   getPriorityLabel,
   getRequestCategoryLabel,
   getRequestStatusLabel,
   plannedTaskCategories,
 } from "@/lib/labels"
 import { ROLE_LABELS, type ProductionRole } from "@/lib/role-policy"
-import { filterHelpdeskHistory } from "@/lib/helpdesk-history"
-import { formatRequestNumber, matchesRequestSearch } from "@/lib/requests/number"
+import {
+  UNASSIGNED_ASSIGNEE_FILTER,
+  buildAssigneeFilterOptions,
+  buildCategoryFilterOptions,
+  buildDepartmentFilterOptions,
+  filterAdminRequests,
+} from "@/lib/requests/board-filters"
+import { formatRequestNumber } from "@/lib/requests/number"
 import { requestStatusGroup } from "@/lib/requests/status-view"
 
 type RequestItem = {
@@ -75,6 +82,8 @@ type RequestItem = {
   tenantId?: string | null
   assignedToId?: string | null
   assignedToName?: string | null
+  departmentId?: string | null
+  departmentName?: string | null
   premise: { title: string } | null
 }
 
@@ -82,6 +91,12 @@ type EmployeeOption = {
   id: string
   name: string
   role: string
+  departmentId?: string | null
+}
+
+type DepartmentOption = {
+  id: string
+  name: string
 }
 
 type PremiseOption = {
@@ -121,6 +136,8 @@ export default function AdminRequestsPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>("all")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [tenantFilter, setTenantFilter] = useState<string>("all")
+  const [departmentFilter, setDepartmentFilter] = useState<string>("all")
+  const [assigneeFilter, setAssigneeFilter] = useState<string>("all")
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [viewMode, setViewMode] = useState<"kanban" | "table">("kanban")
   const [isLoading, setIsLoading] = useState(true)
@@ -130,6 +147,7 @@ export default function AdminRequestsPage() {
   const [canAssign, setCanAssign] = useState(false)
   const [assignRequestId, setAssignRequestId] = useState<string | null>(null)
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
+  const [departments, setDepartments] = useState<DepartmentOption[]>([])
   const [premiseOptions, setPremiseOptions] = useState<PremiseOption[]>([])
   const [templates, setTemplates] = useState<Array<{ id: string; name: string; category: string; fields: Array<{ key: string; label: string; type: string; required?: boolean; options?: string[] }> }>>([])
   const [createFieldValues, setCreateFieldValues] = useState<Record<string, string>>({})
@@ -178,6 +196,7 @@ export default function AdminRequestsPage() {
       if (assigneesResponse.ok) {
         setCanAssign(true)
         setEmployees((assigneesData.assignees ?? []) as EmployeeOption[])
+        setDepartments((assigneesData.departments ?? []) as DepartmentOption[])
       } else {
         setCanAssign(false)
       }
@@ -248,15 +267,16 @@ export default function AdminRequestsPage() {
   }
 
   const filteredRequests = useMemo(() => {
-    // Статус — группа (lib/helpdesk-history.ts): заявки в новых статусах Этапа 2 не теряются.
-    return filterHelpdeskHistory(requests, statusFilter).filter((request) => {
-      const matchesSearch = matchesRequestSearch(request, searchQuery)
-      const matchesPriority = priorityFilter === "all" || request.priority === priorityFilter
-      const matchesCategory = categoryFilter === "all" || request.category === categoryFilter
-      const matchesTenant = tenantFilter === "all" || request.tenantId === tenantFilter || request.authorId === tenantFilter
-      return matchesSearch && matchesPriority && matchesCategory && matchesTenant
+    return filterAdminRequests(requests, {
+      searchQuery,
+      priorityFilter,
+      categoryFilter,
+      statusFilter,
+      tenantFilter,
+      departmentFilter,
+      assigneeFilter,
     })
-  }, [requests, searchQuery, priorityFilter, categoryFilter, statusFilter, tenantFilter])
+  }, [requests, searchQuery, priorityFilter, categoryFilter, statusFilter, tenantFilter, departmentFilter, assigneeFilter])
 
   // Арендаторы для фильтра берутся из видимых заявок: полный список пользователей доступен только администратору.
   const tenants = useMemo(() => {
@@ -268,7 +288,30 @@ export default function AdminRequestsPage() {
     return [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "ru"))
   }, [requests])
 
-  const categories = useMemo(() => [...new Set(requests.map((request) => request.category))], [requests])
+  const categories = useMemo(
+    () => buildCategoryFilterOptions(requests, adminRequestFilterCategories),
+    [requests],
+  )
+
+  const departmentOptions = useMemo(
+    () => buildDepartmentFilterOptions(requests, departments),
+    [requests, departments],
+  )
+
+  const assigneeOptions = useMemo(
+    () => buildAssigneeFilterOptions(requests, employees, departmentFilter),
+    [requests, employees, departmentFilter],
+  )
+
+  const handleDepartmentFilterChange = (nextDepartment: string) => {
+    setDepartmentFilter(nextDepartment)
+    if (assigneeFilter !== "all" && assigneeFilter !== UNASSIGNED_ASSIGNEE_FILTER) {
+      const nextAssignees = buildAssigneeFilterOptions(requests, employees, nextDepartment)
+      if (!nextAssignees.some((item) => item.id === assigneeFilter)) {
+        setAssigneeFilter("all")
+      }
+    }
+  }
 
   const getStatusBadge = (status: string) => (
     <StatusBadge status={requestStatusKey(status)}>
@@ -435,13 +478,17 @@ export default function AdminRequestsPage() {
     (priorityFilter !== "all" ? 1 : 0) +
     (categoryFilter !== "all" ? 1 : 0) +
     (statusFilter !== "all" ? 1 : 0) +
-    (tenantFilter !== "all" ? 1 : 0)
+    (tenantFilter !== "all" ? 1 : 0) +
+    (departmentFilter !== "all" ? 1 : 0) +
+    (assigneeFilter !== "all" ? 1 : 0)
 
   const resetAllFilters = () => {
     setPriorityFilter("all")
     setCategoryFilter("all")
     setStatusFilter("all")
     setTenantFilter("all")
+    setDepartmentFilter("all")
+    setAssigneeFilter("all")
   }
 
   return (
@@ -482,24 +529,42 @@ export default function AdminRequestsPage() {
       />
 
       {/* Строка поиска + мобильная кнопка шторки фильтров (<md) + встроенные фильтры (≥md) */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative min-w-[200px] flex-1">
-          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" aria-hidden="true" />
-          <Input placeholder="Поиск заявок... (№ 1024 или тема)" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10" />
+      <div className="space-y-2.5">
+        <div className="flex items-center gap-2.5">
+          <div className="relative min-w-0 flex-1 md:min-w-[220px]">
+            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" aria-hidden="true" />
+            <Input
+              placeholder="Поиск заявок... (№ 1024 или тема)"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="min-h-11 pl-10 text-base md:text-sm"
+            />
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 shrink-0 gap-2 md:hidden"
+            onClick={() => setFiltersOpen(true)}
+            data-testid="mobile-filters-trigger"
+          >
+            <SlidersHorizontal className="size-4" aria-hidden="true" />
+            Фильтры{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
+          </Button>
+          {activeFiltersCount > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="hidden min-h-11 shrink-0 md:inline-flex"
+              onClick={resetAllFilters}
+            >
+              Сбросить ({activeFiltersCount})
+            </Button>
+          ) : null}
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          className="shrink-0 gap-2 md:hidden"
-          onClick={() => setFiltersOpen(true)}
-        >
-          <SlidersHorizontal className="size-4" aria-hidden="true" />
-          Фильтры{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
-        </Button>
 
-        <div className="hidden flex-wrap gap-2.5 md:flex">
+        <div className="hidden flex-wrap items-center gap-2.5 md:flex">
           <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-            <SelectTrigger className="w-[180px]" aria-label="Приоритет">
+            <SelectTrigger className="min-h-11 w-[190px]" aria-label="Приоритет">
               <SelectValue placeholder="Приоритет" />
             </SelectTrigger>
             <SelectContent>
@@ -510,7 +575,7 @@ export default function AdminRequestsPage() {
             </SelectContent>
           </Select>
           <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-            <SelectTrigger className="w-[190px]" title="Категория" aria-label="Категория">
+            <SelectTrigger className="min-h-11 w-[205px]" title="Категория" aria-label="Категория">
               <SelectValue placeholder="Категория" />
             </SelectTrigger>
             <SelectContent>
@@ -523,7 +588,7 @@ export default function AdminRequestsPage() {
             </SelectContent>
           </Select>
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-[175px]" title="Статус" aria-label="Статус">
+            <SelectTrigger className="min-h-11 w-[165px]" title="Статус" aria-label="Статус">
               <SelectValue placeholder="Статус" />
             </SelectTrigger>
             <SelectContent>
@@ -535,7 +600,7 @@ export default function AdminRequestsPage() {
             </SelectContent>
           </Select>
           <Select value={tenantFilter} onValueChange={setTenantFilter}>
-            <SelectTrigger className="w-[195px]" title="Арендатор" aria-label="Арендатор">
+            <SelectTrigger className="min-h-11 w-[185px]" title="Арендатор" aria-label="Арендатор">
               <SelectValue placeholder="Арендатор" />
             </SelectTrigger>
             <SelectContent>
@@ -547,20 +612,51 @@ export default function AdminRequestsPage() {
               ))}
             </SelectContent>
           </Select>
+          <select
+            aria-label="Подразделение"
+            title="Подразделение"
+            data-testid="filter-department"
+            className="select-native w-[195px] min-w-0 text-sm"
+            value={departmentFilter}
+            onChange={(e) => handleDepartmentFilterChange(e.target.value)}
+          >
+            <option value="all">Все подразделения</option>
+            {departmentOptions.map((department) => (
+              <option key={department.id} value={department.id}>
+                {department.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Исполнитель"
+            title="Исполнитель"
+            data-testid="filter-assignee"
+            className="select-native w-[195px] min-w-0 text-sm"
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value)}
+          >
+            <option value="all">Все исполнители</option>
+            <option value={UNASSIGNED_ASSIGNEE_FILTER}>Не назначен</option>
+            {assigneeOptions.map((assignee) => (
+              <option key={assignee.id} value={assignee.id}>
+                {assignee.name}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
       <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
-        <SheetContent side="right" className="w-full max-w-sm">
-          <SheetHeader>
+        <SheetContent side="right" className="flex w-full max-w-sm flex-col gap-0 overflow-hidden p-0">
+          <SheetHeader className="border-b border-border/70 px-4 py-4">
             <SheetTitle>Фильтры заявок</SheetTitle>
-            <SheetDescription>Отберите заявки по приоритету, категории, статусу или арендатору.</SheetDescription>
+            <SheetDescription>Отберите заявки по параметрам, подразделению или исполнителю.</SheetDescription>
           </SheetHeader>
-          <div className="space-y-4 px-4">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
             <div className="space-y-1.5">
               <Label>Приоритет</Label>
               <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="min-h-11 w-full text-base">
                   <SelectValue placeholder="Приоритет" />
                 </SelectTrigger>
                 <SelectContent>
@@ -574,7 +670,7 @@ export default function AdminRequestsPage() {
             <div className="space-y-1.5">
               <Label>Категория</Label>
               <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="min-h-11 w-full text-base">
                   <SelectValue placeholder="Категория" />
                 </SelectTrigger>
                 <SelectContent>
@@ -590,7 +686,7 @@ export default function AdminRequestsPage() {
             <div className="space-y-1.5">
               <Label>Статус</Label>
               <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="min-h-11 w-full text-base">
                   <SelectValue placeholder="Статус" />
                 </SelectTrigger>
                 <SelectContent>
@@ -605,7 +701,7 @@ export default function AdminRequestsPage() {
             <div className="space-y-1.5">
               <Label>Арендатор</Label>
               <Select value={tenantFilter} onValueChange={setTenantFilter}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="min-h-11 w-full text-base">
                   <SelectValue placeholder="Арендатор" />
                 </SelectTrigger>
                 <SelectContent>
@@ -618,14 +714,49 @@ export default function AdminRequestsPage() {
                 </SelectContent>
               </Select>
             </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="mobile-filter-department">Подразделение</Label>
+              <select
+                id="mobile-filter-department"
+                data-testid="mobile-filter-department"
+                className="select-native w-full min-w-0 text-base"
+                value={departmentFilter}
+                onChange={(e) => handleDepartmentFilterChange(e.target.value)}
+              >
+                <option value="all">Все подразделения</option>
+                {departmentOptions.map((department) => (
+                  <option key={department.id} value={department.id}>
+                    {department.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="mobile-filter-assignee">Исполнитель</Label>
+              <select
+                id="mobile-filter-assignee"
+                data-testid="mobile-filter-assignee"
+                className="select-native w-full min-w-0 text-base"
+                value={assigneeFilter}
+                onChange={(e) => setAssigneeFilter(e.target.value)}
+              >
+                <option value="all">Все исполнители</option>
+                <option value={UNASSIGNED_ASSIGNEE_FILTER}>Не назначен</option>
+                {assigneeOptions.map((assignee) => (
+                  <option key={assignee.id} value={assignee.id}>
+                    {assignee.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <SheetFooter className="flex-row gap-2">
+          <SheetFooter className="flex-row gap-2 border-t border-border/70 px-4 py-3">
             {activeFiltersCount > 0 ? (
-              <Button type="button" variant="outline" className="flex-1" onClick={resetAllFilters}>
+              <Button type="button" variant="outline" className="min-h-11 flex-1" onClick={resetAllFilters}>
                 Сбросить
               </Button>
             ) : null}
-            <Button type="button" className="flex-1" onClick={() => setFiltersOpen(false)}>
+            <Button type="button" className="min-h-11 flex-1" onClick={() => setFiltersOpen(false)}>
               Показать ({filteredRequests.length})
             </Button>
           </SheetFooter>
@@ -687,6 +818,9 @@ export default function AdminRequestsPage() {
                       <p>{request.authorName || "—"}</p>
                       {request.assignedToName && (
                         <p className="text-sm">Исп.: {request.assignedToName}</p>
+                      )}
+                      {request.departmentName && (
+                        <p className="text-sm">{request.departmentName}</p>
                       )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{new Date(request.createdAt).toLocaleDateString("ru-RU")}</TableCell>

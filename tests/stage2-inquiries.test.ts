@@ -204,9 +204,9 @@ function validForm(h: Harness, extra: Record<string, unknown> = {}) {
     formToken,
     category: "CLEANING",
     name: "Иван",
-    phone: "+7 (383) 000-00-00",
+    phone: "+7 (383) 210-45-67",
     email: "ivan@example.org",
-    comment: "Уборка офиса",
+    comment: "Уборка офиса после ремонта",
     consent: true,
     ...extra,
   }

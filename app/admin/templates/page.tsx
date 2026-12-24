@@ -39,7 +39,7 @@ import { EmptyState } from "@/components/EmptyState"
 import { getRequestCategoryLabel } from "@/lib/labels"
 import type { SerializedTemplate, TemplateField } from "@/lib/request-templates"
 
-const categories = ["ELECTRICAL", "PLUMBING", "CLEANING", "OTHER"]
+const categories = ["ELECTRICAL", "PLUMBING", "CONSTRUCTION", "CLEANING", "OTHER"]
 const fieldTypes = [
   { value: "text", label: "Строка" },
   { value: "number", label: "Число" },

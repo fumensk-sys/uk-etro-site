@@ -4,7 +4,12 @@ import { prisma } from "@/lib/prisma"
 import { DEFAULT_DISPLAY_RULE, isListed, publicAvailability, type DisplayRule, type Visibility } from "@/lib/premises/availability"
 import { readDisplayRule } from "@/lib/premises/settings"
 import type { Property } from "@/lib/types"
-import { filterCleanStorefrontPhotos, isCabinetOnlyAddress, sortCatalogProperties } from "@/lib/catalog-engineering"
+import {
+  filterCleanStorefrontPhotos,
+  isCabinetOnlyAddress,
+  normalizeOfficialPremiseAddress,
+  sortCatalogProperties,
+} from "@/lib/catalog-engineering"
 import { publicCatalogPhotoPath } from "@/lib/public-catalog-photos"
 
 /**
@@ -93,9 +98,10 @@ function toProperty(premise: PremiseWithRelations, context: CatalogContext): Pro
       )
     : { status: statusMap[premise.status] ?? "free", availableFrom: null }
   const trimmedNumber = premise.number.trim()
+  const buildingAddress = normalizeOfficialPremiseAddress(premise.building.address)
   const fullAddress = trimmedNumber
-    ? `${premise.building.address} — помещение ${trimmedNumber}`
-    : premise.building.address
+    ? `${buildingAddress} — помещение ${trimmedNumber}`
+    : buildingAddress
   return {
     id: premise.id,
     title: premise.title || (trimmedNumber ? `${premise.building.name}, помещение ${trimmedNumber}` : premise.building.name),
@@ -110,7 +116,7 @@ function toProperty(premise: PremiseWithRelations, context: CatalogContext): Pro
     features: [],
     buildingId: premise.buildingId,
     buildingName: premise.building.name,
-    buildingAddress: premise.building.address,
+    buildingAddress,
     premiseNumber: premise.number,
     buildingFloors: premise.building.floors,
   }

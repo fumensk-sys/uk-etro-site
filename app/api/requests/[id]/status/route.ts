@@ -49,6 +49,12 @@ const requestInclude = {
       role: true,
     },
   },
+  department: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
   premise: {
     include: {
       building: {

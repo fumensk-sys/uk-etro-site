@@ -5,6 +5,15 @@ import { inquiryAccessWhere } from "@/lib/inquiries/access"
 import { requireCapability } from "@/lib/route-guards"
 import type { LeadStatusValue } from "@/lib/inquiries/labels"
 import { canUseLeadDesk } from "@/lib/role-policy"
+import {
+  PUBLIC_ANTISPAM_ERROR,
+  PUBLIC_FORM_HONEYPOT_FIELD,
+  PUBLIC_FORM_STARTED_AT_FIELD,
+  checkPublicAntispam,
+  validateMeaningfulText,
+  validatePublicEmail,
+  validateRussianPhone,
+} from "@/lib/public-form-validation"
 
 const noStore = { "Cache-Control": "no-store" }
 
@@ -92,19 +101,76 @@ export function createLeadHandlers(deps: {
     }
     const limit = await deps.consumeRateLimit(request)
     if (!limit.allowed) {
-      return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429, headers: { ...noStore, "Retry-After": String(limit.retryAfterSeconds) } })
+      return NextResponse.json(
+        { error: "Слишком много обращений. Подождите немного и попробуйте снова." },
+        { status: 429, headers: { ...noStore, "Retry-After": String(limit.retryAfterSeconds) } },
+      )
     }
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
-    const name = String(body.name ?? "").trim()
-    const phone = String(body.phone ?? "").trim()
-    const consent = body.consent === true
-    if (!name || !phone || !consent) {
-      return NextResponse.json({ error: "CONSENT_REQUIRED" }, { status: 400, headers: noStore })
+
+    const antispam = checkPublicAntispam({
+      website: body[PUBLIC_FORM_HONEYPOT_FIELD],
+      formStartedAt: body[PUBLIC_FORM_STARTED_AT_FIELD],
+    })
+    if (!antispam.ok) {
+      return NextResponse.json({ error: PUBLIC_ANTISPAM_ERROR }, { status: 400, headers: noStore })
     }
-    const email = String(body.email ?? "").trim() || null
-    const comment = String(body.comment ?? body.message ?? "").trim() || null
+
+    const consent = body.consent === true
+    if (!consent) {
+      return NextResponse.json(
+        { error: "Подтвердите согласие на обработку персональных данных." },
+        { status: 400, headers: noStore },
+      )
+    }
+
+    const nameCheck = validateMeaningfulText(String(body.name ?? ""), {
+      minLength: 2,
+      maxLength: 120,
+      minLetters: 2,
+      tooShortMessage: "Укажите ваше имя (не короче 2 символов).",
+    })
+    if (!nameCheck.ok) {
+      return NextResponse.json({ error: nameCheck.error }, { status: 400, headers: noStore })
+    }
+
+    const phoneCheck = validateRussianPhone(String(body.phone ?? ""))
+    if (!phoneCheck.ok) {
+      return NextResponse.json({ error: phoneCheck.error }, { status: 400, headers: noStore })
+    }
+
+    const rawEmail = String(body.email ?? "").trim()
+    let email: string | null = null
+    if (rawEmail) {
+      const emailCheck = validatePublicEmail(rawEmail)
+      if (!emailCheck.ok) {
+        return NextResponse.json({ error: emailCheck.error }, { status: 400, headers: noStore })
+      }
+      email = emailCheck.value
+    }
+
     const premiseId = String(body.premiseId ?? "").trim() || null
-    await deps.createLead({ name, phone, email, premiseId, comment, consent: true })
+    const rawComment = String(body.comment ?? body.message ?? "")
+    const commentCheck = validateMeaningfulText(rawComment, {
+      minLength: 10,
+      maxLength: 4000,
+      tooShortMessage: premiseId
+        ? "Уточните ваш вопрос или условия аренды (не короче 10 символов)."
+        : "Укажите, какое помещение вас интересует и на какой срок (не короче 10 символов).",
+      nonsenseMessage: "Опишите ваш запрос по аренде осмысленным текстом (не короче 10 символов).",
+    })
+    if (!commentCheck.ok) {
+      return NextResponse.json({ error: commentCheck.error }, { status: 400, headers: noStore })
+    }
+
+    await deps.createLead({
+      name: nameCheck.value,
+      phone: phoneCheck.value,
+      email,
+      premiseId,
+      comment: commentCheck.value,
+      consent: true,
+    })
     await deps.appendJournal({ source: body.source ?? "lead", consent: true })
     await deps.writeAudit({ type: "LEAD_CREATED", success: true })
     if (deps.smtpConfigured) {

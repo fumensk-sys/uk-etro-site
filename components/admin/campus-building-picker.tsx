@@ -30,7 +30,7 @@ const PICKER_OVERVIEW_CAMERA = { cx: 0.54, cy: 0.46, s: 1.32 } as const
  * из всех 9 активных корпусов УК «ЭТРО» хитбоксы 44×44px гарантированно не пересекались.
  */
 const PICKER_PIN_COORDS: Record<CampusSiteKey, { x: number; y: number }> = {
-  "krasina-69": { x: 52.5, y: 33.5 },
+  "planetnaya-30k1b": { x: 52.5, y: 33.5 },
   "planetnaya-30": { x: 69.5, y: 52.0 },
   "dzerzhinskogo-1-4": { x: 64.5, y: 64.5 },
   "planetnaya-30k2b": { x: 57.5, y: 77.5 },
