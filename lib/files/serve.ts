@@ -1,3 +1,4 @@
+import { detectMimeFromBytes } from "@/lib/documents/file-kind"
 import { buildContentDisposition } from "@/lib/file-utils"
 import { readStoredFileBytes, type StoredFileRecord } from "./store"
 
@@ -11,6 +12,17 @@ export const INLINE_SAFE_MIMES: ReadonlySet<string> = new Set(["image/jpeg", "im
 
 const baseMime = (mime: string) => mime.split(";")[0]!.trim().toLowerCase()
 
+const SHORT_MIME_ALIASES: Record<string, string> = {
+  pdf: "application/pdf",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+}
+
+const GENERIC_BINARY_MIMES = new Set(["application/octet-stream", "binary/octet-stream", "application/unknown"])
+
 export function isInlineSafe(mime: string): boolean {
   return INLINE_SAFE_MIMES.has(baseMime(mime))
 }
@@ -22,15 +34,29 @@ export function isActiveContent(mime: string): boolean {
   return ACTIVE_CONTENT.test(baseMime(mime))
 }
 
+export function resolveServedMime(storedMime: string | null | undefined, bytes: Uint8Array): string {
+  const token = storedMime ? baseMime(storedMime) : ""
+  const normalized = SHORT_MIME_ALIASES[token] ?? token
+  // Активное содержимое никогда не «повышаем» до безопасного типа.
+  if (normalized && isActiveContent(normalized)) {
+    return normalized
+  }
+  if (normalized && normalized.includes("/") && !GENERIC_BINARY_MIMES.has(normalized)) {
+    return normalized
+  }
+  return detectMimeFromBytes(bytes) ?? "application/octet-stream"
+}
+
 export function fileResponseHeaders(
   file: { mime: string; size: number; originalName: string },
   requested?: "inline" | "attachment",
 ): Record<string, string> {
-  const safe = isInlineSafe(file.mime)
+  const normalizedMime = baseMime(file.mime) || "application/octet-stream"
+  const safe = isInlineSafe(normalizedMime)
   const disposition = safe && requested !== "attachment" ? "inline" : "attachment"
   return {
     // Активное содержимое (SVG, HTML, XML, скрипты) не отдаётся со своим MIME: только нейтральный поток.
-    "Content-Type": isActiveContent(file.mime) ? "application/octet-stream" : file.mime,
+    "Content-Type": isActiveContent(normalizedMime) ? "application/octet-stream" : normalizedMime,
     "Content-Length": String(file.size),
     "Content-Disposition": buildContentDisposition(file.originalName, disposition),
     "Cache-Control": "private, no-store",
@@ -51,8 +77,9 @@ export async function serveStoredFile(
   if (file.status !== "READY") return notFound()
   const bytes = await (options.readBytes ?? readStoredFileBytes)(file)
   if (!bytes) return notFound()
+  const mime = resolveServedMime(file.mime, bytes)
   return new Response(new Uint8Array(bytes), {
     status: 200,
-    headers: fileResponseHeaders({ mime: file.mime, size: bytes.byteLength, originalName: file.originalName }, options.disposition),
+    headers: fileResponseHeaders({ mime, size: bytes.byteLength, originalName: file.originalName }, options.disposition),
   })
 }

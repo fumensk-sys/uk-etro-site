@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import Link from "next/link"
-import { ArrowLeft, Download, Eye, FileText, RefreshCw } from "lucide-react"
+import { ArrowLeft, Download, Eye, FileSpreadsheet, FileText, Image as ImageIcon, RefreshCw } from "lucide-react"
 import { InlineDocumentViewerDialog, type InlineDocumentFile } from "@/components/documents/inline-document-viewer"
 import { EdoDocumentsPanel } from "@/components/edo/edo-documents-panel"
 import { requestJson } from "@/components/meters/http"
@@ -16,6 +16,7 @@ import {
   rubles,
 } from "@/components/mail/counterparty-labels"
 import { MailDomainAutolinkManager } from "@/components/mail/domain-autolink-manager"
+import { formatBreakableText } from "@/components/mail/mail-shared"
 import { MailWorkspace } from "@/components/mail/mail-workspace"
 import { HeroStat, SectionHero } from "@/components/mail/section-hero"
 import { Button } from "@/components/ui/button"
@@ -24,6 +25,7 @@ import { Reveal, SlidingTabs } from "@/components/ui/motion"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import { DisplayHeadingText } from "@/components/ui/typography-helpers"
+import { formatCompactDocumentBadge, formatDocumentSize, resolveInlineViewerKind } from "@/lib/documents/file-kind"
 import { formatGuillemets, stripInnFromTitle } from "@/lib/format-ru"
 import { cn } from "@/lib/utils"
 
@@ -36,7 +38,18 @@ const CONTRACT_STATUS_KEYS: Record<string, StatusKey> = {
 
 export type CounterpartyTab = "details" | "contracts" | "mail" | "edo"
 
-type Doc = { id: string; kind: string; number: string; date: string | null; title: string; signingStatus: string; downloadUrl: string }
+type Doc = {
+  id: string
+  kind: string
+  number: string
+  date: string | null
+  title: string
+  signingStatus: string
+  fileName: string | null
+  mimeType: string | null
+  sizeBytes: number | null
+  downloadUrl: string
+}
 type Contract = {
   id: string
   number: string
@@ -131,7 +144,7 @@ export function CounterpartyCard({
 
   if (state.status === "loading") {
     return (
-      <div className="space-y-6" role="status" aria-busy="true" aria-label="Загрузка карточки контрагента">
+      <div className="min-w-0 space-y-6" role="status" aria-busy="true" aria-label="Загрузка карточки контрагента">
         <Skeleton variant="shimmer" className="h-44 w-full rounded-2xl" />
         <Skeleton variant="shimmer" className="h-11 w-2/3 rounded-full" />
         <Skeleton variant="shimmer" className="h-64 w-full rounded-xl" />
@@ -141,7 +154,7 @@ export function CounterpartyCard({
 
   if (state.status === "error") {
     return (
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6">
         <SectionHero eyebrow="Контрагенты" title={state.notFound ? "Контрагент не найден" : "Не удалось загрузить карточку"} actions={back} />
         <div className="space-y-3 rounded-xl border border-destructive/30 bg-card p-4" role="alert">
           <p className="text-sm text-destructive">{state.message}</p>
@@ -165,7 +178,7 @@ export function CounterpartyCard({
   ]
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <SectionHero
         title={<DisplayHeadingText text={formatGuillemets(stripInnFromTitle(data.name))} />}
         description={
@@ -189,7 +202,7 @@ export function CounterpartyCard({
         ariaCurrent="true"
         activeId={tab}
         items={tabs}
-        className="scroll-fade-x pb-0.5"
+        className="scroll-fade-x max-w-full pb-0.5"
         onSelect={(next) => setTab(next as CounterpartyTab)}
       />
 
@@ -221,9 +234,9 @@ export function CounterpartyCard({
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid gap-0.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-3">
+    <div className="grid min-w-0 gap-0.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-3">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words text-sm tabular-nums">{children || "—"}</dd>
+      <dd className="min-w-0 break-words [overflow-wrap:anywhere] text-sm tabular-nums">{children || "—"}</dd>
     </div>
   )
 }
@@ -238,8 +251,8 @@ function DetailsTab({
   onRefresh: () => void
 }) {
   return (
-    <Reveal trigger="mount" className="space-y-6">
-      <section aria-labelledby="cp-requisites" className="space-y-3 rounded-2xl border border-border bg-card p-5">
+    <Reveal trigger="mount" className="min-w-0 space-y-6">
+      <section aria-labelledby="cp-requisites" className="min-w-0 space-y-3 rounded-2xl border border-border bg-card p-5">
         <h2 id="cp-requisites" className="font-semibold">
           Реквизиты
         </h2>
@@ -270,7 +283,7 @@ function DetailsTab({
         />
       ) : null}
 
-      <section aria-labelledby="cp-contacts" className="space-y-3">
+      <section aria-labelledby="cp-contacts" className="min-w-0 space-y-3">
         <h2 id="cp-contacts" className="font-semibold">
           Контактные лица <span className="tabular-nums text-muted-foreground">({data.contacts.length})</span>
         </h2>
@@ -284,11 +297,11 @@ function DetailsTab({
         ) : (
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {data.contacts.map((contact) => (
-              <li key={contact.id} className="rounded-xl border border-border bg-card p-4 text-sm">
-                <p className="font-medium">{contact.fullName}</p>
-                {contact.position ? <p className="text-muted-foreground">{contact.position}</p> : null}
-                {contact.phones.length > 0 ? <p className="mt-1.5 tabular-nums">{contact.phones.join(", ")}</p> : null}
-                {contact.emails.length > 0 ? <p className="break-words">{contact.emails.join(", ")}</p> : null}
+              <li key={contact.id} className="min-w-0 rounded-xl border border-border bg-card p-4 text-sm">
+                <p className="break-words font-medium">{contact.fullName}</p>
+                {contact.position ? <p className="break-words text-muted-foreground">{contact.position}</p> : null}
+                {contact.phones.length > 0 ? <p className="mt-1.5 break-words tabular-nums">{contact.phones.join(", ")}</p> : null}
+                {contact.emails.length > 0 ? <p className="break-words [overflow-wrap:anywhere]">{contact.emails.join(", ")}</p> : null}
               </li>
             ))}
           </ul>
@@ -298,36 +311,117 @@ function DetailsTab({
   )
 }
 
+function normalizeCompareLabel(value: string | null | undefined): string {
+  return (value ?? "").trim().replace(/\s+/g, " ").toLowerCase()
+}
+
+function buildDocumentPresentation(doc: Doc, duplicateTitle: boolean) {
+  const kindLabel = DOCUMENT_KIND_LABELS[doc.kind] ?? "Документ"
+  const fallbackTitle = `${kindLabel}${doc.number ? ` № ${doc.number}` : ""}`
+  const docTitle = doc.title.trim() || fallbackTitle
+  const rawFileName = doc.fileName?.trim() || null
+  const hasDistinctFileName = Boolean(
+    rawFileName && normalizeCompareLabel(rawFileName) !== normalizeCompareLabel(docTitle),
+  )
+
+  // Если в списке несколько файлов с одинаковым заголовком из 1С, выносим имя исходного файла на первую строку,
+  // чтобы каждый из файлов мгновенно различался в списке и в шапке просмотрщика.
+  const primaryTitle = duplicateTitle && hasDistinctFileName && rawFileName ? rawFileName : docTitle
+  const secondaryFileOrTitle =
+    duplicateTitle && hasDistinctFileName ? docTitle : hasDistinctFileName ? rawFileName : null
+
+  const viewerKind = resolveInlineViewerKind({
+    fileName: rawFileName ?? "",
+    mimeType: doc.mimeType,
+  })
+  const formatBadge = formatCompactDocumentBadge({
+    fileName: rawFileName,
+    mimeType: doc.mimeType,
+  })
+  const sizeLabel = formatDocumentSize(doc.sizeBytes)
+
+  const metaParts: string[] = []
+  metaParts.push(`${kindLabel}${doc.number ? ` № ${doc.number}` : ""}${doc.date ? ` от ${isoDay(doc.date)}` : ""}`)
+  if (sizeLabel) metaParts.push(sizeLabel)
+  if (doc.signingStatus) metaParts.push(SIGNING_LABELS[doc.signingStatus] ?? doc.signingStatus)
+
+  return {
+    primaryTitle,
+    secondaryFileOrTitle,
+    rawFileName,
+    viewerKind,
+    formatBadge,
+    metaLine: metaParts.join(" · "),
+  }
+}
+
 function DocumentList({ documents, label }: { documents: Doc[]; label: string }) {
   const [previewIndex, setPreviewIndex] = useState<number | null>(null)
+  const items = useMemo(() => {
+    const titleCounts = new Map<string, number>()
+    for (const doc of documents) {
+      const key = normalizeCompareLabel(doc.title)
+      if (!key) continue
+      titleCounts.set(key, (titleCounts.get(key) ?? 0) + 1)
+    }
+    return documents.map((doc) => {
+      const key = normalizeCompareLabel(doc.title)
+      const duplicateTitle = Boolean(key && (titleCounts.get(key) ?? 0) > 1)
+      return { doc, view: buildDocumentPresentation(doc, duplicateTitle) }
+    })
+  }, [documents])
+
   const viewerFiles = useMemo<InlineDocumentFile[]>(
     () =>
-      documents.map((doc) => ({
+      items.map(({ doc, view }) => ({
         id: doc.id,
         url: doc.downloadUrl,
-        name: doc.title || `${DOCUMENT_KIND_LABELS[doc.kind] ?? "Документ"} ${doc.number}.pdf`,
+        title: view.primaryTitle,
+        fileName: view.rawFileName,
+        name: view.rawFileName || view.primaryTitle,
+        mimeType: doc.mimeType,
+        size: doc.sizeBytes,
       })),
-    [documents],
+    [items],
   )
   if (documents.length === 0) return null
   return (
     <>
-      <ul className="space-y-2" aria-label={label}>
-        {documents.map((doc, index) => {
-          const displayTitle = doc.title || `${DOCUMENT_KIND_LABELS[doc.kind] ?? "Документ"} ${doc.number}`
+      <ul className="min-w-0 space-y-2" aria-label={label}>
+        {items.map(({ doc, view }, index) => {
+          const Icon =
+            view.viewerKind === "spreadsheet"
+              ? FileSpreadsheet
+              : view.viewerKind === "image"
+                ? ImageIcon
+                : FileText
           return (
-            <li key={doc.id} className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+            <li
+              key={doc.id}
+              className="flex min-w-0 flex-col gap-2 rounded-lg border border-border/70 bg-background px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+            >
               <button
                 type="button"
                 onClick={() => setPreviewIndex(index)}
-                className="flex min-h-11 min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none transition-colors hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="flex min-h-11 min-w-0 flex-1 items-start gap-2.5 text-left text-sm outline-none transition-colors hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="min-w-0">
-                  <span className="block break-words font-medium underline-offset-4 hover:underline">{displayTitle}</span>
-                  <span className="block text-xs text-muted-foreground tabular-nums">
-                    {DOCUMENT_KIND_LABELS[doc.kind] ?? "Документ"}
-                    {doc.number ? ` № ${doc.number}` : ""} · {isoDay(doc.date)} · {SIGNING_LABELS[doc.signingStatus] ?? doc.signingStatus}
+                <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere] font-medium underline-offset-4 hover:underline">
+                      {formatBreakableText(view.primaryTitle)}
+                    </span>
+                    <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-card px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+                      {view.formatBadge}
+                    </span>
+                  </span>
+                  {view.secondaryFileOrTitle ? (
+                    <span className="block break-words [overflow-wrap:anywhere] text-xs text-foreground/80">
+                      {view.secondaryFileOrTitle}
+                    </span>
+                  ) : null}
+                  <span className="block break-words text-xs text-muted-foreground tabular-nums">
+                    {view.metaLine}
                   </span>
                 </span>
               </button>
@@ -337,13 +431,17 @@ function DocumentList({ documents, label }: { documents: Doc[]; label: string })
                   variant="outline"
                   className="min-h-11"
                   onClick={() => setPreviewIndex(index)}
-                  aria-label={`Просмотр: ${displayTitle}`}
+                  aria-label={`Просмотр: ${view.primaryTitle}`}
                 >
                   <Eye aria-hidden="true" />
                   Просмотр
                 </Button>
                 <Button asChild variant="outline" className="min-h-11">
-                  <a href={doc.downloadUrl} download aria-label={`Скачать: ${doc.title || doc.number || "документ"}`}>
+                  <a
+                    href={doc.downloadUrl}
+                    download={view.rawFileName || ""}
+                    aria-label={`Скачать: ${view.primaryTitle}`}
+                  >
                     <Download aria-hidden="true" />
                     Скачать
                   </a>
@@ -373,11 +471,11 @@ function ContractsTab({ data }: { data: Counterparty }) {
     )
   }
   return (
-    <div className="space-y-6">
-      <ul className="space-y-4">
+    <div className="min-w-0 space-y-6">
+      <ul className="min-w-0 space-y-4">
         {data.contracts.map((contract) => (
-          <Reveal as="li" key={contract.id} trigger="mount">
-            <article className="space-y-4 rounded-2xl border border-border bg-card p-5">
+          <Reveal as="li" key={contract.id} trigger="mount" className="min-w-0">
+            <article className="min-w-0 space-y-4 rounded-2xl border border-border bg-card p-5">
               <header className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-semibold tabular-nums">
@@ -456,7 +554,7 @@ function ContractsTab({ data }: { data: Counterparty }) {
       </ul>
 
       {data.documents.length > 0 ? (
-        <section aria-labelledby="cp-docs" className="space-y-2 rounded-2xl border border-border bg-card p-5">
+        <section aria-labelledby="cp-docs" className="min-w-0 space-y-2 rounded-2xl border border-border bg-card p-5">
           <h2 id="cp-docs" className="font-semibold">
             Документы контрагента
           </h2>

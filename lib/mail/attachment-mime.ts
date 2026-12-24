@@ -63,6 +63,32 @@ const SAFE_OLE_DECLARED_MIMES = new Set<string>([
   MAIL_ATTACHMENT_MIME.ppt,
 ])
 
+const VALID_EXTENSION_RE = /^[a-z0-9]{1,8}$/i
+const DIGITS_ONLY_RE = /^\d+$/
+
+const KNOWN_GENERIC_EXTENSIONS = new Set([
+  "zip",
+  "rar",
+  "7z",
+  "rtf",
+  "odt",
+  "ods",
+  "txt",
+  "xml",
+  "sig",
+  "p7s",
+  "tif",
+  "tiff",
+  "bmp",
+  "heic",
+  "eml",
+  "msg",
+  "svg",
+  "html",
+  "htm",
+  "bin",
+])
+
 function cleanBaseToken(raw: string | null | undefined): string {
   if (!raw) return ""
   return raw.split(";")[0]!.trim().toLowerCase()
@@ -70,10 +96,15 @@ function cleanBaseToken(raw: string | null | undefined): string {
 
 export function attachmentExtension(fileName: string | null | undefined): string {
   if (!fileName) return ""
-  const clean = fileName.trim().toLowerCase()
-  const dot = clean.lastIndexOf(".")
-  if (dot < 0 || dot === clean.length - 1) return ""
-  return clean.slice(dot + 1)
+  const clean = fileName.trim()
+  const base = clean.split(/[\\/]/).pop() ?? ""
+  const dot = base.lastIndexOf(".")
+  if (dot <= 0 || dot === base.length - 1) return ""
+  const candidate = base.slice(dot + 1)
+  if (!VALID_EXTENSION_RE.test(candidate)) return ""
+  // 4-значный год в названии документа («от 09.07.2018») и чисто числовые хвосты — не расширение файла.
+  if (DIGITS_ONLY_RE.test(candidate)) return ""
+  return candidate.toLowerCase()
 }
 
 /**
@@ -144,6 +175,6 @@ export function formatAttachmentTypeLabel(input: {
   if (mime === MAIL_ATTACHMENT_MIME.png || ext === "png") return "Изображение PNG"
   if (mime === MAIL_ATTACHMENT_MIME.webp || ext === "webp") return "Изображение WebP"
   if (mime === MAIL_ATTACHMENT_MIME.gif || ext === "gif") return "Изображение GIF"
-  if (ext) return `Файл ${ext.toUpperCase()}`
-  return "Файл"
+  if (ext && KNOWN_GENERIC_EXTENSIONS.has(ext)) return `Файл ${ext.toUpperCase()}`
+  return "Документ"
 }

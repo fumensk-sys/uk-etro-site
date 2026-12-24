@@ -126,6 +126,9 @@ export function PaidWorkDetail({
           id: document.id,
           url: document.url,
           name: document.fileName,
+          fileName: document.fileName,
+          mimeType: document.mime ?? null,
+          size: document.size,
           kind: previewKindOf(document.fileName, null, document.mime),
         }))
         .filter((file) => file.kind !== "other"),

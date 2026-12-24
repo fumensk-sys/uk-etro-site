@@ -28,6 +28,7 @@ export function serializeTenantDocument(row: {
     type: row.type,
     title: row.title,
     fileName: row.fileName,
+    mimeType: "application/pdf",
     createdAt: row.createdAt.toISOString(),
     downloadUrl: `/api/tenant-documents/${row.id}/download`,
   }
