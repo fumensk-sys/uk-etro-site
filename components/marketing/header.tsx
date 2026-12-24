@@ -224,13 +224,15 @@ export function Header({ transparentOnTop = false }: { transparentOnTop?: boolea
                   href={item.href}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "animate-rise rounded-xl px-3 py-3 font-display text-2xl transition-colors hover:bg-accent",
+                    "animate-rise relative rounded-xl px-3 py-3 font-display text-2xl transition-colors hover:bg-accent",
                     isActive ? "bg-accent/60 text-primary" : "text-foreground",
                   )}
                   style={{ animationDelay: `${index * 60}ms` }}
                   onClick={closeMobileMenu}
                 >
-                  {item.label}
+                  <span className={cn("inline-block pb-0.5", isActive && "border-b-2 border-brass")}>
+                    {item.label}
+                  </span>
                 </Link>
               )
             })}
@@ -239,17 +241,17 @@ export function Header({ transparentOnTop = false }: { transparentOnTop?: boolea
           <div className="mt-auto shrink-0 space-y-3 border-t border-border/70 px-5 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
             <a
               href={siteConfig.phoneHref}
-              className="flex min-h-11 items-center gap-2 text-base font-medium tabular-nums"
+              className="flex min-h-12 items-center gap-2 text-base font-medium tabular-nums"
             >
               <Phone className="h-4 w-4 text-brass" aria-hidden="true" />
               {siteConfig.phone}
             </a>
-            <Button asChild className="min-h-11 w-full" variant="outline">
+            <Button asChild className="min-h-12 w-full" variant="outline">
               <Link href="/login" onClick={closeMobileMenu}>
                 Войти в кабинет
               </Link>
             </Button>
-            <Button asChild className="min-h-11 w-full">
+            <Button asChild className="min-h-12 w-full">
               <Link href="/properties" onClick={closeMobileMenu}>
                 Подобрать помещение
               </Link>

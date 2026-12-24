@@ -51,7 +51,7 @@ type Inquiry = {
 
 type Option = { id: string; label: string }
 
-const selectClass = "h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+const selectClass = "select-native w-full min-w-0"
 
 /** Карточка обращения ТЗ 3.1.3: данные заявителя, история, статус, ответственный и связи. */
 export default function AdminInquiryPage() {

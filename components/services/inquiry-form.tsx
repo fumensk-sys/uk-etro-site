@@ -64,8 +64,7 @@ function checkFiles(current: File[], incoming: File[]): { accepted: File[]; prob
   return { accepted, problems }
 }
 
-const selectClass =
-  "border-input h-11 w-full min-w-0 rounded-lg border bg-card px-3.5 text-base shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
+const selectClass = "select-native w-full min-w-0 aria-invalid:border-destructive"
 
 const FIELD_ALIASES: Record<string, string> = { serviceOfferId: "service", category: "service", scope: "service" }
 

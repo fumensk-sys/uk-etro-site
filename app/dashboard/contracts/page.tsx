@@ -110,12 +110,12 @@ export default function TenantDocumentsPage() {
       ) : (
         <div className="space-y-4">
           <div className="max-w-xs space-y-1.5">
-            <Label htmlFor={typeSelectId} className="text-xs text-muted-foreground">
+            <Label htmlFor={typeSelectId} className="text-sm text-muted-foreground">
               Тип документа
             </Label>
             <select
               id={typeSelectId}
-              className="min-h-11 w-full rounded-md border border-input bg-card px-3 py-2 text-base text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="select-native w-full"
               value={type}
               onChange={(e) => setType(e.target.value)}
             >

@@ -1,11 +1,19 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { Plus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import { ListRowsSkeleton } from "@/components/dashboard/page-skeleton"
 import { ConfirmActionButton } from "@/components/admin/confirm-action-button"
 import { apiErrorText } from "@/lib/api-error-text"
@@ -37,7 +45,7 @@ const ROLE_HINTS: Record<ProductionRole, string> = {
 type PremiseOption = { id: string; title: string }
 
 // Список по страницам: GET /api/users?page=…&q=…&role=…&status=… (lib/users/user-list-query.ts).
-const PAGE_SIZE = 20
+const PAGE_SIZE = 25
 type ListFilters = { q: string; role: "" | ProductionRole; status: "active" | "inactive" | "all" }
 const DEFAULT_FILTERS: ListFilters = { q: "", role: "", status: "active" }
 const STATUS_OPTIONS: Array<{ value: ListFilters["status"]; label: string }> = [
@@ -73,6 +81,7 @@ export default function AdminUsersPage() {
   const [errorMessage, setErrorMessage] = useState("")
   const [isLoading, setIsLoading] = useState(true)
   const [form, setForm] = useState(emptyForm)
+  const [createOpen, setCreateOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState({
@@ -180,6 +189,7 @@ export default function AdminUsersPage() {
         throw new Error(data.error || "Не удалось создать пользователя.")
       }
       setForm(emptyForm)
+      setCreateOpen(false)
       toast.success("Пользователь создан")
       await loadUsers()
     } catch (error) {
@@ -324,82 +334,27 @@ export default function AdminUsersPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeader
         title="Пользователи"
         description="Создание, редактирование и привязка к помещению."
         actions={
-          <Button type="button" variant="outline" onClick={handleReload}>
-            Обновить список
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={handleReload}>
+              Обновить список
+            </Button>
+            <Button type="button" onClick={() => setCreateOpen(true)}>
+              <Plus className="size-4" aria-hidden="true" />
+              Добавить пользователя
+            </Button>
+          </div>
         }
       />
 
-      <form onSubmit={handleCreate} className="grid w-full min-w-0 max-w-xl gap-4 rounded-2xl border border-border p-6">
-        <div className="grid gap-2">
-          <Label htmlFor="firstName">Имя</Label>
-          <Input id="firstName" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} required />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="lastName">Фамилия</Label>
-          <Input id="lastName" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} required />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="email">Электронная почта</Label>
-          <Input id="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="phone">Телефон</Label>
-          <Input id="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="role">Роль</Label>
-          <select
-            id="role"
-            className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
-            value={form.role}
-            onChange={(e) => setForm({ ...form, role: e.target.value as typeof form.role })}
-          >
-            {PRODUCTION_ROLES.map((role) => (
-              <option key={role} value={role}>{ROLE_LABELS[role]}</option>
-            ))}
-          </select>
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="password">Временный пароль</Label>
-          <Input id="password" name="temporaryPassword" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} minLength={12} required />
-        </div>
-        {form.role === "TENANT" ? (
-          <div className="grid gap-2">
-            <Label htmlFor="premiseId">Помещение</Label>
-            <select
-              id="premiseId"
-              className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
-              value={form.premiseId}
-              onChange={(e) => setForm({ ...form, premiseId: e.target.value })}
-            >
-              <option value="">Не привязывать сейчас</option>
-              {premises.map((premise) => (
-                <option key={premise.id} value={premise.id}>{premise.title}</option>
-              ))}
-            </select>
-            <Label>Договор (необязательно)</Label>
-            <Input placeholder="Номер" value={form.contractNumber} onChange={(e) => setForm({ ...form, contractNumber: e.target.value })} />
-            <Input type="date" value={form.dateStart} onChange={(e) => setForm({ ...form, dateStart: e.target.value })} />
-            <Input type="date" value={form.dateEnd} onChange={(e) => setForm({ ...form, dateEnd: e.target.value })} />
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {ROLE_HINTS[form.role]}
-          </p>
-        )}
-        <Button type="submit" disabled={isSaving} className="w-full sm:w-auto">Создать</Button>
-      </form>
-
-      {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+      {errorMessage ? <p className="text-sm text-destructive" role="alert">{errorMessage}</p> : null}
 
       <section aria-labelledby="users-list-heading" className="space-y-4">
-        <h2 id="users-list-heading" className="font-medium">Список пользователей</h2>
+        <h2 id="users-list-heading" className="sr-only">Список пользователей</h2>
         <form
           role="search"
           className="grid w-full min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-end"
@@ -408,22 +363,22 @@ export default function AdminUsersPage() {
             applyFilters({ q: searchDraft.trim() })
           }}
         >
-          <div className="grid min-w-0 gap-2">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="users-search">Поиск</Label>
             <Input
               id="users-search"
               type="search"
               maxLength={100}
-              placeholder="Имя, email, телефон, ИНН"
+              placeholder="Имя, эл. почта, телефон, ИНН"
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
             />
           </div>
-          <div className="grid min-w-0 gap-2">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="users-role">Роль</Label>
             <select
               id="users-role"
-              className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+              className="select-native w-full min-w-0"
               value={filters.role}
               onChange={(e) => applyFilters({ role: e.target.value as ListFilters["role"] })}
             >
@@ -433,11 +388,11 @@ export default function AdminUsersPage() {
               ))}
             </select>
           </div>
-          <div className="grid min-w-0 gap-2">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="users-status">Статус</Label>
             <select
               id="users-status"
-              className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+              className="select-native w-full min-w-0"
               value={filters.status}
               onChange={(e) => applyFilters({ status: e.target.value as ListFilters["status"] })}
             >
@@ -448,14 +403,14 @@ export default function AdminUsersPage() {
           </div>
           <Button type="submit" variant="outline">Найти</Button>
         </form>
-        <p className="text-sm text-muted-foreground" aria-live="polite">
+        <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
           {isLoading && users.length === 0 ? "\u00a0" : `Найдено пользователей: ${total}`}
         </p>
 
         {isLoading && users.length === 0 ? <ListRowsSkeleton rows={5} label="Загрузка пользователей" /> : null}
         <ul className="space-y-3">
           {users.map((user) => (
-            <li key={user.id} className="rounded-xl border border-border px-4 py-3">
+            <li key={user.id} className="rounded-xl border border-border bg-card px-4 py-3">
               {/* На узком экране кнопки уходят под имя и переносятся: строка не шире 320 px. */}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
@@ -486,29 +441,29 @@ export default function AdminUsersPage() {
               </div>
               {editingId === user.id ? (
                 <form
-                  className="mt-4 grid w-full min-w-0 max-w-xl gap-3"
+                  className="mt-4 grid w-full min-w-0 max-w-xl gap-3 border-t border-border/70 pt-4"
                   onSubmit={(event) => {
                     event.preventDefault()
                     void saveEdit(user)
                   }}
                 >
-                  <div className="grid gap-2">
+                  <div className="grid gap-1.5">
                     <Label htmlFor={`edit-first-${user.id}`}>Имя</Label>
                     <Input id={`edit-first-${user.id}`} value={editForm.firstName} onChange={(e) => setEditForm({ ...editForm, firstName: e.target.value })} required />
                   </div>
-                  <div className="grid gap-2">
+                  <div className="grid gap-1.5">
                     <Label htmlFor={`edit-last-${user.id}`}>Фамилия</Label>
                     <Input id={`edit-last-${user.id}`} value={editForm.lastName} onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })} required />
                   </div>
-                  <div className="grid gap-2">
+                  <div className="grid gap-1.5">
                     <Label htmlFor={`edit-email-${user.id}`}>Электронная почта</Label>
                     <Input id={`edit-email-${user.id}`} type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} required />
                   </div>
-                  <div className="grid gap-2">
+                  <div className="grid gap-1.5">
                     <Label htmlFor={`edit-pass-${user.id}`}>Задать новый пароль</Label>
                     <Input id={`edit-pass-${user.id}`} type="password" value={editForm.newPassword} onChange={(e) => setEditForm({ ...editForm, newPassword: e.target.value })} minLength={12} placeholder="оставьте пустым, чтобы не менять" />
                   </div>
-                  <div className="grid gap-2">
+                  <div className="grid gap-1.5">
                     <Label htmlFor={`edit-phone-${user.id}`}>Телефон</Label>
                     <Input id={`edit-phone-${user.id}`} value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} required />
                   </div>
@@ -517,7 +472,7 @@ export default function AdminUsersPage() {
                       <Label htmlFor={`edit-role-${user.id}`}>Роль</Label>
                       <select
                         id={`edit-role-${user.id}`}
-                        className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                        className="select-native w-full min-w-0"
                         value={editForm.role}
                         onChange={(e) => setEditForm({ ...editForm, role: e.target.value as ProductionRole })}
                       >
@@ -530,7 +485,7 @@ export default function AdminUsersPage() {
                           <Label htmlFor={`edit-department-${user.id}`}>Подразделение</Label>
                           <select
                             id={`edit-department-${user.id}`}
-                            className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                            className="select-native w-full min-w-0"
                             value={editForm.departmentId}
                             onChange={(e) => setEditForm({ ...editForm, departmentId: e.target.value })}
                           >
@@ -550,7 +505,7 @@ export default function AdminUsersPage() {
                       <Label htmlFor={`edit-premise-${user.id}`}>Помещение</Label>
                       <select
                         id={`edit-premise-${user.id}`}
-                        className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                        className="select-native w-full min-w-0"
                         value={editForm.premiseId}
                         onChange={(e) => setEditForm({ ...editForm, premiseId: e.target.value })}
                       >
@@ -596,13 +551,87 @@ export default function AdminUsersPage() {
             <Button type="button" variant="outline" disabled={page <= 1} onClick={() => void loadUsers(page - 1)}>
               Назад
             </Button>
-            <span className="text-sm text-muted-foreground">Страница {page} из {pageCount}</span>
+            <span className="text-sm text-muted-foreground tabular-nums">Страница {page} из {pageCount}</span>
             <Button type="button" variant="outline" disabled={page >= pageCount} onClick={() => void loadUsers(page + 1)}>
               Вперёд
             </Button>
           </nav>
         ) : null}
       </section>
+
+      <Sheet open={createOpen} onOpenChange={setCreateOpen}>
+        <SheetContent side="right" className="flex w-full max-w-md flex-col gap-0 overflow-hidden p-0">
+          <SheetHeader className="border-b border-border/70 px-5 py-4">
+            <SheetTitle>Новый пользователь</SheetTitle>
+            <SheetDescription>Создайте учётную запись сотрудника УК или арендатора.</SheetDescription>
+          </SheetHeader>
+          <form onSubmit={handleCreate} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              <div className="grid gap-1.5">
+                <Label htmlFor="firstName">Имя</Label>
+                <Input id="firstName" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} required />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="lastName">Фамилия</Label>
+                <Input id="lastName" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} required />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="email">Электронная почта</Label>
+                <Input id="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="phone">Телефон</Label>
+                <Input id="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="role">Роль</Label>
+                <select
+                  id="role"
+                  className="select-native w-full min-w-0"
+                  value={form.role}
+                  onChange={(e) => setForm({ ...form, role: e.target.value as typeof form.role })}
+                >
+                  {PRODUCTION_ROLES.map((role) => (
+                    <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="password">Временный пароль</Label>
+                <Input id="password" name="temporaryPassword" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} minLength={12} required />
+              </div>
+              {form.role === "TENANT" ? (
+                <div className="grid gap-2">
+                  <Label htmlFor="premiseId">Помещение</Label>
+                  <select
+                    id="premiseId"
+                    className="select-native w-full min-w-0"
+                    value={form.premiseId}
+                    onChange={(e) => setForm({ ...form, premiseId: e.target.value })}
+                  >
+                    <option value="">Не привязывать сейчас</option>
+                    {premises.map((premise) => (
+                      <option key={premise.id} value={premise.id}>{premise.title}</option>
+                    ))}
+                  </select>
+                  <Label>Договор (необязательно)</Label>
+                  <Input placeholder="Номер" value={form.contractNumber} onChange={(e) => setForm({ ...form, contractNumber: e.target.value })} />
+                  <Input type="date" value={form.dateStart} onChange={(e) => setForm({ ...form, dateStart: e.target.value })} />
+                  <Input type="date" value={form.dateEnd} onChange={(e) => setForm({ ...form, dateEnd: e.target.value })} />
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {ROLE_HINTS[form.role]}
+                </p>
+              )}
+            </div>
+            <div className="flex gap-2 border-t border-border/70 px-5 py-3">
+              <Button type="submit" disabled={isSaving} className="flex-1 sm:flex-none">Создать</Button>
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Отмена</Button>
+            </div>
+          </form>
+        </SheetContent>
+      </Sheet>
     </div>
   )
 }

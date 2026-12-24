@@ -158,7 +158,7 @@ export function RequestResult<T>({
   onRated: (request: T) => void
 }) {
   return (
-    <Card data-testid="request-result" className="border-l-4 border-l-success">
+    <Card data-testid="request-result" className="border-success/35">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-lg">
           <CircleCheck className="size-5 text-success" aria-hidden="true" />

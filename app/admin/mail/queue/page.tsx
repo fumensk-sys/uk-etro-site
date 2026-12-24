@@ -24,9 +24,7 @@ export default async function MailQueuePage({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-6">
       <SectionHero
-        eyebrow="Переписка"
         title="Разбор почты"
-        className="py-4 sm:py-6"
         description={
           <span className="hidden lg:inline">
             Письма, которые система не смогла уверенно сопоставить. Свяжите письмо с контрагентом, сотрудником, подразделением УК или заявкой — либо отклоните.
@@ -37,7 +35,6 @@ export default async function MailQueuePage({ searchParams }: { searchParams: Pr
             <Button
               asChild
               variant="outline"
-              className="min-h-11 border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
               data-testid="mail-configure-tags-link"
             >
               <Link href="/admin/settings#group-mailboxes">

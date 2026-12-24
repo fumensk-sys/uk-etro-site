@@ -98,7 +98,7 @@ export function ChargesClient({ access }: { access: MeterScreenAccess }) {
       <BillingTabs active="/admin/charges" showBilling />
       <MetersHero
         eyebrow="Расчёт по зданию за месяц"
-        title={<h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">Начисления</h1>}
+        title={<h1 className="font-display text-2xl leading-[1.15] tracking-tight sm:text-[1.75rem]">Начисления</h1>}
         description="Расход по подтверждённым показаниям, тарифы с НДС и доли общих приборов. Пересчёт создаёт новую версию, подтверждённая версия заменяет прежнюю, история сохраняется."
         loading={page === null && !error}
         stats={[

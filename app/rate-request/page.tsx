@@ -32,7 +32,7 @@ function RateRequestForm() {
       <form onSubmit={submit} className="grid gap-4 rounded-2xl border border-border p-6">
         <div className="grid gap-2">
           <Label htmlFor="rating">Оценка</Label>
-          <select id="rating" className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={rating} onChange={(e) => setRating(Number(e.target.value))}>
+          <select id="rating" className="select-native w-full" value={rating} onChange={(e) => setRating(Number(e.target.value))}>
             {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
         </div>

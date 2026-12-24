@@ -618,7 +618,7 @@
   .status-badge[data-tone='info']       { --sb-fg: #2d4a66; --sb-bg: #e6ecf1; --sb-bd: #c9d5e0; }
   .status-badge[data-tone='progress']   { --sb-fg: #1d5a55; --sb-bg: #e1eeeb; --sb-bd: #bcd6d1; }
   .status-badge[data-tone='success']    { --sb-fg: #2c4a33; --sb-bg: #e4ede4; --sb-bd: #c2d4c3; }
-  .status-badge[data-tone='approval']   { --sb-fg: #5a3d63; --sb-bg: #efe8f0; --sb-bd: #d8c9db; }
+  .status-badge[data-tone='approval']   { --sb-fg: #2d4a66; --sb-bg: #e6ecf1; --sb-bd: #c9d5e0; }
   .status-badge[data-tone='payment']    { --sb-fg: #7d4a28; --sb-bg: #f4e9df; --sb-bd: #e2cdb9; }
   .status-badge[data-tone='warning']    { --sb-fg: #a0481f; --sb-bg: #f8e8df; --sb-bd: #ebc8b5; }
   .status-badge[data-tone='danger']     { --sb-fg: #9a2a2f; --sb-bg: #f7e4e2; --sb-bd: #e8c1bf; }
@@ -651,6 +651,25 @@
       repeating-linear-gradient(90deg, rgba(243, 241, 233, 0.07) 0 1px, transparent 1px 64px);
     mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.35) 70%, transparent 100%);
   }
+}
+
+/* Компактная фирменная шапка разделов кабинетов поверх surface-forest:
+   переопределяет токены дочерних контролов (кнопки, ссылки, подписи) под тёмно-зелёный фон
+   с контрастом WCAG AA >= 4.5:1, не меняя фон самой шапки (--primary = #2c4a33). */
+.cabinet-forest-header > * {
+  --foreground: #f3f1e9;
+  --muted-foreground: #dce2d6;
+  --primary: #f7f5ef;
+  --primary-foreground: #1c3121;
+  --secondary: rgba(255, 255, 255, 0.16);
+  --secondary-foreground: #f3f1e9;
+  --accent: rgba(255, 255, 255, 0.18);
+  --accent-foreground: #f3f1e9;
+  --muted: rgba(255, 255, 255, 0.14);
+  --background: rgba(255, 255, 255, 0.11);
+  --card: rgba(255, 255, 255, 0.11);
+  --border: rgba(255, 255, 255, 0.22);
+  --ring: #f3f1e9;
 }
 
 /* Шиммер для Skeleton: полоса света по базовому цвету, без цветных градиентов */
@@ -985,25 +1004,19 @@ img {
   }
 }
 
-/* Индикация горизонтальной прокрутки для вкладок и лент фильтров (Modern Web Guidance: fade-маска по scroll-timeline) */
-@property --fade-start {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 0px;
-}
+/* Индикация горизонтальной прокрутки для вкладок и лент фильтров:
+   маска действует строго на правом крае — левый край и активная первая вкладка всегда 100% чёткие. */
 @property --fade-end {
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
 }
-@keyframes scroll-fade-reveal-start {
-  to {
-    --fade-start: var(--fade-size);
-  }
-}
 @keyframes scroll-fade-hide-end {
   from {
     --fade-end: var(--fade-size);
+  }
+  to {
+    --fade-end: 0px;
   }
 }
 .scroll-fade-x {
@@ -1013,19 +1026,20 @@ img {
 }
 @supports ((animation-timeline: scroll(self inline)) and (animation-range: 0px 1px)) {
   .scroll-fade-x {
-    --fade-size: 2.25rem;
+    --fade-size: 2rem;
     scrollbar-width: none;
-    mask:
-      linear-gradient(#000, #000) no-clip subtract,
-      linear-gradient(to right, #000, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
-      linear-gradient(to right, transparent, #000) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
-    animation:
-      scroll-fade-reveal-start linear both,
-      scroll-fade-hide-end linear both;
+    mask-image: linear-gradient(
+      to right,
+      #000 0%,
+      #000 calc(100% - var(--fade-end)),
+      transparent 100%
+    );
+    animation-name: scroll-fade-hide-end;
+    animation-duration: 1ms;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
     animation-timeline: scroll(self inline);
-    animation-range:
-      0 var(--fade-size),
-      calc(100% - var(--fade-size)) 100%;
+    animation-range: calc(100% - var(--fade-size)) 100%;
   }
   .scroll-fade-x::-webkit-scrollbar {
     display: none;
@@ -1072,5 +1086,38 @@ img {
     backdrop-filter: blur(2px);
     overflow: hidden;
     overscroll-behavior: contain;
+  }
+
+  /* Единый стиль нативных <select>: геометрия, шрифт и тёплая стрелка в паре с Radix Select */
+  .select-native {
+    appearance: none;
+    -webkit-appearance: none;
+    min-height: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--input);
+    background-color: var(--card);
+    color: var(--foreground);
+    padding: 0 2.5rem 0 0.875rem;
+    font-size: 1rem;
+    line-height: 1.5;
+    box-shadow: var(--shadow-xs);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23585e53' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem 1rem;
+    transition:
+      color var(--motion-fast) ease,
+      border-color var(--motion-fast) ease,
+      box-shadow var(--motion-fast) ease;
+  }
+  .select-native:focus-visible {
+    outline: none;
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+  .select-native:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
   }
 }

@@ -1,7 +1,6 @@
 import { StatusBadge, type StatusKey } from "@/components/ui/status-badge"
 import type { MeterDto } from "@/lib/billing/meters-dto"
 import { CUSTOMER_TIME_ZONE, formatDateRu } from "@/lib/billing/period"
-import { cn } from "@/lib/utils"
 
 type PlaceSource = Pick<MeterDto, "building" | "premise"> & { isShared?: boolean; groupName?: string }
 
@@ -35,20 +34,9 @@ const STATUS_MAP: Record<string, StatusKey> = {
   UNASSIGNED: "paused",
 }
 
-const STATUS_BAR: Record<string, string> = {
-  SUBMITTED: "border-l-info",
-  CONFIRMED: "border-l-success",
-  RETURNED: "border-l-destructive",
-  DRAFT: "border-l-info",
-  SUPERSEDED: "border-l-border",
-  OK: "border-l-success",
-  ISSUE: "border-l-warning",
-  UNASSIGNED: "border-l-border",
-}
-
-/** Цветная полоса по левому краю карточки-строки по статусу. */
-export function statusBar(status: string | null | undefined) {
-  return cn("border-l-4", (status && STATUS_BAR[status]) || "border-l-border")
+/** Устаревший помощник левой полосы — по дизайн-системе статус передаётся StatusBadge (иконка + подпись). */
+export function statusBar(_status: string | null | undefined) {
+  return ""
 }
 
 export function StatusPill({ status, label, className }: { status: string; label: string; className?: string }) {

@@ -11,6 +11,7 @@ import {
   FilePlus2,
   FileText,
   Link2,
+  MoreHorizontal,
   RefreshCw,
   Search,
   X,
@@ -18,11 +19,20 @@ import {
 import { InlineDocumentViewerDialog, type InlineDocumentFile } from "@/components/documents/inline-document-viewer"
 import { requestJson } from "@/components/meters/http"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/ui/status-badge"
+import { NumberedCode } from "@/components/ui/typography-helpers"
+import { formatGuillemets } from "@/lib/format-ru"
 import {
   EDO_DOCUMENT_STATUSES,
   EDO_DOCUMENT_TYPES,
@@ -164,10 +174,10 @@ export function EdoDocumentsPanel({
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <search aria-label="Фильтры реестра документов ЭДО">
-        <div className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-2.5 rounded-xl border border-border bg-card p-3 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div role="group" aria-label="Направление документов" className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -217,20 +227,31 @@ export function EdoDocumentsPanel({
               ) : null}
             </div>
 
-            {scope === "counterparty" && counterpartyPreset ? (
-              <Button type="button" className="min-h-11 gap-2" onClick={() => setDraftOpen(true)}>
-                <FilePlus2 className="size-4" aria-hidden="true" />
-                Отправить черновик в СБИС
-              </Button>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted-foreground tabular-nums">
+                {loading ? "Загружаем…" : `Показано: ${items.length} из ${total}`}
+              </span>
+              {hasActiveFilters ? (
+                <Button type="button" variant="ghost" size="sm" className="min-h-11 gap-1.5" onClick={resetFilters}>
+                  <X className="size-4" aria-hidden="true" />
+                  Сбросить
+                </Button>
+              ) : null}
+              {scope === "counterparty" && counterpartyPreset ? (
+                <Button type="button" className="gap-2" onClick={() => setDraftOpen(true)}>
+                  <FilePlus2 className="size-4" aria-hidden="true" />
+                  Отправить черновик в СБИС
+                </Button>
+              ) : null}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-12">
-            <div className="space-y-1 sm:col-span-2 xl:col-span-4">
-              <Label htmlFor={searchInputId} className="text-xs text-muted-foreground">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 @[720px]:grid-cols-6 @[1040px]:grid-cols-12">
+            <div className="sm:col-span-2 @[720px]:col-span-2 @[1040px]:col-span-4">
+              <Label htmlFor={searchInputId} className="sr-only">
                 Поиск по номеру, ИНН или контрагенту
               </Label>
-              <div className="relative min-w-[220px]">
+              <div className="relative">
                 <Search
                   className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
                   aria-hidden="true"
@@ -241,25 +262,26 @@ export function EdoDocumentsPanel({
                   value={searchInput}
                   onChange={(event) => setSearchInput(event.target.value)}
                   placeholder="Номер, ИНН, контрагент…"
-                  className="min-h-11 pl-9 text-base md:text-base"
+                  className="pl-9"
                   autoComplete="off"
                   spellCheck={false}
                 />
               </div>
             </div>
 
-            <div className="space-y-1 xl:col-span-2">
-              <Label htmlFor={typeSelectId} className="text-xs text-muted-foreground">
+            <div className="@[720px]:col-span-2 @[1040px]:col-span-2">
+              <Label htmlFor={typeSelectId} className="sr-only">
                 Тип документа
               </Label>
               <select
                 id={typeSelectId}
+                aria-label="Тип документа"
                 value={docType}
                 onChange={(event) => {
                   setDocType(event.target.value as "" | EdoDocumentTypeValue)
                   setPage(1)
                 }}
-                className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="select-native w-full"
               >
                 <option value="">Все типы</option>
                 {EDO_DOCUMENT_TYPES.map((t) => (
@@ -270,18 +292,19 @@ export function EdoDocumentsPanel({
               </select>
             </div>
 
-            <div className="space-y-1 xl:col-span-2">
-              <Label htmlFor={statusSelectId} className="text-xs text-muted-foreground">
+            <div className="@[720px]:col-span-2 @[1040px]:col-span-2">
+              <Label htmlFor={statusSelectId} className="sr-only">
                 Статус подписания
               </Label>
               <select
                 id={statusSelectId}
+                aria-label="Статус подписания"
                 value={status}
                 onChange={(event) => {
                   setStatus(event.target.value as "" | EdoDocumentStatusValue)
                   setPage(1)
                 }}
-                className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="select-native w-full"
               >
                 <option value="">Все статусы</option>
                 {EDO_DOCUMENT_STATUSES.map((s) => (
@@ -292,49 +315,39 @@ export function EdoDocumentsPanel({
               </select>
             </div>
 
-            <div className="space-y-1 xl:col-span-2">
-              <Label htmlFor={fromDateId} className="text-xs text-muted-foreground">
+            <div className="@[720px]:col-span-3 @[1040px]:col-span-2">
+              <Label htmlFor={fromDateId} className="sr-only">
                 Дата с
               </Label>
               <Input
                 id={fromDateId}
                 type="date"
+                aria-label="Дата с"
                 value={fromDate}
                 onChange={(event) => {
                   setFromDate(event.target.value)
                   setPage(1)
                 }}
-                className="min-h-11 text-base tabular-nums md:text-base"
+                className="tabular-nums"
               />
             </div>
 
-            <div className="space-y-1 xl:col-span-2">
-              <Label htmlFor={toDateId} className="text-xs text-muted-foreground">
+            <div className="@[720px]:col-span-3 @[1040px]:col-span-2">
+              <Label htmlFor={toDateId} className="sr-only">
                 Дата по
               </Label>
               <Input
                 id={toDateId}
                 type="date"
+                aria-label="Дата по"
                 value={toDate}
                 onChange={(event) => {
                   setToDate(event.target.value)
                   setPage(1)
                 }}
-                className="min-h-11 text-base tabular-nums md:text-base"
+                className="tabular-nums"
               />
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm text-muted-foreground">
-            <span className="tabular-nums">
-              {loading ? "Загружаем документы ЭДО…" : `Показано: ${items.length} из ${total}`}
-            </span>
-            {hasActiveFilters ? (
-              <Button type="button" variant="ghost" className="min-h-11 gap-1.5 text-sm" onClick={resetFilters}>
-                <X className="size-4" aria-hidden="true" />
-                Сбросить фильтры
-              </Button>
-            ) : null}
           </div>
         </div>
       </search>
@@ -416,10 +429,10 @@ export function EdoDocumentsPanel({
                         <dd className="text-right font-medium text-foreground">
                           {doc.counterparty ? (
                             <Link href={`/admin/counterparties/${doc.counterparty.id}`} className="text-primary underline-offset-4 hover:underline">
-                              {doc.counterparty.name}
+                              {formatGuillemets(doc.counterparty.name)}
                             </Link>
                           ) : (
-                            doc.counterpartyName || "Не указан"
+                            formatGuillemets(doc.counterpartyName || "Не указан")
                           )}
                         </dd>
                       </div>
@@ -462,7 +475,7 @@ export function EdoDocumentsPanel({
                         </Button>
                       </>
                     ) : (
-                      <span className="text-xs text-muted-foreground">Вложения отсутствуют</span>
+                      <span className="text-sm text-muted-foreground">Вложения отсутствуют</span>
                     )}
                     {isStaff ? (
                       <Button
@@ -481,35 +494,35 @@ export function EdoDocumentsPanel({
             })}
           </ul>
 
-          {/* Десктоп и планшет (≥ md): семантическая таблица с клавиатурной прокруткой */}
+          {/* Десктоп и планшет (≥ md): контейнерная таблица с липкой шапкой и меню действий */}
           <div
             tabIndex={0}
             role="region"
             aria-label="Таблица документов ЭДО"
-            className="hidden overflow-x-auto rounded-2xl border border-border bg-card shadow-xs md:block"
+            className="hidden max-h-[calc(100dvh-16rem)] overflow-auto rounded-2xl border border-border bg-card shadow-xs md:block"
           >
             <table className="w-full border-separate border-spacing-0 text-sm">
               <thead>
-                <tr className="bg-[var(--surface-sunken)] text-left text-xs font-semibold text-muted-foreground">
-                  <th scope="col" className="sticky top-0 z-10 border-b border-border bg-[var(--surface-sunken)] px-3 py-3 xl:px-4">
+                <tr className="bg-[var(--surface-sunken)] text-left text-sm font-medium text-muted-foreground">
+                  <th scope="col" className="sticky top-0 z-10 border-b border-border bg-[var(--surface-sunken)] px-3 py-2.5 @[960px]:px-4">
                     Документ
                   </th>
-                  <th scope="col" className="sticky top-0 z-10 hidden border-b border-border bg-[var(--surface-sunken)] px-3 py-3 xl:table-cell">
+                  <th scope="col" className="sticky top-0 z-10 hidden border-b border-border bg-[var(--surface-sunken)] px-3 py-2.5 @[960px]:table-cell">
                     Дата
                   </th>
                   {scope !== "tenant" ? (
-                    <th scope="col" className="sticky top-0 z-10 border-b border-border bg-[var(--surface-sunken)] px-3 py-3">
+                    <th scope="col" className="sticky top-0 z-10 border-b border-border bg-[var(--surface-sunken)] px-3 py-2.5">
                       Контрагент и договор
                     </th>
                   ) : null}
-                  <th scope="col" className="sticky top-0 z-10 border-b border-border bg-[var(--surface-sunken)] px-3 py-3 text-right">
+                  <th scope="col" className="sticky top-0 z-10 border-b border-border bg-[var(--surface-sunken)] px-3 py-2.5 text-right">
                     Сумма
                   </th>
-                  <th scope="col" className="sticky top-0 z-10 border-b border-border bg-[var(--surface-sunken)] px-3 py-3">
+                  <th scope="col" className="sticky top-0 z-10 border-b border-border bg-[var(--surface-sunken)] px-3 py-2.5">
                     Статус
                   </th>
-                  <th scope="col" className="sticky top-0 z-10 border-b border-border bg-[var(--surface-sunken)] px-3 py-3 text-right xl:px-4">
-                    Действия
+                  <th scope="col" className="sticky top-0 z-10 w-14 border-b border-border bg-[var(--surface-sunken)] px-2 py-2.5 text-right @[960px]:px-3">
+                    <span className="sr-only">Действия</span>
                   </th>
                 </tr>
               </thead>
@@ -517,13 +530,16 @@ export function EdoDocumentsPanel({
                 {items.map((doc) => {
                   const firstFile = doc.attachments[0] ?? null
                   const DirectionIcon = doc.direction === "INBOUND" ? ArrowDownLeft : ArrowUpRight
+                  const cpDisplay = doc.counterparty
+                    ? formatGuillemets(doc.counterparty.name)
+                    : formatGuillemets(doc.counterpartyName || "Не привязан")
                   return (
                     <tr
                       key={doc.id}
                       className="border-b border-border/60 transition-colors hover:bg-[var(--surface-sunken)]/45"
                     >
-                      <th scope="row" className="border-b border-border/60 px-3 py-3 text-left font-normal align-top xl:px-4">
-                        <div className="space-y-1">
+                      <th scope="row" className="border-b border-border/60 px-3 py-2.5 text-left font-normal align-top @[960px]:px-4">
+                        <div className="space-y-0.5">
                           {firstFile ? (
                             <button
                               type="button"
@@ -533,24 +549,34 @@ export function EdoDocumentsPanel({
                               <FileText className="size-4 shrink-0 text-brass" aria-hidden="true" />
                               <span>
                                 {EDO_DOC_TYPE_LABELS[doc.docType]}
-                                {doc.docNumber ? ` № ${doc.docNumber}` : ""}
+                                {doc.docNumber ? (
+                                  <>
+                                    {" "}
+                                    <NumberedCode value={`№ ${doc.docNumber}`} />
+                                  </>
+                                ) : null}
                               </span>
                             </button>
                           ) : (
-                            <span className="inline-flex items-center gap-2 font-medium text-foreground">
+                            <span className="inline-flex min-h-11 items-center gap-2 font-medium text-foreground">
                               <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                               <span>
                                 {EDO_DOC_TYPE_LABELS[doc.docType]}
-                                {doc.docNumber ? ` № ${doc.docNumber}` : ""}
+                                {doc.docNumber ? (
+                                  <>
+                                    {" "}
+                                    <NumberedCode value={`№ ${doc.docNumber}`} />
+                                  </>
+                                ) : null}
                               </span>
                             </span>
                           )}
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground tabular-nums">
                             <span className="inline-flex items-center gap-1">
                               <DirectionIcon className="size-3.5" aria-hidden="true" />
                               {EDO_DIRECTION_LABELS[doc.direction]}
                             </span>
-                            <span className="xl:hidden">· {formatEdoDate(doc.docDate)}</span>
+                            <span className="@[960px]:hidden">· {formatEdoDate(doc.docDate)}</span>
                             {doc.attachments.length > 0 ? (
                               <span>· файлов: {doc.attachments.length}</span>
                             ) : null}
@@ -558,90 +584,100 @@ export function EdoDocumentsPanel({
                         </div>
                       </th>
 
-                      <td className="hidden border-b border-border/60 px-3 py-3 align-top whitespace-nowrap tabular-nums text-foreground xl:table-cell">
+                      <td className="hidden border-b border-border/60 px-3 py-2.5 align-top whitespace-nowrap tabular-nums text-foreground @[960px]:table-cell">
                         {formatEdoDate(doc.docDate)}
                       </td>
 
                       {scope !== "tenant" ? (
-                        <td className="border-b border-border/60 px-3 py-3 align-top">
-                          <div className="min-w-0 max-w-[14rem] space-y-1 xl:max-w-xs">
+                        <td className="border-b border-border/60 px-3 py-2.5 align-top">
+                          <div className="min-w-0 max-w-[16rem] space-y-0.5 @[960px]:max-w-xs">
                             {doc.counterparty ? (
                               <Link
                                 href={`/admin/counterparties/${doc.counterparty.id}`}
-                                className="block truncate font-medium text-primary underline-offset-4 hover:underline"
+                                title={cpDisplay}
+                                className="line-clamp-2 font-medium text-primary underline-offset-4 hover:underline"
                               >
-                                {doc.counterparty.name}
+                                {cpDisplay}
                               </Link>
                             ) : (
-                              <p className="truncate font-medium text-foreground">
-                                {doc.counterpartyName || "Не привязан"}
+                              <p title={cpDisplay} className="line-clamp-2 font-medium text-foreground">
+                                {cpDisplay}
                               </p>
                             )}
-                            <p className="text-xs text-muted-foreground tabular-nums">
+                            <p className="text-sm text-muted-foreground tabular-nums">
                               {doc.counterpartyInn ? (
                                 <span className="font-mono">ИНН {doc.counterpartyInn}</span>
                               ) : (
                                 "ИНН не указан"
                               )}
-                              {doc.leaseContract ? ` · дог. № ${doc.leaseContract.number}` : ""}
+                              {doc.leaseContract ? (
+                                <>
+                                  {" · дог. "}
+                                  <NumberedCode value={`№ ${doc.leaseContract.number}`} />
+                                </>
+                              ) : null}
                               {!doc.counterpartyId ? " · требует привязки" : ""}
                             </p>
                           </div>
                         </td>
                       ) : null}
 
-                      <td className="border-b border-border/60 px-3 py-3 align-top text-right whitespace-nowrap font-semibold tabular-nums text-foreground">
+                      <td className="border-b border-border/60 px-3 py-2.5 align-top text-right whitespace-nowrap font-semibold tabular-nums text-foreground">
                         {formatEdoAmount(doc.totalAmount, doc.currency)}
                       </td>
 
-                      <td className="border-b border-border/60 px-3 py-3 align-top whitespace-nowrap">
+                      <td className="border-b border-border/60 px-3 py-2.5 align-top whitespace-nowrap">
                         <StatusBadge status={EDO_STATUS_BADGE_KEY[doc.status]}>
                           {EDO_STATUS_LABELS[doc.status]}
                         </StatusBadge>
                       </td>
 
-                      <td className="border-b border-border/60 px-3 py-3 align-top xl:px-4">
-                        <div className="flex flex-wrap items-center justify-end gap-1.5 xl:flex-nowrap">
-                          {firstFile ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="min-h-11 gap-1.5 px-3"
-                              onClick={() => openDocumentPreview(doc, 0)}
-                              aria-label={`Открыть документ ${formatEdoDocTitle(doc)}`}
-                            >
-                              <Eye className="size-4" aria-hidden="true" />
-                              Открыть
-                            </Button>
-                          ) : null}
-                          {isStaff ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="min-h-11 gap-1.5 px-3"
-                              onClick={() => setLinkingDoc(doc)}
-                              aria-label={`Привязать контрагента для ${formatEdoDocTitle(doc)}`}
-                            >
-                              <Link2 className="size-4" aria-hidden="true" />
-                              {doc.counterpartyId ? "Связь" : "Привязать"}
-                            </Button>
-                          ) : null}
-                          {isStaff && doc.sbisUrl ? (
-                            <Button asChild variant="ghost" size="icon" className="min-h-11 min-w-11 shrink-0">
-                              <a
-                                href={doc.sbisUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="Открыть карточку в СБИС"
-                                title="Открыть в кабинете СБИС"
+                      <td className="border-b border-border/60 px-2 py-2.5 align-top text-right @[960px]:px-3">
+                        {firstFile || isStaff ? (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Действия для документа ${formatEdoDocTitle(doc)}`}
                               >
-                                <ExternalLink className="size-4" aria-hidden="true" />
-                              </a>
-                            </Button>
-                          ) : null}
-                        </div>
+                                <MoreHorizontal className="size-4" aria-hidden="true" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              {firstFile ? (
+                                <>
+                                  <DropdownMenuItem onSelect={() => openDocumentPreview(doc, 0)}>
+                                    <Eye className="size-4" aria-hidden="true" />
+                                    Открыть просмотр
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem asChild>
+                                    <a href={firstFile.downloadUrl} download={firstFile.fileName}>
+                                      <Download className="size-4" aria-hidden="true" />
+                                      Скачать файл
+                                    </a>
+                                  </DropdownMenuItem>
+                                </>
+                              ) : null}
+                              {firstFile && isStaff ? <DropdownMenuSeparator /> : null}
+                              {isStaff ? (
+                                <DropdownMenuItem onSelect={() => setLinkingDoc(doc)}>
+                                  <Link2 className="size-4" aria-hidden="true" />
+                                  {doc.counterpartyId ? "Изменить связь" : "Привязать контрагента"}
+                                </DropdownMenuItem>
+                              ) : null}
+                              {isStaff && doc.sbisUrl ? (
+                                <DropdownMenuItem asChild>
+                                  <a href={doc.sbisUrl} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink className="size-4" aria-hidden="true" />
+                                    Открыть в СБИС
+                                  </a>
+                                </DropdownMenuItem>
+                              ) : null}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : null}
                       </td>
                     </tr>
                   )

@@ -86,7 +86,7 @@ test.describe("кабинет администратора @smoke", () => {
   test("отчёты по заявкам и выгрузка XLSX", async ({ page }) => {
     await page.goto("/admin/reports")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Отчёты по заявкам")
-    const download = page.getByRole("button", { name: "Выгрузить в Excel" })
+    const download = page.getByRole("button", { name: "Выгрузить таблицу" })
     await expect(download).toBeEnabled()
 
     const downloadPromise = page.waitForEvent("download")

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { InteractiveCard, SlidingTabs, StaggerList } from "@/components/ui/motion"
 import { Skeleton } from "@/components/ui/skeleton"
+import { formatGuillemets } from "@/lib/format-ru"
 import { cn } from "@/lib/utils"
 
 const PAGE_SIZE = 20
@@ -174,15 +175,11 @@ export function CounterpartiesClient() {
                   <InteractiveCard asChild>
                     <Link
                       href={`/admin/counterparties/${row.id}`}
-                      className={cn(
-                        "relative flex h-full flex-col gap-3 overflow-hidden rounded-xl border border-border bg-card py-4 pl-6 pr-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                        "before:absolute before:inset-y-0 before:left-0 before:w-1.5",
-                        view === "archive" ? "before:bg-[#4d5348]" : "before:bg-success",
-                      )}
+                      className="flex h-full flex-col gap-3 rounded-xl border border-border bg-card p-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                     >
                       <span className="min-w-0">
-                        <span className="block break-words font-semibold leading-snug">{row.name}</span>
-                        <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">
+                        <span className="block break-words font-semibold leading-snug">{formatGuillemets(row.name)}</span>
+                        <span className="mt-0.5 block text-sm text-muted-foreground tabular-nums">
                           {row.kind ? (COUNTERPARTY_KIND_LABELS[row.kind] ?? row.kind) : "Тип не указан"}
                           {row.inn ? ` · ИНН ${row.inn}` : ""}
                           {row.kpp ? ` · КПП ${row.kpp}` : ""}
@@ -197,7 +194,7 @@ export function CounterpartiesClient() {
                           <Mail className="size-4" aria-hidden="true" />
                           Писем: {row.mailCount}
                         </span>
-                        <span className="text-xs">{EXTERNAL_SYSTEM_LABELS[row.externalSystem] ?? row.externalSystem}</span>
+                        <span className="text-sm">{EXTERNAL_SYSTEM_LABELS[row.externalSystem] ?? row.externalSystem}</span>
                       </span>
                     </Link>
                   </InteractiveCard>

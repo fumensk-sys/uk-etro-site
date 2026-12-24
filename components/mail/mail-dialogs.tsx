@@ -358,7 +358,7 @@ function LinkForm({
         <div className="sm:hidden">
           <select
             aria-label="Тип объекта для привязки"
-            className="h-11 w-full rounded-lg border border-input bg-card px-3 text-base text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="select-native w-full"
             value={kind}
             onChange={(event) => {
               setKind(event.target.value as LinkTargetKind)
@@ -923,7 +923,7 @@ function PublishForm({
         ) : (
           <div className="space-y-1">
             <select
-              className="min-h-11 w-full rounded-md border border-input bg-card px-3 text-base"
+              className="select-native w-full"
               value={counterpartyId}
               onChange={(event) => {
                 setCounterpartyId(event.target.value)

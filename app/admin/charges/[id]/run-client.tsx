@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, Reveal, StaggerList } from "@/components/ui/motion"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/ui/status-badge"
+import { DisplayHeadingText } from "@/components/ui/typography-helpers"
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
   NBSP,
@@ -311,10 +312,9 @@ export function RunClient({ access, runId }: { access: MeterScreenAccess; runId:
         ← К расчётам
       </Link>
       <MetersHero
-        eyebrow="Расчёт начислений"
         title={
-          <h1 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">
-            {run.building.name}, {run.periodLabel}
+          <h1 className="font-display text-2xl leading-[1.15] tracking-tight sm:text-[1.75rem]">
+            <DisplayHeadingText text={`${run.building.name}, ${run.periodLabel}`} />
           </h1>
         }
         description={`Правила: ${TARIFF_SPLIT_LABELS[run.rules.tariffSplit]}; ${MISSING_PERIOD_LABELS[run.rules.missingPeriod]}.`}

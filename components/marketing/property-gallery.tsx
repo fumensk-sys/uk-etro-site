@@ -66,6 +66,7 @@ export function PropertyGallery({
         siteKey={siteKey}
         title={title}
         subtitle={buildingSubtitle}
+        mobileCaptionBelow
         aspectClassName="aspect-[16/10]"
         className="rounded-2xl border border-border shadow-sm"
       />

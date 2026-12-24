@@ -60,14 +60,6 @@ export type AvailabilityDialogState =
   | { kind: "confirm"; item: AvailabilityItem }
   | { kind: "revoke"; item: AvailabilityItem }
 
-/** Полоса слева у карточки помещения: зелёный свободно, терракот скоро освободится, графит занято, тёмный терракот ремонт. */
-const STATE_STRIPE: Record<InternalState, string> = {
-  FREE: "before:bg-success",
-  SOON: "before:bg-brass",
-  OCCUPIED: "before:bg-[#4d5348]",
-  MAINTENANCE: "before:bg-warning",
-}
-
 const STATE_STATUS_KEY: Record<InternalState, StatusKey> = {
   FREE: "premise_free",
   SOON: "premise_soon",
@@ -75,7 +67,7 @@ const STATE_STATUS_KEY: Record<InternalState, StatusKey> = {
   MAINTENANCE: "premise_maintenance",
 }
 
-export const fieldSelect = "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+export const fieldSelect = "select-native w-full min-w-0"
 
 export function premiseName(item: Pick<AvailabilityItem, "building" | "number">) {
   return `${item.building.name}, помещение ${item.number}`
@@ -115,8 +107,7 @@ export function PremiseAvailabilityCard({
       id={`premise-${item.id}`}
       aria-label={premiseName(item)}
       className={cn(
-        "relative space-y-4 overflow-hidden rounded-2xl border border-border bg-card py-5 pl-7 pr-5 shadow-sm before:absolute before:inset-y-0 before:left-0 before:w-1.5",
-        STATE_STRIPE[item.state],
+        "space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm",
         focused && "ring-2 ring-primary",
       )}
     >

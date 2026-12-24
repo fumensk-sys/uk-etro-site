@@ -26,7 +26,7 @@ import { KanbanBoard } from "@/components/dashboard/kanban-board"
 import { KanbanBoardSkeleton } from "@/components/dashboard/page-skeleton"
 import { PageHeader } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/EmptyState"
-import { StatusLegend } from "@/components/StatusLegend"
+import { NumberedCode } from "@/components/ui/typography-helpers"
 import {
   Dialog,
   DialogContent,
@@ -35,9 +35,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import { toast } from "sonner"
 import { Label } from "@/components/ui/label"
-import { Search, LayoutGrid, List, MoreHorizontal, Plus } from "lucide-react"
+import { Search, LayoutGrid, List, MoreHorizontal, Plus, SlidersHorizontal } from "lucide-react"
 import {
   getPriorityLabel,
   getRequestCategoryLabel,
@@ -113,6 +121,7 @@ export default function AdminRequestsPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>("all")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [tenantFilter, setTenantFilter] = useState<string>("all")
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [viewMode, setViewMode] = useState<"kanban" | "table">("kanban")
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState("")
@@ -422,14 +431,27 @@ export default function AdminRequestsPage() {
     void handleStatusChange(request.id, nextStatus)
   }
 
+  const activeFiltersCount =
+    (priorityFilter !== "all" ? 1 : 0) +
+    (categoryFilter !== "all" ? 1 : 0) +
+    (statusFilter !== "all" ? 1 : 0) +
+    (tenantFilter !== "all" ? 1 : 0)
+
+  const resetAllFilters = () => {
+    setPriorityFilter("all")
+    setCategoryFilter("all")
+    setStatusFilter("all")
+    setTenantFilter("all")
+  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Заявки"
         description="Управление заявками арендаторов"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button className="min-h-11 rounded-full" onClick={openCreateDialog}>
+            <Button className="rounded-full" onClick={openCreateDialog}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               Создать задачу
             </Button>
@@ -437,7 +459,7 @@ export default function AdminRequestsPage() {
               <Button
                 variant={viewMode === "kanban" ? "secondary" : "ghost"}
                 size="icon"
-                className="size-11 rounded-full"
+                className="rounded-full"
                 onClick={() => setViewMode("kanban")}
                 aria-label="Канбан"
                 aria-pressed={viewMode === "kanban"}
@@ -447,7 +469,7 @@ export default function AdminRequestsPage() {
               <Button
                 variant={viewMode === "table" ? "secondary" : "ghost"}
                 size="icon"
-                className="size-11 rounded-full"
+                className="rounded-full"
                 onClick={() => setViewMode("table")}
                 aria-label="Таблица"
                 aria-pressed={viewMode === "table"}
@@ -459,63 +481,156 @@ export default function AdminRequestsPage() {
         }
       />
 
-      <div className="flex flex-wrap gap-3">
-        <div className="relative min-w-[220px] flex-1">
+      {/* Строка поиска + мобильная кнопка шторки фильтров (<md) + встроенные фильтры (≥md) */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[200px] flex-1">
           <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" aria-hidden="true" />
-          <Input placeholder="Поиск заявок... (№ 1024 или тема)" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="h-11 pl-10 text-base sm:text-sm" />
+          <Input placeholder="Поиск заявок... (№ 1024 или тема)" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10" />
         </div>
-        <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-          <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[190px]">
-            <SelectValue placeholder="Приоритет" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Все приоритеты</SelectItem>
-            <SelectItem value="low">Низкий</SelectItem>
-            <SelectItem value="medium">Средний</SelectItem>
-            <SelectItem value="high">Высокий</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[200px]" title="Категория">
-            <SelectValue placeholder="Категория" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Все категории</SelectItem>
-            {categories.map((category) => (
-              <SelectItem key={category} value={category}>
-                {getRequestCategoryLabel(category)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[180px]" title="Статус">
-            <SelectValue placeholder="Статус" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Все статусы</SelectItem>
-            <SelectItem value="new">Новая</SelectItem>
-            <SelectItem value="in_progress">В работе</SelectItem>
-            <SelectItem value="done">Выполнена</SelectItem>
-            <SelectItem value="rejected">Отклонена</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={tenantFilter} onValueChange={setTenantFilter}>
-          <SelectTrigger className="w-full min-w-0 data-[size=default]:h-11 sm:w-[200px]" title="Арендатор">
-            <SelectValue placeholder="Арендатор" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Все арендаторы</SelectItem>
-            {tenants.map((tenant) => (
-              <SelectItem key={tenant.id} value={tenant.id} title={tenant.name}>
-                <span className="block max-w-[200px] truncate">{tenant.name}</span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <Button
+          type="button"
+          variant="outline"
+          className="shrink-0 gap-2 md:hidden"
+          onClick={() => setFiltersOpen(true)}
+        >
+          <SlidersHorizontal className="size-4" aria-hidden="true" />
+          Фильтры{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
+        </Button>
+
+        <div className="hidden flex-wrap gap-2.5 md:flex">
+          <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+            <SelectTrigger className="w-[180px]" aria-label="Приоритет">
+              <SelectValue placeholder="Приоритет" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все приоритеты</SelectItem>
+              <SelectItem value="low">Низкий</SelectItem>
+              <SelectItem value="medium">Средний</SelectItem>
+              <SelectItem value="high">Высокий</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <SelectTrigger className="w-[190px]" title="Категория" aria-label="Категория">
+              <SelectValue placeholder="Категория" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все категории</SelectItem>
+              {categories.map((category) => (
+                <SelectItem key={category} value={category}>
+                  {getRequestCategoryLabel(category)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[175px]" title="Статус" aria-label="Статус">
+              <SelectValue placeholder="Статус" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все статусы</SelectItem>
+              <SelectItem value="new">Новая</SelectItem>
+              <SelectItem value="in_progress">В работе</SelectItem>
+              <SelectItem value="done">Выполнена</SelectItem>
+              <SelectItem value="rejected">Отклонена</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={tenantFilter} onValueChange={setTenantFilter}>
+            <SelectTrigger className="w-[195px]" title="Арендатор" aria-label="Арендатор">
+              <SelectValue placeholder="Арендатор" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все арендаторы</SelectItem>
+              {tenants.map((tenant) => (
+                <SelectItem key={tenant.id} value={tenant.id} title={tenant.name}>
+                  <span className="block max-w-[200px] truncate">{tenant.name}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
-      <StatusLegend />
+      <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
+        <SheetContent side="right" className="w-full max-w-sm">
+          <SheetHeader>
+            <SheetTitle>Фильтры заявок</SheetTitle>
+            <SheetDescription>Отберите заявки по приоритету, категории, статусу или арендатору.</SheetDescription>
+          </SheetHeader>
+          <div className="space-y-4 px-4">
+            <div className="space-y-1.5">
+              <Label>Приоритет</Label>
+              <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Приоритет" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Все приоритеты</SelectItem>
+                  <SelectItem value="low">Низкий</SelectItem>
+                  <SelectItem value="medium">Средний</SelectItem>
+                  <SelectItem value="high">Высокий</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Категория</Label>
+              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Категория" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Все категории</SelectItem>
+                  {categories.map((category) => (
+                    <SelectItem key={category} value={category}>
+                      {getRequestCategoryLabel(category)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Статус</Label>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Статус" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Все статусы</SelectItem>
+                  <SelectItem value="new">Новая</SelectItem>
+                  <SelectItem value="in_progress">В работе</SelectItem>
+                  <SelectItem value="done">Выполнена</SelectItem>
+                  <SelectItem value="rejected">Отклонена</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Арендатор</Label>
+              <Select value={tenantFilter} onValueChange={setTenantFilter}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Арендатор" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Все арендаторы</SelectItem>
+                  {tenants.map((tenant) => (
+                    <SelectItem key={tenant.id} value={tenant.id} title={tenant.name}>
+                      <span className="block max-w-[220px] truncate">{tenant.name}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <SheetFooter className="flex-row gap-2">
+            {activeFiltersCount > 0 ? (
+              <Button type="button" variant="outline" className="flex-1" onClick={resetAllFilters}>
+                Сбросить
+              </Button>
+            ) : null}
+            <Button type="button" className="flex-1" onClick={() => setFiltersOpen(false)}>
+              Показать ({filteredRequests.length})
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
 
       {error && (
         <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive">
@@ -558,8 +673,8 @@ export default function AdminRequestsPage() {
                   <TableRow key={request.id}>
                     <TableCell>
                       <div>
-                        <p className="font-mono text-xs tabular-nums text-muted-foreground">
-                          {formatRequestNumber(request.number, request.id)}
+                        <p className="text-sm text-muted-foreground">
+                          <NumberedCode value={formatRequestNumber(request.number, request.id)} />
                         </p>
                         <p className="font-medium text-foreground">{request.subject}</p>
                         <p className="text-sm text-muted-foreground line-clamp-1">{request.description}</p>
@@ -571,7 +686,7 @@ export default function AdminRequestsPage() {
                     <TableCell className="text-muted-foreground">
                       <p>{request.authorName || "—"}</p>
                       {request.assignedToName && (
-                        <p className="text-xs">Исп.: {request.assignedToName}</p>
+                        <p className="text-sm">Исп.: {request.assignedToName}</p>
                       )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{new Date(request.createdAt).toLocaleDateString("ru-RU")}</TableCell>
@@ -739,7 +854,7 @@ export default function AdminRequestsPage() {
             <div className="space-y-2">
               <Label>Шаблон</Label>
               <select
-                className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                className="select-native w-full min-w-0"
                 value={createForm.templateId}
                 onChange={(e) => {
                   const template = templates.find((item) => item.id === e.target.value)

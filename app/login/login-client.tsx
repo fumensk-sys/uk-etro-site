@@ -68,30 +68,30 @@ export function LoginClient() {
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
-      {/* Левая колонка: сбалансированная высота под 1093×614 без обрезания и без чужих вывесок */}
-      <aside className="surface-forest relative hidden flex-col justify-between overflow-hidden px-8 py-7 text-primary-foreground lg:flex xl:px-12 xl:py-10">
+      {/* Левая колонка: сбалансированная высота под 1093×614 с компактным превью квартала без прокрутки */}
+      <aside className="surface-forest relative hidden flex-col justify-between gap-3 overflow-hidden px-8 py-5 text-primary-foreground lg:flex xl:gap-5 xl:px-12 xl:py-9">
         <Logo tone="invert" />
 
-        <div className="my-auto max-w-lg py-4">
-          <h2 className="font-display text-3xl leading-[1.12] tracking-tight text-balance xl:text-4xl">
+        <div className="my-auto max-w-lg py-1 xl:py-4">
+          <h2 className="font-display text-[1.65rem] leading-[1.12] tracking-tight text-balance xl:text-4xl">
             Объекты, заявки и договоры — в одном окне
           </h2>
-          <p className="mt-3 text-sm leading-relaxed text-primary-foreground/80 xl:text-base">
+          <p className="mt-2 text-sm leading-snug text-primary-foreground/80 xl:mt-3 xl:text-base xl:leading-relaxed">
             Учётную запись выдаёт управляющая компания при заключении договора или подключении сотрудника.
           </p>
 
-          <div className="mt-5 space-y-3">
+          <div className="mt-3.5 space-y-2.5 xl:mt-5 xl:space-y-3">
             {cabinetHighlights.map((item) => (
               <div
                 key={item.title}
-                className="flex gap-3.5 rounded-2xl border border-primary-foreground/15 bg-primary-foreground/10 p-4"
+                className="flex gap-3 rounded-2xl border border-primary-foreground/15 bg-primary-foreground/10 p-3 xl:gap-3.5 xl:p-4"
               >
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-foreground/15">
-                  <item.icon className="h-5 w-5" aria-hidden="true" />
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-foreground/15 xl:size-10">
+                  <item.icon className="h-4 w-4 xl:h-5 xl:w-5" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-base font-semibold leading-snug">{item.title}</p>
-                  <p className="mt-1 text-sm leading-relaxed text-primary-foreground/80">
+                  <p className="text-sm font-semibold leading-snug xl:text-base">{item.title}</p>
+                  <p className="mt-0.5 text-[13px] leading-snug text-primary-foreground/80 xl:mt-1 xl:text-sm xl:leading-relaxed">
                     {item.text}
                   </p>
                 </div>
@@ -100,19 +100,16 @@ export function LoginClient() {
           </div>
         </div>
 
-        <div className="hidden xl:block">
+        <div className="space-y-2">
           <BuildingPortrait
             siteKey="uk-office"
             title="Деловой квартал на ул. Планетной, 30"
             subtitle={siteConfig.officeAddress}
             showCaption={false}
-            aspectClassName="aspect-[21/9]"
+            aspectClassName="h-28 xl:h-auto xl:aspect-[21/9]"
             className="rounded-2xl border border-primary-foreground/20 shadow-lg"
           />
         </div>
-        <p className="text-xs text-primary-foreground/70 xl:hidden">
-          {siteConfig.officeAddressFull} · {siteConfig.phone}
-        </p>
       </aside>
 
       {/* Правая колонка: форма входа и ссылка «На главную» целиком помещаются на 1093×614 */}

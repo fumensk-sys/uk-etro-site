@@ -5,29 +5,31 @@ import { Logo } from "@/components/marketing/header"
 import { siteConfig } from "@/lib/site-config"
 import { FooterNav } from "./footer-nav"
 
-export function Footer() {
+function FooterBase({ hideCta = false }: { hideCta?: boolean }) {
   const currentYear = new Date().getFullYear()
 
   return (
     <footer className="relative overflow-hidden bg-primary text-primary-foreground">
       {/* Компактная CTA-полоса без лишней высоты (общая высота футера на 1440 ≤ 520px) */}
-      <div className="border-b border-primary-foreground/15">
-        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 py-7 sm:px-6 md:flex-row md:items-center lg:px-8">
-          <p className="max-w-2xl font-display text-2xl leading-snug text-balance sm:text-[1.75rem]">
-            Готовы подобрать помещение или передать объект в управление?
-          </p>
-          <Button
-            size="lg"
-            asChild
-            className="min-h-11 shrink-0 rounded-full bg-primary-foreground px-6 text-primary hover:bg-primary-foreground/90"
-          >
-            <Link href="/contacts">
-              Обсудить задачу
-              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          </Button>
+      {!hideCta ? (
+        <div className="border-b border-primary-foreground/15">
+          <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 py-7 sm:px-6 md:flex-row md:items-center lg:px-8">
+            <p className="max-w-2xl font-display text-2xl leading-snug text-balance sm:text-[1.75rem]">
+              Готовы подобрать помещение или передать объект в управление?
+            </p>
+            <Button
+              size="lg"
+              asChild
+              className="min-h-11 shrink-0 rounded-full bg-primary-foreground px-6 text-primary hover:bg-primary-foreground/90"
+            >
+              <Link href="/contacts">
+                Обсудить задачу
+                <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <div className="mx-auto max-w-7xl px-4 py-9 sm:px-6 lg:px-8">
         <div className="grid gap-8 lg:grid-cols-[1.4fr_1fr_1fr] lg:gap-10">
@@ -94,6 +96,15 @@ export function Footer() {
       </div>
     </footer>
   )
+}
+
+export function Footer() {
+  return <FooterBase />
+}
+
+/** Вариант подвала без дублирующей CTA-полосы (для страницы /contacts, где форма уже над подвалом). */
+export function FooterWithoutCta() {
+  return <FooterBase hideCta />
 }
 
 export const MarketingFooter = Footer

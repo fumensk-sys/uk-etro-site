@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
+import { DisplayHeadingText } from "@/components/ui/typography-helpers"
 import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { Breadcrumb } from "@/components/Breadcrumb"
@@ -165,7 +166,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                     tabIndex={-1}
                     className="mt-3 w-fit max-w-full font-display text-3xl leading-[1.12] tracking-tight text-foreground outline-none sm:text-[2.25rem] lg:text-[2.5rem]"
                   >
-                    {property.title}
+                    <DisplayHeadingText text={property.title} />
                   </h1>
                 </SharedViewTransition>
 
@@ -257,10 +258,16 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
             <aside className="mt-8 lg:col-span-4 lg:mt-0">
               <div className="surface-3 rounded-2xl border border-border p-6 lg:sticky lg:top-24 lg:max-h-[calc(100svh-7rem)] lg:overflow-y-auto">
                 <p className="text-sm text-muted-foreground">Арендная ставка</p>
-                <p className="mt-1.5 font-sans text-3xl font-semibold leading-none tracking-tight text-foreground tabular-nums sm:text-4xl">
-                  {formatPrice(property.price)} ₽
-                  <span className="ml-1.5 text-sm font-normal text-muted-foreground">/ мес</span>
-                </p>
+                {Number.isFinite(property.price) && property.price > 0 ? (
+                  <p className="mt-1.5 font-sans text-3xl font-semibold leading-none tracking-tight text-foreground tabular-nums sm:text-4xl">
+                    {formatPrice(property.price)} ₽
+                    <span className="ml-1.5 text-sm font-normal text-muted-foreground">/ мес</span>
+                  </p>
+                ) : (
+                  <p className="mt-1.5 font-sans text-2xl font-semibold leading-tight text-foreground sm:text-3xl">
+                    Ставка по запросу
+                  </p>
+                )}
                 {sqmRate ? (
                   <p className="mt-2 text-base text-muted-foreground tabular-nums">{sqmRate}</p>
                 ) : null}
@@ -301,10 +308,10 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                     </>
                   ) : (
                     <>
-                      <Button className="min-h-12 w-full" size="lg" variant="secondary" disabled>
-                        Помещение сейчас занято
-                      </Button>
-                      <Button variant="outline" className="min-h-12 w-full" asChild>
+                      <p className="text-base leading-relaxed text-muted-foreground">
+                        Помещение сейчас недоступно для аренды — подберём свободный вариант с близкой площадью.
+                      </p>
+                      <Button variant="default" className="min-h-12 w-full" asChild>
                         <Link href={`/contacts?property=${encodeURIComponent(property.title)}`}>
                           Подобрать похожий вариант
                         </Link>
@@ -318,7 +325,9 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0 tabular-nums">
                       <p className="truncate font-sans text-lg font-semibold leading-tight text-foreground">
-                        {formatPrice(property.price)} ₽/мес
+                        {Number.isFinite(property.price) && property.price > 0
+                          ? `${formatPrice(property.price)} ₽/мес`
+                          : "Ставка по запросу"}
                       </p>
                       {sqmRate ? (
                         <p className="truncate text-sm text-muted-foreground">
@@ -348,21 +357,28 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                 {/* Компактная сетка 2×2 ключевых параметров */}
                 <dl className="mt-6 grid grid-cols-2 gap-3 border-t border-border/75 pt-5 text-sm">
                   <div>
-                    <dt className="text-[13px] text-muted-foreground">Площадь</dt>
+                    <dt className="text-sm text-muted-foreground">Площадь</dt>
                     <dd className="mt-0.5 font-semibold text-foreground tabular-nums">{specs.area}</dd>
                   </div>
                   <div>
-                    <dt className="text-[13px] text-muted-foreground">Этаж</dt>
+                    <dt className="text-sm text-muted-foreground">Этаж</dt>
                     <dd className="mt-0.5 font-semibold text-foreground tabular-nums">{specs.floor}</dd>
                   </div>
                   <div>
-                    <dt className="text-[13px] text-muted-foreground">Назначение</dt>
+                    <dt className="text-sm text-muted-foreground">Назначение</dt>
                     <dd className="mt-0.5 font-semibold text-foreground">{specs.purpose}</dd>
                   </div>
-                  <div>
-                    <dt className="text-[13px] text-muted-foreground">Готовность</dt>
-                    <dd className="mt-0.5 font-semibold text-foreground">{specs.availability}</dd>
-                  </div>
+                  {acceptsRequests ? (
+                    <div>
+                      <dt className="text-sm text-muted-foreground">Готовность</dt>
+                      <dd className="mt-0.5 font-semibold text-foreground">{specs.availability}</dd>
+                    </div>
+                  ) : (
+                    <div>
+                      <dt className="text-sm text-muted-foreground">Корпус</dt>
+                      <dd className="mt-0.5 font-semibold text-foreground">{buildingName}</dd>
+                    </div>
+                  )}
                 </dl>
 
                 {/* 180px 3D-локатор корпуса в квартале (View Transition: campus-locator) */}

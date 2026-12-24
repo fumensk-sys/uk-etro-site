@@ -221,15 +221,15 @@ export function PushSettings({ variant = "default" }: { variant?: "default" | "c
   if (state.kind === "not-configured") return null
 
   const status = {
-    unsupported: { icon: BellOff, label: "Не поддерживаются этим браузером", bar: "border-l-border", tone: "text-muted-foreground" },
-    denied: { icon: BellOff, label: "Запрещены в браузере", bar: "border-l-warning", tone: "text-warning" },
-    off: { icon: BellOff, label: "Выключены", bar: "border-l-border", tone: "text-muted-foreground" },
-    on: { icon: BellRing, label: "Включены", bar: "border-l-success", tone: "text-success" },
+    unsupported: { icon: BellOff, label: "Не поддерживаются этим браузером", tone: "text-muted-foreground" },
+    denied: { icon: BellOff, label: "Запрещены в браузере", tone: "text-warning" },
+    off: { icon: BellOff, label: "Выключены", tone: "text-muted-foreground" },
+    on: { icon: BellRing, label: "Включены", tone: "text-success" },
   }[state.kind]
   const StatusIcon = status.icon
 
   return (
-    <div className={`rounded-xl border border-l-4 bg-card p-4 text-sm shadow-sm ${status.bar}`}>
+    <div className="rounded-xl border bg-card p-4 text-sm shadow-sm">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
           <p className="font-medium">Веб-уведомления на этом устройстве</p>

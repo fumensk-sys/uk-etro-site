@@ -75,7 +75,7 @@ export default function LandlordPropertiesPage() {
             {buildings.map((building) => (
               <Card
                 key={building.id}
-                className={`cursor-pointer transition-all ${
+                className={`cursor-pointer transition-[box-shadow,border-color] ${
                   selectedBuilding === building.id ? "ring-2 ring-primary" : "hover:shadow-lg"
                 }`}
                 onClick={() =>

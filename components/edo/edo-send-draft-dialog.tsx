@@ -310,7 +310,7 @@ function EdoSendDraftForm({
               id={contractId}
               value={leaseContractId}
               onChange={(event) => setLeaseContractId(event.target.value)}
-              className="min-h-11 w-full rounded-md border border-input bg-card px-3 py-2 text-base text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="select-native w-full"
             >
               <option value="">Без привязки к договору</option>
               {contracts.map((c) => (
@@ -329,7 +329,7 @@ function EdoSendDraftForm({
               id={typeId}
               value={docType}
               onChange={(event) => setDocType(event.target.value as EdoDocumentTypeValue)}
-              className="min-h-11 w-full rounded-md border border-input bg-card px-3 py-2 text-base text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="select-native w-full"
             >
               {EDO_DOCUMENT_TYPES.map((t) => (
                 <option key={t} value={t}>

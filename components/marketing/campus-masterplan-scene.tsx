@@ -154,6 +154,7 @@ export const CampusMasterplanScene = memo(function CampusMasterplanScene({
   const uid = useId().replace(/:/g, "")
   const viewportRef = useRef<HTMLDivElement>(null)
   const cameraRef = useRef<HTMLDivElement>(null)
+  const aerialImgRef = useRef<HTMLImageElement>(null)
   const prevTargetRef = useRef<CameraTarget | null>(null)
   const prevMatrixRef = useRef<ComputedCameraTransform | null>(null)
   const lastAppliedTransformRef = useRef<string>("")
@@ -161,6 +162,18 @@ export const CampusMasterplanScene = memo(function CampusMasterplanScene({
   const introPlayedRef = useRef(false)
 
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 })
+  const [aerialLoaded, setAerialLoaded] = useState(false)
+
+  useEffect(() => {
+    const img = aerialImgRef.current
+    if (img && img.complete && img.naturalWidth > 0) {
+      setAerialLoaded(true)
+      return
+    }
+    // Страховка на случай медленной сети или отложенной декодировки: оверлеи не остаются невидимыми.
+    const timer = window.setTimeout(() => setAerialLoaded(true), 600)
+    return () => window.clearTimeout(timer)
+  }, [])
 
   useLayoutEffect(() => {
     const el = viewportRef.current
@@ -432,7 +445,7 @@ export const CampusMasterplanScene = memo(function CampusMasterplanScene({
 
   const showChrome = !compact && mode === "interactive"
   const showCutoutVeil = Boolean(focusedBuilding) && mode !== "hero"
-  const isPriorityImage = mode === "hero" || mode === "interactive"
+  const isPriorityImage = mode === "hero" || mode === "interactive" || mode === "locator"
   const useLightAerial = mode === "locator" || mode === "portrait"
 
   const hoveredBuilding =
@@ -450,7 +463,7 @@ export const CampusMasterplanScene = memo(function CampusMasterplanScene({
       className={cn(
         "mp-viewport relative w-full overflow-hidden",
         mode === "hero" ? "mp-hero-mask h-full min-h-[300px] bg-transparent" : "bg-surface-sunken",
-        mode === "interactive" && "aspect-[4/5] max-h-[62svh] md:aspect-[840/540] md:max-h-none",
+        mode === "interactive" && "aspect-[4/5] max-h-[50svh] md:aspect-[840/540] md:max-h-none",
         mode === "picker" && "aspect-[840/540]",
         mode === "locator" && "h-[180px]",
         mode === "portrait" && "aspect-[4/3]",
@@ -466,6 +479,7 @@ export const CampusMasterplanScene = memo(function CampusMasterplanScene({
         {/* Слой 1: реалистичный аэрорендер квартала (единая система координат 840×540) */}
         {/* eslint-disable-next-line @next/next/no-img-element -- локальный WebP внутри композитной WAAPI-камеры (.mp-camera) */}
         <img
+          ref={aerialImgRef}
           src={useLightAerial ? AERIAL_SRC_1X : AERIAL_SRC_2X}
           srcSet={useLightAerial ? undefined : `${AERIAL_SRC_1X} 960w, ${AERIAL_SRC_2X} 1932w`}
           sizes={useLightAerial ? undefined : "(max-width: 768px) 960px, 1932px"}
@@ -476,6 +490,8 @@ export const CampusMasterplanScene = memo(function CampusMasterplanScene({
           fetchPriority={isPriorityImage ? "high" : undefined}
           loading={isPriorityImage ? "eager" : "lazy"}
           draggable={false}
+          onLoad={() => setAerialLoaded(true)}
+          onError={() => setAerialLoaded(true)}
           className="mp-aerial-photo pointer-events-none block h-full w-full select-none object-cover"
         />
 
@@ -656,7 +672,13 @@ export const CampusMasterplanScene = memo(function CampusMasterplanScene({
 
         {/* Слой 4: HTML-подписи магистралей и парка с обратным масштабом (≥ 13px, 0 <text> в SVG) */}
         {!hideLandmarks ? (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-200",
+              aerialLoaded ? "opacity-100" : "opacity-0",
+            )}
+          >
             {MASTERPLAN_LANDMARKS.map((lm) => (
               <div
                 key={lm.id}
@@ -690,8 +712,15 @@ export const CampusMasterplanScene = memo(function CampusMasterplanScene({
           </div>
         ) : null}
 
-        {/* Слой 5: интерактивные HTML-пины и всплывающие подсказки */}
-        {children}
+        {/* Слой 5: интерактивные HTML-пины и всплывающие подсказки (появляются вместе с подложкой) */}
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-0 transition-opacity duration-200",
+            aerialLoaded ? "opacity-100" : "opacity-0",
+          )}
+        >
+          {children}
+        </div>
       </div>
 
       {/* Фурнитура 3D-макета поверх камеры: компас, масштаб, легенда из 3 пунктов с иконками */}

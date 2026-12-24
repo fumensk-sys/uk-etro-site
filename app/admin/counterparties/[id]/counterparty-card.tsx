@@ -17,12 +17,14 @@ import {
 } from "@/components/mail/counterparty-labels"
 import { MailDomainAutolinkManager } from "@/components/mail/domain-autolink-manager"
 import { MailWorkspace } from "@/components/mail/mail-workspace"
-import { SectionHero } from "@/components/mail/section-hero"
+import { HeroStat, SectionHero } from "@/components/mail/section-hero"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Reveal, SlidingTabs } from "@/components/ui/motion"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge, type StatusKey } from "@/components/ui/status-badge"
+import { DisplayHeadingText } from "@/components/ui/typography-helpers"
+import { formatGuillemets, stripInnFromTitle } from "@/lib/format-ru"
 import { cn } from "@/lib/utils"
 
 const CONTRACT_STATUS_KEYS: Record<string, StatusKey> = {
@@ -119,7 +121,7 @@ export function CounterpartyCard({
   }, [id, nonce])
 
   const back = (
-    <Button asChild variant="outline" className="min-h-11 border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
+    <Button asChild variant="outline">
       <Link href="/admin/counterparties">
         <ArrowLeft aria-hidden="true" />
         Все контрагенты
@@ -165,10 +167,10 @@ export function CounterpartyCard({
   return (
     <div className="space-y-6">
       <SectionHero
-        eyebrow={data.isArchived ? "Контрагент в архиве" : "Контрагент"}
-        title={data.name}
+        title={<DisplayHeadingText text={formatGuillemets(stripInnFromTitle(data.name))} />}
         description={
           <span className="tabular-nums">
+            {data.isArchived ? "В архиве · " : ""}
             {data.kind ? (COUNTERPARTY_KIND_LABELS[data.kind] ?? data.kind) : "Тип не указан"}
             {data.inn ? ` · ИНН ${data.inn}` : ""}
             {data.kpp ? ` · КПП ${data.kpp}` : ""}
@@ -176,14 +178,20 @@ export function CounterpartyCard({
         }
         actions={back}
       >
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:max-w-2xl">
-          <HeroFact label="Договоров" value={data.contracts.length} />
-          <HeroFact label="Писем" value={mailEnabled ? data.mailCount : "—"} />
-          <HeroFact label="Источник данных" value={EXTERNAL_SYSTEM_LABELS[data.externalSystem] ?? data.externalSystem} small />
+        <dl className="flex flex-wrap items-stretch gap-2">
+          <HeroStat label="Договоров" value={data.contracts.length} />
+          <HeroStat label="Писем" value={mailEnabled ? data.mailCount : "—"} />
+          <HeroStat label="Источник" value={<span className="text-sm font-medium sm:text-base">{EXTERNAL_SYSTEM_LABELS[data.externalSystem] ?? data.externalSystem}</span>} />
         </dl>
       </SectionHero>
 
-      <SlidingTabs ariaCurrent="true" activeId={tab} items={tabs} onSelect={(next) => setTab(next as CounterpartyTab)} />
+      <SlidingTabs
+        ariaCurrent="true"
+        activeId={tab}
+        items={tabs}
+        className="scroll-fade-x pb-0.5"
+        onSelect={(next) => setTab(next as CounterpartyTab)}
+      />
 
       {tab === "details" ? (
         <DetailsTab
@@ -207,15 +215,6 @@ export function CounterpartyCard({
           counterpartyPreset={{ id: data.id, name: data.name, inn: data.inn, kpp: data.kpp }}
         />
       ) : null}
-    </div>
-  )
-}
-
-function HeroFact({ label, value, small }: { label: string; value: ReactNode; small?: boolean }) {
-  return (
-    <div className="rounded-xl border border-primary-foreground/15 bg-primary-foreground/10 px-4 py-3">
-      <dt className="text-xs text-primary-foreground/75">{label}</dt>
-      <dd className={cn("mt-0.5 font-semibold tabular-nums", small ? "text-sm leading-6" : "text-2xl")}>{value}</dd>
     </div>
   )
 }
@@ -378,13 +377,7 @@ function ContractsTab({ data }: { data: Counterparty }) {
       <ul className="space-y-4">
         {data.contracts.map((contract) => (
           <Reveal as="li" key={contract.id} trigger="mount">
-            <article
-              className={cn(
-                "relative space-y-4 overflow-hidden rounded-2xl border border-border bg-card py-5 pl-7 pr-5",
-                "before:absolute before:inset-y-0 before:left-0 before:w-1.5",
-                contract.status === "ACTIVE" ? "before:bg-success" : contract.status === "EXPIRED" ? "before:bg-warning" : "before:bg-[#4d5348]",
-              )}
-            >
+            <article className="space-y-4 rounded-2xl border border-border bg-card p-5">
               <header className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-semibold tabular-nums">

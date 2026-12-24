@@ -227,7 +227,7 @@ export function ReportsClient() {
         actions={
           <Button variant="outline" onClick={downloadExport} disabled={!currentReport || currentReport.rows.length === 0}>
             <Download className="h-4 w-4" />
-            Выгрузить в Excel
+            Выгрузить таблицу
           </Button>
         }
       />
@@ -244,7 +244,7 @@ export function ReportsClient() {
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Дата от</span>
             <input
-              className="border-input bg-background h-10 w-full rounded-lg border px-3 text-sm"
+              className="border-input bg-card h-11 w-full rounded-lg border px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               type="date"
               value={filters.dateFrom ?? ""}
               onChange={(event) => updateOptionalFilter("dateFrom", event.target.value)}
@@ -253,7 +253,7 @@ export function ReportsClient() {
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Дата до</span>
             <input
-              className="border-input bg-background h-10 w-full rounded-lg border px-3 text-sm"
+              className="border-input bg-card h-11 w-full rounded-lg border px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               type="date"
               value={filters.dateTo ?? ""}
               onChange={(event) => updateOptionalFilter("dateTo", event.target.value)}
@@ -262,7 +262,7 @@ export function ReportsClient() {
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Категория</span>
             <select
-              className="border-input bg-background h-10 w-full rounded-lg border px-3 text-sm"
+              className="select-native w-full"
               value={filters.category ?? ""}
               onChange={(event) => updateOptionalFilter("category", event.target.value)}
             >
@@ -275,7 +275,7 @@ export function ReportsClient() {
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Статус</span>
             <select
-              className="border-input bg-background h-10 w-full rounded-lg border px-3 text-sm"
+              className="select-native w-full"
               value={filters.status ?? ""}
               onChange={(event) => updateOptionalFilter("status", event.target.value)}
             >
@@ -288,7 +288,7 @@ export function ReportsClient() {
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Исполнитель</span>
             <select
-              className="border-input bg-background h-10 w-full rounded-lg border px-3 text-sm"
+              className="select-native w-full"
               value={filters.assigneeId ?? ""}
               onChange={(event) => updateOptionalFilter("assigneeId", event.target.value)}
             >
@@ -301,7 +301,7 @@ export function ReportsClient() {
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Автор / арендатор</span>
             <select
-              className="border-input bg-background h-10 w-full rounded-lg border px-3 text-sm"
+              className="select-native w-full"
               value={filters.tenantId ?? ""}
               onChange={(event) => updateOptionalFilter("tenantId", event.target.value)}
             >
@@ -314,7 +314,7 @@ export function ReportsClient() {
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Оценка</span>
             <select
-              className="border-input bg-background h-10 w-full rounded-lg border px-3 text-sm"
+              className="select-native w-full"
               value={filters.rating}
               onChange={(event) => updateRatingFilter(event.target.value)}
             >

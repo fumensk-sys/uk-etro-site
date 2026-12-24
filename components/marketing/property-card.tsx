@@ -72,6 +72,7 @@ export const PropertyCard = memo(function PropertyCard({
   const cover = cleanImages[0] ?? null
   const siteKey = resolveCampusSiteKey(property)
   const shortAddress = formatShortPremiseAddress(property.address, property.premiseNumber)
+  const hasPrice = Number.isFinite(property.price) && property.price > 0
   const sqmRate = pricePerSqm(property.price, property.area)
   const isMuted = property.status === "occupied" || property.status === "maintenance"
   const photoVtName = toViewTransitionName("premise-photo", property.id)
@@ -183,10 +184,16 @@ export const PropertyCard = memo(function PropertyCard({
 
               <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border/70 pt-3.5">
                 <div className="tabular-nums">
-                  <p className="font-sans text-2xl font-semibold leading-none tracking-tight text-foreground">
-                    {formatPrice(property.price)} ₽
-                    <span className="ml-1.5 text-sm font-normal text-muted-foreground">/ мес</span>
-                  </p>
+                  {hasPrice ? (
+                    <p className="font-sans text-2xl font-semibold leading-none tracking-tight text-foreground">
+                      {formatPrice(property.price)} ₽
+                      <span className="ml-1.5 text-sm font-normal text-muted-foreground">/ мес</span>
+                    </p>
+                  ) : (
+                    <p className="font-sans text-lg font-semibold leading-tight text-foreground">
+                      Ставка по запросу
+                    </p>
+                  )}
                   {sqmRate ? (
                     <p className="mt-1.5 text-sm text-muted-foreground">{sqmRate} в месяц</p>
                   ) : null}
@@ -225,10 +232,16 @@ export const PropertyCard = memo(function PropertyCard({
 
             <div className="mt-auto flex items-end justify-between gap-3 border-t border-border/70 pt-3.5">
               <div className="tabular-nums">
-                <p className="font-sans text-2xl font-semibold leading-none tracking-tight text-foreground">
-                  {formatPrice(property.price)} ₽
-                  <span className="ml-1.5 text-sm font-normal text-muted-foreground">/ мес</span>
-                </p>
+                {hasPrice ? (
+                  <p className="font-sans text-2xl font-semibold leading-none tracking-tight text-foreground">
+                    {formatPrice(property.price)} ₽
+                    <span className="ml-1.5 text-sm font-normal text-muted-foreground">/ мес</span>
+                  </p>
+                ) : (
+                  <p className="font-sans text-lg font-semibold leading-tight text-foreground">
+                    Ставка по запросу
+                  </p>
+                )}
                 {sqmRate ? (
                   <p className="mt-1.5 text-sm text-muted-foreground">{sqmRate} в месяц</p>
                 ) : null}
