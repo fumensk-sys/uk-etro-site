@@ -24,7 +24,17 @@ export function createMemoryIngestRepository() {
     id: message.id,
     state: message.state,
     attachments: message.attachments
-      .map(({ partKey, state, reason, sha256, size }) => ({ partKey, state, reason, sha256, size }))
+      .map(({ id, partKey, fileName, contentId, scanStatus, state, reason, sha256, size }) => ({
+        id,
+        partKey,
+        fileName,
+        contentId,
+        scanStatus,
+        state,
+        reason,
+        sha256,
+        size,
+      }))
       .sort((a, b) => a.partKey.localeCompare(b.partKey)),
   })
 
@@ -70,6 +80,39 @@ export function createMemoryIngestRepository() {
     async addOrigin(messageId, origin) {
       if (origins.some((row) => row.sourceId === origin.sourceId && row.itemKey === origin.itemKey)) return
       origins.push({ ...origin, messageId })
+    },
+    async repairAttachments(messageId, updates) {
+      const message = messages.get(messageId)
+      if (!message) throw new Error(`Message not found: ${messageId}`)
+      for (const item of updates) {
+        const attachment = message.attachments.find(
+          (row) =>
+            row.id === item.id &&
+            (row.scanStatus === "ERROR" || row.scanStatus === "NOT_SCANNED") &&
+            row.state !== "STORED",
+        )
+        if (!attachment) continue
+        Object.assign(attachment, {
+          detectedType: item.detectedType,
+          size: item.size,
+          sha256: item.sha256,
+          scanStatus: item.scanStatus,
+          scanEngine: item.scanEngine,
+          scanSignature: item.scanSignature,
+          scannedAt: item.scannedAt,
+          state: item.state,
+          reason: item.reason,
+        })
+      }
+      const awaitingCount = message.attachments.filter((row) => row.state === "AWAITING_UPLOAD").length
+      let completed = false
+      if (awaitingCount > 0) {
+        if (message.state === "COMPLETE") message.state = "RECEIVING"
+      } else if (message.state === "RECEIVING") {
+        message.state = "COMPLETE"
+        completed = true
+      }
+      return { message: toView(message), completed }
     },
     async findAwaiting(sha256) {
       return [...messages.values()].flatMap((message) =>
