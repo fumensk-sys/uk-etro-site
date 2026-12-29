@@ -4,6 +4,18 @@ import { requireCapability } from "@/lib/route-guards"
 
 const noStore = { "Cache-Control": "no-store" }
 
+export class DuplicateContractNumberError extends Error {
+  constructor(message = "CONTRACT_NUMBER_TAKEN") {
+    super(message)
+    this.name = "DuplicateContractNumberError"
+  }
+}
+
+function isDuplicateContractError(error: unknown): boolean {
+  if (error instanceof DuplicateContractNumberError) return true
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "P2002"
+}
+
 export type ContractRow = {
   id: string
   tenantId: string
@@ -40,7 +52,12 @@ export function createAdminContractHandlers(deps: {
     dateEnd: Date | null
   }) => Promise<ContractRow>
   archiveContract: (id: string) => Promise<ContractRow | null>
-  writeAudit: (event: { type: string; success: boolean; userId?: string }) => Promise<void>
+  writeAudit: (event: {
+    type: string
+    success: boolean
+    userId?: string
+    metadata?: Record<string, unknown>
+  }) => Promise<void>
 }) {
   async function actor(request: Request): Promise<{ error: NextResponse } | { user: { id: string; role: string } }> {
     const disabled = requireCapability("adminDocuments", deps.env)
@@ -73,8 +90,32 @@ export function createAdminContractHandlers(deps: {
     if (!(await deps.tenantExists(tenantId)) || !(await deps.premiseExists(premiseId))) {
       return NextResponse.json({ error: "NOT_FOUND" }, { status: 422, headers: noStore })
     }
-    const row = await deps.createContract({ tenantId, premiseId, number, dateStart, dateEnd: dateEnd && !Number.isNaN(dateEnd.getTime()) ? dateEnd : null })
-    await deps.writeAudit({ type: "CONTRACT_CREATED", success: true, userId: tenantId })
+    let row: ContractRow
+    try {
+      row = await deps.createContract({
+        tenantId,
+        premiseId,
+        number,
+        dateStart,
+        dateEnd: dateEnd && !Number.isNaN(dateEnd.getTime()) ? dateEnd : null,
+      })
+    } catch (error) {
+      if (isDuplicateContractError(error)) {
+        return NextResponse.json({ error: "CONTRACT_NUMBER_TAKEN", code: "CONTRACT_NUMBER_TAKEN" }, { status: 409, headers: noStore })
+      }
+      throw error
+    }
+    await deps.writeAudit({
+      type: "CONTRACT_CREATED",
+      success: true,
+      userId: gate.user.id,
+      metadata: {
+        contractId: row.id,
+        tenantId: row.tenantId,
+        premiseId: row.premiseId,
+        number: row.number,
+      },
+    })
     return NextResponse.json({ contract: serialize(row) }, { status: 201, headers: noStore })
   }
 
@@ -88,7 +129,17 @@ export function createAdminContractHandlers(deps: {
     }
     const row = await deps.archiveContract(id)
     if (!row) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
-    await deps.writeAudit({ type: "CONTRACT_ARCHIVED", success: true, userId: row.tenantId })
+    await deps.writeAudit({
+      type: "CONTRACT_ARCHIVED",
+      success: true,
+      userId: gate.user.id,
+      metadata: {
+        contractId: row.id,
+        tenantId: row.tenantId,
+        premiseId: row.premiseId,
+        number: row.number,
+      },
+    })
     return NextResponse.json({ contract: serialize(row) }, { headers: noStore })
   }
 

@@ -14,8 +14,9 @@ import { createUsersCollectionHandlers } from "../lib/users/users-collection-rou
 const T0 = Date.UTC(2026, 11, 24, 10, 0, 0)
 
 test("sendPortalUserInvite хранит только хеш токена, шлёт русское письмо и принимает QUEUED от connector_relay", async () => {
-  const tokens: Array<{ id: string; userId: string; tokenHash: string; expiresAt: Date }> = []
+  const tokens: Array<{ id: string; userId: string; tokenHash: string; expiresAt: Date; usedAt: Date | null }> = []
   const invalidated: string[] = []
+  const userInvalidations: string[] = []
   const mails: Array<{ message: { to: string; subject: string; text: string }; options: { category: string; sensitive: boolean; expiresAt: Date } }> = []
   const audits: SecurityAuditEvent[] = []
   const rawToken = "secret-invite-raw-token-value-123456"
@@ -30,6 +31,14 @@ test("sendPortalUserInvite хранит только хеш токена, шлё
         },
         async invalidateToken(id) {
           invalidated.push(id)
+          const found = tokens.find((t) => t.id === id)
+          if (found) found.usedAt = new Date(T0)
+        },
+        async invalidateUserTokens(userId, at = new Date(T0)) {
+          userInvalidations.push(userId)
+          for (const t of tokens) {
+            if (t.userId === userId && t.usedAt === null) t.usedAt = at
+          }
         },
       },
       isMailConfigured: () => configured,
@@ -96,6 +105,8 @@ test("sendPortalUserInvite хранит только хеш токена, шлё
   })
   assert.equal(failed, "failed")
   assert.deepEqual(invalidated, ["tok-2"])
+  assert.deepEqual(userInvalidations, ["u-1", "u-1"], "перед каждым выпуском нового инвайта отзываются старые активные токены пользователя")
+  assert.notEqual(tokens[0].usedAt, null, "предыдущий инвайт tok-1 отозван при повторной отправке")
 })
 
 test("POST /api/users/[id]/invite доступен только ADMIN, проверяет активность и не раскрывает токен в ответе", async () => {

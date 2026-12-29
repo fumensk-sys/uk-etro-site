@@ -10,7 +10,16 @@
 import { ApiError } from "@/lib/api/errors"
 import type { Actor } from "@/lib/api/with-auth"
 import { getMeterUnit } from "@/lib/labels"
-import { BILLING_VIEW_ROLES, canCorrectReading, isStaff, meterAccess, photoRequiredFor, type MeterAction } from "./access"
+import {
+  BILLING_VIEW_ROLES,
+  canCorrectReading,
+  canTenantSeeReading,
+  isStaff,
+  meterAccess,
+  photoRequiredFor,
+  type MeterAction,
+  type TenantContractWindow,
+} from "./access"
 import { calculateMeterConsumption, validateShares } from "./calc"
 import { Rational } from "./decimal"
 import { eventDto, meterDto, meterListDto, queueReadingDto, readingDto, STAFF_VIEW, type MeterView } from "./meters-dto"
@@ -72,6 +81,7 @@ function checkError(failure: CheckFailure): ApiError {
 }
 
 const tenantScopes = new WeakMap<MetersContext, Promise<string[]>>()
+const tenantContractScopes = new WeakMap<MetersContext, Promise<TenantContractWindow[]>>()
 
 function tenantPremises(ctx: MetersContext): Promise<string[]> {
   if (ctx.actor.role !== "TENANT") return Promise.resolve([])
@@ -81,6 +91,34 @@ function tenantPremises(ctx: MetersContext): Promise<string[]> {
     tenantScopes.set(ctx, scope)
   }
   return scope
+}
+
+function tenantContracts(ctx: MetersContext): Promise<TenantContractWindow[]> {
+  if (ctx.actor.role !== "TENANT") return Promise.resolve([])
+  let scope = tenantContractScopes.get(ctx)
+  if (!scope) {
+    scope = ctx.store.tenantContractWindows ? ctx.store.tenantContractWindows(ctx.actor.id) : Promise.resolve([])
+    tenantContractScopes.set(ctx, scope)
+  }
+  return scope
+}
+
+function meterTargetPremiseIds(meter: Pick<MeterRecord, "premise" | "isShared" | "shares">): string[] {
+  if (meter.isShared) return meter.shares.map((share) => share.premiseId)
+  return meter.premise ? [meter.premise.id] : []
+}
+
+function filterReadingsForActor(
+  actor: Pick<Actor, "id" | "role">,
+  meter: Pick<MeterRecord, "premise" | "isShared" | "shares">,
+  readings: ReadingRecord[],
+  contracts: readonly TenantContractWindow[],
+): ReadingRecord[] {
+  if (actor.role !== "TENANT") return readings
+  const premiseIds = meterTargetPremiseIds(meter)
+  return readings.filter((reading) =>
+    canTenantSeeReading(actor.id, { readAt: reading.readAt, submittedById: reading.submittedBy.id }, premiseIds, contracts),
+  )
 }
 
 function viewFor(ctx: MetersContext, premiseIds: readonly string[]): MeterView {
@@ -267,17 +305,30 @@ export async function listMeters(
   const view = viewFor(ctx, premiseIds)
   // Последние и последние подтверждённые показания — пакетным запросом без N+1.
   const meterIds = items.map((meter) => meter.id)
-  const [lastReadings, lastConfirmedReadings] = await Promise.all([
+  const [lastReadings, lastConfirmedReadings, contracts] = await Promise.all([
     ctx.store.lastReadings(meterIds),
     ctx.store.lastConfirmedReadings ? ctx.store.lastConfirmedReadings(meterIds) : Promise.resolve(null),
+    tenantContracts(ctx),
   ])
+  const visibleReading = (meter: MeterRecord, reading: ReadingRecord | null | undefined) => {
+    if (!reading) return null
+    if (ctx.actor.role !== "TENANT") return reading
+    return canTenantSeeReading(
+      ctx.actor.id,
+      { readAt: reading.readAt, submittedById: reading.submittedBy.id },
+      meterTargetPremiseIds(meter),
+      contracts,
+    )
+      ? reading
+      : null
+  }
   return {
     items: items.map((meter) =>
       meterListDto(
         meter,
         view,
-        lastReadings[meter.id] ?? null,
-        lastConfirmedReadings ? (lastConfirmedReadings[meter.id] ?? null) : undefined,
+        visibleReading(meter, lastReadings[meter.id] ?? null),
+        lastConfirmedReadings ? visibleReading(meter, lastConfirmedReadings[meter.id] ?? null) : undefined,
       ),
     ),
     total,
@@ -451,9 +502,13 @@ export async function setMeterShares(ctx: MetersContext, meterId: string, input:
 // ---------- Показания ----------
 
 export async function listMeterReadings(ctx: MetersContext, meterId: string, options: { history?: boolean }) {
-  const { view } = await loadMeter(ctx, ctx.store, meterId, "view")
-  const readings = await ctx.store.listReadings(meterId, { history: Boolean(options.history) && isStaff(ctx.actor) })
-  return { items: readings.map((reading) => readingDto(reading, view)) }
+  const { meter, view } = await loadMeter(ctx, ctx.store, meterId, "view")
+  const [readings, contracts] = await Promise.all([
+    ctx.store.listReadings(meterId, { history: Boolean(options.history) && isStaff(ctx.actor) }),
+    tenantContracts(ctx),
+  ])
+  const visible = filterReadingsForActor(ctx.actor, meter, readings, contracts)
+  return { items: visible.map((reading) => readingDto(reading, view)) }
 }
 
 async function createVersion(tx: MeterWriter, data: ReadingCreateData) {
@@ -667,7 +722,12 @@ export async function listReadingQueue(
 
 export async function meterConsumption(ctx: MetersContext, meterId: string, period: Period) {
   const { meter } = await loadMeter(ctx, ctx.store, meterId, "view")
-  const [readings, events] = await Promise.all([ctx.store.listReadings(meterId), ctx.store.listEvents(meterId)])
+  const [rawReadings, events, contracts] = await Promise.all([
+    ctx.store.listReadings(meterId),
+    ctx.store.listEvents(meterId),
+    tenantContracts(ctx),
+  ])
+  const readings = filterReadingsForActor(ctx.actor, meter, rawReadings, contracts)
   const result = calculateMeterConsumption({
     meter: {
       id: meter.id,
@@ -728,6 +788,9 @@ export async function createMeterEvent(ctx: MetersContext, meterId: string, inpu
     const newSerial = (input.newSerial ?? "").trim()
     if (newSerial && input.kind === "RESET") {
       fail(400, "SERIAL_ON_RESET", "Новый номер указывается только при замене прибора.")
+    }
+    if (check.coefficientAfter !== null && input.kind === "RESET") {
+      fail(400, "COEFFICIENT_ON_RESET", "Коэффициент меняется только при замене прибора.")
     }
     const serialChanges = newSerial !== "" && newSerial !== meter.serialNumber
     const coefficientChanges = check.coefficientAfter !== null && !check.coefficientAfter.eq(meter.coefficient)
@@ -821,10 +884,13 @@ export async function premiseMeters(ctx: MetersContext, premiseId: string) {
     fail(404, "PREMISE_NOT_FOUND", "Помещение не найдено.")
   }
   const view = viewFor(ctx, premiseIds)
-  const { items } = await ctx.store.listMeters({ premiseId, archived: false }, { skip: 0, take: 100 })
+  const [{ items }, contracts] = await Promise.all([
+    ctx.store.listMeters({ premiseId, archived: false }, { skip: 0, take: 100 }),
+    tenantContracts(ctx),
+  ])
   const meters = await Promise.all(
     items.map(async (meter) => {
-      const readings = await ctx.store.listReadings(meter.id)
+      const readings = filterReadingsForActor(ctx.actor, meter, await ctx.store.listReadings(meter.id), contracts)
       const last = readings.find((reading) => reading.kind === "REGULAR") ?? null
       return { ...meterDto(meter, view), lastReading: last ? readingDto(last, view) : null }
     }),

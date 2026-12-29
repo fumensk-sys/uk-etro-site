@@ -700,7 +700,7 @@ export function calculateMeterCharge(input: MeterChargeInput): MeterChargeResult
   }
 }
 
-export type ShareInput = { premiseId: string; percent: DecimalInput }
+export type ShareInput = { premiseId: string; percent: DecimalInput; isArchived?: boolean }
 
 export type PremiseChargeLine = {
   premiseId: string
@@ -718,6 +718,11 @@ export function validateShares(shares: ShareInput[]): ChargeIssue | null {
   let sum = Rational.ZERO
   for (const share of shares) {
     if (!share.premiseId) return makeIssue("SHARES_INVALID", "Для доли не указано помещение.")
+    if (share.isArchived) {
+      return makeIssue("SHARES_INVALID", "В долях общего прибора указано архивное помещение.", {
+        premiseId: share.premiseId,
+      })
+    }
     if (seen.has(share.premiseId)) {
       return makeIssue("SHARES_INVALID", "Помещение указано в долях дважды.", { premiseId: share.premiseId })
     }

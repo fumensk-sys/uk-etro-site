@@ -5,6 +5,7 @@
  * даты без времени — строками ГГГГ-ММ-ДД.
  */
 
+import type { TenantContractWindow } from "./access"
 import type { MeterEventKind, ReadingKind, ReadingStatus } from "./calc"
 import type { AuditEntry } from "@/lib/audit/log"
 import type { IsoDate, Period } from "./period"
@@ -195,6 +196,8 @@ export interface MeterReader {
   getStaffUser(id: string): Promise<{ id: string } | null>
   /** Помещения арендатора: привязка Premise.tenantId или действующий договор. */
   tenantPremiseIds(userId: string): Promise<string[]>
+  /** Интервалы дат договоров арендатора по помещениям (для фильтрации истории показаний и фото). */
+  tenantContractWindows?(userId: string): Promise<TenantContractWindow[]>
 }
 
 export interface MeterWriter extends MeterReader {

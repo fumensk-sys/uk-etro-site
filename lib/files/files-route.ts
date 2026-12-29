@@ -19,6 +19,7 @@ export type FileRouteDeps = {
   loadActor?: (request: Request) => Promise<FileActor | null>
   findFile?: (id: string) => Promise<StoredFileRecord | null>
   decideAccess?: (actor: FileActor, target: { kind: string; id: string; action: string }) => Promise<AccessDecision>
+  isRequestPhotoFile?: (file: StoredFileRecord) => Promise<boolean>
   readBytes?: typeof readStoredFileBytes
   ensureThumbnail?: (file: StoredFileRecord) => Promise<StoredFileRecord | null>
   audit?: typeof audit
@@ -41,6 +42,18 @@ async function loadSessionActor(request: Request): Promise<FileActor | null> {
 
 function notFound() {
   return Response.json({ error: "Файл не найден.", code: "NOT_FOUND" }, { status: 404, headers: { "Cache-Control": "no-store" } })
+}
+
+async function defaultIsRequestPhotoFile(file: StoredFileRecord): Promise<boolean> {
+  if (file.purpose?.startsWith("employee-")) return true
+  const candidateIds = [file.id]
+  const variantOfId = (file as StoredFileRecord & { variantOfId?: string | null }).variantOfId
+  if (variantOfId) candidateIds.push(variantOfId)
+  const row = await prisma.requestPhoto.findFirst({
+    where: { fileId: { in: candidateIds } },
+    select: { id: true },
+  })
+  return Boolean(row)
 }
 
 export function createFileHandlers(deps: FileRouteDeps = {}) {
@@ -66,8 +79,18 @@ export function createFileHandlers(deps: FileRouteDeps = {}) {
       if (!file.ownerId) {
         if (actor.role !== "ADMIN" && actor.id !== file.uploadedById) return notFound()
       } else {
+        // Обратная совместимость для существующих записей БД (SEC-05 ч. 1): исторические RequestPhoto
+        // лежат с ownerKind "request" и purpose "employee-*" (или привязкой в RequestPhoto).
+        let effectiveOwnerKind = file.ownerKind
+        if (file.ownerKind === "request") {
+          if (file.purpose?.startsWith("employee-")) {
+            effectiveOwnerKind = "requestPhoto"
+          } else if (actor.role === "TENANT" && (await (deps.isRequestPhotoFile ?? defaultIsRequestPhotoFile)(file))) {
+            effectiveOwnerKind = "requestPhoto"
+          }
+        }
         const decision = await (deps.decideAccess ?? decideProductionAccess)(actor, {
-          kind: file.ownerKind,
+          kind: effectiveOwnerKind,
           id: file.ownerId,
           action: "download",
         })

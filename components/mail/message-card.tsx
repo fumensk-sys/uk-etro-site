@@ -86,7 +86,7 @@ type CardState = { status: "loading" } | { status: "error"; message: string } | 
 
 type LocalPersonalNote = { id: string; text: string; createdAt: string }
 
-function notesStorageKey(messageId: string) {
+export function notesStorageKey(messageId: string) {
   return `uketro:mail:internal-notes:${messageId}`
 }
 

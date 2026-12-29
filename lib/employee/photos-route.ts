@@ -17,7 +17,7 @@ import { canUseEmployeeCabinet } from "./tasks"
  *
  * Тело POST — multipart: stage (before | after | signature), idempotencyKey, file; у подписи ещё signerName —
  * имя и фамилия принимающего. Файл ложится в общее хранилище платформы (saveFile, FILE_POLICIES.images,
- * ownerKind "request"), запись RequestPhoto создаётся только после того, как файл сохранён целиком.
+ * ownerKind "requestPhoto"), запись RequestPhoto создаётся только после того, как файл сохранён целиком.
  * Повтор с тем же ключом возвращает ту же запись, в том числе после смены статуса задания.
  *
  * Запись создаётся и удаляется в транзакции с блокировкой строки заявки, как и завершение (охранник
@@ -81,6 +81,8 @@ function isUniqueViolation(error: unknown): boolean {
 const LOCKED = "Фото добавляются после принятия задания и до его завершения."
 const log = logger.child({ module: "employee-photos" })
 
+export const REQUEST_PHOTO_OWNER_KIND = "requestPhoto"
+
 /** Ключ файла в общем хранилище: тот же ключ загрузки — тот же файл. */
 export function photoFileKey(key: string): string {
   return `employee-photo:${key}`
@@ -140,15 +142,15 @@ export function createPhotoHandlers(deps: PhotoDeps) {
       const stored = await deps.saveFile({
         data: file,
         originalName: file instanceof File && file.name ? file.name : `${stage}.jpg`,
-        ownerKind: "request",
+        ownerKind: REQUEST_PHOTO_OWNER_KIND,
         ownerId: task.id,
         purpose: `employee-${stage}`,
         uploadedById: actor.id,
         policy: FILE_POLICIES.images,
         idempotencyKey: photoFileKey(key),
       })
-      // Ключ уже использован для файла другого задания — не привязываем чужой файл.
-      if (stored.ownerKind !== "request" || stored.ownerId !== task.id) {
+      // Ключ уже использован для файла другого задания — не привязываем чужой файл (совместимо с историческим ownerKind "request").
+      if ((stored.ownerKind !== REQUEST_PHOTO_OWNER_KIND && stored.ownerKind !== "request") || stored.ownerId !== task.id) {
         return errorResponse(409, "IDEMPOTENCY_CONFLICT", "Этот ключ уже использован для другого файла.")
       }
       const existing = await deps.store.findByFile(stored.id)

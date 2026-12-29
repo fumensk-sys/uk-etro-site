@@ -1,7 +1,12 @@
-/**
- * Чистые помощники форматирования ячеек таблиц (XLSX/XLS/CSV) в русском деловом формате
- * для встроенного просмотрщика документов (`InlineDocumentViewer`).
- */
+import type { WorkSheet } from "xlsx"
+
+export const MAX_INLINE_OFFICE_BYTES = 8 * 1024 * 1024
+export const MAX_SPREADSHEET_ROWS = 500
+export const MAX_SPREADSHEET_COLS = 50
+
+export function exceedsInlineOfficeLimit(byteLength: number | null | undefined): boolean {
+  return typeof byteLength === "number" && Number.isFinite(byteLength) && byteLength > MAX_INLINE_OFFICE_BYTES
+}
 
 export type SpreadsheetCellLike = {
   t?: string
@@ -80,4 +85,133 @@ export function formatSpreadsheetCell(cell: SpreadsheetCellLike | null | undefin
     }
   }
   return rawText
+}
+
+export type ParsedSpreadsheetSheet = {
+  name: string
+  rows: string[][]
+  totalRows: number
+  totalCols: number
+  truncatedRows: boolean
+  truncatedCols: boolean
+}
+
+type SheetJsLike = {
+  read: (data: unknown, opts?: Record<string, unknown>) => {
+    SheetNames: string[]
+    Sheets: Record<string, WorkSheet | undefined>
+  }
+  utils: {
+    decode_range: (ref: string) => { s: { r: number; c: number }; e: { r: number; c: number } }
+    encode_cell: (cell: { r: number; c: number }) => string
+    sheet_to_json: <T = unknown[]>(sheet: WorkSheet, opts?: Record<string, unknown>) => T[]
+  }
+}
+
+/**
+ * Безопасный разбор книги таблиц для встроенного просмотра (SEC-06):
+ * передаёт `sheetRows: MAX_SPREADSHEET_ROWS + 1` в `XLSX.read`, ограничивает обход диапазона
+ * и прерывает цикл строк сразу при `nonEmptyRows.length >= MAX_SPREADSHEET_ROWS`.
+ */
+export function parseSpreadsheetPreview(
+  XLSX: SheetJsLike,
+  input: { kind: "csv"; text: string } | { kind: "binary"; bytes: Uint8Array },
+): ParsedSpreadsheetSheet[] {
+  const workbook =
+    input.kind === "csv"
+      ? XLSX.read(input.text, { type: "string", raw: false, sheetRows: MAX_SPREADSHEET_ROWS + 1 })
+      : XLSX.read(input.bytes, {
+          type: "array",
+          cellDates: true,
+          cellNF: true,
+          sheetRows: MAX_SPREADSHEET_ROWS + 1,
+        })
+
+  return workbook.SheetNames.map((sheetName) => {
+    const sheet = workbook.Sheets[sheetName]
+    if (!sheet) {
+      return { name: sheetName, rows: [], totalRows: 0, totalCols: 0, truncatedRows: false, truncatedCols: false }
+    }
+    const ref = typeof sheet["!ref"] === "string" ? sheet["!ref"] : null
+    if (ref) {
+      const range = XLSX.utils.decode_range(ref)
+      const rawSheet = sheet as Record<string, unknown>
+      const fullRef = typeof rawSheet["!fullref"] === "string" ? (rawSheet["!fullref"] as string) : null
+      const fullRange = fullRef ? XLSX.utils.decode_range(fullRef) : range
+      const totalCols = Math.max(0, range.e.c - range.s.c + 1, fullRange.e.c - fullRange.s.c + 1)
+      const colLimit = Math.min(totalCols, MAX_SPREADSHEET_COLS)
+      const maxScanRow = Math.min(range.e.r, range.s.r + MAX_SPREADSHEET_ROWS * 5)
+      const nonEmptyRows: string[][] = []
+      let totalRows = 0
+      let stoppedEarly = false
+
+      for (let r = range.s.r; r <= maxScanRow; r += 1) {
+        const rowValues: string[] = []
+        let hasContent = false
+        for (let c = 0; c < colLimit; c += 1) {
+          const addr = XLSX.utils.encode_cell({ r, c: range.s.c + c })
+          const cell = sheet[addr] as SpreadsheetCellLike | undefined
+          const text = formatSpreadsheetCell(cell)
+          if (text.trim().length > 0) hasContent = true
+          rowValues.push(text)
+        }
+        if (hasContent) {
+          totalRows += 1
+          nonEmptyRows.push(rowValues)
+          if (nonEmptyRows.length >= MAX_SPREADSHEET_ROWS) {
+            stoppedEarly = r < range.e.r || fullRange.e.r > range.e.r
+            break
+          }
+        }
+      }
+
+      const truncatedRows = totalRows > MAX_SPREADSHEET_ROWS || stoppedEarly || fullRange.e.r > maxScanRow
+      const reportedTotalRows =
+        truncatedRows && fullRange.e.r - fullRange.s.r + 1 > totalRows
+          ? fullRange.e.r - fullRange.s.r + 1
+          : truncatedRows && totalRows <= MAX_SPREADSHEET_ROWS
+            ? MAX_SPREADSHEET_ROWS + 1
+            : totalRows
+
+      return {
+        name: sheetName,
+        rows: nonEmptyRows,
+        totalRows: reportedTotalRows,
+        totalCols,
+        truncatedRows,
+        truncatedCols: totalCols > MAX_SPREADSHEET_COLS,
+      }
+    }
+
+    const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      raw: false,
+      defval: "",
+      blankrows: false,
+    })
+    const totalRows = rawRows.length
+    const slicedRows = rawRows.slice(0, MAX_SPREADSHEET_ROWS)
+    let totalCols = 0
+    for (const row of slicedRows) {
+      if (Array.isArray(row) && row.length > totalCols) totalCols = row.length
+    }
+    const colLimit = Math.min(totalCols, MAX_SPREADSHEET_COLS)
+    const normalizedRows = slicedRows.map((row) => {
+      const cells = Array.isArray(row) ? row : []
+      const out: string[] = []
+      for (let col = 0; col < colLimit; col += 1) {
+        const cell = cells[col]
+        out.push(formatSpreadsheetCell({ t: "s", v: cell == null ? "" : String(cell) }))
+      }
+      return out
+    })
+    return {
+      name: sheetName,
+      rows: normalizedRows,
+      totalRows,
+      totalCols,
+      truncatedRows: totalRows > MAX_SPREADSHEET_ROWS,
+      truncatedCols: totalCols > MAX_SPREADSHEET_COLS,
+    }
+  })
 }

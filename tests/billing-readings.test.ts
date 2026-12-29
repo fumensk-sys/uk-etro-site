@@ -96,9 +96,14 @@ test("a second reading for the same period is refused, a correction of it is not
   assert.equal(code(check({}, { readings: [AUG, pending], replacingId: "sep" })), "OK")
 })
 
-test("one reading per date and no reading on the day of a replacement", () => {
+test("one reading per date (excluding RETURNED) and no reading on the day of a replacement", () => {
   const edge = existing("edge", "2026-09", "2026-09-15", "120", { kind: "BOUNDARY" })
   assert.equal(code(check({ readAt: "2026-09-15" }, { readings: [AUG, edge] })), "DUPLICATE_DATE")
+  const returnedSameDate = existing("ret-edge", "2026-09", "2026-09-15", "999", {
+    kind: "BOUNDARY",
+    status: "RETURNED",
+  })
+  assert.equal(code(check({ readAt: "2026-09-15" }, { readings: [AUG, returnedSameDate] })), "OK")
   const swap = { id: "swap", occurredAt: "2026-09-30", finalValue: "130", initialValue: "0" }
   assert.equal(code(check({ value: "5" }, { events: [swap] })), "SAME_DAY_AS_EVENT")
 })
@@ -184,6 +189,7 @@ test("replacement event refuses duplicates, same-day readings and bad input", ()
     assert.equal(code(event({ coefficientAfter })), "INVALID_COEFFICIENT", coefficientAfter)
   }
   assert.equal(code(event({ kind: "RESET", initialValue: "0" })), "OK")
+  assert.equal(code(event({ kind: "RESET", initialValue: "0", coefficientAfter: "40" })), "COEFFICIENT_ON_RESET")
 })
 
 test("measurement and coefficient limits follow the database columns", () => {

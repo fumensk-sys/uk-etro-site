@@ -1,6 +1,7 @@
 // Хранилище реестра приборов в памяти для unit-тестов API (порт lib/billing/meters-store.ts).
 // Транзакция откатывает состояние при ошибке, уникальность activeKey и (ресурс, номер) — как в БД.
 import type { AuditEntry } from "../../lib/audit/log"
+import type { TenantContractWindow } from "../../lib/billing/access"
 import {
   UniqueConflictError,
   type EventRecord,
@@ -20,6 +21,7 @@ export type MemoryState = {
   users: Array<{ id: string; name: string; role: string; isActive: boolean }>
   buildings: Array<{ id: string; name: string; address: string }>
   premises: Array<{ id: string; buildingId: string; number: string; isArchived: boolean; tenantId: string | null }>
+  contracts: Array<{ tenantId: string; premiseId: string; startDate: string; endDate: string | null; status: "ACTIVE" | "ARCHIVED" }>
   meters: MeterRow[]
   shares: Array<{ meterId: string; premiseId: string; percent: string }>
   readings: ReadingRow[]
@@ -33,6 +35,7 @@ export function createMemoryMeterStore(seed: Partial<MemoryState> = {}) {
     users: [],
     buildings: [],
     premises: [],
+    contracts: [],
     meters: [],
     shares: [],
     readings: [],
@@ -184,7 +187,17 @@ export function createMemoryMeterStore(seed: Partial<MemoryState> = {}) {
       return user ? { id } : null
     },
     async tenantPremiseIds(userId) {
-      return state.premises.filter((premise) => premise.tenantId === userId).map((premise) => premise.id)
+      const activeContractPremises = new Set(
+        state.contracts.filter((contract) => contract.tenantId === userId && contract.status === "ACTIVE").map((contract) => contract.premiseId),
+      )
+      return state.premises
+        .filter((premise) => premise.tenantId === userId || activeContractPremises.has(premise.id))
+        .map((premise) => premise.id)
+    },
+    async tenantContractWindows(userId): Promise<TenantContractWindow[]> {
+      return state.contracts
+        .filter((contract) => contract.tenantId === userId)
+        .map((contract) => ({ premiseId: contract.premiseId, startDate: contract.startDate, endDate: contract.endDate }))
     },
     async lockMeter(id) {
       return state.meters.some((item) => item.id === id)

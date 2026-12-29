@@ -70,7 +70,7 @@ before(async () => {
 after(async () => {
   const userIds = ["head", "master", "other", "tenant"].map((key) => ids[key])
   const requests = await prisma.request.findMany({ where: { premise: { buildingId: ids.building } }, select: { id: true } })
-  await prisma.storedFile.deleteMany({ where: { ownerKind: "request", ownerId: { in: requests.map((row) => row.id) } } })
+  await prisma.storedFile.deleteMany({ where: { ownerKind: { in: ["request", "requestPhoto"] }, ownerId: { in: requests.map((row) => row.id) } } })
   await prisma.request.deleteMany({ where: { premise: { buildingId: ids.building } } })
   await prisma.auditLog.deleteMany({ where: { actorId: { in: userIds } } })
   await prisma.premise.deleteMany({ where: { buildingId: ids.building } })
@@ -170,7 +170,7 @@ test("photos are saved once per key and counted only when the file is ready", as
   const afterId = (await after.json()).photo.id as string
   const row = await prisma.requestPhoto.findUniqueOrThrow({ where: { id: afterId } })
   const file = await prisma.storedFile.findUniqueOrThrow({ where: { id: row.fileId } })
-  assert.deepEqual({ ownerKind: file.ownerKind, ownerId: file.ownerId, uploadedById: file.uploadedById }, { ownerKind: "request", ownerId: ids.request, uploadedById: ids.master })
+  assert.deepEqual({ ownerKind: file.ownerKind, ownerId: file.ownerId, uploadedById: file.uploadedById }, { ownerKind: "requestPhoto", ownerId: ids.request, uploadedById: ids.master })
 
   // Файл в карантине не входит в фотоотчёт.
   await prisma.storedFile.update({ where: { id: row.fileId }, data: { status: "QUARANTINED" } })
@@ -327,7 +327,7 @@ test("parallel uploads at the stage limit stop at the limit; the extra file is r
   assert.equal((await refused.json()).code, "PHOTO_LIMIT")
   assert.equal(await prisma.requestPhoto.count({ where: { requestId: id, stage: "AFTER" } }), limit)
   // Файл отказанной загрузки удалён, остался только файл той, что прошла.
-  assert.equal(await prisma.storedFile.count({ where: { ownerKind: "request", ownerId: id } }), 1)
+  assert.equal(await prisma.storedFile.count({ where: { ownerKind: "requestPhoto", ownerId: id } }), 1)
 })
 
 test("a new signature replaces the previous unbound one; the completion takes only the new one", async () => {
@@ -371,7 +371,7 @@ test("a reassignment that wins the request lock: the late upload gets 404 and it
   const response = await late
   assert.equal(response.status, 404)
   assert.equal(await prisma.requestPhoto.count({ where: { requestId: id } }), 0)
-  assert.equal(await prisma.storedFile.count({ where: { ownerKind: "request", ownerId: id } }), 0)
+  assert.equal(await prisma.storedFile.count({ where: { ownerKind: "requestPhoto", ownerId: id } }), 0)
 })
 
 test("«Выполненные»: acceptance not held is marked, a task closed without the cabinet has no report", async () => {

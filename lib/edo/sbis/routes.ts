@@ -13,7 +13,9 @@ import { audit, buildAuditRow } from "@/lib/audit/log"
 import { fileResponseHeaders } from "@/lib/files/serve"
 import { prisma } from "@/lib/prisma"
 import { getClientAddress } from "@/lib/security/request-security"
-import { readSbisPublicConfig } from "./config"
+import { SbisAuthError } from "./auth"
+import { SbisApiError } from "./client"
+import { readSbisPublicConfig, redactSbisSecrets } from "./config"
 import { getSbisClient } from "./factory"
 import { EdoStorageError, MAX_EDO_ATTACHMENT_BYTES, readEdoAttachmentBytes } from "./mapper"
 import { sendSbisDraft, type SendSbisDraftFileInput } from "./send-draft"
@@ -401,11 +403,11 @@ export function createEdoRoutes(deps: EdoRouteDeps = {}) {
         if (error instanceof EdoSyncConflictError) {
           throw conflict(error.message)
         }
-        throw new ApiError(
-          502,
-          "SBIS_SYNC_FAILED",
-          error instanceof Error ? error.message : "Не удалось выполнить синхронизацию с СБИС.",
-        )
+        const safeMessage =
+          error instanceof SbisApiError || error instanceof SbisAuthError
+            ? redactSbisSecrets(error.message, { env: env() })
+            : "Не удалось выполнить синхронизацию с СБИС."
+        throw new ApiError(502, "SBIS_SYNC_FAILED", safeMessage)
       }
     }, staffOptions),
 

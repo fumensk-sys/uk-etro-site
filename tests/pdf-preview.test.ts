@@ -13,6 +13,7 @@ import {
   resolvePdfCachePath,
   type ExecFileFn,
 } from "../lib/files/pdf-preview"
+import type { AuditEntry } from "../lib/audit/log"
 import { createFilePreviewHandlers } from "../lib/files/pdf-preview-route"
 import type { StoredFileRecord } from "../lib/files/store"
 import { pdfPreviewBaseUrl } from "../components/ui/mobile-pdf-preview"
@@ -165,10 +166,14 @@ test("GET /api/files/[id]/preview соблюдает RBAC (404 без сесси
   }
 
   const file = makeStoredPdf()
+  const audited: AuditEntry[] = []
   const baseDeps = {
     findFile: async (id: string) => (id === file.id ? file : null),
     resolvePath: () => pdfPath,
     consumeRateLimit: async () => ({ allowed: true, remaining: 99, retryAfterSeconds: 0 }),
+    audit: async (entry: AuditEntry) => {
+      audited.push(entry)
+    },
     preview: { allowedRoot: root, cacheDir: path.join(root, "cache"), execFile: missingBinary },
   }
 
@@ -214,4 +219,51 @@ test("GET /api/files/[id]/preview соблюдает RBAC (404 без сесси
   // Некорректный номер страницы → 400
   const badPage = await allowed.GET(new Request("http://x/api/files/file-pdf-1/preview?page=99"), ctx)
   assert.equal(badPage.status, 400)
+
+  // SEC-02: чувствительный файл (paidWork) залогирован на meta=1 и page=1, но не на 404/403/400 и не на page=2
+  assert.deepEqual(
+    audited.map((entry) => [entry.actorId, entry.action, entry.entity, entry.entityId, (entry.after as Record<string, unknown>)?.mode, (entry.after as Record<string, unknown>)?.page]),
+    [
+      ["co-1", "file.preview", "StoredFile", "file-pdf-1", "meta", null],
+      ["co-1", "file.preview", "StoredFile", "file-pdf-1", "page", 1],
+    ],
+  )
+
+  await allowed.GET(new Request("http://x/api/files/file-pdf-1/preview?page=2"), ctx)
+  assert.equal(audited.length, 2, "последующие страницы page>=2 не должны дублировать запись в AuditLog")
+
+  for (const sensitiveKind of ["leaseContract", "counterparty"] as const) {
+    const sensAudits: AuditEntry[] = []
+    const sensFile = makeStoredPdf({ id: `f-${sensitiveKind}`, ownerKind: sensitiveKind, ownerId: `o-${sensitiveKind}` })
+    const sensHandler = createFilePreviewHandlers({
+      ...baseDeps,
+      findFile: async () => sensFile,
+      loadActor: async () => ({ id: "co-2", role: "CONTRACT_OFFICER", departmentId: null }),
+      decideAccess: async () => "allow",
+      audit: async (entry) => void sensAudits.push(entry),
+    })
+    await sensHandler.GET(new Request(`http://x/api/files/${sensFile.id}/preview?meta=1`), {
+      params: Promise.resolve({ id: sensFile.id }),
+    })
+    assert.equal(sensAudits.length, 1)
+    assert.equal(sensAudits[0].action, "file.preview")
+    assert.equal((sensAudits[0].after as Record<string, unknown>)?.ownerKind, sensitiveKind)
+  }
+
+  const nonSensitiveAudits: AuditEntry[] = []
+  const nonSensitiveFile = makeStoredPdf({ id: "f-req", ownerKind: "request", ownerId: "req-1" })
+  const nonSensitiveHandler = createFilePreviewHandlers({
+    ...baseDeps,
+    findFile: async () => nonSensitiveFile,
+    loadActor: async () => ({ id: "co-1", role: "CONTRACT_OFFICER", departmentId: null }),
+    decideAccess: async () => "allow",
+    audit: async (entry) => void nonSensitiveAudits.push(entry),
+  })
+  await nonSensitiveHandler.GET(new Request("http://x/api/files/f-req/preview?meta=1"), {
+    params: Promise.resolve({ id: "f-req" }),
+  })
+  await nonSensitiveHandler.GET(new Request("http://x/api/files/f-req/preview?page=1"), {
+    params: Promise.resolve({ id: "f-req" }),
+  })
+  assert.equal(nonSensitiveAudits.length, 0, "нечувствительные файлы не пишут file.preview")
 })

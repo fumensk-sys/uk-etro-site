@@ -126,7 +126,7 @@ test("a photo is stored in the platform file store and recorded only after it is
   assert.equal(body.replayed, false)
   assert.deepEqual(
     { ownerKind: h.saved[0].ownerKind, ownerId: h.saved[0].ownerId, policy: h.saved[0].policy.name, key: h.saved[0].idempotencyKey, by: h.saved[0].uploadedById },
-    { ownerKind: "request", ownerId: "r1", policy: "images", key: `employee-photo:${KEY}`, by: "emp" },
+    { ownerKind: "requestPhoto", ownerId: "r1", policy: "images", key: `employee-photo:${KEY}`, by: "emp" },
   )
   assert.equal(h.rows.length, 1)
   assert.equal(h.rows[0].stage, "AFTER")

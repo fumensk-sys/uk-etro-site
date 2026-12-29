@@ -30,10 +30,15 @@ import {
 } from "@/lib/documents/file-kind"
 import { sanitizeDocxHtmlClient } from "@/lib/documents/sanitize-docx-html"
 import {
+  exceedsInlineOfficeLimit,
   formatSpreadsheetCell,
   isCompactCellDisplay,
   isNumericCellDisplay,
-  type SpreadsheetCellLike,
+  MAX_INLINE_OFFICE_BYTES,
+  MAX_SPREADSHEET_COLS,
+  MAX_SPREADSHEET_ROWS,
+  parseSpreadsheetPreview,
+  type ParsedSpreadsheetSheet,
 } from "@/lib/documents/spreadsheet-format"
 import { formatBreakableText } from "@/components/mail/mail-shared"
 import { cn } from "@/lib/utils"
@@ -73,11 +78,51 @@ function viewerDownloadAttribute(file: InlineDocumentFile): string {
   return extractFileExtension(file.name) ? file.name : ""
 }
 
-const MAX_SPREADSHEET_ROWS = 500
-const MAX_SPREADSHEET_COLS = 50
+export { MAX_INLINE_OFFICE_BYTES }
 const MIN_ZOOM = 0.5
 const MAX_ZOOM = 2.5
 const ZOOM_STEP = 0.25
+
+type OfficeReadResult = { kind: "ok"; bytes: Uint8Array } | { kind: "too_large" }
+
+async function readOfficeResponseWithinLimit(response: Response, maxBytes = MAX_INLINE_OFFICE_BYTES): Promise<OfficeReadResult> {
+  const declaredLength = Number(response.headers.get("content-length") ?? "")
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    await response.body?.cancel().catch(() => undefined)
+    return { kind: "too_large" }
+  }
+  if (!response.body) {
+    const buffer = await response.arrayBuffer()
+    if (buffer.byteLength > maxBytes) return { kind: "too_large" }
+    return { kind: "ok", bytes: new Uint8Array(buffer) }
+  }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value && value.byteLength > 0) {
+        total += value.byteLength
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => undefined)
+          return { kind: "too_large" }
+        }
+        chunks.push(value)
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { kind: "ok", bytes: merged }
+}
 
 type PdfModule = typeof import("pdfjs-dist")
 type PdfDocumentProxy = Awaited<ReturnType<PdfModule["getDocument"]>["promise"]>
@@ -456,7 +501,7 @@ function PdfInlineView({ file, initialBytes }: { file: InlineDocumentFile; initi
 /* ────────────────────── 2. DOCX (mammoth + жёсткая XSS-санитизация) ────────────────────── */
 
 function DocxInlineView({ file, initialBytes }: { file: InlineDocumentFile; initialBytes?: Uint8Array | null }) {
-  const [status, setStatus] = useState<"loading" | "ready" | "empty" | "error">("loading")
+  const [status, setStatus] = useState<"loading" | "ready" | "empty" | "too_large" | "error">("loading")
   const [errorText, setErrorText] = useState("")
   const [html, setHtml] = useState("")
   const [attempt, setAttempt] = useState(0)
@@ -472,8 +517,16 @@ function DocxInlineView({ file, initialBytes }: { file: InlineDocumentFile; init
       setHtml("")
 
       try {
+        if (exceedsInlineOfficeLimit(file.size)) {
+          if (!cancelled) setStatus("too_large")
+          return
+        }
         let arrayBuffer: ArrayBuffer
         if (attempt === 0 && initialBytes && initialBytes.byteLength > 0) {
+          if (exceedsInlineOfficeLimit(initialBytes.byteLength)) {
+            if (!cancelled) setStatus("too_large")
+            return
+          }
           arrayBuffer = initialBytes.slice().buffer
         } else {
           const response = await fetch(withInlineQuery(file.url), {
@@ -484,7 +537,13 @@ function DocxInlineView({ file, initialBytes }: { file: InlineDocumentFile; init
           if (!response.ok) {
             throw new Error(response.status === 404 ? "Документ не найден или недоступен." : "Не удалось загрузить документ DOCX.")
           }
-          arrayBuffer = await response.arrayBuffer()
+          const readResult = await readOfficeResponseWithinLimit(response, MAX_INLINE_OFFICE_BYTES)
+          if (cancelled) return
+          if (readResult.kind === "too_large") {
+            setStatus("too_large")
+            return
+          }
+          arrayBuffer = readResult.bytes.slice().buffer
         }
         if (cancelled) return
 
@@ -512,9 +571,19 @@ function DocxInlineView({ file, initialBytes }: { file: InlineDocumentFile; init
       cancelled = true
       controller.abort()
     }
-  }, [file.url, attempt, initialBytes])
+  }, [file.url, file.size, attempt, initialBytes])
 
   if (status === "loading") return <ViewerLoading label="Открываем документ…" />
+  if (status === "too_large") {
+    return (
+      <ViewerMessage
+        file={file}
+        kind="docx"
+        title="Файл слишком большой для встроенного просмотра"
+        text="Встроенный просмотр документов ограничен файлами до 8 МБ. Скачайте файл, чтобы открыть его на устройстве."
+      />
+    )
+  }
   if (status === "error") {
     return (
       <ViewerMessage
@@ -603,17 +672,10 @@ function DocxInlineView({ file, initialBytes }: { file: InlineDocumentFile; init
 
 /* ────────────────────── 3. XLSX / XLS / CSV (переиспользуем установленный xlsx) ────────────────────── */
 
-type ParsedSheet = {
-  name: string
-  rows: string[][]
-  totalRows: number
-  totalCols: number
-  truncatedRows: boolean
-  truncatedCols: boolean
-}
+type ParsedSheet = ParsedSpreadsheetSheet
 
 function SpreadsheetInlineView({ file, initialBytes }: { file: InlineDocumentFile; initialBytes?: Uint8Array | null }) {
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
+  const [status, setStatus] = useState<"loading" | "ready" | "too_large" | "error">("loading")
   const [errorText, setErrorText] = useState("")
   const [sheets, setSheets] = useState<ParsedSheet[]>([])
   const [activeSheet, setActiveSheet] = useState(0)
@@ -631,8 +693,16 @@ function SpreadsheetInlineView({ file, initialBytes }: { file: InlineDocumentFil
       setActiveSheet(0)
 
       try {
+        if (exceedsInlineOfficeLimit(file.size)) {
+          if (!cancelled) setStatus("too_large")
+          return
+        }
         let bytes: Uint8Array
         if (attempt === 0 && initialBytes && initialBytes.byteLength > 0) {
+          if (exceedsInlineOfficeLimit(initialBytes.byteLength)) {
+            if (!cancelled) setStatus("too_large")
+            return
+          }
           bytes = initialBytes
         } else {
           const response = await fetch(withInlineQuery(file.url), {
@@ -643,87 +713,23 @@ function SpreadsheetInlineView({ file, initialBytes }: { file: InlineDocumentFil
           if (!response.ok) {
             throw new Error(response.status === 404 ? "Таблица не найдена или недоступна." : "Не удалось загрузить таблицу.")
           }
-          bytes = new Uint8Array(await response.arrayBuffer())
+          const readResult = await readOfficeResponseWithinLimit(response, MAX_INLINE_OFFICE_BYTES)
+          if (cancelled) return
+          if (readResult.kind === "too_large") {
+            setStatus("too_large")
+            return
+          }
+          bytes = readResult.bytes
         }
         if (cancelled) return
 
         const XLSX = await import("xlsx")
         const isCsv =
           extractFileExtension(sourceFileName) === "csv" || (file.mimeType ?? "").toLowerCase().includes("csv")
-        const workbook = isCsv
-          ? XLSX.read(decodeCsvText(bytes), { type: "string", raw: false })
-          : XLSX.read(bytes, { type: "array", cellDates: true, cellNF: true })
-
-        const parsed: ParsedSheet[] = workbook.SheetNames.map((sheetName) => {
-          const sheet = workbook.Sheets[sheetName]
-          if (!sheet) {
-            return { name: sheetName, rows: [], totalRows: 0, totalCols: 0, truncatedRows: false, truncatedCols: false }
-          }
-          const ref = sheet["!ref"]
-          if (ref) {
-            const range = XLSX.utils.decode_range(ref)
-            const totalCols = Math.max(0, range.e.c - range.s.c + 1)
-            const colLimit = Math.min(totalCols, MAX_SPREADSHEET_COLS)
-            const nonEmptyRows: string[][] = []
-            let totalRows = 0
-            for (let r = range.s.r; r <= range.e.r; r += 1) {
-              const rowValues: string[] = []
-              let hasContent = false
-              for (let c = 0; c < colLimit; c += 1) {
-                const addr = XLSX.utils.encode_cell({ r, c: range.s.c + c })
-                const cell = sheet[addr] as SpreadsheetCellLike | undefined
-                const text = formatSpreadsheetCell(cell)
-                if (text.trim().length > 0) hasContent = true
-                rowValues.push(text)
-              }
-              if (hasContent) {
-                totalRows += 1
-                if (nonEmptyRows.length < MAX_SPREADSHEET_ROWS) {
-                  nonEmptyRows.push(rowValues)
-                }
-              }
-            }
-            return {
-              name: sheetName,
-              rows: nonEmptyRows,
-              totalRows,
-              totalCols,
-              truncatedRows: totalRows > MAX_SPREADSHEET_ROWS,
-              truncatedCols: totalCols > MAX_SPREADSHEET_COLS,
-            }
-          }
-
-          const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
-            header: 1,
-            raw: false,
-            defval: "",
-            blankrows: false,
-          })
-          const totalRows = rawRows.length
-          const slicedRows = rawRows.slice(0, MAX_SPREADSHEET_ROWS)
-          let totalCols = 0
-          for (const row of slicedRows) {
-            if (Array.isArray(row) && row.length > totalCols) totalCols = row.length
-          }
-          const colLimit = Math.min(totalCols, MAX_SPREADSHEET_COLS)
-          const normalizedRows = slicedRows.map((row) => {
-            const cells = Array.isArray(row) ? row : []
-            const out: string[] = []
-            for (let col = 0; col < colLimit; col += 1) {
-              const cell = cells[col]
-              out.push(formatSpreadsheetCell({ t: "s", v: cell == null ? "" : String(cell) }))
-            }
-            return out
-          })
-          return {
-            name: sheetName,
-            rows: normalizedRows,
-            totalRows,
-            totalCols,
-            truncatedRows: totalRows > MAX_SPREADSHEET_ROWS,
-            truncatedCols: totalCols > MAX_SPREADSHEET_COLS,
-          }
-        })
+        const parsed = parseSpreadsheetPreview(
+          XLSX,
+          isCsv ? { kind: "csv", text: decodeCsvText(bytes) } : { kind: "binary", bytes },
+        )
 
         if (cancelled) return
         setSheets(parsed)
@@ -740,9 +746,19 @@ function SpreadsheetInlineView({ file, initialBytes }: { file: InlineDocumentFil
       cancelled = true
       controller.abort()
     }
-  }, [file.url, sourceFileName, file.mimeType, attempt, initialBytes])
+  }, [file.url, file.size, sourceFileName, file.mimeType, attempt, initialBytes])
 
   if (status === "loading") return <ViewerLoading label="Открываем таблицу…" />
+  if (status === "too_large") {
+    return (
+      <ViewerMessage
+        file={file}
+        kind="spreadsheet"
+        title="Таблица слишком большая для встроенного просмотра"
+        text="Встроенный просмотр таблиц ограничен файлами до 8 МБ. Скачайте файл, чтобы открыть таблицу целиком."
+      />
+    )
+  }
   if (status === "error") {
     return (
       <ViewerMessage

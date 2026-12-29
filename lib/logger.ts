@@ -6,12 +6,29 @@ type Level = "info" | "warn" | "error"
 type Fields = Record<string, unknown>
 
 const SECRET_KEY = /pass(word)?|token|secret|cookie|authorization|hash|session|vapid_private/i
-const PERSONAL_KEY = /^(e?mail|phone|firstName|lastName|fullName|name|fio|acceptedByName)$/i
+const PERSONAL_KEY =
+  /^(e?mail|phone|firstName|lastName|fullName|name|fio|acceptedByName|to|fromAddress|normalizedEmail|signerName|inn|.*Address)$/i
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 const PHONE = /\+?\d[\d\s()-]{8,}\d/g
 
 function maskString(value: string): string {
   return value.replace(EMAIL, "[email]").replace(PHONE, "[phone]")
+}
+
+function maskValue(value: unknown, depth: number): unknown {
+  if (value instanceof Error) {
+    return { name: value.name, message: maskString(value.message) }
+  }
+  if (typeof value === "string") {
+    return maskString(value)
+  }
+  if (Array.isArray(value)) {
+    return depth < 4 ? value.map((item) => maskValue(item, depth + 1)) : value
+  }
+  if (value && typeof value === "object" && depth < 4) {
+    return maskLogFields(value as Fields, depth + 1)
+  }
+  return value
 }
 
 export function maskLogFields(fields: Fields, depth = 0): Fields {
@@ -21,14 +38,8 @@ export function maskLogFields(fields: Fields, depth = 0): Fields {
       result[key] = "[secret]"
     } else if (PERSONAL_KEY.test(key)) {
       result[key] = "[personal]"
-    } else if (value instanceof Error) {
-      result[key] = { name: value.name, message: maskString(value.message) }
-    } else if (typeof value === "string") {
-      result[key] = maskString(value)
-    } else if (value && typeof value === "object" && !Array.isArray(value) && depth < 4) {
-      result[key] = maskLogFields(value as Fields, depth + 1)
     } else {
-      result[key] = value
+      result[key] = maskValue(value, depth)
     }
   }
   return result

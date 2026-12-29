@@ -150,3 +150,80 @@ test("GET /api/files/:id: public for all, private by owner access, invisible is 
   assert.equal((await run(file({ ownerId: null }), "staff")).status, 404)
   assert.equal((await run(file({ status: "PENDING", visibility: "PUBLIC" }), null)).status, 404)
 })
+
+test("SEC-05 ч. 1: служебные RequestPhoto (BEFORE/AFTER/SIGNATURE), включая исторические записи с ownerKind 'request', закрыты от TENANT (404), а обычные вложения заявки открыты", async () => {
+  const tenant = { id: "t-author", role: "TENANT" as const, departmentId: null }
+  const employee = { id: "emp-1", role: "EMPLOYEE" as const, departmentId: null }
+
+  const checkDownload = async (
+    record: StoredFileRecord,
+    actor: typeof tenant | typeof employee,
+    isLegacyPhotoInDb = false,
+  ) => {
+    const seenKinds: string[] = []
+    const handlers = createFileHandlers({
+      consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
+      findFile: async () => record,
+      loadActor: async () => actor,
+      isRequestPhotoFile: async () => isLegacyPhotoInDb,
+      decideAccess: async (who, target) => {
+        seenKinds.push(target.kind)
+        if (target.kind === "requestPhoto") {
+          return who.role === "TENANT" ? "not_found" : "allow"
+        }
+        return "allow"
+      },
+      readBytes: async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    })
+    const res = await handlers.GET(new Request(`http://x/api/files/${record.id}`), {
+      params: Promise.resolve({ id: record.id }),
+    })
+    return { status: res.status, seenKinds }
+  }
+
+  // 1. Новое служебное фото/подпись с ownerKind: "requestPhoto"
+  const newSignature = file({
+    id: "f-sig",
+    ownerKind: "requestPhoto",
+    ownerId: "req-1",
+    purpose: "employee-signature",
+    mime: MIME.png,
+    originalName: "signature.png",
+  })
+  assert.deepEqual(await checkDownload(newSignature, tenant), { status: 404, seenKinds: ["requestPhoto"] })
+  assert.deepEqual(await checkDownload(newSignature, employee), { status: 200, seenKinds: ["requestPhoto"] })
+
+  // 2. Существующая запись в БД с историческим ownerKind: "request" и purpose: "employee-after"
+  const legacyAfter = file({
+    id: "f-legacy-after",
+    ownerKind: "request",
+    ownerId: "req-1",
+    purpose: "employee-after",
+    mime: MIME.png,
+    originalName: "after.png",
+  })
+  assert.deepEqual(await checkDownload(legacyAfter, tenant), { status: 404, seenKinds: ["requestPhoto"] })
+  assert.deepEqual(await checkDownload(legacyAfter, employee), { status: 200, seenKinds: ["requestPhoto"] })
+
+  // 3. Существующая запись в БД без purpose, но привязанная в таблице RequestPhoto
+  const legacyDbLinked = file({
+    id: "f-legacy-db",
+    ownerKind: "request",
+    ownerId: "req-1",
+    purpose: null,
+    mime: MIME.png,
+    originalName: "before.png",
+  })
+  assert.deepEqual(await checkDownload(legacyDbLinked, tenant, true), { status: 404, seenKinds: ["requestPhoto"] })
+
+  // 4. Обычное вложение автора заявки (RequestAttachment) остаётся доступным TENANT
+  const regularAttachment = file({
+    id: "f-att",
+    ownerKind: "request",
+    ownerId: "req-1",
+    purpose: "attachment",
+    mime: MIME.pdf,
+    originalName: "act.pdf",
+  })
+  assert.deepEqual(await checkDownload(regularAttachment, tenant, false), { status: 200, seenKinds: ["request"] })
+})

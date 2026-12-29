@@ -5,6 +5,7 @@ import path from "node:path"
 import test from "node:test"
 import { Prisma } from "@prisma/client"
 import type { Actor } from "../lib/api/with-auth"
+import { SbisApiError } from "../lib/edo/sbis/client"
 import { saveEdoAttachmentBytes } from "../lib/edo/sbis/mapper"
 import { MockSbisClient } from "../lib/edo/sbis/mock-client"
 import { createEdoRoutes } from "../lib/edo/sbis/routes"
@@ -301,4 +302,62 @@ test("жёсткая изоляция TENANT: арендатор видит ст
   } finally {
     await rm(tempRoot, { recursive: true, force: true })
   }
+})
+
+test("SEC-07 ч. 2: POST /api/edo/sync редактирует секреты в SbisApiError (502) и скрывает внутренние ошибки БД/ФС статическим сообщением", async () => {
+  const secretEnv = {
+    UKETRO_FEATURE_EDO_SBIS: "true",
+    SBIS_API_MODE: "live",
+    SBIS_APP_CLIENT_ID: "client-id-9999",
+    SBIS_APP_SECRET: "super-secret-app-key",
+    SBIS_SECRET_KEY: "top-secret-service-key",
+  }
+
+  const makeSyncRoutes = (thrownError: Error) => {
+    const failingClient = new MockSbisClient()
+    failingClient.listChanges = async () => {
+      throw thrownError
+    }
+    const syncDb = {
+      edoSyncState: {
+        createMany: async () => ({ count: 1 }),
+        updateMany: async () => ({ count: 1 }),
+        findUnique: async () => ({ provider: "SBIS", lastEventId: null }),
+        upsert: async () => ({}),
+      },
+      auditLog: { create: async () => ({}) },
+    }
+    return createEdoRoutes({
+      env: secretEnv,
+      loadActor: async () => makeActor("officer-1", "CONTRACT_OFFICER"),
+      client: syncDb as never,
+      getSbisClient: () => failingClient,
+    })
+  }
+
+  // 1. SbisApiError с токеном/секретом — редактируется через redactSbisSecrets
+  const sbisErrRoutes = makeSyncRoutes(
+    new SbisApiError("Сбой Saby: X-SBISAccessToken: live-tok-123, key=top-secret-service-key"),
+  )
+  const sbisRes = await sbisErrRoutes.sync(
+    new Request("http://localhost/api/edo/sync", { method: "POST" }),
+    { params: Promise.resolve({}) },
+  )
+  assert.equal(sbisRes.status, 502)
+  const sbisBody = (await sbisRes.json()) as { error: string; code: string }
+  assert.equal(sbisBody.code, "SBIS_SYNC_FAILED")
+  assert.equal(sbisBody.error.includes("live-tok-123"), false)
+  assert.equal(sbisBody.error.includes("top-secret-service-key"), false)
+  assert.match(sbisBody.error, /\[СКРЫТО\]/)
+
+  // 2. Внутренняя ошибка БД/ФС (не SbisApiError) — клиенту отдаётся статическое сообщение без путей и SQL
+  const fsErrRoutes = makeSyncRoutes(new Error("EACCES: permission denied, open '/var/lib/uketro/uploads/edo/secret.pdf'"))
+  const fsRes = await fsErrRoutes.sync(
+    new Request("http://localhost/api/edo/sync", { method: "POST" }),
+    { params: Promise.resolve({}) },
+  )
+  assert.equal(fsRes.status, 502)
+  const fsBody = (await fsRes.json()) as { error: string; code: string }
+  assert.equal(fsBody.code, "SBIS_SYNC_FAILED")
+  assert.equal(fsBody.error, "Не удалось выполнить синхронизацию с СБИС.")
 })

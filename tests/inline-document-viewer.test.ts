@@ -25,9 +25,13 @@ import {
   sanitizeDocxHtmlPortable,
 } from "../lib/documents/sanitize-docx-html"
 import {
+  exceedsInlineOfficeLimit,
   formatSpreadsheetCell,
   isCompactCellDisplay,
   isNumericCellDisplay,
+  MAX_INLINE_OFFICE_BYTES,
+  MAX_SPREADSHEET_ROWS,
+  parseSpreadsheetPreview,
 } from "../lib/documents/spreadsheet-format"
 
 test("resolveInlineViewerKind определяет PDF, DOCX, таблицы, изображения и блокирует активный веб-контент", () => {
@@ -124,6 +128,88 @@ test("InlineDocumentViewer не обращается к сторонним об�
   assert.doesNotMatch(source, /\b(Word|Excel)\b/)
   assert.match(source, /overflow-clip/)
   assert.match(source, /pdf\.worker\.min\.mjs/)
+  assert.match(source, /MAX_INLINE_OFFICE_BYTES/)
+})
+
+test("SEC-06: порог MAX_INLINE_OFFICE_BYTES = 8 МБ и защита parseSpreadsheetPreview от зависания на больших/разреженных таблицах", async () => {
+  assert.equal(MAX_INLINE_OFFICE_BYTES, 8 * 1024 * 1024)
+  assert.equal(exceedsInlineOfficeLimit(null), false)
+  assert.equal(exceedsInlineOfficeLimit(MAX_INLINE_OFFICE_BYTES), false)
+  assert.equal(exceedsInlineOfficeLimit(MAX_INLINE_OFFICE_BYTES + 1), true)
+
+  const XLSX = await import("xlsx")
+  let capturedReadOpts: Record<string, unknown> | undefined
+  let encodedCellLookups = 0
+
+  // 1. Таблица на 1 048 576 строк (A1:AX1048576) с заполненными первыми 600 строками:
+  // XLSX.read вызывается с sheetRows = MAX_SPREADSHEET_ROWS + 1, а цикл обрывается ровно на 500 непустых строках.
+  const bigSheet: Record<string, unknown> = {
+    "!ref": "A1:C1048576",
+    "!fullref": "A1:C1048576",
+  }
+  for (let r = 0; r < 600; r += 1) {
+    bigSheet[XLSX.utils.encode_cell({ r, c: 0 })] = { t: "s", v: `Строка ${r + 1}` }
+    bigSheet[XLSX.utils.encode_cell({ r, c: 1 })] = { t: "n", v: r + 1 }
+  }
+
+  const fakeXlsx = {
+    read: (_data: unknown, opts?: Record<string, unknown>) => {
+      capturedReadOpts = opts
+      return { SheetNames: ["Лист1"], Sheets: { Лист1: bigSheet } }
+    },
+    utils: {
+      decode_range: XLSX.utils.decode_range,
+      encode_cell: (cell: { r: number; c: number }) => {
+        encodedCellLookups += 1
+        return XLSX.utils.encode_cell(cell)
+      },
+      sheet_to_json: XLSX.utils.sheet_to_json,
+    },
+  }
+
+  const parsedBig = parseSpreadsheetPreview(fakeXlsx, { kind: "binary", bytes: new Uint8Array([1, 2, 3]) })
+  assert.equal(capturedReadOpts?.sheetRows, MAX_SPREADSHEET_ROWS + 1)
+  assert.equal(parsedBig.length, 1)
+  assert.equal(parsedBig[0].rows.length, MAX_SPREADSHEET_ROWS)
+  assert.equal(parsedBig[0].truncatedRows, true)
+  assert.ok(
+    encodedCellLookups <= MAX_SPREADSHEET_ROWS * 3,
+    `ранний break должен остановить обход на 500 строках (обращений к ячейкам: ${encodedCellLookups})`,
+  )
+
+  // 2. Разреженный лист A1:AX1048576 с 3 заполненными строками вверху тоже ограничен и не перебирает миллион строк
+  encodedCellLookups = 0
+  const sparseSheet: Record<string, unknown> = {
+    "!ref": "A1:B1048576",
+    A1: { t: "s", v: "Показатель" },
+    B1: { t: "s", v: "Значение" },
+    A2: { t: "s", v: "Тариф" },
+    B2: { t: "n", v: 6.48 },
+  }
+  const parsedSparse = parseSpreadsheetPreview(
+    {
+      ...fakeXlsx,
+      read: () => ({ SheetNames: ["Разреженный"], Sheets: { Разреженный: sparseSheet } }),
+    },
+    { kind: "binary", bytes: new Uint8Array([1]) },
+  )
+  assert.equal(parsedSparse[0].rows.length, 2)
+  assert.ok(encodedCellLookups <= (MAX_SPREADSHEET_ROWS * 5 + 1) * 2)
+
+  // 3. Ровно 500 строк не помечаются как обрезанные
+  const exact500: Record<string, unknown> = { "!ref": `A1:A${MAX_SPREADSHEET_ROWS}` }
+  for (let r = 0; r < MAX_SPREADSHEET_ROWS; r += 1) {
+    exact500[XLSX.utils.encode_cell({ r, c: 0 })] = { t: "s", v: `R${r + 1}` }
+  }
+  const parsedExact = parseSpreadsheetPreview(
+    {
+      ...fakeXlsx,
+      read: () => ({ SheetNames: ["Ровно500"], Sheets: { Ровно500: exact500 } }),
+    },
+    { kind: "binary", bytes: new Uint8Array([1]) },
+  )
+  assert.equal(parsedExact[0].rows.length, MAX_SPREADSHEET_ROWS)
+  assert.equal(parsedExact[0].truncatedRows, false)
 })
 
 function buildZip(entries: Record<string, string>): Uint8Array {

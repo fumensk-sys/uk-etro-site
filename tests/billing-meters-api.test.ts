@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { Actor } from "../lib/api/with-auth"
+import { canTenantSeeReading, meterAccess } from "../lib/billing/access"
 import { createMeterRoutes } from "../lib/billing/meters-routes"
 import { createMemoryMeterStore } from "./support/billing-memory-store"
 
@@ -289,6 +290,111 @@ test("tenant sees meters of own premises, submits only to individual ones, never
   assert.equal(premise.body.meters.length, 2)
   assert.equal(premise.body.meters.find((meter: { id: string }) => meter.id === own).lastReading.value, "5")
   assert.equal((await call(routes.premiseMeters, "tenantB", { params: { id: "p101" } })).status, 404)
+})
+
+test("SEC-04 & BUG-03: archived meters return 404 for EMPLOYEE and TENANT, RESET forbids coefficientAfter, and TENANT history/photos are scoped to contract dates or own submissions", async () => {
+  const { routes, memory } = setup()
+  const meterId = await createMeter(routes, { coefficient: "20" })
+
+  // 1. Показания старого арендатора tenantA и обхода мастера за август/сентябрь (до въезда tenantB)
+  memory.state().contracts.push({
+    tenantId: "tenantA",
+    premiseId: "p101",
+    startDate: "2026-01-01",
+    endDate: "2026-09-30",
+    status: "ARCHIVED",
+  })
+  const oldTenantReading = await reading(routes, "tenantA", meterId, {
+    period: "2026-08",
+    readAt: "2026-08-31",
+    value: "100",
+  })
+  assert.equal(oldTenantReading.status, 201)
+  await review(routes, "admin", meterId, oldTenantReading.body.reading.id, { action: "CONFIRM" })
+
+  const oldEmpReading = await reading(routes, "emp", meterId, {
+    period: "2026-09",
+    readAt: "2026-09-30",
+    value: "120",
+    photoFileId: "f1",
+  })
+  assert.equal(oldEmpReading.status, 201)
+  await review(routes, "admin", meterId, oldEmpReading.body.reading.id, { action: "CONFIRM" })
+
+  // 2. Смена арендатора помещения p101: с 01.10.2026 помещение занимает tenantB
+  const p101 = memory.state().premises.find((p) => p.id === "p101")!
+  p101.tenantId = "tenantB"
+  memory.state().contracts.push({
+    tenantId: "tenantB",
+    premiseId: "p101",
+    startDate: "2026-10-01",
+    endDate: null,
+    status: "ACTIVE",
+  })
+
+  // Новый арендатор НЕ видит показания и фото предыдущего арендатора (до 01.10.2026)
+  const beforeOctReadings = await call(routes.listReadings, "tenantB", { params: { id: meterId } })
+  assert.equal(beforeOctReadings.status, 200)
+  assert.deepEqual(beforeOctReadings.body.items, [])
+  const beforeOctList = await call(routes.listMeters, "tenantB")
+  assert.equal(beforeOctList.body.items.find((m: { id: string }) => m.id === meterId).lastReading, null)
+  const beforeOctPremise = await call(routes.premiseMeters, "tenantB", { params: { id: "p101" } })
+  assert.equal(beforeOctPremise.body.meters[0].lastReading, null)
+  assert.equal(
+    canTenantSeeReading(
+      "tenantB",
+      { readAt: "2026-09-30", submittedById: "emp" },
+      ["p101"],
+      [{ premiseId: "p101", startDate: "2026-10-01", endDate: null }],
+    ),
+    false,
+  )
+
+  // Показание, снятое в период договора tenantB (05.10.2026), видно новому арендатору
+  const octEmpReading = await reading(routes, "emp", meterId, {
+    period: "2026-10",
+    readAt: "2026-10-05",
+    value: "135",
+    photoFileId: "f2",
+  })
+  assert.equal(octEmpReading.status, 201)
+  const octReadings = await call(routes.listReadings, "tenantB", { params: { id: meterId } })
+  assert.deepEqual(
+    octReadings.body.items.map((r: { id: string; photoUrl: string | null }) => [r.id, r.photoUrl]),
+    [[octEmpReading.body.reading.id, "/api/files/f2"]],
+  )
+
+  // 3. Событие RESET запрещает передавать coefficientAfter (400 COEFFICIENT_ON_RESET)
+  const resetWithCoeff = await call(routes.createEvent, "admin", {
+    params: { id: meterId },
+    body: { kind: "RESET", occurredAt: "2026-10-06", finalValue: "140", initialValue: "0", coefficientAfter: "30" },
+  })
+  assert.equal(resetWithCoeff.status, 400)
+  assert.equal(resetWithCoeff.body.code, "COEFFICIENT_ON_RESET")
+
+  // 4. Архивный прибор закрыт (404 not_found) для EMPLOYEE и TENANT по прямому ID, но виден ADMIN и CONTRACT_OFFICER
+  const archived = await call(routes.updateMeter, "admin", {
+    method: "PATCH",
+    params: { id: meterId },
+    body: { isArchived: true },
+  })
+  assert.equal(archived.status, 200)
+  assert.equal(
+    meterAccess({ role: "EMPLOYEE" }, { premiseId: "p101", isShared: false, isArchived: true, sharePremiseIds: [] }, "view"),
+    "not_found",
+  )
+  assert.equal(
+    meterAccess({ role: "TENANT" }, { premiseId: "p101", isShared: false, isArchived: true, sharePremiseIds: [] }, "view", ["p101"]),
+    "not_found",
+  )
+  for (const roleActor of ["emp", "tenantB"]) {
+    assert.equal((await call(routes.getMeter, roleActor, { params: { id: meterId } })).status, 404, roleActor)
+    assert.equal((await call(routes.listReadings, roleActor, { params: { id: meterId } })).status, 404, roleActor)
+    assert.equal((await call(routes.listEvents, roleActor, { params: { id: meterId } })).status, 404, roleActor)
+    assert.equal((await call(routes.consumption, roleActor, { params: { id: meterId }, query: "?period=2026-10" })).status, 404, roleActor)
+  }
+  assert.equal((await call(routes.getMeter, "admin", { params: { id: meterId } })).status, 200)
+  assert.equal((await call(routes.getMeter, "officer", { params: { id: meterId } })).status, 200)
 })
 
 test("shares add up to exactly 100% and belong to the meter's building; measurements lock after history", async () => {

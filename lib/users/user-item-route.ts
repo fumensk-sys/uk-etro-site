@@ -207,6 +207,12 @@ export async function updateUserInTransaction(
     const user = Object.keys(data).length
       ? await tx.user.update({ where: { id }, data, select: userRequisiteSelect })
       : await tx.user.findUniqueOrThrow({ where: { id }, select: userRequisiteSelect })
+    if ((patch.newPassword !== undefined || patch.isActive === false) && tx.passwordResetToken) {
+      await tx.passwordResetToken.updateMany({
+        where: { userId: id, usedAt: null },
+        data: { usedAt: new Date() },
+      })
+    }
     if (patch.premiseId !== undefined) {
       // Новый арендатор закрывает цикл готовности помещения (чат 5, ТЗ 3.7).
       await releaseTenantPremises(tx, id, patch.premiseId, actorId)
