@@ -840,7 +840,7 @@ export function requestCardPermissions(input: {
     PAID_WORK_MANAGERS.has(actor.role) && getCapability("paidWorks", env).enabled
   const isClosed = (CLOSED_REQUEST_STATUSES as readonly string[]).includes(request.status)
   const canUploadAttachment =
-    ATTACHMENT_UPLOAD_STAFF_ROLES.has(actor.role) || (request.authorId === actor.id && !isClosed)
+    !isClosed && (ATTACHMENT_UPLOAD_STAFF_ROLES.has(actor.role) || request.authorId === actor.id)
   const canViewMail = canReadMail(actor.role) && getCapability("mail", env).enabled
   return { canCancel, canRate, canManagePaidWork, canUploadAttachment, canViewMail }
 }

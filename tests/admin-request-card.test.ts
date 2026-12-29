@@ -568,6 +568,20 @@ test("права загрузки вложений и просмотра пис�
   assert.equal(requestCardPermissions({ request: req, actor: { id: EMP1.id, role: "EMPLOYEE", departmentId: "d1" }, scope, env: ENV_ALL }).canUploadAttachment, false)
   assert.equal(requestCardPermissions({ request: req, actor: { id: HEAD.id, role: "DEPT_HEAD", departmentId: "d1" }, scope, env: ENV_ALL }).canViewMail, false)
   assert.equal(requestCardPermissions({ request: req, actor: { id: OFFICER.id, role: "CONTRACT_OFFICER", departmentId: null }, scope, env: ENV_ALL }).canViewMail, true)
+
+  for (const closedStatus of ["DONE", "REJECTED", "CANCELLED"] as const) {
+    const closedReq = { ...req, status: closedStatus }
+    assert.equal(
+      requestCardPermissions({ request: closedReq, actor: { id: ADMIN.id, role: "ADMIN", departmentId: null }, scope, env: ENV_ALL }).canUploadAttachment,
+      false,
+      closedStatus,
+    )
+    assert.equal(
+      requestCardPermissions({ request: closedReq, actor: { id: TENANT.id, role: "TENANT", departmentId: null }, scope, env: ENV_ALL }).canUploadAttachment,
+      false,
+      closedStatus,
+    )
+  }
 })
 
 test("карточка /admin/requests/[id] монтирует фотоотчёт, блок материалов, дозагрузку и единый просмотрщик", () => {

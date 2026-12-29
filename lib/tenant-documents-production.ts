@@ -2,6 +2,7 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 import { prisma } from "@/lib/prisma"
+import { audit } from "@/lib/audit/log"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { getUploadsDirectory } from "@/lib/file-storage"
 import { canManageRentalDesk } from "@/lib/role-policy"
@@ -87,4 +88,5 @@ export const tenantDocumentHandlers = createTenantDocumentHandlers({
     const tenant = await prisma.user.findFirst({ where: { id, role: "TENANT" }, select: { id: true } })
     return Boolean(tenant)
   },
+  audit: (entry) => audit(entry),
 })

@@ -103,6 +103,59 @@ function createInMemoryEdoDb() {
     },
     edoSyncState: {
       findUnique: async ({ where }: { where: { provider: string } }) => syncStates.get(where.provider) ?? null,
+      createMany: async ({
+        data,
+        skipDuplicates,
+      }: {
+        data: Array<{ provider: string; lastStatus?: string }>
+        skipDuplicates?: boolean
+      }) => {
+        let count = 0
+        for (const item of data) {
+          if (syncStates.has(item.provider)) {
+            if (skipDuplicates) continue
+            throw new Error("Unique constraint failed on provider")
+          }
+          syncStates.set(item.provider, {
+            provider: item.provider,
+            lastEventId: null,
+            lastSyncedAt: null,
+            lastStatus: item.lastStatus ?? "IDLE",
+            lastError: null,
+            syncedCount: 0,
+            updatedAt: new Date(0),
+          })
+          count += 1
+        }
+        return { count }
+      },
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: {
+          provider: string
+          OR?: Array<{ lastStatus?: { not: string }; updatedAt?: { lt: Date } }>
+        }
+        data: Partial<StoredSyncState>
+      }) => {
+        const existing = syncStates.get(where.provider)
+        if (!existing) return { count: 0 }
+        if (where.OR) {
+          const matches = where.OR.some((cond) => {
+            if (cond.lastStatus && existing.lastStatus !== cond.lastStatus.not) return true
+            if (cond.updatedAt && existing.updatedAt.getTime() < cond.updatedAt.lt.getTime()) return true
+            return false
+          })
+          if (!matches) return { count: 0 }
+        }
+        syncStates.set(where.provider, {
+          ...existing,
+          ...data,
+          updatedAt: data.updatedAt ?? new Date(),
+        })
+        return { count: 1 }
+      },
       upsert: async ({ where, create, update }: { where: { provider: string }; create: Partial<StoredSyncState>; update: Partial<StoredSyncState> }) => {
         const existing = syncStates.get(where.provider)
         const row: StoredSyncState = existing
@@ -390,6 +443,140 @@ test("syncSbisDocuments: идемпотентность, автопривязк�
     assert.equal(draft.chargeRunId, "cr-1")
     assert.equal(draft.attachments.length, 1)
     assert.ok(audits.some((a) => a.action === "edo.draft.send" && a.entity === "EdoDocument"))
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true })
+  }
+})
+
+test("syncSbisDocuments: атомарный захват лока при параллельном запуске и сохранение курсора lastEventId при сбое скачивания или битом PDF", async () => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "edo-sync-atomic-"))
+  try {
+    // 1. Два параллельных вызова syncSbisDocuments: ровно один захватывает лок, второй получает EdoSyncConflictError
+    const { db: raceDb } = createInMemoryEdoDb()
+    const slowClient = new MockSbisClient()
+    const origListChanges = slowClient.listChanges.bind(slowClient)
+    slowClient.listChanges = async (params) => {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      return origListChanges(params)
+    }
+
+    const settled = await Promise.allSettled([
+      syncSbisDocuments(raceDb as never, slowClient, { storageRootDir: tempRoot }),
+      syncSbisDocuments(raceDb as never, slowClient, { storageRootDir: tempRoot }),
+    ])
+    const fulfilled = settled.filter((r) => r.status === "fulfilled")
+    const rejected = settled.filter((r) => r.status === "rejected") as PromiseRejectedResult[]
+    assert.equal(fulfilled.length, 1)
+    assert.equal(rejected.length, 1)
+    assert.ok(rejected[0]?.reason instanceof EdoSyncConflictError)
+
+    // 2. Сбой readDocument / downloadFile / не-PDF в печатной форме логируется и НЕ продвигает lastEventId
+    const { db, attachments, syncStates } = createInMemoryEdoDb()
+    const loggedErrors: Array<{ msg: string; fields?: Record<string, unknown> }> = []
+    const testLogger = {
+      info: () => undefined,
+      warn: () => undefined,
+      error: (msg: string, fields?: Record<string, unknown>) => {
+        loggedErrors.push({ msg, fields })
+      },
+    }
+
+    // Имитируем предыдущий курсор "evt-prev-0"
+    syncStates.set("SBIS", {
+      provider: "SBIS",
+      lastEventId: "evt-prev-0",
+      lastSyncedAt: new Date("2026-12-01T00:00:00Z"),
+      lastStatus: "OK",
+      lastError: null,
+      syncedCount: 0,
+      updatedAt: new Date("2026-12-01T00:00:00Z"),
+    })
+
+    let failDownloads = true
+    const flakyClient: MockSbisClient = Object.create(new MockSbisClient())
+    const baseClient = new MockSbisClient()
+    flakyClient.listChanges = async () => ({
+      Документ: [
+        {
+          Идентификатор: "doc-bad-pdf",
+          Тип: "ДокОтгрИсх",
+          Подтип: "УПД",
+          Направление: "Исходящий",
+          Номер: "УПД-BAD-1",
+          Дата: "12.12.2026",
+          Сумма: "1000.00",
+          Состояние: { Код: "7", Название: "Подписан" },
+          СсылкаНаPDF: "https://online.sbis.ru/pdf/bad.pdf",
+          Событие: [{ Идентификатор: "evt-next-1" }],
+        },
+        {
+          Идентификатор: "doc-need-read",
+          Тип: "АктИсх",
+          Подтип: "Акт",
+          Направление: "Исходящий",
+          Номер: "АКТ-READ-2",
+          Дата: "12.12.2026",
+          Сумма: "2000.00",
+          Состояние: { Код: "7", Название: "Подписан" },
+          Событие: [{ Идентификатор: "evt-next-2" }],
+        },
+      ],
+      Навигация: { ЕстьЕще: false },
+    })
+    flakyClient.readDocument = async (externalId: string) => {
+      if (failDownloads) {
+        throw new Error(`Сетевой сбой чтения ${externalId}`)
+      }
+      return {
+        Идентификатор: externalId,
+        Тип: "АктИсх",
+        Подтип: "Акт",
+        Направление: "Исходящий",
+        Номер: "АКТ-READ-2",
+        Дата: "12.12.2026",
+        Сумма: "2000.00",
+        Состояние: { Код: "7", Название: "Подписан" },
+        СсылкаНаPDF: "https://online.sbis.ru/pdf/good-2.pdf",
+        Событие: [{ Идентификатор: "evt-next-2" }],
+      }
+    }
+    flakyClient.downloadFile = async (url: string) => {
+      if (failDownloads) {
+        // Возвращаем не-PDF байты под видом печатной формы
+        return {
+          bytes: Buffer.from('{"error":"not a pdf"}', "utf8"),
+          mimeType: "application/pdf",
+          fileName: "bad.pdf",
+        }
+      }
+      const sample = await baseClient.downloadFile("mock://sbis/pdf/mock-sbis-upd-001.pdf")
+      return { ...sample, fileName: url.endsWith("good-2.pdf") ? "good-2.pdf" : "good-1.pdf" }
+    }
+
+    const failedRun = await syncSbisDocuments(db as never, flakyClient, {
+      storageRootDir: tempRoot,
+      logger: testLogger,
+    })
+    assert.equal(failedRun.attachmentsSaved, 0, "битый PDF не должен сохраняться в EdoAttachment")
+    assert.equal(attachments.length, 0)
+    assert.equal(failedRun.lastEventId, "evt-prev-0", "курсор lastEventId не должен сдвигаться при ошибках")
+    assert.equal(syncStates.get("SBIS")?.lastEventId, "evt-prev-0")
+    assert.equal(syncStates.get("SBIS")?.lastStatus, "ERROR")
+    assert.ok(loggedErrors.some((e) => e.msg === "edo.sbis.readDocumentFailed"))
+    assert.ok(loggedErrors.some((e) => e.msg === "edo.sbis.attachmentFailed"))
+
+    // На следующем синке СБИС отдаёт валидные PDF -> вложения догружаются и курсор двигается на evt-next-2
+    failDownloads = false
+    const recoveredRun = await syncSbisDocuments(db as never, flakyClient, {
+      storageRootDir: tempRoot,
+      logger: testLogger,
+    })
+    assert.equal(recoveredRun.attachmentsSaved, 2)
+    assert.equal(attachments.length, 2)
+    assert.equal(recoveredRun.lastEventId, "evt-next-2")
+    assert.equal(syncStates.get("SBIS")?.lastEventId, "evt-next-2")
+    assert.equal(syncStates.get("SBIS")?.lastStatus, "OK")
+    assert.equal(syncStates.get("SBIS")?.lastError, null)
   } finally {
     await rm(tempRoot, { recursive: true, force: true })
   }

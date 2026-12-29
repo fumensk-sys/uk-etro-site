@@ -1,4 +1,7 @@
 import type { PrismaClient } from "@prisma/client"
+import { detectMime, MIME } from "@/lib/files/signature"
+import { logger, type Logger } from "@/lib/logger"
+import { SbisApiError } from "./client"
 import { redactSbisSecrets } from "./config"
 import {
   mapSbisDocument,
@@ -22,8 +25,6 @@ const DEFAULT_LIVE_PERIOD_DOC_TYPES = [
   "СчетВх",
 ] as const
 
-const inProcessLocks = new Set<string>()
-
 export class EdoSyncConflictError extends Error {
   constructor(message = "Синхронизация ЭДО уже выполняется.") {
     super(message)
@@ -41,6 +42,7 @@ export type SyncSbisOptions = {
   storageRootDir?: string
   env?: NodeJS.ProcessEnv | Record<string, string | undefined>
   now?: () => Date
+  logger?: Pick<Logger, "info" | "warn" | "error">
 }
 
 export type SyncSbisResult = {
@@ -146,38 +148,36 @@ export async function syncSbisDocuments(
   const provider = EDO_PROVIDER_SBIS
   const nowFn = options.now ?? (() => new Date())
   const now = nowFn()
+  const log = options.logger ?? logger
+  const staleCutoff = new Date(now.getTime() - STALE_RUNNING_MS)
 
-  if (inProcessLocks.has(provider)) {
+  await db.edoSyncState.createMany({
+    data: [{ provider, lastStatus: "IDLE" }],
+    skipDuplicates: true,
+  })
+
+  const claimed = await db.edoSyncState.updateMany({
+    where: {
+      provider,
+      OR: [
+        { lastStatus: { not: "RUNNING" } },
+        { updatedAt: { lt: staleCutoff } },
+      ],
+    },
+    data: {
+      lastStatus: "RUNNING",
+      lastError: null,
+      updatedAt: now,
+    },
+  })
+
+  if (claimed.count === 0) {
     throw new EdoSyncConflictError()
   }
 
   const existingState = await db.edoSyncState.findUnique({ where: { provider } })
-  if (
-    existingState &&
-    existingState.lastStatus === "RUNNING" &&
-    now.getTime() - existingState.updatedAt.getTime() < STALE_RUNNING_MS
-  ) {
-    throw new EdoSyncConflictError()
-  }
 
-  inProcessLocks.add(provider)
   try {
-    await db.edoSyncState.upsert({
-      where: { provider },
-      create: {
-        provider,
-        lastStatus: "RUNNING",
-        lastError: null,
-        lastEventId: existingState?.lastEventId ?? null,
-        lastSyncedAt: existingState?.lastSyncedAt ?? null,
-        syncedCount: existingState?.syncedCount ?? 0,
-      },
-      update: {
-        lastStatus: "RUNNING",
-        lastError: null,
-      },
-    })
-
     const pageSize = Math.min(Math.max(options.pageSize ?? 50, 1), 200)
     const maxPages = Math.min(Math.max(options.maxPages ?? 20, 1), 100)
     const usePeriodMode =
@@ -236,14 +236,22 @@ export async function syncSbisDocuments(
     let createdCount = 0
     let updatedCount = 0
     let attachmentsSaved = 0
+    const syncItemErrors: string[] = []
 
     for (const summaryDoc of fetchedMap.values()) {
       let fullDoc = summaryDoc
       if ((!fullDoc.Вложение || fullDoc.Вложение.length === 0) && !fullDoc.СсылкаНаPDF) {
         try {
           fullDoc = await client.readDocument(summaryDoc.Идентификатор)
-        } catch {
-          // Если детальное чтение недоступно, сохраняем сводные реквизиты.
+        } catch (error) {
+          const rawMsg = error instanceof Error ? error.message : String(error)
+          const safeMsg = redactSbisSecrets(rawMsg, { env: options.env })
+          syncItemErrors.push(`Документ ${summaryDoc.Идентификатор}: ${safeMsg}`)
+          log.error("edo.sbis.readDocumentFailed", {
+            provider,
+            externalId: summaryDoc.Идентификатор,
+            error: safeMsg,
+          })
         }
       }
 
@@ -321,10 +329,19 @@ export async function syncSbisDocuments(
           if (storedExternalIds.has(candidate.externalId)) continue
           try {
             const downloaded = await client.downloadFile(candidate.url)
+            if (candidate.isPrintForm && detectMime(downloaded.bytes) !== MIME.pdf) {
+              throw new SbisApiError("Печатная форма СБИС не прошла проверку сигнатуры PDF.", {
+                code: "INVALID_PDF_SIGNATURE",
+                retryable: true,
+              })
+            }
+            const effectiveMime = candidate.isPrintForm
+              ? MIME.pdf
+              : downloaded.mimeType || "application/octet-stream"
             const stored = await saveEdoAttachmentBytes({
               bytes: downloaded.bytes,
               fileName: downloaded.fileName || candidate.fileName,
-              mimeType: downloaded.mimeType,
+              mimeType: effectiveMime,
               rootDir: options.storageRootDir,
               now: syncedAt,
             })
@@ -333,7 +350,7 @@ export async function syncSbisDocuments(
                 documentId: savedDoc.id,
                 externalId: candidate.externalId,
                 fileName: stored.fileName,
-                mimeType: downloaded.mimeType || (candidate.isPrintForm ? "application/pdf" : "application/octet-stream"),
+                mimeType: effectiveMime,
                 sizeBytes: stored.sizeBytes,
                 isPrintForm: candidate.isPrintForm,
                 storageKey: stored.storageKey,
@@ -342,8 +359,17 @@ export async function syncSbisDocuments(
             })
             storedExternalIds.add(candidate.externalId)
             attachmentsSaved += 1
-          } catch {
-            // Ошибка отдельного вложения не должна срывать синхронизацию остального реестра.
+          } catch (error) {
+            const rawMsg = error instanceof Error ? error.message : String(error)
+            const safeMsg = redactSbisSecrets(rawMsg, { env: options.env })
+            syncItemErrors.push(`Вложение ${mapped.externalId}/${candidate.externalId}: ${safeMsg}`)
+            log.error("edo.sbis.attachmentFailed", {
+              provider,
+              documentExternalId: mapped.externalId,
+              attachmentExternalId: candidate.externalId,
+              isPrintForm: candidate.isPrintForm,
+              error: safeMsg,
+            })
           }
         }
       }
@@ -351,22 +377,29 @@ export async function syncSbisDocuments(
 
     const totalDocuments = await db.edoDocument.count({ where: { provider } })
     const finishedAt = nowFn()
+    const hasPartialErrors = syncItemErrors.length > 0
+    const effectiveLastEventId = hasPartialErrors
+      ? (existingState?.lastEventId ?? null)
+      : nextEventId
+    const partialErrorSummary = hasPartialErrors
+      ? redactSbisSecrets(syncItemErrors.join("; "), { env: options.env })
+      : null
 
     await db.edoSyncState.upsert({
       where: { provider },
       create: {
         provider,
-        lastEventId: nextEventId,
+        lastEventId: effectiveLastEventId,
         lastSyncedAt: finishedAt,
-        lastStatus: "OK",
-        lastError: null,
+        lastStatus: hasPartialErrors ? "ERROR" : "OK",
+        lastError: partialErrorSummary,
         syncedCount: totalDocuments,
       },
       update: {
-        lastEventId: nextEventId,
+        lastEventId: effectiveLastEventId,
         lastSyncedAt: finishedAt,
-        lastStatus: "OK",
-        lastError: null,
+        lastStatus: hasPartialErrors ? "ERROR" : "OK",
+        lastError: partialErrorSummary,
         syncedCount: totalDocuments,
       },
     })
@@ -379,7 +412,7 @@ export async function syncSbisDocuments(
       updatedCount,
       attachmentsSaved,
       totalDocuments,
-      lastEventId: nextEventId,
+      lastEventId: effectiveLastEventId,
       syncedAt: finishedAt.toISOString(),
     }
   } catch (error) {
@@ -402,7 +435,5 @@ export async function syncSbisDocuments(
       })
       .catch(() => undefined)
     throw error
-  } finally {
-    inProcessLocks.delete(provider)
   }
 }

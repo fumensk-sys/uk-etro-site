@@ -171,6 +171,7 @@ before(async () => {
 
 after(async () => {
   const userIds = USERS.map((key) => ids[key])
+  await prisma.storedFile.deleteMany({ where: { uploadedById: { in: userIds } } })
   await prisma.request.deleteMany({ where: { premise: { buildingId: ids.building } } })
   await prisma.contract.deleteMany({ where: { premiseId: ids.premise } })
   await prisma.premise.deleteMany({ where: { buildingId: ids.building } })
@@ -325,6 +326,50 @@ test("вложения: DOCX принимается; пустой файл, фа
   assert.equal(eleventh.status, 400)
   assert.match(await error(eleventh), /не более 10 файлов/)
   assert.equal(await prisma.requestAttachment.count({ where: { requestId: id } }), 10)
+  assert.equal(
+    await prisma.storedFile.count({ where: { ownerKind: "request", ownerId: id, purpose: "attachment" } }),
+    10,
+    "все вложения сохранены через безопасное хранилище StoredFile",
+  )
+})
+
+test("SEC-05 ч. 2: EMPLOYEE получает 403 на POST вложений, финальные статусы (DONE/CANCELLED) дают 409, а параллельные загрузки не превышают 10 файлов", async () => {
+  const id = await createRequest(`Защита вложений ${tag}`)
+  await machine.transition(id, "assign", actor("admin", "ADMIN"), { assigneeId: ids.master })
+
+  // 1. Мастер (EMPLOYEE) не может загружать вложения даже на назначенную ему заявку -> 403
+  const empUpload = await upload("master", id, "от-мастера.png", "image/png", PNG)
+  assert.equal(empUpload.status, 403)
+
+  // 2. TOCTOU: загружаем 8 файлов, затем запускаем 5 параллельных загрузок -> строго 2 проходят (201), 3 отклоняются (400), итого ровно 10
+  for (let idx = 1; idx <= 8; idx += 1) {
+    assert.equal((await upload("tenant", id, `pre-${idx}.png`, "image/png", PNG)).status, 201)
+  }
+  const parallel = await Promise.all(
+    [1, 2, 3, 4, 5].map((n) => upload("admin", id, `race-${n}.png`, "image/png", PNG)),
+  )
+  const statuses = parallel.map((res) => res.status).sort()
+  assert.deepEqual(statuses, [201, 201, 400, 400, 400])
+  assert.equal(await prisma.requestAttachment.count({ where: { requestId: id } }), 10)
+
+  // 3. Переводим заявку в DONE -> загрузка вложения запрещена с 409 и для автора, и для ADMIN
+  await machine.transition(id, "accept", actor("master", "EMPLOYEE"))
+  await machine.transition(id, "start", actor("master", "EMPLOYEE"))
+  await machine.transition(id, "complete", actor("master", "EMPLOYEE"), {
+    acceptance: "ABSENT",
+    acceptanceReason: "Помещение закрыто",
+  })
+
+  const onDoneTenant = await upload("tenant", id, "после-завершения.png", "image/png", PNG)
+  assert.equal(onDoneTenant.status, 409)
+  const onDoneAdmin = await upload("admin", id, "админ-после-завершения.pdf", "application/pdf", PDF)
+  assert.equal(onDoneAdmin.status, 409)
+
+  // 4. Отменённая заявка (CANCELLED) -> 409
+  const cancelledId = await createRequest(`Отменённая вложения ${tag}`)
+  await machine.transition(cancelledId, "cancel", actor("tenant", "TENANT"), { reason: "Не актуально" })
+  const onCancelled = await upload("tenant", cancelledId, "после-отмены.png", "image/png", PNG)
+  assert.equal(onCancelled.status, 409)
 })
 
 test("отмена: принятую исполнителем заявку арендатор не отменяет (403); повтор чужим ключом — 404", async () => {
