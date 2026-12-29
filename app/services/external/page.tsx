@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Услуги за пределами территории",
-  description: "Уборка, охрана, Интернет и инженерное обслуживание на объектах заказчика за пределами территории УК ЭТРО.",
+  description: "Уборка, охрана, Интернет и инженерное обслуживание на объектах заказчика за пределами территории ООО «УК ЭТРО».",
 }
 
 export default async function ExternalServicesPage() {

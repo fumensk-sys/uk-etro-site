@@ -7,6 +7,8 @@ import {
   MASTERPLAN_LANDMARKS,
   MASTERPLAN_ROADS,
   MASTERPLAN_VIEWBOX,
+  getCampusBuildingGeometry,
+  normalizeCampusSiteKey,
 } from "../lib/campus-masterplan-geometry"
 import {
   extractEngineeringSpecs,
@@ -14,6 +16,7 @@ import {
   formatAvailabilityHuman,
   formatShortPremiseAddress,
   groupMasterplanBuildings,
+  isCabinetOnlyAddress,
   resolveCampusSiteKey,
   sortCatalogProperties,
   summarizeCatalogBuildings,
@@ -81,12 +84,20 @@ test("formatShortPremiseAddress убирает регион, город и ви�
   )
   assert.equal(
     formatShortPremiseAddress("Новосибирская обл., Новосибирск, ул. Планетная, 30, корп. 1Б — помещение "),
-    "ул. Планетная, 30, корп. 1Б",
+    "ул. Планетная, зд. 30, корп. 1Б (ул. Красина, 69)",
   )
   assert.equal(
     formatShortPremiseAddress("Новосибирская обл., Новосибирск, ул. Красина, 69 — помещение "),
-    "ул. Планетная, 30, корп. 1Б",
-    "ошибочный адрес с внешних карт автоматически приводится к официальному",
+    "ул. Планетная, зд. 30, корп. 1Б (ул. Красина, 69)",
+    "адрес с внешних карт приводится к официальному двойному адресу корпуса 1Б",
+  )
+  assert.equal(
+    formatShortPremiseAddress("Новосибирская обл., Новосибирск, ул. Планетная, зд. 30, корп. 1Б (ул. Красина, 69) — помещение "),
+    "ул. Планетная, зд. 30, корп. 1Б (ул. Красина, 69)",
+  )
+  assert.equal(
+    formatShortPremiseAddress("Новосибирская обл., Новосибирск, ул. Островского, 220 — помещение "),
+    "ул. Планетная, зд. 30, корп. 7Б (ул. Островского, 220)",
   )
 })
 
@@ -199,18 +210,43 @@ test("groupMasterplanBuildings объединяет три записи по п�
   assert.deepEqual(praktika.buildingIds, ["b-pr-uyut", "b-pr-1", "b-pr-2"])
 })
 
-test("новые корпуса квартала (из 9 активных зданий УК «ЭТРО») автоматически получают последовательные пины 1..N, а чужие/снесённые не привязываются", () => {
+test("все 13 корпусов схемы ООО «УК ЭТРО» получают последовательные пины 1..N, старые slug совместимы, а 30 к6 и чужие корпуса скрыты", () => {
+  assert.equal(resolveCampusSiteKey("ул. Планетная, зд. 30, корп. 1"), "planetnaya-30k1")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к1"), "planetnaya-30k1")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, зд. 30, корп. 1Б (ул. Красина, 69)"), "planetnaya-30k1b")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, зд. 30, корп. 1а"), "uk-office")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к1А"), "uk-office")
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к2Г"), "planetnaya-30")
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к2А"), "planetnaya-30k2a")
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к5"), "planetnaya-30k5")
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к12"), "planetnaya-30k12")
-  assert.equal(resolveCampusSiteKey("пр-т Дзержинского, 1/4 к3"), "dzerzhinskogo-1-4k3")
-  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к1А"), "uk-office")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, зд. 30, корп. 7Б (ул. Островского, 220)"), "planetnaya-30k7b")
+  assert.equal(resolveCampusSiteKey("ул. Островского, 220"), "planetnaya-30k7b")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, зд. 30, корп. 16"), "planetnaya-30k16")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к13"), "planetnaya-30k16")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, зд. 30, корп. 10"), "planetnaya-30k10")
+  assert.equal(resolveCampusSiteKey("пр-т Дзержинского, 1/4 к3"), "planetnaya-30k10")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, зд. 30, корп. 17"), "planetnaya-30k17")
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к17"), "planetnaya-30k17")
 
-  // Чужие (красные ромбики) и снесённые корпуса не должны попадать на интерактивную карту УК «ЭТРО»
+  // Обратная совместимость старых slug/URL-параметров
+  assert.equal(normalizeCampusSiteKey("krasina-69"), "planetnaya-30k1b")
+  assert.equal(normalizeCampusSiteKey("dzerzhinskogo-1-4k3"), "planetnaya-30k10")
+  assert.equal(normalizeCampusSiteKey("planetnaya-30k1a"), "uk-office")
+  assert.equal(normalizeCampusSiteKey("planetnaya-30k13"), "planetnaya-30k16")
+  assert.equal(normalizeCampusSiteKey("ostrovskogo-220"), "planetnaya-30k7b")
+  assert.equal(getCampusBuildingGeometry("dzerzhinskogo-1-4k3")?.siteKey, "planetnaya-30k10")
+
+  // Служебный корпус 30 к6 жёстко скрыт с витрины и генплана
+  assert.equal(isCabinetOnlyAddress("ул. Планетная, 30 к6"), true)
+  assert.equal(isCabinetOnlyAddress("ул. Планетная, зд. 30, корп. 6"), true)
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к6"), null)
+
+  // Чужие и снесённые корпуса не попадают на интерактивную карту ООО «УК ЭТРО»
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к3"), null)
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к41"), null)
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к8"), null)
+  assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к8/1"), null)
   assert.equal(resolveCampusSiteKey("ул. Планетная, 30 к7"), null)
 
   const expanded = [
@@ -315,8 +351,8 @@ test("filterCleanStorefrontPhotos отсекает дублированные с
   ])
 })
 
-test("геометрия 9 активных корпусов УК «ЭТРО» содержит валидные параметры камер (s ∈ [1.6; 2.6]), замкнутые 2.5D-стены и без чужих/снесённых зданий", () => {
-  assert.equal(MASTERPLAN_CAMPUS_BUILDINGS.length, 9)
+test("геометрия 13 корпусов ООО «УК ЭТРО» содержит валидные параметры камер (s ∈ [1.6; 2.6]), замкнутые 2.5D-стены и без чужих/снесённых зданий", () => {
+  assert.equal(MASTERPLAN_CAMPUS_BUILDINGS.length, 13)
   assert.ok(ESTABLISHING_CAMERA.desktop.s >= 1.1 && ESTABLISHING_CAMERA.mobile.s >= 1.1)
 
   // Проверяем ключевые привязки зелёных ромбиков:
@@ -334,10 +370,10 @@ test("геометрия 9 активных корпусов УК «ЭТРО» �
   const b30k12 = MASTERPLAN_CAMPUS_BUILDINGS.find((b) => b.siteKey === "planetnaya-30k12")!
   assert.equal(b30k12.osmWayId, 21210486)
 
-  // Чужие (красные ромбики) и снесённые здания отсутствуют в активных масках
+  // Чужие, служебные (30 к6) и снесённые здания отсутствуют в активных масках
   const activeWays = new Set(MASTERPLAN_CAMPUS_BUILDINGS.map((b) => b.osmWayId))
-  for (const excludedWay of [53275163, 53275162, 53275213, 147134316, 53275152, 53275150, 53275151]) {
-    assert.equal(activeWays.has(excludedWay), false, `чужое/снесённое здание way/${excludedWay} не должно быть в активных масках`)
+  for (const excludedWay of [53275132, 53275163, 53275162, 53275213, 147134316, 53275152, 53275150, 53275151]) {
+    assert.equal(activeWays.has(excludedWay), false, `чужое/служебное/снесённое здание way/${excludedWay} не должно быть в активных масках`)
   }
   assert.equal(MASTERPLAN_ROADS.major.length, 1, "пр-т Дзержинского — единая сглаженная осевая без двойных штрихов")
 

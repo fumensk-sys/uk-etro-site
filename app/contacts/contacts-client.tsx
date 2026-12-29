@@ -456,7 +456,7 @@ export function ContactsClient() {
                       htmlFor="contacts-consent"
                       className="block min-w-0 pt-2.5 text-sm font-normal leading-relaxed"
                     >
-                      Согласен на обработку персональных данных согласно{" "}
+                      Согласен на обработку персональных данных оператором {siteConfig.legalName} согласно{" "}
                       <Link
                         href="/privacy"
                         target="_blank"
@@ -495,9 +495,13 @@ export function ContactsClient() {
               <div className="surface-1 rounded-2xl border border-border p-6">
                 <h2 className="font-display text-2xl text-foreground">Реквизиты</h2>
                 <dl className="mt-4 space-y-3 text-sm">
+                  <div className="flex flex-col gap-1 sm:flex-row sm:justify-between sm:gap-4">
+                    <dt className="shrink-0 text-muted-foreground">Полное наименование</dt>
+                    <dd className="font-medium text-foreground sm:text-right">{siteConfig.legalName}</dd>
+                  </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-muted-foreground">Полное наименование</dt>
-                    <dd className="text-right font-medium text-foreground">{siteConfig.legalName}</dd>
+                    <dt className="text-muted-foreground">Сокращённое наименование</dt>
+                    <dd className="text-right font-medium text-foreground">{siteConfig.shortName}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
                     <dt className="text-muted-foreground">ИНН</dt>
@@ -592,7 +596,7 @@ export function ContactsClient() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-surface-2 px-5 py-3">
                   <div>
                     <h2 id="contacts-map-heading" className="text-base font-semibold text-foreground">
-                      Офис УК «ЭТРО» на схеме квартала
+                      Офис ООО «УК ЭТРО» на схеме квартала
                     </h2>
                     <p className="text-sm text-muted-foreground">{siteConfig.officeAddressFull}</p>
                   </div>
@@ -619,7 +623,7 @@ export function ContactsClient() {
                   isBuildingLifted={isOfficeLifted}
                   onBuildingClick={handleToggleOfficeZoom}
                   onBackgroundClick={officeZoomed ? handleToggleOfficeZoom : undefined}
-                  ariaLabel="Схема проезда к офису УК «ЭТРО»: г. Новосибирск, ул. Планетная, 30 к1А, оф. 502"
+                  ariaLabel="Схема проезда к офису ООО «УК ЭТРО»: г. Новосибирск, ул. Планетная, 30 к1А, оф. 502"
                   className="aspect-[6/5] max-h-none sm:aspect-[840/540] md:aspect-[840/540]"
                 >
                   {officeGeo ? (
@@ -644,7 +648,7 @@ export function ContactsClient() {
                                 e.stopPropagation()
                                 handleToggleOfficeZoom()
                               }}
-                              aria-label="Офис УК «ЭТРО» — ул. Планетная, 30 к1А, оф. 502"
+                              aria-label="Офис ООО «УК ЭТРО» — ул. Планетная, 30 к1А, оф. 502"
                               className="group flex min-h-11 min-w-11 flex-col items-center justify-end outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
                             >
                               <span className="inline-flex h-9 -translate-x-7 items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-brass bg-primary px-3 text-[13px] font-semibold text-primary-foreground shadow-md transition-transform duration-150 group-hover:-translate-y-0.5">

@@ -379,7 +379,7 @@ export class MockSbisClient implements SbisClient {
       counterpartyInn: input.counterpartyInn,
       counterpartyKpp: input.counterpartyKpp,
       totalAmount: input.totalAmount ?? null,
-      note: input.note ?? "ЧЕРНОВИК ПОДГОТОВЛЕН В ЛК УК «ЭТРО»",
+      note: input.note ?? "ЧЕРНОВИК ПОДГОТОВЛЕН В ЛК ООО «УК ЭТРО»",
       signed: false,
     })
     this.files.set(pdfUrl, {

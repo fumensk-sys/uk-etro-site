@@ -36,7 +36,7 @@ function FooterBase({ hideCta = false }: { hideCta?: boolean }) {
           <div>
             <Logo tone="invert" />
             <p className="mt-4 max-w-md text-sm leading-relaxed text-primary-foreground/75">
-              {siteConfig.legalName}: аренда офисных, торговых и складских помещений и обслуживание
+              {siteConfig.shortName}: аренда офисных, торговых и складских помещений и обслуживание
               объектов в Новосибирске.
             </p>
           </div>
@@ -84,7 +84,7 @@ function FooterBase({ hideCta = false }: { hideCta?: boolean }) {
 
         <div className="mt-8 flex flex-col gap-3 border-t border-primary-foreground/15 pt-5 text-xs text-primary-foreground/75 sm:flex-row sm:items-center sm:justify-between">
           <p className="tabular-nums">
-            © {currentYear} {siteConfig.legalName} · ИНН {siteConfig.requisites.inn}
+            © {currentYear} {siteConfig.shortName} · ИНН {siteConfig.requisites.inn}
           </p>
           <Link
             href="/privacy"

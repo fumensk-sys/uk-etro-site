@@ -84,7 +84,7 @@ export async function generateMetadata({ params }: PropertyDetailPageProps): Pro
     title,
     description,
     openGraph: {
-      title: `${title} — УК ЭТРО`,
+      title: `${title} — ООО «УК ЭТРО»`,
       description,
       images: property.images[0] ? [{ url: property.images[0] }] : undefined,
     },
@@ -143,7 +143,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
       <PremiseDetailFocus headingId="premise-detail-heading" />
 
       <main className="flex-1 pb-28 md:pb-0">
-        <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-5 lg:px-8">
+        <div className="mx-auto max-w-7xl px-4 pt-3 sm:px-6 sm:pt-4 lg:px-8">
           <Breadcrumb
             items={[
               { label: "Главная", href: "/" },
@@ -153,7 +153,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
           />
         </div>
 
-        <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+        <div className="mx-auto max-w-7xl px-4 py-3.5 sm:px-6 sm:py-4 lg:px-8">
           <div className="lg:grid lg:grid-cols-12 lg:items-start lg:gap-10">
             {/* Левая колонка: заголовок выше галереи (h1.top < 320px), галерея 1+4, стопка этажей */}
             <div className="min-w-0 lg:col-span-8">
@@ -164,7 +164,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
                   <h1
                     id="premise-detail-heading"
                     tabIndex={-1}
-                    className="mt-3 w-fit max-w-full font-display text-3xl leading-[1.12] tracking-tight text-foreground outline-none sm:text-[2.25rem] lg:text-[2.5rem]"
+                    className="mt-2.5 w-fit max-w-full font-display text-3xl leading-[1.12] tracking-tight text-foreground outline-none sm:text-[2.25rem] lg:text-[2.5rem]"
                   >
                     <DisplayHeadingText text={property.title} />
                   </h1>
@@ -386,7 +386,7 @@ export default async function PropertyDetailPage({ params }: PropertyDetailPageP
 
                 <Separator className="my-5" />
 
-                <p className="text-sm font-medium text-foreground">Отдел аренды УК «ЭТРО»</p>
+                <p className="text-sm font-medium text-foreground">Отдел аренды ООО «УК ЭТРО»</p>
                 <div className="mt-2.5 space-y-1 text-sm text-muted-foreground">
                   <a
                     href={siteConfig.phoneHref}

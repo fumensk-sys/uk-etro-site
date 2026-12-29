@@ -43,7 +43,7 @@ export function Logo({
         Э
       </span>
       <span className="whitespace-nowrap font-display text-[22px] leading-none tracking-wide">
-        {siteConfig.shortName}
+        {siteConfig.brandName}
       </span>
     </Link>
   )

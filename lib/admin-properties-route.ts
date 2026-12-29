@@ -6,7 +6,7 @@ import { requireCapability } from "@/lib/route-guards"
 import { serializeAdminProperty, type AdminProperty, type AdminPropertyVisibility } from "@/lib/admin-properties"
 import {
   getCampusBuildingGeometry,
-  isCampusSiteKey,
+  normalizeCampusSiteKey,
   type CampusSiteKey,
 } from "@/lib/campus-masterplan-geometry"
 import { isCabinetOnlyAddress } from "@/lib/catalog-engineering"
@@ -116,10 +116,11 @@ export function createAdminPropertyHandlers(deps: {
     const body = (await request.json()) as Record<string, unknown>
     const title = String(body.title ?? "").trim()
     const rawSiteKey = typeof body.siteKey === "string" ? body.siteKey.trim() : ""
-    if (rawSiteKey && !isCampusSiteKey(rawSiteKey)) {
+    const normalizedSiteKey = rawSiteKey ? normalizeCampusSiteKey(rawSiteKey) : null
+    if (rawSiteKey && !normalizedSiteKey) {
       return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
     }
-    const siteKey: CampusSiteKey | null = rawSiteKey ? (rawSiteKey as CampusSiteKey) : null
+    const siteKey: CampusSiteKey | null = normalizedSiteKey
     const campusGeo = siteKey ? getCampusBuildingGeometry(siteKey) : null
     const address = String(body.address ?? "").trim() || campusGeo?.canonicalAddress || ""
     const number = String(body.number ?? "").trim()
@@ -157,8 +158,12 @@ export function createAdminPropertyHandlers(deps: {
     if ("siteKey" in body) {
       if (body.siteKey === null || body.siteKey === "") {
         patch.siteKey = null
-      } else if (typeof body.siteKey === "string" && isCampusSiteKey(body.siteKey.trim())) {
-        patch.siteKey = body.siteKey.trim() as CampusSiteKey
+      } else if (typeof body.siteKey === "string") {
+        const normalized = normalizeCampusSiteKey(body.siteKey)
+        if (!normalized) {
+          return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
+        }
+        patch.siteKey = normalized
       } else {
         return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
       }

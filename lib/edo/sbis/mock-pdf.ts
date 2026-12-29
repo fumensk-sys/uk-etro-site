@@ -151,9 +151,9 @@ export function createMockSbisPdf(input: MockPdfDocInput): Buffer {
   // Фон страницы — тёплая бумага #fffefa
   ops.push("1 0.996 0.980 rg 0 0 595 842 re f")
 
-  // Фирменная шапка УК «ЭТРО» (#2c4a33)
+  // Фирменная шапка ООО «УК ЭТРО» (#2c4a33)
   ops.push("0.173 0.290 0.200 rg 36 738 523 68 re f")
-  ops.push(drawVectorLine("УК «ЭТРО» · ЭДО СБИС", 56, 774, 15, [0.953, 0.945, 0.914], 0.095))
+  ops.push(drawVectorLine("ООО «УК ЭТРО» · ЭДО СБИС", 56, 774, 15, [0.953, 0.945, 0.914], 0.095))
   ops.push(drawVectorLine("ПЕЧАТНАЯ ФОРМА ЭЛЕКТРОННОГО ДОКУМЕНТА", 56, 752, 8.5, [0.85, 0.87, 0.83], 0.085))
 
   // Заголовок документа
@@ -208,11 +208,11 @@ export function createMockSbisPdf(input: MockPdfDocInput): Buffer {
     ),
   )
   ops.push(drawVectorLine("ОПЕРАТОР ЭДО: ООО «КОМПАНИЯ ТЕНЗОР» (СБИС)", 62, 244, 8, [0.28, 0.31, 0.27], 0.08))
-  ops.push(drawVectorLine("ЛОКАЛЬНОЕ ХРАНЕНИЕ НА СЕРВЕРЕ УК «ЭТРО» (152-ФЗ)", 62, 222, 8, [0.28, 0.31, 0.27], 0.08))
+  ops.push(drawVectorLine("ЛОКАЛЬНОЕ ХРАНЕНИЕ НА СЕРВЕРЕ ООО «УК ЭТРО» (152-ФЗ)", 62, 222, 8, [0.28, 0.31, 0.27], 0.08))
 
   // Подвал
   ops.push("0.84 0.82 0.77 RG 0.6 w 44 82 m 551 82 l S")
-  ops.push(drawVectorLine("СФОРМИРОВАНО ПОРТАЛОМ УК «ЭТРО» · ДЕМОНСТРАЦИОННЫЙ РЕЖИМ СБИС", 44, 62, 7.5, [0.42, 0.4, 0.36], 0.08))
+  ops.push(drawVectorLine("СФОРМИРОВАНО ПОРТАЛОМ ООО «УК ЭТРО» · ДЕМОНСТРАЦИОННЫЙ РЕЖИМ СБИС", 44, 62, 7.5, [0.42, 0.4, 0.36], 0.08))
 
   const streamContent = ops.join("\n")
   const streamBytes = Buffer.from(streamContent, "ascii")

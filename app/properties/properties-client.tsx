@@ -28,7 +28,7 @@ import { Footer } from "@/components/marketing/footer"
 import { PropertyCard } from "@/components/marketing/property-card"
 import { CampusMasterplan } from "@/components/marketing/campus-masterplan"
 import { FilterPanel, type FilterBounds } from "@/components/marketing/filter-panel"
-import type { CampusSiteKey } from "@/lib/campus-masterplan-geometry"
+import { normalizeCampusSiteKey, type CampusSiteKey } from "@/lib/campus-masterplan-geometry"
 import {
   extractEngineeringSpecs,
   groupMasterplanBuildings,
@@ -90,7 +90,7 @@ export function PropertiesClient({ properties, showSoon = false }: PropertiesCli
   const resolveInitialSiteKey = () => {
     const raw = searchParams.get("building")
     if (!raw || raw === "all") return "all"
-    const normalized = raw === "krasina-69" ? "planetnaya-30k1b" : raw
+    const normalized = normalizeCampusSiteKey(raw) ?? raw
     if (buildingGroupBySiteKey.has(normalized)) return normalized
     // Поддержка старых ссылок ?building=<buildingId> из БД
     const byLegacyId = buildings.find((item) => item.buildingIds.includes(normalized))

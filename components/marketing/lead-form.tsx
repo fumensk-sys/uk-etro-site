@@ -288,7 +288,7 @@ export function LeadForm({ source, idPrefix = "lead" }: LeadFormProps) {
           />
         </label>
         <Label htmlFor={`${idPrefix}-consent`} className="block min-w-0 pt-2.5 text-sm font-normal leading-relaxed">
-          Согласен на обработку персональных данных согласно{" "}
+          Согласен на обработку персональных данных оператором {siteConfig.legalName} согласно{" "}
           <Link href="/privacy" target="_blank" className="text-primary underline underline-offset-4">
             политике конфиденциальности
           </Link>{" "}

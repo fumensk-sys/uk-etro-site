@@ -115,7 +115,7 @@ export default function AdminLeadsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Заявки на аренду"
-        description="Публичные заявки на аренду помещений УК «ЭТРО»."
+        description="Публичные заявки на аренду помещений ООО «УК ЭТРО»."
         actions={
           <Button
             type="button"

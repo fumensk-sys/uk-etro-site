@@ -125,7 +125,7 @@ export function createLegacyMailer(deps: LegacyMailerDeps) {
     const result = await sendMailSafe(
       {
         to: input.to,
-        subject: "Восстановление доступа УК ЭТРО",
+        subject: "Восстановление доступа ООО «УК ЭТРО»",
         text: `Чтобы задать новый пароль, откройте ссылку:\n${input.resetLink}\n\nСсылка действует 30 минут.`,
       },
       {

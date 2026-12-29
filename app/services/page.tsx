@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Услуги",
-  description: "Уборка, охрана, Интернет и инженерное обслуживание на объектах УК ЭТРО. Форма заказа услуги.",
+  description: "Уборка, охрана, Интернет и инженерное обслуживание на объектах ООО «УК ЭТРО». Форма заказа услуги.",
 }
 
 export default async function ServicesPage() {
@@ -21,7 +21,7 @@ export default async function ServicesPage() {
       scope="TERRITORY"
       eyebrow="Услуги УК"
       title="Услуги для арендаторов и гостей наших объектов"
-      lead="Уборка, охрана, Интернет и инженерное обслуживание на территории УК ЭТРО. Выберите услугу или опишите задачу — ответственный специалист свяжется с вами."
+      lead="Уборка, охрана, Интернет и инженерное обслуживание на территории ООО «УК ЭТРО». Выберите услугу или опишите задачу — ответственный специалист свяжется с вами."
       breadcrumb={[{ label: "Главная", href: "/" }, { label: "Услуги" }]}
       offers={offers}
       inquiriesEnabled={getCapability("inquiries").enabled}

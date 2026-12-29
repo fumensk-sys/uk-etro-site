@@ -82,7 +82,7 @@ export function pushPayload(delivery: Pick<PushDelivery, "eventType" | "link" | 
     ? EVENT_DEFINITIONS[delivery.eventType].push
     : "Новое уведомление"
   return {
-    title: "УК «ЭТРО»",
+    title: "ООО «УК ЭТРО»",
     body: text,
     // Ссылка внутренняя; открытие требует входа (ТЗ 3.3.2).
     url: delivery.link && delivery.link.startsWith("/") && !delivery.link.startsWith("//") ? delivery.link : "/",

@@ -88,25 +88,46 @@ const EXPAND_RELATION_PARTS = new Map([
 const SUPPLEMENTAL_2GIS_BUILDINGS = []
 
 /**
- * Актуальные 9 физических корпусов квартала УК «ЭТРО», сверенные строго с разметкой
- * заказчика (зелёные ромбики; чужие корпуса 30 к3, 30 к41, 30 к7 и снесённый 30 к8 исключены).
- *
- * Поддерживаются как OSM way, так и multipolygon relation (rel/21210484 — 30 к5, rel/21210486 — 30 к12).
+ * Актуальные 13 физических корпусов квартала ООО «УК ЭТРО» на 3D-генплане,
+ * актуализированные по схеме отдела аренды:
+ *  - Восточное длинное здание (way/53275100 + way/53275161) разделено на 3 отдельных корпуса с севера на юг:
+ *      Корпус 1 («Росстройтех»), Корпус 1Б (ул. Планетная, зд. 30, корп. 1Б (ул. Красина, 69)), Корпус 1а («Смарт техно» / Офис УК);
+ *  - Среднее длинное здание разделено на 2 отдельных корпуса с севера на юг:
+ *      Корпус 12 («Авангардпласт», rel/21210486) и Корпус 5 («Фишер Шпиндель Технолоджи», rel/21210484);
+ *  - Добавлены отдельные корпуса: Корпус 7Б («Сатурн», ул. Островского, 220), Корпус 16 (К. 16 / 30 к13),
+ *      Корпус 10 (южнее корп. 1Б / западнее корп. 1а, way/53275154), Корпус 17 (восточнее 30 к8/1, «Ермак»);
+ *  - Сохранены южные корпуса каталога (2А, 2Б, 2В, 2Г); служебный 30 к6 остаётся строго скрытым в контексте.
  */
 const CAMPUS_WAY_CONFIG = [
   {
     siteKey: "planetnaya-30k1b",
-    osmType: "way",
+    osmType: "custom",
     osmWayId: 53275100,
+    consumedWayIds: [53275100],
     order: 1,
     isOffice: false,
-    canonicalName: "Торгово-выставочный комплекс",
-    shortAddress: "ул. Планетная, 30, корп. 1Б",
-    canonicalAddress: "ул. Планетная, 30, корп. 1Б",
-    altAddress: "ул. Планетная, 30/1",
+    canonicalName: "Корпус 1Б",
+    shortAddress: "ул. Планетная, зд. 30, корп. 1Б (ул. Красина, 69)",
+    canonicalAddress: "ул. Планетная, зд. 30, корп. 1Б (ул. Красина, 69)",
+    altAddress: "ул. Красина, 69",
     floors: 2,
-    pinLatLon: [55.05142, 82.95885],
+    ringLatLon: [
+      [55.0517406, 82.9582576],
+      [55.0518137, 82.9590009],
+      [55.0509491, 82.9592602],
+      [55.0509554, 82.9593243],
+      [55.0507682, 82.9593804],
+      [55.0507633, 82.95933],
+      [55.05069, 82.9585727],
+    ],
+    pinLatLon: [55.05161, 82.95864],
     hasSkylight: true,
+    skylightLatLon: [
+      [55.05173, 82.95872],
+      [55.0517, 82.95888],
+      [55.05083, 82.95914],
+      [55.05086, 82.95898],
+    ],
   },
   {
     siteKey: "planetnaya-30",
@@ -119,8 +140,7 @@ const CAMPUS_WAY_CONFIG = [
     canonicalAddress: "ул. Планетная, 30",
     altAddress: "ул. Планетная, 30 к2Г",
     floors: 4,
-    // Угловой корпус на пересечении пр-та Дзержинского и ул. Красина (зелёный ромбик + 30 к2Г)
-    pinLatLon: [55.04935, 82.96017],
+    pinLatLon: [55.0497, 82.96019],
     hasSkylight: false,
   },
   {
@@ -134,8 +154,7 @@ const CAMPUS_WAY_CONFIG = [
     canonicalAddress: "пр-т Дзержинского, 1/4",
     altAddress: "ул. Планетная, 30 к2В",
     floors: 4,
-    // Якорь разведён с пином #2 (way/53275155) на 390px и 1093px
-    pinLatLon: [55.04864, 82.95922],
+    pinLatLon: [55.04848, 82.95895],
     hasSkylight: false,
   },
   {
@@ -149,49 +168,93 @@ const CAMPUS_WAY_CONFIG = [
     canonicalAddress: "ул. Планетная, 30к2Б",
     altAddress: "пр-т Дзержинского, 1/2",
     floors: 4,
-    // Якорь строго на кровле закруглённого угла, разведён с пинами #3 и #8 на 390px
-    pinLatLon: [55.04776, 82.95768],
+    pinLatLon: [55.04792, 82.95714],
     hasSkylight: false,
   },
   {
     siteKey: "uk-office",
-    osmType: "way",
+    osmType: "custom",
     osmWayId: 53275161,
+    consumedWayIds: [53275100, 53275161],
     order: 5,
     isOffice: true,
-    canonicalName: "Офис УК «ЭТРО»",
-    shortAddress: "ул. Планетная, 30 к1А",
-    canonicalAddress: "ул. Планетная, 30 к1А",
-    altAddress: null,
-    // 5-этажный корпус с красной кровлей сразу южнее ул. Планетная, 30, корп. 1Б (офис УК 502)
+    canonicalName: "Корпус 1а",
+    shortAddress: "ул. Планетная, зд. 30, корп. 1а",
+    canonicalAddress: "ул. Планетная, зд. 30, корп. 1а",
+    altAddress: "ул. Планетная, 30 к1А",
     floors: 5,
-    pinLatLon: [55.05013, 82.95915],
+    ringLatLon: [
+      [55.05069, 82.9585727],
+      [55.0507633, 82.95933],
+      [55.0502554, 82.9594824],
+      [55.0502253, 82.9595369],
+      [55.0501197, 82.9595709],
+      [55.0500396, 82.9588134],
+      [55.0501452, 82.9587794],
+      [55.0501809, 82.9587254],
+    ],
+    pinLatLon: [55.05025, 82.95898],
+    hasSkylight: false,
+  },
+  {
+    siteKey: "planetnaya-30k1",
+    osmType: "custom",
+    osmWayId: 53275101,
+    consumedWayIds: [53275100],
+    order: 6,
+    isOffice: false,
+    canonicalName: "Корпус 1",
+    shortAddress: "ул. Планетная, зд. 30, корп. 1",
+    canonicalAddress: "ул. Планетная, зд. 30, корп. 1",
+    altAddress: "ул. Планетная, 30 к1",
+    floors: 2,
+    ringLatLon: [
+      [55.0529076, 82.9579075],
+      [55.0529807, 82.9586508],
+      [55.0518137, 82.9590009],
+      [55.0517406, 82.9582576],
+    ],
+    pinLatLon: [55.05245, 82.95843],
     hasSkylight: false,
   },
   {
     siteKey: "planetnaya-30k5",
     osmType: "relation",
     osmWayId: 21210484,
-    order: 6,
+    order: 7,
     isOffice: false,
-    canonicalName: "Корпус 5 на Планетной",
-    shortAddress: "ул. Планетная, 30 к5",
-    canonicalAddress: "ул. Планетная, 30 к5",
-    altAddress: null,
+    canonicalName: "Корпус 5",
+    shortAddress: "ул. Планетная, зд. 30, корп. 5",
+    canonicalAddress: "ул. Планетная, зд. 30, корп. 5",
+    altAddress: "ул. Планетная, 30 к5",
     floors: 4,
     pinLatLon: [55.05036, 82.95698],
     hasSkylight: false,
   },
   {
-    siteKey: "dzerzhinskogo-1-4k3",
+    siteKey: "planetnaya-30k12",
+    osmType: "relation",
+    osmWayId: 21210486,
+    order: 8,
+    isOffice: false,
+    canonicalName: "Корпус 12",
+    shortAddress: "ул. Планетная, зд. 30, корп. 12",
+    canonicalAddress: "ул. Планетная, зд. 30, корп. 12",
+    altAddress: "ул. Планетная, 30 к12",
+    floors: 2,
+    pinLatLon: [55.05174, 82.95628],
+    hasSkylight: false,
+  },
+  {
+    siteKey: "planetnaya-30k10",
     osmType: "way",
     osmWayId: 53275154,
-    order: 7,
+    order: 9,
     isOffice: false,
-    canonicalName: "Корпус 1/4 к3",
-    shortAddress: "пр-т Дзержинского, 1/4 к3",
-    canonicalAddress: "пр-т Дзержинского, 1/4 к3",
-    altAddress: null,
+    canonicalName: "Корпус 10",
+    shortAddress: "ул. Планетная, зд. 30, корп. 10",
+    canonicalAddress: "ул. Планетная, зд. 30, корп. 10",
+    altAddress: "пр-т Дзержинского, 1/4 к3",
     floors: 2,
     pinLatLon: [55.04952, 82.95828],
     hasSkylight: false,
@@ -200,9 +263,9 @@ const CAMPUS_WAY_CONFIG = [
     siteKey: "planetnaya-30k2a",
     osmType: "way",
     osmWayId: 526343197,
-    order: 8,
+    order: 10,
     isOffice: false,
-    canonicalName: "Корпус 2А на Планетной",
+    canonicalName: "Корпус 2А",
     shortAddress: "ул. Планетная, 30 к2А",
     canonicalAddress: "ул. Планетная, 30 к2А",
     altAddress: null,
@@ -211,17 +274,58 @@ const CAMPUS_WAY_CONFIG = [
     hasSkylight: false,
   },
   {
-    siteKey: "planetnaya-30k12",
-    osmType: "relation",
-    osmWayId: 21210486,
-    order: 9,
+    siteKey: "planetnaya-30k7b",
+    osmType: "way",
+    osmWayId: 53275099,
+    order: 11,
     isOffice: false,
-    canonicalName: "Корпус 12 на Планетной",
-    shortAddress: "ул. Планетная, 30 к12",
-    canonicalAddress: "ул. Планетная, 30 к12",
-    altAddress: null,
+    canonicalName: "Корпус 7Б",
+    shortAddress: "ул. Планетная, зд. 30, корп. 7Б (ул. Островского, 220)",
+    canonicalAddress: "ул. Планетная, зд. 30, корп. 7Б (ул. Островского, 220)",
+    altAddress: "ул. Островского, 220",
+    floors: 3,
+    pinLatLon: [55.05248, 82.95472],
+    cameraOverride: { cx: 0.225, cy: 0.305, s: 1.85 },
+    hasSkylight: false,
+  },
+  {
+    siteKey: "planetnaya-30k16",
+    osmType: "custom",
+    osmWayId: 900003016,
+    order: 12,
+    isOffice: false,
+    canonicalName: "Корпус 16",
+    shortAddress: "ул. Планетная, зд. 30, корп. 16",
+    canonicalAddress: "ул. Планетная, зд. 30, корп. 16",
+    altAddress: "ул. Планетная, 30 к13",
     floors: 2,
-    pinLatLon: [55.05174, 82.95628],
+    ringLatLon: [
+      [55.05239, 82.95674],
+      [55.05242, 82.95702],
+      [55.05224, 82.95707],
+      [55.05221, 82.95679],
+    ],
+    pinLatLon: [55.052315, 82.956905],
+    hasSkylight: false,
+  },
+  {
+    siteKey: "planetnaya-30k17",
+    osmType: "custom",
+    osmWayId: 900003017,
+    order: 13,
+    isOffice: false,
+    canonicalName: "Корпус 17",
+    shortAddress: "ул. Планетная, зд. 30, корп. 17",
+    canonicalAddress: "ул. Планетная, зд. 30, корп. 17",
+    altAddress: "ул. Планетная, 30 к17",
+    floors: 2,
+    ringLatLon: [
+      [55.052942, 82.956095],
+      [55.052961, 82.956295],
+      [55.052553, 82.956396],
+      [55.052534, 82.956196],
+    ],
+    pinLatLon: [55.05275, 82.956245],
     hasSkylight: false,
   },
 ]
@@ -720,20 +824,19 @@ function extrudeBuilding3D(rawRing, floors, options = {}) {
   const insetRing = areaAbs > 220 ? insetPolygon(roofRing, options.isCampus ? 1.8 : 1.2) : null
   const parapetD = insetRing ? pointsToSvgPath(insetRing, true) : null
 
-  // Центральный световой фонарь на кровле ТВК (ул. Планетная, 30, корп. 1Б) — строго по оси кровли
+  // Центральный световой фонарь на кровле Корпуса 1Б — строго по оси кровли
   let skylightD = null
   if (options.hasSkylight) {
-    const p1 = projectGround(55.05225, 82.95858)
-    const p2 = projectGround(55.05222, 82.95874)
-    const p3 = projectGround(55.05055, 82.95915)
-    const p4 = projectGround(55.05058, 82.95899)
+    const skyPts = Array.isArray(options.skylightLatLon) && options.skylightLatLon.length === 4
+      ? options.skylightLatLon.map(([la, lo]) => projectGround(la, lo))
+      : [
+          projectGround(55.05173, 82.95872),
+          projectGround(55.0517, 82.95888),
+          projectGround(55.05083, 82.95914),
+          projectGround(55.05086, 82.95898),
+        ]
     skylightD = pointsToSvgPath(
-      [
-        [p1[0], r1(p1[1] - h - 1.2)],
-        [p2[0], r1(p2[1] - h - 1.2)],
-        [p3[0], r1(p3[1] - h - 1.2)],
-        [p4[0], r1(p4[1] - h - 1.2)],
-      ],
+      skyPts.map(([px, py]) => [px, r1(py - h - 1.2)]),
       true,
     )
   }
@@ -1322,8 +1425,11 @@ async function main() {
   // Чистая сглаженная дорожная сеть без «колбасы» на пр-те Дзержинского
   const roads = buildCleanRoads(wayMap, nodeMap)
 
-  // 9 актуальных корпусов квартала УК «ЭТРО» с 3D-экструзией (ways + multipolygon relations)
-  const campusWaySet = new Set(CAMPUS_WAY_CONFIG.filter((c) => c.osmType === "way").map((c) => c.osmWayId))
+  // 13 актуальных корпусов квартала ООО «УК ЭТРО» с 3D-экструзией (ways + multipolygon relations + секционные контуры)
+  const campusWaySet = new Set([
+    ...CAMPUS_WAY_CONFIG.filter((c) => c.osmType === "way").map((c) => c.osmWayId),
+    ...CAMPUS_WAY_CONFIG.flatMap((c) => c.consumedWayIds || []),
+  ])
   const campusRelSet = new Set(CAMPUS_WAY_CONFIG.filter((c) => c.osmType === "relation").map((c) => c.osmWayId))
   const campusBuildings = []
   const campusGroundRings = []
@@ -1332,7 +1438,13 @@ async function main() {
     let rawLatLon = []
     let candidateNodeIds = []
 
-    if (cfg.osmType === "relation") {
+    if (cfg.osmType === "custom") {
+      rawLatLon = cfg.ringLatLon || []
+      for (const wid of cfg.consumedWayIds || []) {
+        const w = wayMap.get(wid)
+        if (w?.nodes) candidateNodeIds.push(...w.nodes)
+      }
+    } else if (cfg.osmType === "relation") {
       const rel = relationMap.get(cfg.osmWayId)
       if (!rel) {
         throw new Error(`OSM relation/${cfg.osmWayId} (${cfg.siteKey}) не найден в выгрузке`)
@@ -1363,6 +1475,7 @@ async function main() {
     const mesh = extrudeBuilding3D(groundRing, cfg.floors, {
       isCampus: true,
       hasSkylight: cfg.hasSkylight,
+      skylightLatLon: cfg.skylightLatLon,
     })
 
     const [basePinX, basePinY] = projectGround(cfg.pinLatLon[0], cfg.pinLatLon[1])
@@ -1381,8 +1494,10 @@ async function main() {
         const coords = nodeMap.get(nodeId)
         if (coords) {
           const [ex, ey] = projectGround(coords[0], coords[1])
-          entrance = { x: ex, y: ey }
-          break
+          if (pointInPolygon([ex, ey], mesh.groundRing)) {
+            entrance = { x: ex, y: ey }
+            break
+          }
         }
       }
     }
@@ -1399,7 +1514,7 @@ async function main() {
       }
     }
 
-    const camera = computeBuildingCamera(mesh.groundRing, mesh.heightPx)
+    const camera = cfg.cameraOverride ?? computeBuildingCamera(mesh.groundRing, mesh.heightPx)
     const floorPlateD = normalizeFloorPlate(mesh.groundRing)
     const { groundRing: savedGroundRing, ...meshPublic } = mesh
     campusGroundRings.push(savedGroundRing)
@@ -1597,21 +1712,13 @@ async function main() {
 
   const tsContent = `/**
  * Автоматически сгенерированная статическая 2.5D-аксонометрическая геометрия (3D-макет)
- * генплана квартала УК «ЭТРО».
- * Источник данных: © OpenStreetMap contributors (ODbL) + сверка с 2ГИС, bbox ${FETCH_BBOX.south},${FETCH_BBOX.west},${FETCH_BBOX.north},${FETCH_BBOX.east}
+ * генплана квартала ООО «УК ЭТРО».
+ * Источник данных: © OpenStreetMap contributors (ODbL) + сверка с 2ГИС и схемой отдела аренды, bbox ${FETCH_BBOX.south},${FETCH_BBOX.west},${FETCH_BBOX.north},${FETCH_BBOX.east}
  * Генератор: scripts/design/generate-campus-map.mjs (0 runtime-запросов к внешним картам).
  */
 
 export type CampusSiteKey =
-  | "planetnaya-30k1b"
-  | "planetnaya-30"
-  | "dzerzhinskogo-1-4"
-  | "planetnaya-30k2b"
-  | "uk-office"
-  | "planetnaya-30k5"
-  | "dzerzhinskogo-1-4k3"
-  | "planetnaya-30k2a"
-  | "planetnaya-30k12"
+${CAMPUS_WAY_CONFIG.map((c) => `  | "${c.siteKey}"`).join("\n")}
 
 export interface ExtrudedWallFace {
   d: string
@@ -1728,12 +1835,28 @@ const CAMPUS_BY_KEY = new Map<CampusSiteKey, CampusBuilding3D>(
   MASTERPLAN_CAMPUS_BUILDINGS.map((item) => [item.siteKey, item]),
 )
 
-export function getCampusBuildingGeometry(siteKey: CampusSiteKey): CampusBuilding3D | null {
-  return CAMPUS_BY_KEY.get(siteKey) ?? null
+const LEGACY_SITE_KEY_ALIASES: Readonly<Record<string, CampusSiteKey>> = {
+  "krasina-69": "planetnaya-30k1b",
+  "dzerzhinskogo-1-4k3": "planetnaya-30k10",
+  "planetnaya-30k1a": "uk-office",
+  "planetnaya-30k13": "planetnaya-30k16",
+  "ostrovskogo-220": "planetnaya-30k7b",
+}
+
+export function normalizeCampusSiteKey(value: string): CampusSiteKey | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (CAMPUS_BY_KEY.has(trimmed as CampusSiteKey)) return trimmed as CampusSiteKey
+  return LEGACY_SITE_KEY_ALIASES[trimmed] ?? null
+}
+
+export function getCampusBuildingGeometry(siteKey: CampusSiteKey | string): CampusBuilding3D | null {
+  const normalized = normalizeCampusSiteKey(siteKey)
+  return normalized ? CAMPUS_BY_KEY.get(normalized) ?? null : null
 }
 
 export function isCampusSiteKey(value: string): value is CampusSiteKey {
-  return CAMPUS_BY_KEY.has(value as CampusSiteKey)
+  return normalizeCampusSiteKey(value) !== null
 }
 `
 
