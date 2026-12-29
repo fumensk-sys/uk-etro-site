@@ -94,6 +94,8 @@ export type PaidWorkApprovalRow = {
 export type PaidWorkRow = {
   requestId: string
   requestNumber?: number | null
+  parentId?: string | null
+  depth?: number
   subject: string
   paidWorkStatus: PaidWorkStatusValue
   /** Статус заявки в машине состояний: ON_APPROVAL — исполнитель ждёт решения. */
@@ -386,6 +388,9 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
     const { requestId: requested } = await context.params
     const row = await deps.findPaidWork(requested, gate.user)
     if (!row) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
+    if (row.depth === 1 || (row.parentId !== undefined && row.parentId !== null)) {
+      return apiError(409, "SUBTASK_PAID_WORK_FORBIDDEN", "Согласование платных работ запрещено для подзадач.")
+    }
     const requestId = row.requestId
 
     const body = await readJsonObject(request)
@@ -466,6 +471,9 @@ export function createPaidWorkHandlers(deps: PaidWorkDeps) {
     // Документ прикладывают только к заявке, которую видно в разделе (как GET и PATCH): иначе 404.
     const found = await deps.findPaidWork(requested, gate.user)
     if (!found) return apiError(404, "NOT_FOUND", "Заявка не найдена.")
+    if (found.depth === 1 || (found.parentId !== undefined && found.parentId !== null)) {
+      return apiError(409, "SUBTASK_PAID_WORK_FORBIDDEN", "Согласование платных работ запрещено для подзадач.")
+    }
     const requestId = found.requestId
 
     const idempotencyKey = request.headers.get("idempotency-key")?.trim() || undefined

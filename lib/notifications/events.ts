@@ -126,6 +126,9 @@ export const domainEventSchema = z.discriminatedUnion("type", [
   requestEvent("request.cancelled"),
   requestEvent("request.rejected"),
   requestEvent("request.reopened"),
+  requestEvent("request.unblocked"),
+  requestEvent("request.allSubtasksDone"),
+  requestEvent("request.dependencyAttention"),
   // Планировщик (ТЗ 3.3.3)
   requestEvent("request.deadlineApproaching").extend({ assigneeId: id, dueAt: dateInput }),
   requestEvent("request.overdue").extend({ dueAt: dateInput }),
@@ -338,6 +341,26 @@ export const EVENT_DEFINITIONS: Record<NotificationEventType, EventDefinition> =
     channels: FEED,
     title: `Заявка${numberBlock} открыта повторно: {{subject}}`,
     body: `Заявка${numberBlock} «{{subject}}» снова ожидает назначения.`,
+    fallbackToAdmins: true,
+  }),
+  "request.unblocked": def("Этап разблокирован", "PR-B", "requests", "Можно начинать работу по этапу", {
+    audiences: ["ASSIGNEE"],
+    channels: ALL,
+    title: `Этап${numberBlock} разблокирован: {{subject}}`,
+    body: `Предыдущие этапы завершены — можно начинать работу по задаче${numberBlock} «{{subject}}».`,
+  }),
+  "request.allSubtasksDone": def("Все этапы заявки выполнены", "PR-B", "requests", "Все этапы заявки выполнены", {
+    audiences: ["DEPARTMENT_HEAD"],
+    channels: FEED,
+    title: `Все этапы выполнены${numberBlock}: {{subject}}`,
+    body: `По заявке${numberBlock} «{{subject}}» завершены все активные этапы. Можно закрыть заявку.`,
+    fallbackToAdmins: true,
+  }),
+  "request.dependencyAttention": def("Заблокированный этап требует решения", "PR-B", "requests", "Требуется решение по зависимости этапа", {
+    audiences: ["DEPARTMENT_HEAD"],
+    channels: FEED_AND_EMAIL,
+    title: `Требуется решение по этапу${numberBlock}: {{subject}}`,
+    body: `Предыдущий этап отменён или отклонён — проверьте зависимость задачи${numberBlock} «{{subject}}».` + reasonBlock,
     fallbackToAdmins: true,
   }),
   "request.deadlineApproaching": def("Приближение срока", "3.3.2, 3.3.3", "deadlines", "Приближается срок выполнения заявки", {

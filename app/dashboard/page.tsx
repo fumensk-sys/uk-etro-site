@@ -40,6 +40,7 @@ export default async function TenantDashboard() {
       ? await prisma.request.count({
           where: {
             authorId: currentUser.id,
+            parentId: null,
             // Открытые — все статусы машины состояний, кроме закрытых (назначена, принята, пауза…).
             status: { notIn: [...CLOSED_REQUEST_STATUSES] },
           },
@@ -49,7 +50,7 @@ export default async function TenantDashboard() {
     helpdeskEnabled && currentUser
       ? (
           await prisma.request.findMany({
-            where: { authorId: currentUser.id, isPlanned: false },
+            where: { authorId: currentUser.id, isPlanned: false, parentId: null },
             orderBy: { createdAt: "desc" },
             take: 3,
             select: { id: true, subject: true, status: true, createdAt: true },

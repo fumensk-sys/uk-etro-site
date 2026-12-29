@@ -10,8 +10,12 @@ import type {
   RequestStatus,
 } from "@prisma/client"
 
-type RequestWithRelations = Omit<PrismaRequest, "number"> & {
+type RequestWithRelations = Omit<PrismaRequest, "number" | "parentId" | "depth" | "subtaskSeq" | "blockedAt"> & {
   number?: number | null
+  parentId?: string | null
+  depth?: number
+  subtaskSeq?: number | null
+  blockedAt?: Date | null
   author?: Pick<User, "id" | "firstName" | "lastName" | "email" | "role"> | null
   assignedTo?: Pick<User, "id" | "firstName" | "lastName" | "email" | "role"> | null
   department?: { id: string; name: string } | null

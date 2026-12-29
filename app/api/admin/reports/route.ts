@@ -41,7 +41,8 @@ export async function GET(request: Request) {
     )
   }
 
-  const where: Prisma.RequestWhereInput = {}
+  // Подзадачи (depth = 1) не искажают KPI и SLA корневых заявок.
+  const where: Prisma.RequestWhereInput = { parentId: null }
   if (filters.dateFrom || filters.dateTo) {
     const dateFrom = filters.dateFrom ? getReportDayRange(filters.dateFrom) : null
     const dateTo = filters.dateTo ? getReportDayRange(filters.dateTo) : null

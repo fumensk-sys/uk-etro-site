@@ -11,4 +11,16 @@ export const routes: RouteRule[] = [
   { path: "/api/helpdesk/assignees", methods: ["GET"], access: ["ADMIN", "DEPT_HEAD"], capability: "helpdesk" },
   // Полное удаление тестовой/ошибочной заявки — только ADMIN; остальным 404.
   { path: "/api/requests/:id", methods: ["DELETE"], access: ["ADMIN"], capability: "helpdesk" },
+  // PR-B: 1-уровневые подзадачи, участники (CO_ASSIGNEE | OBSERVER), зависимости BLOCKS и стартовые плейбуки из кода.
+  // Все маршруты выключены по умолчанию под флагом capability: "requestSubtasks".
+  { path: "/api/helpdesk/playbooks", methods: ["GET"], access: ["ADMIN", "DEPT_HEAD"], capability: "requestSubtasks" },
+  { path: "/api/requests/:id/playbooks/:playbookId/apply", methods: ["POST"], access: ["ADMIN", "DEPT_HEAD"], capability: "requestSubtasks" },
+  { path: "/api/requests/:id/subtasks", methods: ["GET"], access: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"], capability: "requestSubtasks" },
+  { path: "/api/requests/:id/subtasks", methods: ["POST"], access: ["ADMIN", "DEPT_HEAD"], capability: "requestSubtasks" },
+  { path: "/api/requests/:id/participants", methods: ["GET"], access: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"], capability: "requestSubtasks" },
+  { path: "/api/requests/:id/participants", methods: ["POST"], access: ["ADMIN", "DEPT_HEAD"], capability: "requestSubtasks" },
+  { path: "/api/requests/:id/participants/:participantId", methods: ["DELETE"], access: ["ADMIN", "DEPT_HEAD"], capability: "requestSubtasks" },
+  { path: "/api/requests/:id/dependencies", methods: ["GET"], access: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"], capability: "requestSubtasks" },
+  { path: "/api/requests/:id/dependencies", methods: ["POST"], access: ["ADMIN", "DEPT_HEAD"], capability: "requestSubtasks" },
+  { path: "/api/requests/:id/dependencies/:dependencyId", methods: ["DELETE"], access: ["ADMIN", "DEPT_HEAD"], capability: "requestSubtasks" },
 ]

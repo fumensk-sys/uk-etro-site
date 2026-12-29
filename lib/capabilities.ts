@@ -30,6 +30,8 @@ const envNames = {
   audit: "UKETRO_FEATURE_AUDIT",
   // Этап 3: интеграция ЭДО СБИС (Saby API), по умолчанию выключена (fail-closed).
   edoSbis: "UKETRO_FEATURE_EDO_SBIS",
+  // PR-B: 1-уровневые подзадачи, соисполнители и зависимости BLOCKS, по умолчанию выключено (fail-closed).
+  requestSubtasks: "UKETRO_FEATURE_REQUEST_SUBTASKS",
 } as const
 
 export type Capability = keyof typeof envNames
@@ -50,6 +52,7 @@ export const STAGE2_CAPABILITIES = [
 
 export const STAGE3_CAPABILITIES = [
   "edoSbis",
+  "requestSubtasks",
 ] as const satisfies readonly Capability[]
 
 export function capabilityEnvName(name: Capability): string {

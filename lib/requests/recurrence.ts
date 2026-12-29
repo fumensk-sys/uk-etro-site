@@ -14,6 +14,7 @@
 import { TZDate } from "@date-fns/tz"
 import { Prisma, type PrismaClient, type RequestRecurrence } from "@prisma/client"
 import { z } from "zod"
+import { ApiError } from "@/lib/api/errors"
 import { audit } from "@/lib/audit/log"
 import { publishDomainEvent, type DomainEvent } from "@/lib/events/publish"
 import { logger } from "@/lib/logger"
@@ -192,6 +193,8 @@ const log = logger.child({ module: "requests.recurrence" })
 
 const sourceSelect = {
   id: true,
+  parentId: true,
+  depth: true,
   status: true,
   isPlanned: true,
   recurrence: true,
@@ -229,7 +232,11 @@ export async function spawnNextIteration(
   if (existing) return { ...existing, created: false }
 
   const source = await db.request.findUnique({ where: { id: sourceId }, select: { ...sourceSelect, completedAt: true } })
-  if (!source || !source.isPlanned || source.recurrence === "NONE" || source.status !== "DONE") return null
+  if (!source) return null
+  if (source.depth === 1 || source.parentId !== null) {
+    throw new ApiError(409, "SUBTASK_RECURRENCE_FORBIDDEN", "Повторяемость (recurrence) запрещена для подзадач.")
+  }
+  if (!source.isPlanned || source.recurrence === "NONE" || source.status !== "DONE") return null
 
   // Итерация, созданная до этой версии (старый маршрут Этапа 1, без связи): привязываем, а не дублируем.
   // Старый маршрут создавал итерацию сразу после завершения — окно 5 минут исключает ручные задачи с той же темой.
@@ -384,6 +391,8 @@ export async function reconcileRecurringTasks(
   const db = deps.db ?? defaultPrisma
   const orphans = await db.request.findMany({
     where: {
+      parentId: null,
+      depth: 0,
       isPlanned: true,
       recurrence: { not: "NONE" },
       status: "DONE",
