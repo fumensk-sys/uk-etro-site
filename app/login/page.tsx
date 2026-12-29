@@ -6,7 +6,7 @@ import { LoginClient } from "./login-client"
 
 export const metadata: Metadata = {
   title: "Вход в личный кабинет",
-  description: "Вход в личный кабинет арендатора, арендодателя и управляющей компании УК ЭТРО.",
+  description: "Вход в личный кабинет арендатора, арендодателя и сотрудников ООО «УК ЭТРО».",
   robots: { index: false },
 }
 

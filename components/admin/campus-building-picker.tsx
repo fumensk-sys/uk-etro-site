@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { Building2, CheckCircle2, Map as MapIcon, MapPin, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -11,6 +11,7 @@ import {
 import {
   MASTERPLAN_CAMPUS_BUILDINGS,
   getCampusBuildingGeometry,
+  normalizeCampusSiteKey,
   type CampusBuilding3D,
   type CampusSiteKey,
 } from "@/lib/campus-masterplan-geometry"
@@ -23,37 +24,46 @@ interface CampusBuildingPickerProps {
   defaultMapOpen?: boolean
 }
 
-const PICKER_OVERVIEW_CAMERA = { cx: 0.54, cy: 0.46, s: 1.32 } as const
+const PICKER_OVERVIEW_CAMERA = { cx: 0.47, cy: 0.51, s: 1.05 } as const
 
 /**
- * Детерминированный разнос близких пар пинов (2/3, 5/7, 7/8/4), чтобы в режиме выбора
- * из всех 9 активных корпусов УК «ЭТРО» хитбоксы 44×44px гарантированно не пересекались.
+ * Детерминированный разнос близких пар пинов, чтобы в режиме выбора из всех 13 корпусов
+ * ООО «УК ЭТРО» хитбоксы 44×44px гарантированно не пересекались и не обрезались краями
+ * узкого дровера на 1440×900, 1093×614 и 390×844.
  */
 const PICKER_PIN_COORDS: Record<CampusSiteKey, { x: number; y: number }> = {
-  "planetnaya-30k1b": { x: 52.5, y: 33.5 },
-  "planetnaya-30": { x: 69.5, y: 52.0 },
-  "dzerzhinskogo-1-4": { x: 64.5, y: 64.5 },
-  "planetnaya-30k2b": { x: 57.5, y: 77.5 },
-  "uk-office": { x: 59.5, y: 45.0 },
-  "planetnaya-30k5": { x: 44.5, y: 47.5 },
-  "dzerzhinskogo-1-4k3": { x: 55.5, y: 57.5 },
-  "planetnaya-30k2a": { x: 47.5, y: 68.5 },
-  "planetnaya-30k12": { x: 36.0, y: 34.5 },
+  "planetnaya-30k7b": { x: 22.0, y: 27.5 },
+  "planetnaya-30k17": { x: 33.0, y: 16.5 },
+  "planetnaya-30k16": { x: 43.0, y: 23.0 },
+  "planetnaya-30k1": { x: 53.0, y: 17.5 },
+  "planetnaya-30k12": { x: 33.0, y: 38.5 },
+  "planetnaya-30k1b": { x: 55.5, y: 33.0 },
+  "planetnaya-30k5": { x: 43.5, y: 50.5 },
+  "uk-office": { x: 62.5, y: 48.5 },
+  "planetnaya-30": { x: 72.5, y: 54.5 },
+  "planetnaya-30k10": { x: 54.0, y: 64.0 },
+  "planetnaya-30k2a": { x: 43.5, y: 74.0 },
+  "dzerzhinskogo-1-4": { x: 65.5, y: 71.5 },
+  "planetnaya-30k2b": { x: 54.5, y: 84.5 },
 }
 
 const ALL_INTERACTIVE = () => true
 
 /**
- * Выбор физического корпуса квартала УК «ЭТРО» из личного кабинета администратора (/admin/properties).
+ * Выбор физического корпуса квартала ООО «УК ЭТРО» из личного кабинета администратора (/admin/properties).
  * Подключена динамическая WAAPI-камера: при выборе корпуса сцена плавно наезжает на здание,
  * пины масштабируются обратно `1/s` и разведены с нулевым пересечением хитбоксов.
  */
 export function CampusBuildingPicker({
   idPrefix,
-  siteKey,
+  siteKey: rawSiteKey,
   onSelect,
   defaultMapOpen = false,
 }: CampusBuildingPickerProps) {
+  const siteKey = useMemo(
+    () => (rawSiteKey ? normalizeCampusSiteKey(rawSiteKey) : null),
+    [rawSiteKey],
+  )
   const [mapOpen, setMapOpen] = useState(defaultMapOpen)
   const [hoveredKey, setHoveredKey] = useState<CampusSiteKey | null>(null)
   const [overviewForced, setOverviewForced] = useState(false)
@@ -72,7 +82,7 @@ export function CampusBuildingPicker({
       const geo = getCampusBuildingGeometry(key)
       onSelect(key, geo?.canonicalAddress ?? null)
     },
-    [onSelect],
+    [onSelect, setOverviewForced],
   )
 
   const getBuildingState = useCallback(
@@ -122,7 +132,7 @@ export function CampusBuildingPicker({
         }}
         className="select-native w-full"
       >
-        <option value="">Другой адрес (вне 9 корпусов квартала)</option>
+        <option value="">Другой адрес (вне 13 корпусов на 3D-схеме)</option>
         {MASTERPLAN_CAMPUS_BUILDINGS.map((b) => (
           <option key={b.siteKey} value={b.siteKey}>
             №{b.order} · {b.canonicalName} — {b.shortAddress} ({b.floors} эт.)
@@ -136,7 +146,10 @@ export function CampusBuildingPicker({
           <span>
             Привязано к 3D-генплану:{" "}
             <strong className="font-semibold">{selectedGeo.canonicalName}</strong> ({selectedGeo.shortAddress}
-            {selectedGeo.altAddress ? `, ${selectedGeo.altAddress}` : ""} · {selectedGeo.floors} эт.)
+            {selectedGeo.altAddress && !selectedGeo.shortAddress.includes(selectedGeo.altAddress)
+              ? `, ${selectedGeo.altAddress}`
+              : ""}{" "}
+            · {selectedGeo.floors} эт.)
           </span>
         </p>
       ) : (
@@ -159,7 +172,7 @@ export function CampusBuildingPicker({
                   №{previewGeo.order} · {previewGeo.canonicalName} ({previewGeo.shortAddress})
                 </span>
               ) : (
-                <span>Нажмите на нужный корпус на 3D-макете (9 корпусов квартала)</span>
+                <span>Нажмите на нужный корпус на 3D-макете (13 корпусов квартала)</span>
               )}
             </span>
             {selectedGeo && !overviewForced ? (
@@ -189,8 +202,8 @@ export function CampusBuildingPicker({
             onBuildingClick={handleChoose}
             onBuildingHover={setHoveredKey}
             onBackgroundClick={selectedGeo && !overviewForced ? () => setOverviewForced(true) : undefined}
-            ariaLabel="Выбор корпуса на 3D-генплане квартала УК «ЭТРО»"
-            className="aspect-[840/540] max-h-none md:aspect-[840/540]"
+            ariaLabel="Выбор корпуса на 3D-генплане квартала ООО «УК ЭТРО»"
+            className="aspect-auto h-[285px] max-h-none md:aspect-auto md:h-[285px]"
           >
             <div className="pointer-events-none absolute inset-0">
               {MASTERPLAN_CAMPUS_BUILDINGS.map((b) => {

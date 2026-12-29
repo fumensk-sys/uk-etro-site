@@ -19,7 +19,7 @@ const cabinetHighlights = [
   },
   {
     icon: Wrench,
-    title: "Сотрудникам УК «ЭТРО»",
+    title: "Сотрудникам ООО «УК ЭТРО»",
     text: "Обработка заявок и обращений, контроль сроков исполнения, объекты и отчётность по кварталу.",
   },
 ]
@@ -121,7 +121,7 @@ export function LoginClient() {
         <div className="surface-3 w-full max-w-md rounded-2xl border border-border p-6 sm:p-8">
           <h1 className="font-display text-3xl leading-tight text-foreground">Вход в кабинет</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Введите данные, выданные при подключении к порталу УК «ЭТРО».
+            Введите данные, выданные при подключении к порталу ООО «УК ЭТРО».
           </p>
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">

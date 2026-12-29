@@ -3,8 +3,11 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
 import { occupancyStatus, propertyPhotoKey, serializeAdminProperty } from "../lib/admin-properties"
-import { createAdminPropertyHandlers } from "../lib/admin-properties-route"
+import { createAdminPropertyHandlers, MAX_PROPERTY_PHOTO_BYTES } from "../lib/admin-properties-route"
 import { buildAdminPropertyUpdateData } from "../lib/admin-properties-production"
+
+const VALID_JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9])
+const VALID_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])
 
 type Row = {
   id: string
@@ -19,7 +22,16 @@ type Row = {
   tenantId: string | null
 }
 
-function memoryApi() {
+function memoryApi(
+  auditEvents: Array<{
+    type: string
+    success: boolean
+    actorId: string
+    entityId: string
+    before?: Record<string, unknown> | null
+    after?: Record<string, unknown> | null
+  }> = [],
+) {
   const premises = new Map<string, Row>([
     ["p1", { id: "p1", buildingId: "b1", number: "1", title: "Офис", address: "ул. 1", floor: 2, area: 40, visibility: "AUTO", isArchived: false, tenantId: null }],
   ])
@@ -30,8 +42,13 @@ function memoryApi() {
     env: { UKETRO_FEATURE_ADMIN_PROPERTIES: "true" },
     requireUser: async (request) => {
       const role = request.headers.get("x-test-role")
+      const id = request.headers.get("x-test-user") ?? "actor"
       if (!role) return null
-      return { id: "actor", role }
+      return { id, role }
+    },
+    tenantExists: async (id) => id === "t1" || id === "t2",
+    writeAudit: async (event) => {
+      auditEvents.push(event)
     },
     listTenants: async () => [{ id: "t1", firstName: "Иван", lastName: "Арендаторов", companyName: "ООО Альфа" }],
     listProperties: async (isArchived) =>
@@ -83,9 +100,10 @@ function memoryApi() {
   })
 }
 
-function request(path: string, init: { method?: string; role?: string; body?: BodyInit; headers?: HeadersInit } = {}) {
+function request(path: string, init: { method?: string; role?: string; user?: string; body?: BodyInit; headers?: HeadersInit } = {}) {
   const headers = new Headers(init.headers)
   if (init.role) headers.set("x-test-role", init.role)
+  if (init.user) headers.set("x-test-user", init.user)
   return new Request(`https://uketro.ru${path}`, { method: init.method ?? "GET", headers, body: init.body })
 }
 
@@ -252,7 +270,7 @@ test("a new tenant from «Объекты» closes the readiness cycle of the pre
 test("photo roundtrip stays under properties/<id> and IDOR misses return 404", async () => {
   const api = memoryApi()
   const form = new FormData()
-  form.set("file", new File([Buffer.from("jpeg-bytes")], "front.jpg", { type: "image/jpeg" }))
+  form.set("file", new File([VALID_JPEG], "front.jpg", { type: "image/jpeg" }))
   const uploaded = await api.POST_PHOTO(
     request("/api/admin/properties/p1/photos", { method: "POST", role: "ADMIN", body: form }),
     { params: Promise.resolve({ id: "p1" }) },
@@ -266,6 +284,7 @@ test("photo roundtrip stays under properties/<id> and IDOR misses return 404", a
   )
   assert.equal(downloaded.status, 200)
   assert.equal(downloaded.headers.get("Cache-Control"), "private, no-store")
+  assert.equal(downloaded.headers.get("X-Content-Type-Options"), "nosniff")
   const expectedPhotoName = photo.storageKey.split("/").pop()!
   assert.equal(
     downloaded.headers.get("Content-Disposition"),
@@ -306,8 +325,27 @@ test("ADMIN can bind a property to a 3D campus corpus via siteKey and invalid si
   )
   assert.equal(created.status, 201)
   const createdBody = await created.json()
-  assert.equal(createdBody.property.address, "ул. Планетная, 30 к12")
+  assert.equal(createdBody.property.address, "ул. Планетная, зд. 30, корп. 12")
   assert.equal(createdBody.property.siteKey, "planetnaya-30k12")
+
+  const legacyAlias = await api.POST(
+    request("/api/admin/properties", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Секция в корпусе 1Б (legacy slug)",
+        siteKey: "krasina-69",
+        number: "1Б-10",
+        floor: 1,
+        area: 120,
+      }),
+    }),
+  )
+  assert.equal(legacyAlias.status, 201)
+  const legacyAliasBody = await legacyAlias.json()
+  assert.equal(legacyAliasBody.property.siteKey, "planetnaya-30k1b")
+  assert.equal(legacyAliasBody.property.address, "ул. Планетная, зд. 30, корп. 1Б (ул. Красина, 69)")
 
   const moved = await api.PATCH(
     request(`/api/admin/properties/${createdBody.property.id}`, {
@@ -393,7 +431,7 @@ test("CONTRACT_OFFICER manages properties, 3D siteKey and photos, gets tenants l
 
   // Фотографии: загрузка, чтение, удаление.
   const form = new FormData()
-  form.set("file", new File([Buffer.from("jpeg-bytes")], "room.jpg", { type: "image/jpeg" }))
+  form.set("file", new File([VALID_JPEG], "room.jpg", { type: "image/jpeg" }))
   const uploaded = await api.POST_PHOTO(
     request(`/api/admin/properties/${propId}/photos`, { method: "POST", role: "CONTRACT_OFFICER", body: form }),
     { params: Promise.resolve({ id: propId }) },
@@ -452,4 +490,67 @@ test("CONTRACT_OFFICER manages properties, 3D siteKey and photos, gets tenants l
   // Экран «Объекты» не вызывает ADMIN-only /api/users.
   const source = readFileSync(join(process.cwd(), "app/admin/properties/page.tsx"), "utf8")
   assert.doesNotMatch(source, /\/api\/users/)
+})
+
+test("SEC-01: POST_PHOTO отклоняет поддельный MIME и файлы > 10 МБ, а PREMISE_TENANT_CHANGED пишет реальные actorId, entityId и before/after", async () => {
+  const auditEvents: Array<{
+    type: string
+    success: boolean
+    actorId: string
+    entityId: string
+    before?: Record<string, unknown> | null
+    after?: Record<string, unknown> | null
+  }> = []
+  const api = memoryApi(auditEvents)
+
+  // 1. Поддельный JPEG (SVG/HTML под видом image/jpeg) -> 400
+  const fakeForm = new FormData()
+  fakeForm.set("file", new File([Buffer.from("<svg onload=alert(1)>")], "evil.jpg", { type: "image/jpeg" }))
+  const fakeRes = await api.POST_PHOTO(
+    request("/api/admin/properties/p1/photos", { method: "POST", role: "ADMIN", body: fakeForm }),
+    { params: Promise.resolve({ id: "p1" }) },
+  )
+  assert.equal(fakeRes.status, 400)
+
+  // 2. Пустой файл -> 400
+  const emptyForm = new FormData()
+  emptyForm.set("file", new File([Buffer.alloc(0)], "empty.png", { type: "image/png" }))
+  const emptyRes = await api.POST_PHOTO(
+    request("/api/admin/properties/p1/photos", { method: "POST", role: "ADMIN", body: emptyForm }),
+    { params: Promise.resolve({ id: "p1" }) },
+  )
+  assert.equal(emptyRes.status, 400)
+
+  // 3. Файл > 10 МБ -> 413
+  const hugeBytes = Buffer.alloc(MAX_PROPERTY_PHOTO_BYTES + 1, 0x00)
+  VALID_PNG.copy(hugeBytes, 0)
+  const hugeForm = new FormData()
+  hugeForm.set("file", new File([hugeBytes], "huge.png", { type: "image/png" }))
+  const hugeRes = await api.POST_PHOTO(
+    request("/api/admin/properties/p1/photos", { method: "POST", role: "ADMIN", body: hugeForm }),
+    { params: Promise.resolve({ id: "p1" }) },
+  )
+  assert.equal(hugeRes.status, 413)
+
+  // 4. Смена арендатора помещения передаёт реальные actorId, entityId и before/after в PREMISE_TENANT_CHANGED
+  const assignRes = await api.PATCH(
+    request("/api/admin/properties/p1", {
+      method: "PATCH",
+      role: "CONTRACT_OFFICER",
+      user: "officer-42",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tenantId: "t1" }),
+    }),
+    { params: Promise.resolve({ id: "p1" }) },
+  )
+  assert.equal(assignRes.status, 200)
+  assert.equal(auditEvents.length, 1)
+  assert.deepEqual(auditEvents[0], {
+    type: "PREMISE_TENANT_CHANGED",
+    success: true,
+    actorId: "officer-42",
+    entityId: "p1",
+    before: { tenantId: null },
+    after: { tenantId: "t1" },
+  })
 })

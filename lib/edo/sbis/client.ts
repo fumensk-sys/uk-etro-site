@@ -439,22 +439,75 @@ export class LiveSbisClient implements SbisClient {
       })
     }
 
+    const initialOrigin = new URL(url).origin
+    const MAX_REDIRECTS = 5
+    let currentUrl = url
+    let redirectCount = 0
     let authRetried = false
     let pollAttempt = 0
     let retryAttempt = 0
 
     while (true) {
       const tokenEntry = await this.auth.getToken()
+      const sameOrigin = new URL(currentUrl).origin === initialOrigin
+      const headers: Record<string, string> = {
+        "User-Agent": "UK-ETRO-Portal/1.0",
+      }
+      if (sameOrigin) {
+        headers["X-SBISAccessToken"] = tokenEntry.accessToken
+      }
+
       try {
-        const response = await this.fetchWithTimeout(url, {
+        const response = await this.fetchWithTimeout(currentUrl, {
           method: "GET",
-          headers: {
-            "X-SBISAccessToken": tokenEntry.accessToken,
-            "User-Agent": "UK-ETRO-Portal/1.0",
-          },
+          redirect: "manual",
+          headers,
         })
 
-        if (response.status === 401 && !authRetried) {
+        if (
+          response.status === 301 ||
+          response.status === 302 ||
+          response.status === 303 ||
+          response.status === 307 ||
+          response.status === 308
+        ) {
+          const locationHeader = response.headers.get("location")?.trim()
+          if (!locationHeader) {
+            throw new SbisApiError(
+              `СБИС вернул редирект HTTP ${response.status} без заголовка Location.`,
+              { status: response.status, code: "DOWNLOAD_FAILED", retryable: false },
+            )
+          }
+          let nextUrl: string
+          try {
+            nextUrl = new URL(locationHeader, currentUrl).toString()
+          } catch {
+            throw new SbisApiError("Отклонена загрузка вложения по недоверенному адресу редиректа.", {
+              status: response.status,
+              code: "UNTRUSTED_DOWNLOAD_URL",
+              retryable: false,
+            })
+          }
+          if (!isAllowedSbisDownloadUrl(nextUrl, this.apiUrl)) {
+            throw new SbisApiError("Отклонена загрузка вложения по недоверенному адресу редиректа.", {
+              status: response.status,
+              code: "UNTRUSTED_DOWNLOAD_URL",
+              retryable: false,
+            })
+          }
+          if (redirectCount >= MAX_REDIRECTS) {
+            throw new SbisApiError("Превышено допустимое число перенаправлений при скачивании файла СБИС.", {
+              status: response.status,
+              code: "TOO_MANY_REDIRECTS",
+              retryable: false,
+            })
+          }
+          redirectCount += 1
+          currentUrl = nextUrl
+          continue
+        }
+
+        if (response.status === 401 && sameOrigin && !authRetried) {
           authRetried = true
           this.auth.invalidate(tokenEntry.accessToken)
           continue
@@ -470,6 +523,8 @@ export class LiveSbisClient implements SbisClient {
           if (isSbisPdfGeneratingPayload(response.status, textBody)) {
             if (pollAttempt < this.pdfPollRetries) {
               pollAttempt += 1
+              currentUrl = url
+              redirectCount = 0
               await this.sleep(this.pdfPollDelayMs)
               continue
             }
@@ -493,12 +548,11 @@ export class LiveSbisClient implements SbisClient {
               { status: response.status, code: "DOWNLOAD_FAILED" },
             )
           }
-          const jsonBytes = Buffer.from(textBody, "utf8")
-          return {
-            bytes: jsonBytes,
-            mimeType: contentType || "application/json",
-            fileName: parseFileNameFromDisposition(response.headers.get("content-disposition")),
-          }
+          throw new SbisApiError("СБИС вернул JSON вместо файла вложения.", {
+            status: response.status,
+            code: "UNEXPECTED_JSON_PAYLOAD",
+            retryable: true,
+          })
         }
 
         if (isRetryableStatus(response.status) && retryAttempt < this.maxRetries) {

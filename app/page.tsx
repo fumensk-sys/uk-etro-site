@@ -25,7 +25,6 @@ import {
   type HeroCatalogItem,
 } from "@/components/marketing/home-hero-client"
 import { HomeServices } from "@/components/marketing/home-services"
-import { MASTERPLAN_CAMPUS_BUILDINGS } from "@/lib/campus-masterplan-geometry"
 import { getCapability } from "@/lib/capabilities"
 import { getCatalog, getCatalogStats, getFeaturedPremises } from "@/lib/catalog"
 import {
@@ -118,13 +117,13 @@ export default async function HomePage() {
     purpose: extractEngineeringSpecs(item).purpose,
   }))
 
-  const campusCount = MASTERPLAN_CAMPUS_BUILDINGS.length
+  const managedBuildings = siteConfig.managedBuildingsCount
 
   const verifiedFacts = [
     stats.freeCount > 0
       ? `Доступно к аренде: ${stats.freeCount} ${pluralRu(stats.freeCount, ["помещение", "помещения", "помещений"])} (${formatArea(stats.freeArea)})`
       : `На витрине: ${stats.premises} ${pluralRu(stats.premises, ["помещение", "помещения", "помещений"])}`,
-    `${campusCount} ${pluralRu(campusCount, ["корпус", "корпуса", "корпусов"])} в 3D-каталоге`,
+    `${managedBuildings} ${pluralRu(managedBuildings, ["корпус", "корпуса", "корпусов"])} в управлении`,
     `На рынке с ${siteConfig.marketSince} года · прямая аренда без комиссии`,
     "Собственная служба эксплуатации",
   ]

@@ -164,7 +164,10 @@ function classifyApi(
   if (/^\/api\/requests\/[^/]+\/rating$/.test(pathname) && method === "POST") {
     return getCapability("ratings", env).enabled ? allow() : { kind: "notFound", feature: "ratings" }
   }
-  if (/^\/api\/requests\/[^/]+\/(comments|attachments|status|rating)$/.test(pathname)) {
+  if (/^\/api\/requests\/[^/]+\/attachments$/.test(pathname) && method === "POST") {
+    return allow(["TENANT", "ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"])
+  }
+  if (/^\/api\/requests\/[^/]+\/(comments|status|rating)$/.test(pathname)) {
     return allow(ALL_ROLES)
   }
   if (/^\/api\/requests\/[^/]+\/attachments\/[^/]+$/.test(pathname) && method === "GET") {

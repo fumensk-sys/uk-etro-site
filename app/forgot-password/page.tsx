@@ -74,7 +74,7 @@ export default function ForgotPasswordPage() {
               Сервис временно недоступен
             </h1>
             <p className="mt-3 text-base leading-relaxed text-muted-foreground">
-              Автоматическая отправка писем сейчас не настроена. Позвоните в УК «ЭТРО»:{" "}
+              Автоматическая отправка писем сейчас не настроена. Позвоните в ООО «УК ЭТРО»:{" "}
               <a href={siteConfig.phoneHref} className="font-medium text-primary tabular-nums">
                 {siteConfig.phone}
               </a>

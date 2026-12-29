@@ -58,7 +58,16 @@ const cardInclude = {
 
 async function defaultReadAttachmentSize(fileUrlValue: string): Promise<number | null> {
   try {
-    const filename = path.basename(fileUrlValue)
+    const storedMatch = /^\/api\/files\/([^/?#]+)/.exec(fileUrlValue)
+    if (storedMatch?.[1]) {
+      const row = await prisma.storedFile.findUnique({
+        where: { id: decodeURIComponent(storedMatch[1]) },
+        select: { size: true },
+      })
+      return typeof row?.size === "number" ? row.size : null
+    }
+    const cleanUrl = fileUrlValue.split(/[?#]/, 1)[0] ?? fileUrlValue
+    const filename = path.basename(cleanUrl)
     if (!filename || filename === "." || filename === "/") return null
     const stats = await stat(resolveUploadPath(filename))
     return Number.isFinite(stats.size) ? stats.size : null

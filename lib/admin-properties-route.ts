@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server"
+import { ApiError } from "@/lib/api/errors"
+import { detectMime, MIME } from "@/lib/files/signature"
+import { readLimited } from "@/lib/files/store"
 import { requireCapability } from "@/lib/route-guards"
 import { serializeAdminProperty, type AdminProperty, type AdminPropertyVisibility } from "@/lib/admin-properties"
 import {
   getCampusBuildingGeometry,
-  isCampusSiteKey,
+  normalizeCampusSiteKey,
   type CampusSiteKey,
 } from "@/lib/campus-masterplan-geometry"
 import { isCabinetOnlyAddress } from "@/lib/catalog-engineering"
@@ -15,6 +18,8 @@ type Actor = { id: string; role: string } | null
 type PropertyRow = Parameters<typeof serializeAdminProperty>[0]
 type PhotoRow = { id: string; premiseId: string; storageKey: string }
 type TenantOption = { id: string; firstName: string; lastName: string; companyName?: string }
+
+export const MAX_PROPERTY_PHOTO_BYTES = 10 * 1024 * 1024
 
 const noStore = { "Cache-Control": "no-store" }
 
@@ -56,7 +61,14 @@ export function createAdminPropertyHandlers(deps: {
   readPhoto: (storageKey: string) => Promise<Buffer | null>
   listTenants?: () => Promise<TenantOption[]>
   tenantExists?: (id: string) => Promise<boolean>
-  writeAudit?: (event: { type: string; success: boolean }) => Promise<void>
+  writeAudit?: (event: {
+    type: string
+    success: boolean
+    actorId: string
+    entityId: string
+    before?: Record<string, unknown> | null
+    after?: Record<string, unknown> | null
+  }) => Promise<void>
 }) {
   function disabled() {
     return requireCapability("adminProperties", deps.env)
@@ -104,10 +116,11 @@ export function createAdminPropertyHandlers(deps: {
     const body = (await request.json()) as Record<string, unknown>
     const title = String(body.title ?? "").trim()
     const rawSiteKey = typeof body.siteKey === "string" ? body.siteKey.trim() : ""
-    if (rawSiteKey && !isCampusSiteKey(rawSiteKey)) {
+    const normalizedSiteKey = rawSiteKey ? normalizeCampusSiteKey(rawSiteKey) : null
+    if (rawSiteKey && !normalizedSiteKey) {
       return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
     }
-    const siteKey: CampusSiteKey | null = rawSiteKey ? (rawSiteKey as CampusSiteKey) : null
+    const siteKey: CampusSiteKey | null = normalizedSiteKey
     const campusGeo = siteKey ? getCampusBuildingGeometry(siteKey) : null
     const address = String(body.address ?? "").trim() || campusGeo?.canonicalAddress || ""
     const number = String(body.number ?? "").trim()
@@ -137,6 +150,7 @@ export function createAdminPropertyHandlers(deps: {
     const { id } = await context.params
     const existing = await deps.findProperty(id)
     if (!existing) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
+    const previousTenantId = existing.tenantId ?? null
     const body = (await request.json()) as Record<string, unknown>
     const patch: Parameters<typeof deps.updateProperty>[1] = {}
     if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim()
@@ -144,8 +158,12 @@ export function createAdminPropertyHandlers(deps: {
     if ("siteKey" in body) {
       if (body.siteKey === null || body.siteKey === "") {
         patch.siteKey = null
-      } else if (typeof body.siteKey === "string" && isCampusSiteKey(body.siteKey.trim())) {
-        patch.siteKey = body.siteKey.trim() as CampusSiteKey
+      } else if (typeof body.siteKey === "string") {
+        const normalized = normalizeCampusSiteKey(body.siteKey)
+        if (!normalized) {
+          return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
+        }
+        patch.siteKey = normalized
       } else {
         return NextResponse.json({ error: "INVALID_PROPERTY" }, { status: 400, headers: noStore })
       }
@@ -192,7 +210,14 @@ export function createAdminPropertyHandlers(deps: {
     const updated = await deps.updateProperty(id, patch, { actorId: gate.user!.id })
     if (!updated) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
     if ("tenantId" in patch && deps.writeAudit) {
-      await deps.writeAudit({ type: "PREMISE_TENANT_CHANGED", success: true })
+      await deps.writeAudit({
+        type: "PREMISE_TENANT_CHANGED",
+        success: true,
+        actorId: gate.user!.id,
+        entityId: id,
+        before: { tenantId: previousTenantId },
+        after: { tenantId: updated.tenantId ?? null },
+      })
     }
     return NextResponse.json({ property: serializeAdminProperty(updated) }, { headers: noStore })
   }
@@ -205,12 +230,34 @@ export function createAdminPropertyHandlers(deps: {
     const { id } = await context.params
     const existing = await deps.findProperty(id)
     if (!existing) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
-    const form = await request.formData()
-    const file = form.get("file")
-    if (!(file instanceof File) || (file.type !== "image/jpeg" && file.type !== "image/png")) {
+    const form = await request.formData().catch(() => null)
+    if (!form) {
       return NextResponse.json({ error: "IMAGE_REQUIRED" }, { status: 400, headers: noStore })
     }
-    const photo = await deps.savePhoto(id, file.name, Buffer.from(await file.arrayBuffer()))
+    const file = form.get("file")
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "IMAGE_REQUIRED" }, { status: 400, headers: noStore })
+    }
+    if (file.size <= 0) {
+      return NextResponse.json({ error: "IMAGE_REQUIRED" }, { status: 400, headers: noStore })
+    }
+    if (file.size > MAX_PROPERTY_PHOTO_BYTES) {
+      return NextResponse.json({ error: "FILE_TOO_LARGE" }, { status: 413, headers: noStore })
+    }
+    let bytes: Buffer
+    try {
+      bytes = await readLimited(file, MAX_PROPERTY_PHOTO_BYTES)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 413) {
+        return NextResponse.json({ error: "FILE_TOO_LARGE" }, { status: 413, headers: noStore })
+      }
+      throw error
+    }
+    const detectedMime = detectMime(bytes)
+    if (bytes.byteLength === 0 || (detectedMime !== MIME.jpeg && detectedMime !== MIME.png)) {
+      return NextResponse.json({ error: "IMAGE_REQUIRED" }, { status: 400, headers: noStore })
+    }
+    const photo = await deps.savePhoto(id, file.name, bytes)
     return NextResponse.json({ photo }, { status: 201, headers: noStore })
   }
 
@@ -237,12 +284,23 @@ export function createAdminPropertyHandlers(deps: {
     if (!photo) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
     const bytes = await deps.readPhoto(photo.storageKey)
     if (!bytes) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: noStore })
-    const fileName = photo.storageKey.split("/").pop() || `${photo.id}.${photo.storageKey.endsWith(".png") ? "png" : "jpeg"}`
+    const detectedMime = detectMime(bytes)
+    const contentType =
+      detectedMime === MIME.png
+        ? "image/png"
+        : detectedMime === MIME.jpeg
+          ? "image/jpeg"
+          : photo.storageKey.endsWith(".png")
+            ? "image/png"
+            : "image/jpeg"
+    const fileName =
+      photo.storageKey.split("/").pop() || `${photo.id}.${contentType === "image/png" ? "png" : "jpeg"}`
     return new NextResponse(bytes, {
       headers: {
-        "Content-Type": photo.storageKey.endsWith(".png") ? "image/png" : "image/jpeg",
+        "Content-Type": contentType,
         "Content-Disposition": buildContentDisposition(fileName, "attachment", "photo"),
         "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
       },
     })
   }

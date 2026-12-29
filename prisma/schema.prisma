@@ -152,6 +152,7 @@ model User {
   createdRequestDependencies  RequestDependency[]  @relation("RequestDependencyCreatedBy")
 
   @@index([departmentId])
+  @@index([role, isActive])
 }
 
 model Building {
@@ -256,6 +257,8 @@ model Contract {
 
   @@unique([source, contractNumber])
   @@unique([source, externalId])
+  @@index([tenantId, status])
+  @@index([premiseId])
 }
 
 model Document {
@@ -345,6 +348,10 @@ model Request {
   @@index([parentId, createdAt])
   @@index([departmentId])
   @@index([workTypeId])
+  @@index([status, slaDeadline])
+  @@index([assignedToId, status])
+  @@index([authorId, isPlanned, createdAt])
+  @@index([premiseId])
 }
 
 // Дополнительные участники заявки/подзадачи: соисполнитель или наблюдатель.

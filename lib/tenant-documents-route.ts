@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server"
+import { ApiError } from "@/lib/api/errors"
+import type { AuditEntry } from "@/lib/audit/log"
+import { detectMime, MIME } from "@/lib/files/signature"
+import { readLimited } from "@/lib/files/store"
 import { canManageRentalDesk } from "@/lib/role-policy"
 import { requireCapability } from "@/lib/route-guards"
 import { buildContentDisposition } from "@/lib/file-utils"
@@ -8,6 +12,8 @@ import {
   serializeTenantDocument,
   type TenantDocumentType,
 } from "@/lib/tenant-documents"
+
+export const MAX_TENANT_DOCUMENT_BYTES = 25 * 1024 * 1024
 
 const noStore = { "Cache-Control": "no-store" }
 
@@ -39,6 +45,7 @@ export function createTenantDocumentHandlers(deps: {
   readDocument: (storageKey: string) => Promise<Buffer | null>
   listTenants?: () => Promise<TenantOption[]>
   tenantExists: (id: string) => Promise<boolean>
+  audit?: (entry: AuditEntry) => Promise<void>
 }) {
   async function actor(request: Request): Promise<{ error: NextResponse } | { user: { id: string; role: string } }> {
     const disabled = requireCapability("documents", deps.env)
@@ -82,12 +89,33 @@ export function createTenantDocumentHandlers(deps: {
     if (!canManageRentalDesk(gate.user.role)) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore })
     }
-    const form = await request.formData()
+    const form = await request.formData().catch(() => null)
+    if (!form) {
+      return NextResponse.json({ error: "INVALID_DOCUMENT" }, { status: 400, headers: noStore })
+    }
     const tenantId = String(form.get("tenantId") ?? "")
     const title = String(form.get("title") ?? "").trim()
     const type = String(form.get("type") ?? "")
     const file = form.get("file")
-    if (!tenantId || !title || !isTenantDocumentType(type) || !(file instanceof File) || file.type !== "application/pdf") {
+    if (!tenantId || !title || !isTenantDocumentType(type) || !(file instanceof File)) {
+      return NextResponse.json({ error: "INVALID_DOCUMENT" }, { status: 400, headers: noStore })
+    }
+    if (file.size <= 0) {
+      return NextResponse.json({ error: "INVALID_DOCUMENT" }, { status: 400, headers: noStore })
+    }
+    if (file.size > MAX_TENANT_DOCUMENT_BYTES) {
+      return NextResponse.json({ error: "FILE_TOO_LARGE" }, { status: 413, headers: noStore })
+    }
+    let bytes: Buffer
+    try {
+      bytes = await readLimited(file, MAX_TENANT_DOCUMENT_BYTES)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 413) {
+        return NextResponse.json({ error: "FILE_TOO_LARGE" }, { status: 413, headers: noStore })
+      }
+      throw error
+    }
+    if (bytes.byteLength === 0 || detectMime(bytes) !== MIME.pdf) {
       return NextResponse.json({ error: "INVALID_DOCUMENT" }, { status: 400, headers: noStore })
     }
     if (!(await deps.tenantExists(tenantId))) {
@@ -98,8 +126,22 @@ export function createTenantDocumentHandlers(deps: {
       type,
       title,
       fileName: file.name,
-      bytes: Buffer.from(await file.arrayBuffer()),
+      bytes,
     })
+    if (deps.audit) {
+      await deps.audit({
+        actorId: gate.user.id,
+        action: "tenantDocument.create",
+        entity: "TenantDocument",
+        entityId: row.id,
+        after: {
+          tenantId: row.tenantId,
+          type: row.type,
+          title: row.title,
+          fileName: row.fileName,
+        },
+      })
+    }
     return NextResponse.json({ document: serializeTenantDocument(row) }, { status: 201, headers: noStore })
   }
 

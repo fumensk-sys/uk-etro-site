@@ -51,7 +51,7 @@ export const BuildingPortrait = memo(function BuildingPortrait({
     ? `Архитектурный вид корпуса ${geo.canonicalName} (${geo.shortAddress})`
     : title
       ? `Архитектурный вид квартала — ${title}`
-      : "Архитектурный вид квартала УК «ЭТРО»"
+      : "Архитектурный вид квартала ООО «УК ЭТРО»"
 
   const hasCaption = Boolean(subtitle || showCaption)
 

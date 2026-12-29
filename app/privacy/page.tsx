@@ -7,13 +7,13 @@ import { siteConfig } from "@/lib/site-config"
 export const metadata: Metadata = {
   title: "Политика обработки персональных данных",
   description:
-    "Политика обработки персональных данных УК ЭТРО: цели, состав данных, права субъектов и контакты оператора.",
+    "Политика обработки персональных данных ООО «УК ЭТРО»: цели, состав данных, права субъектов и контакты оператора.",
 }
 
 const sections = [
   {
     title: "1. Общие положения",
-    text: `Настоящая политика определяет порядок обработки персональных данных посетителей сайта и пользователей платформы ${siteConfig.shortName}. Оператор персональных данных — ${siteConfig.legalName} (ИНН ${siteConfig.requisites.inn}), адрес: ${siteConfig.addressFull}. Политика действует в соответствии с Федеральным законом от 27.07.2006 № 152-ФЗ «О персональных данных».`,
+    text: `Настоящая политика определяет порядок обработки персональных данных посетителей сайта и пользователей платформы ${siteConfig.shortName}. Оператор персональных данных — ${siteConfig.legalName} (${siteConfig.shortName}, ИНН ${siteConfig.requisites.inn}, ОГРН ${siteConfig.requisites.ogrn}), адрес: ${siteConfig.addressFull}. Политика действует в соответствии с Федеральным законом от 27.07.2006 № 152-ФЗ «О персональных данных».`,
   },
   {
     title: "2. Какие данные мы обрабатываем",
@@ -57,7 +57,7 @@ export default function PrivacyPage() {
               Политика обработки персональных данных
             </h1>
             <p className="mt-4 text-muted-foreground">
-              Редакция от 10 июня 2026 года · {siteConfig.legalName}
+              Редакция от 10 июня 2026 года · {siteConfig.legalName} ({siteConfig.shortName})
             </p>
           </div>
         </div>
@@ -66,7 +66,7 @@ export default function PrivacyPage() {
           <div className="space-y-10">
             {sections.map((section) => (
               <section key={section.title}>
-                <h2 className="font-display text-xl sm:text-2xl">{section.title}</h2>
+                <h2 className="font-display text-[22px] sm:text-2xl">{section.title}</h2>
                 <p className="mt-3 leading-relaxed text-muted-foreground">{section.text}</p>
               </section>
             ))}

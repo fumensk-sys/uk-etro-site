@@ -76,7 +76,7 @@ test("sendPortalUserInvite хранит только хеш токена, шлё
   assert.equal(mails.length, 1)
   assert.equal(mails[0].message.to, "master@uketro.ru")
   assert.equal(mails[0].message.subject, PORTAL_INVITE_SUBJECT)
-  assert.equal(mails[0].message.subject, "Приглашение в портал УК „ЭТРО“ (uketro.ru)")
+  assert.equal(mails[0].message.subject, "Приглашение в портал ООО «УК ЭТРО» (uketro.ru)")
   assert.match(mails[0].message.text, /https:\/\/uketro\.ru\/reset-password#token=secret-invite-raw-token-value-123456/)
   assert.match(mails[0].message.text, /Сотрудник/)
   assert.match(mails[0].message.text, /12 символов/)

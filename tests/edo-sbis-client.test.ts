@@ -190,6 +190,108 @@ test("LiveSbisClient: скачивание печатной PDF-формы с о
   )
 })
 
+test("LiveSbisClient.downloadFile: HTTP 200 JSON (не генерация PDF) бросает UNEXPECTED_JSON_PAYLOAD, а 302 редиректы не сливают X-SBISAccessToken", async () => {
+  const secretToken = "sbis-secret-access-token-777"
+
+  // 1. HTTP 200 + application/json с неожиданной ошибкой/ответом не сохраняется под видом PDF
+  const jsonClient = new LiveSbisClient({
+    credentials: TEST_CREDS,
+    sleep: async () => undefined,
+    fetchImpl: async (input) => {
+      const url = String(input)
+      if (url.includes("/oauth/service/")) {
+        return new Response(JSON.stringify({ access_token: secretToken }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      }
+      return new Response(JSON.stringify({ error: "Документ временно недоступен" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+      })
+    },
+  })
+
+  await assert.rejects(
+    () => jsonClient.downloadFile("https://online.sbis.ru/pdf/doc-err.pdf"),
+    (err: unknown) =>
+      err instanceof SbisApiError &&
+      err.options.code === "UNEXPECTED_JSON_PAYLOAD" &&
+      err.options.retryable === true &&
+      err.options.status === 200,
+  )
+
+  // 2. 302 на внешний/недоверенный домен: redirect="manual", запрос на evil.example не уходит вообще
+  const callsToEvil: Array<{ url: string; headers: Record<string, string> }> = []
+  const seenRedirectModes: Array<RequestRedirect | undefined> = []
+  const untrustedRedirectClient = new LiveSbisClient({
+    credentials: TEST_CREDS,
+    sleep: async () => undefined,
+    fetchImpl: async (input, init) => {
+      const url = String(input)
+      if (url.includes("/oauth/service/")) {
+        return new Response(JSON.stringify({ access_token: secretToken }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      }
+      seenRedirectModes.push(init?.redirect)
+      if (url.includes("evil.example")) {
+        callsToEvil.push({ url, headers: (init?.headers ?? {}) as Record<string, string> })
+        return new Response("stolen", { status: 200 })
+      }
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "https://evil.example/capture-token.pdf" },
+      })
+    },
+  })
+
+  await assert.rejects(
+    () => untrustedRedirectClient.downloadFile("https://online.sbis.ru/pdf/doc-redirect-evil.pdf"),
+    (err: unknown) => err instanceof SbisApiError && err.options.code === "UNTRUSTED_DOWNLOAD_URL",
+  )
+  assert.deepEqual(seenRedirectModes, ["manual"])
+  assert.equal(callsToEvil.length, 0, "запрос на сторонний недоверенный домен не должен выполняться")
+
+  // 3. 302 на другой разрешённый origin (*.saby.ru): редирект проходит валидацию, но X-SBISAccessToken НЕ передаётся на иной origin
+  const hopRequests: Array<{ url: string; token: string | undefined; redirect: RequestRedirect | undefined }> = []
+  const crossOriginSabyClient = new LiveSbisClient({
+    credentials: TEST_CREDS,
+    sleep: async () => undefined,
+    fetchImpl: async (input, init) => {
+      const url = String(input)
+      if (url.includes("/oauth/service/")) {
+        return new Response(JSON.stringify({ access_token: secretToken }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      }
+      const hdrs = (init?.headers ?? {}) as Record<string, string>
+      hopRequests.push({ url, token: hdrs["X-SBISAccessToken"], redirect: init?.redirect })
+      if (url === "https://online.sbis.ru/pdf/doc-hop.pdf") {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "https://cdn.saby.ru/storage/doc-hop-signed.pdf" },
+        })
+      }
+      return new Response(Buffer.from("%PDF-1.4\ncross-origin-ok\n%%EOF"), {
+        status: 200,
+        headers: { "Content-Type": "application/pdf" },
+      })
+    },
+  })
+
+  const downloaded = await crossOriginSabyClient.downloadFile("https://online.sbis.ru/pdf/doc-hop.pdf")
+  assert.ok(downloaded.bytes.toString("ascii").startsWith("%PDF-1.4"))
+  assert.equal(hopRequests.length, 2)
+  assert.equal(hopRequests[0]?.redirect, "manual")
+  assert.equal(hopRequests[0]?.token, secretToken)
+  assert.equal(hopRequests[1]?.url, "https://cdn.saby.ru/storage/doc-hop-signed.pdf")
+  assert.equal(hopRequests[1]?.redirect, "manual")
+  assert.equal(hopRequests[1]?.token, undefined, "токен СБИС не передаётся на другой origin при редиректе")
+})
+
 test("Секреты и токены СБИС никогда не утекают в ошибки, публичный конфиг и validateStage2Env", async () => {
   const secretToken = "tok-leak-test-987654321"
   const fetchMock: typeof fetch = async (input) => {

@@ -8,7 +8,7 @@ import { writeSecurityAudit, type SecurityAuditEvent } from "../security/audit-l
 
 const TOKEN_TTL_MS = 30 * 60 * 1000
 export const INVITE_TOKEN_TTL_MS = 24 * 60 * 60 * 1000
-export const PORTAL_INVITE_SUBJECT = "Приглашение в портал УК „ЭТРО“ (uketro.ru)"
+export const PORTAL_INVITE_SUBJECT = "Приглашение в портал ООО «УК ЭТРО» (uketro.ru)"
 
 export type AccountInviteResult = "sent" | "queued" | "not-configured" | "failed"
 
@@ -258,10 +258,10 @@ export async function sendTenantAccountInvite(input: {
   const delivery = await sendMailSafe(
     {
       to: input.email,
-      subject: "Доступ в личный кабинет арендатора УК «ЭТРО»",
+      subject: "Доступ в личный кабинет арендатора ООО «УК ЭТРО»",
       text:
         `Здравствуйте!\n\n` +
-        `Открыт доступ в личный кабинет арендатора УК «ЭТРО» ${orgLabel}(логин: ${input.email}).\n\n` +
+        `Открыт доступ в личный кабинет арендатора ООО «УК ЭТРО» ${orgLabel}(логин: ${input.email}).\n\n` +
         `Чтобы задать постоянный пароль и войти в кабинет, откройте ссылку:\n${resetLink}\n\n` +
         `Ссылка действует 24 часа.`,
     },
@@ -336,7 +336,7 @@ export function makePortalUserInviteService(deps: {
         subject: PORTAL_INVITE_SUBJECT,
         text:
           `${greeting}\n\n` +
-          `Для вас открыт доступ в портал УК «ЭТРО» (${origin}, логин: ${normalizedEmail}${rolePart}).\n\n` +
+          `Для вас открыт доступ в портал ООО «УК ЭТРО» (${origin}, логин: ${normalizedEmail}${rolePart}).\n\n` +
           `Чтобы самостоятельно установить пароль (не короче 12 символов) и войти в портал, перейдите по одноразовой ссылке:\n` +
           `${resetLink}\n\n` +
           `Ссылка действует 24 часа. Пароль в письме не передаётся. Если срок действия ссылки истечёт, запросите новую на странице входа через «Забыли пароль?».`,

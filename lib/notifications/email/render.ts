@@ -7,11 +7,11 @@ import { escapeHtml } from "../templates"
 
 export type RenderedEmail = { subject: string; text: string; html: string }
 
-const FOOTER = "УК ЭТРО. Это автоматическое уведомление, отвечать на него не нужно."
+const FOOTER = "ООО «УК ЭТРО». Это автоматическое уведомление, отвечать на него не нужно."
 
 /** Перевод строки в заголовке письма — путь к подмене заголовков. */
 export function sanitizeSubject(value: string): string {
-  return value.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 200) || "Уведомление УК ЭТРО"
+  return value.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 200) || "Уведомление ООО «УК ЭТРО»"
 }
 
 export function renderNotificationEmail(input: {

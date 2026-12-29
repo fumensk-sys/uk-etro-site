@@ -5,12 +5,18 @@ import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { readStoredFile } from "@/lib/file-storage"
 import { canSeeRequest, loadRequestScope, type RequestScope } from "@/lib/access/requests"
-import { fileResponseHeaders } from "@/lib/files/serve"
+import { fileResponseHeaders, resolveServedMime } from "@/lib/files/serve"
+import { readStoredFileBytes } from "@/lib/files/store"
 
 const noStore = { "Cache-Control": "no-store" }
 
 export function getRequestAttachmentUrl(requestId: string, attachmentId: string): string {
   return `/api/requests/${requestId}/attachments/${attachmentId}`
+}
+
+export function extractStoredFileId(rawUrl: string): string | null {
+  const match = /^\/api\/files\/([^/?#]+)/.exec(rawUrl)
+  return match?.[1] ? decodeURIComponent(match[1]) : null
 }
 
 export type RequestAttachmentActor = { id: string; role: string; departmentId?: string | null } | null
@@ -51,6 +57,7 @@ export type RequestAttachmentDeps = {
   findRequest?: (requestId: string) => Promise<RequestMeta | null>
   findAttachment?: (requestId: string, attachmentId: string) => Promise<AttachmentMeta | null>
   readStoredFile?: (filename: string) => Promise<StoredFileResult | null>
+  readPlatformFile?: (fileId: string) => Promise<StoredFileResult | null>
   loadScope?: (actor: { id: string; role: string; departmentId: string | null }) => Promise<RequestScope>
 }
 
@@ -130,6 +137,26 @@ export function createRequestAttachmentHandlers(deps?: RequestAttachmentDeps) {
         return null
       }
     })
+  const readPlatformFile =
+    deps?.readPlatformFile ??
+    (async (fileId: string): Promise<StoredFileResult | null> => {
+      try {
+        const row = await prisma.storedFile.findUnique({
+          where: { id: fileId },
+          select: { storageKey: true, mime: true, status: true },
+        })
+        if (!row || row.status !== "READY") return null
+        const buffer = await readStoredFileBytes(row)
+        if (!buffer) return null
+        return {
+          buffer,
+          size: buffer.byteLength,
+          contentType: resolveServedMime(row.mime, buffer),
+        }
+      } catch {
+        return null
+      }
+    })
 
   async function GET(
     request: Request,
@@ -180,15 +207,21 @@ export function createRequestAttachmentHandlers(deps?: RequestAttachmentDeps) {
       )
     }
 
-    const filename = path.basename(attachment.fileUrl)
-    if (!filename || filename === "." || filename === "/") {
-      return NextResponse.json(
-        { error: "Файл не найден." },
-        { status: 404, headers: noStore },
-      )
+    const storedFileId = extractStoredFileId(attachment.fileUrl)
+    let file: StoredFileResult | null = null
+    if (storedFileId && (!deps?.readStoredFile || deps.readPlatformFile)) {
+      file = await readPlatformFile(storedFileId)
+    } else {
+      const cleanUrl = attachment.fileUrl.split(/[?#]/, 1)[0] ?? attachment.fileUrl
+      const filename = path.basename(cleanUrl)
+      if (!filename || filename === "." || filename === "/") {
+        return NextResponse.json(
+          { error: "Файл не найден." },
+          { status: 404, headers: noStore },
+        )
+      }
+      file = await readFile(filename)
     }
-
-    const file = await readFile(filename)
     if (!file) {
       return NextResponse.json(
         { error: "Файл не найден." },
