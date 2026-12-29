@@ -17,6 +17,8 @@ export function createPrismaDeadlineSource(db: PrismaClient): DeadlineSource {
     async findTracked({ dueAfter, dueBefore }) {
       const rows = await db.request.findMany({
         where: {
+          parentId: null,
+          blockedAt: null,
           status: { notIn: [...CLOSED_REQUEST_STATUSES] as never[] },
           OR: [{ slaDeadline: { gte: dueAfter, lte: dueBefore } }, { status: "ASSIGNED", assignedToId: { not: null } }],
         },

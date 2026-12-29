@@ -77,7 +77,7 @@ test("registry holds one file per module and every rule is well formed", () => {
     "edo", "employee", "inquiries", "mail", "meters", "migration", "notifications",
     "paidWorks", "platform", "premises", "requests", "services",
   ])
-  const capabilities = new Set<string>([...STAGE2_CAPABILITIES, "meters", "helpdesk", "leads", "documents", "edoSbis"])
+  const capabilities = new Set<string>([...STAGE2_CAPABILITIES, "meters", "helpdesk", "leads", "documents", "edoSbis", "requestSubtasks"])
   const roles = new Set<string>(PRODUCTION_ROLES)
   for (const [module, rules] of Object.entries(MODULE_ROUTES)) {
     for (const rule of rules) {

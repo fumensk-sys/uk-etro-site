@@ -60,6 +60,8 @@ function toRow(request: RequestWithPaidWork, canOpenRequest: boolean): PaidWorkR
     submission: submissionOf(request),
     requestId: request.id,
     requestNumber: request.number,
+    parentId: request.parentId,
+    depth: request.depth,
     subject: request.subject,
     paidWorkStatus: request.paidWorkStatus,
     requestStatus: request.status,
@@ -237,6 +239,7 @@ export const paidWorkProductionDeps: PaidWorkDeps = {
     const rows = await prisma.request.findMany({
       where: {
         AND: [
+          { parentId: null },
           {
             OR: [
               { paidWorkStatus: { in: filter.paidStatuses } },
@@ -277,6 +280,11 @@ export const paidWorkProductionDeps: PaidWorkDeps = {
       // смены статуса записывает прежнее значение: updateMany с пустыми данными
       // возвращает count 0 и выглядел бы как гонка. Запись в строку заявки держит её до конца
       // транзакции, поэтому второе одновременное решение ждёт первое и ниже видит его версию.
+      const requestMeta = await tx.request.findUnique({ where: { id: requestId }, select: { depth: true, parentId: true } })
+      if (!requestMeta) return null
+      if (requestMeta.depth === 1 || requestMeta.parentId !== null) {
+        throw new ApiError(409, "SUBTASK_PAID_WORK_FORBIDDEN", "Согласование платных работ запрещено для подзадач.")
+      }
       const updated = await tx.request.updateMany({
         where: { id: requestId, paidWorkStatus: expectedStatus },
         data: { paidWorkStatus: nextStatus },
@@ -370,8 +378,14 @@ export const paidWorkProductionDeps: PaidWorkDeps = {
     }
   },
   async addDocument({ requestId, kind, file, actor, idempotencyKey, meta }) {
-    const request = await prisma.request.findUnique({ where: { id: requestId }, select: { paidWorkStatus: true } })
+    const request = await prisma.request.findUnique({
+      where: { id: requestId },
+      select: { paidWorkStatus: true, depth: true, parentId: true },
+    })
     if (!request) return null
+    if (request.depth === 1 || request.parentId !== null) {
+      throw new ApiError(409, "SUBTASK_PAID_WORK_FORBIDDEN", "Согласование платных работ запрещено для подзадач.")
+    }
     // Документ можно приложить и до признака: согласование создаётся при первом действии.
     const approval = await prisma.paidWorkApproval.upsert({
       where: { requestId },

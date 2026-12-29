@@ -10,7 +10,10 @@ export const GET = createAdminOverviewHandler({
   async loadOverview(user) {
     const now = new Date()
     // Руководитель и договорной отдел видят только заявки своей зоны (lib/access/requests.ts).
-    const own: Prisma.RequestWhereInput = user.role === "ADMIN" ? {} : await requestAccessWhere(user)
+    // Подзадачи (depth = 1, parentId != null) не учитываются как отдельные заявки в сводке.
+    const rootOnly: Prisma.RequestWhereInput = { parentId: null }
+    const own: Prisma.RequestWhereInput =
+      user.role === "ADMIN" ? rootOnly : { AND: [await requestAccessWhere(user), rootOnly] }
     const companyWide = user.role === "ADMIN"
     const [newRequests, inProgress, overdue, closedRows, documents, freePremises, occupiedPremises, rated] =
       await Promise.all([

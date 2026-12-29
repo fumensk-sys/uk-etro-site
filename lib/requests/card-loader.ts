@@ -1,12 +1,14 @@
 import { stat } from "node:fs/promises"
 import path from "node:path"
-import { loadRequestScope, requestWhereForScope, type RequestScope } from "@/lib/access/requests"
+import { canSeeRequest, loadRequestScope, requestWhereForScope, type RequestScope } from "@/lib/access/requests"
+import { getCapability } from "@/lib/capabilities"
 import { fileUrl } from "@/lib/files"
 import { thumbnailUrl } from "@/lib/files/thumbnails"
 import { resolveUploadPath } from "@/lib/file-storage"
 import { PAID_WORK_DOCUMENT_LABELS, type PaidWorkDocumentKindValue } from "@/lib/paid-works/documents"
 import { prisma } from "@/lib/prisma"
 import { serializeRequest } from "@/lib/request-serializers"
+import { aggregateSubtaskProgress, toTenantProgress, type TenantProgress } from "@/lib/requests/subtasks"
 import {
   collectEventUserIds,
   requestCardPermissions,
@@ -42,12 +44,14 @@ const personSelect = { id: true, firstName: true, lastName: true, role: true } a
 
 const cardInclude = {
   author: { select: userSelect },
-  assignedTo: { select: userSelect },
+  assignedTo: { select: { ...userSelect, departmentId: true } },
   department: { select: { id: true, name: true } },
-  premise: { include: { building: { select: { id: true, name: true, address: true } } } },
+  premise: { include: { building: { select: { id: true, name: true, address: true, landlordId: true } } } },
   workType: { select: { id: true, name: true, photosBeforeRequired: true, photosAfterRequired: true } },
   comments: { include: { user: { select: userSelect } }, orderBy: { createdAt: "asc" } },
   attachments: { orderBy: { createdAt: "asc" } },
+  parent: { select: { id: true, departmentId: true, authorId: true, assignedToId: true } },
+  participants: { select: { userId: true } },
   // Только нефинансовые поля согласования: суммы и документы загружаются отдельно и строго по правам.
   paidWork: { select: { id: true, conditions: true, decidedAt: true, paidAt: true, declineReason: true, permitReason: true } },
 } as const
@@ -92,11 +96,15 @@ export function createLoadRequestCard(deps: RequestCardLoaderDeps = {}) {
       include: cardInclude,
     })
     if (!found) return null
+    if ((viewer.role === "TENANT" || viewer.role === "LANDLORD") && found.parentId != null) return null
+    if (!canSeeRequest(viewer, found, scope)) return null
 
     const permissions = requestCardPermissions({ request: found, actor: viewer, scope, env })
     const staff = isStaffRole(viewer.role)
+    const subtasksEnabled = getCapability("requestSubtasks", env).enabled
+    const isTenantRoot = viewer.role === "TENANT" && found.depth === 0 && found.parentId == null
 
-    const [rawEvents, rawPhotos, mailLinksRaw, paidWorkExtra] = await Promise.all([
+    const [rawEvents, rawPhotos, mailLinksRaw, paidWorkExtra, tenantSubtasksRaw] = await Promise.all([
       db.requestEvent.findMany({
         where: { requestId: id },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -178,9 +186,19 @@ export function createLoadRequestCard(deps: RequestCardLoaderDeps = {}) {
               : Promise.resolve([]),
           ])
         : Promise.resolve([[], []] as const),
+      subtasksEnabled && isTenantRoot
+        ? db.request.findMany({
+            where: { parentId: id },
+            select: { status: true, slaDeadline: true },
+          })
+        : Promise.resolve(null),
     ])
 
     const [paidWorkEventsRaw, paidWorkDocumentsRaw] = paidWorkExtra
+    const tenantProgress: TenantProgress | undefined =
+      subtasksEnabled && isTenantRoot && tenantSubtasksRaw
+        ? toTenantProgress(aggregateSubtaskProgress(tenantSubtasksRaw))
+        : undefined
 
     const events: CardEvent[] = rawEvents.map((event) => ({
       id: event.id,
@@ -421,6 +439,8 @@ export function createLoadRequestCard(deps: RequestCardLoaderDeps = {}) {
       ...(paidWorkDocuments !== undefined ? { paidWorkDocuments } : {}),
       ...(mailLinks !== undefined ? { mailLinks } : {}),
       paidWorkSummary: viewer.role === "TENANT" ? tenantPaidWorkSummary(found.paidWorkStatus, found.paidWork) : null,
+      // Для TENANT — строго без подзадач, участников и зависимостей; только безопасный прогресс { done, total } | null.
+      ...(tenantProgress !== undefined ? { tenantProgress } : {}),
     }
   }
 }

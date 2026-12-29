@@ -96,7 +96,7 @@ export async function GET(request: Request) {
   const list = parseRequestListRequest(request)
   if (list.kind === "invalid") return NextResponse.json({ error: list.error }, { status: 400 })
 
-  const accessWhere = await requestAccessWhere(user)
+  const accessWhere: Prisma.RequestWhereInput = { AND: [await requestAccessWhere(user), { parentId: null }] }
 
   if (list.kind === "page") {
     const where = { AND: [accessWhere, requestListWhere(list.filters)] }

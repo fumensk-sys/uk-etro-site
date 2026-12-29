@@ -24,6 +24,7 @@ export type RequestScope = {
   narrowEmployees: boolean
   paidWorkQueue?: boolean
   managedKinds?: DepartmentKind[]
+  subtasksEnabled?: boolean
 }
 
 // Очередь «Платных работ» (чат 2): маршрут открыт или работы разрешены до оплаты, оплату ещё отмечают.
@@ -36,10 +37,18 @@ export type RequestVisibilityFields = {
   /** Категория заявки: руководитель видит заявки своего типа подразделения без привязки. */
   type?: string
   /** Подразделение назначенного исполнителя. */
-  assignedTo?: { departmentId: string | null } | null
+  assignedTo?: { departmentId?: string | null } | null
   isPlanned: boolean
   status?: string
   paidWorkStatus?: string
+  parentId?: string | null
+  depth?: number
+  parent?: {
+    departmentId: string | null
+    authorId?: string
+    assignedToId?: string | null
+  } | null
+  participants?: Array<{ userId: string }>
   premise?: { building?: { landlordId?: string | null } | null } | null
 }
 
@@ -56,14 +65,16 @@ export async function loadRequestScope(
   const env = deps.env ?? process.env
   const narrowEmployees = getCapability("departments", env).enabled
   const paidWorkQueue = getCapability("paidWorks", env).enabled
+  const subtasksEnabled = getCapability("requestSubtasks", env).enabled
+  const subtasksFlag = subtasksEnabled ? { subtasksEnabled: true } : {}
   if (actor.role === "ADMIN" || actor.role === "TENANT" || actor.role === "LANDLORD") {
-    return { managedDepartmentIds: [], narrowEmployees, paidWorkQueue }
+    return { managedDepartmentIds: [], narrowEmployees, paidWorkQueue, ...subtasksFlag }
   }
   const ids = await (deps.managedDepartmentIds ?? managedDepartmentIds)(actor)
-  if (actor.role !== "DEPT_HEAD") return { managedDepartmentIds: ids, narrowEmployees, paidWorkQueue }
+  if (actor.role !== "DEPT_HEAD") return { managedDepartmentIds: ids, narrowEmployees, paidWorkQueue, ...subtasksFlag }
   // Типы подразделений нужны только руководителю; при подмене списка подразделений (тесты) база не читается.
   const kinds = await (deps.managedDepartmentKinds ?? (deps.managedDepartmentIds ? async () => [] : managedKindsOf))(ids)
-  return { managedDepartmentIds: ids, narrowEmployees, paidWorkQueue, ...(kinds.length ? { managedKinds: kinds } : {}) }
+  return { managedDepartmentIds: ids, narrowEmployees, paidWorkQueue, ...(kinds.length ? { managedKinds: kinds } : {}), ...subtasksFlag }
 }
 
 async function managedKindsOf(departmentIds: string[]): Promise<DepartmentKind[]> {
@@ -73,13 +84,18 @@ async function managedKindsOf(departmentIds: string[]): Promise<DepartmentKind[]
 }
 
 export function requestWhereForScope(actor: DepartmentActor, scope: RequestScope): Prisma.RequestWhereInput {
+  const subtasksOn = Boolean(scope.subtasksEnabled)
   switch (actor.role) {
     case "ADMIN":
       return {}
     case "TENANT":
-      return { authorId: actor.id, isPlanned: false }
+      return subtasksOn
+        ? { authorId: actor.id, isPlanned: false, parentId: null }
+        : { authorId: actor.id, isPlanned: false }
     case "LANDLORD":
-      return { premise: { building: { landlordId: actor.id } } }
+      return subtasksOn
+        ? { premise: { building: { landlordId: actor.id } }, parentId: null }
+        : { premise: { building: { landlordId: actor.id } } }
     case "EMPLOYEE":
       if (!scope.narrowEmployees) return {}
       break
@@ -90,18 +106,27 @@ export function requestWhereForScope(actor: DepartmentActor, scope: RequestScope
       return NOTHING
   }
   const or: Prisma.RequestWhereInput[] = [{ assignedToId: actor.id }]
+  if (subtasksOn) or.push({ participants: { some: { userId: actor.id } } })
   const departments = new Set(scope.managedDepartmentIds)
   if (actor.role === "CONTRACT_OFFICER") {
-    or.push({ authorId: actor.id }, { status: "ON_APPROVAL" })
-    if (scope.paidWorkQueue) or.push({ paidWorkStatus: { in: [...PAID_WORK_QUEUE] } })
+    or.push(subtasksOn ? { authorId: actor.id, parentId: null } : { authorId: actor.id }, { status: "ON_APPROVAL" })
+    if (scope.paidWorkQueue) {
+      or.push(
+        subtasksOn
+          ? { paidWorkStatus: { in: [...PAID_WORK_QUEUE] }, parentId: null }
+          : { paidWorkStatus: { in: [...PAID_WORK_QUEUE] } },
+      )
+    }
     if (actor.departmentId) departments.add(actor.departmentId)
   }
   if (departments.size > 0) or.push({ departmentId: { in: [...departments] } })
   if (actor.role === "DEPT_HEAD") {
-    // Руководитель видит и задачи, которые создал сам, и заявки сотрудников своего подразделения.
-    or.push({ authorId: actor.id })
+    // Руководитель видит свои корневые задачи (без утечки чужих подзадач через authorId),
+    // заявки сотрудников своего подразделения и подзадачи своих родительских заявок.
+    or.push(subtasksOn ? { authorId: actor.id, parentId: null } : { authorId: actor.id })
     if (departments.size > 0) {
       or.push({ assignedTo: { is: { departmentId: { in: [...departments] } } } })
+      if (subtasksOn) or.push({ parent: { is: { departmentId: { in: [...departments] } } } })
       const categories = categoriesForKinds(scope.managedKinds ?? [])
       if (categories.length > 0) or.push({ departmentId: null, type: { in: categories } })
     }
@@ -114,9 +139,9 @@ export function canSeeRequest(actor: DepartmentActor, request: RequestVisibility
     case "ADMIN":
       return true
     case "TENANT":
-      return request.authorId === actor.id && !request.isPlanned
+      return request.parentId == null && request.authorId === actor.id && !request.isPlanned
     case "LANDLORD":
-      return request.premise?.building?.landlordId === actor.id
+      return request.parentId == null && request.premise?.building?.landlordId === actor.id
     case "EMPLOYEE":
       if (!scope.narrowEmployees) return true
       break
@@ -127,33 +152,38 @@ export function canSeeRequest(actor: DepartmentActor, request: RequestVisibility
       return false
   }
   if (request.assignedToId === actor.id) return true
+  if (request.participants?.some((participant) => participant.userId === actor.id)) return true
   if (request.departmentId && scope.managedDepartmentIds.includes(request.departmentId)) return true
   if (actor.role === "DEPT_HEAD") {
-    if (request.authorId === actor.id) return true
+    // Исключаем утечку чужих подзадач через authorId: через авторство видны только корневые заявки.
+    if (request.authorId === actor.id && request.parentId == null) return true
+    if (request.parent?.departmentId && scope.managedDepartmentIds.includes(request.parent.departmentId)) return true
     const assigneeDepartment = request.assignedTo?.departmentId
     if (assigneeDepartment && scope.managedDepartmentIds.includes(assigneeDepartment)) return true
     if (!request.departmentId && request.type !== undefined && categoriesForKinds(scope.managedKinds ?? []).includes(request.type)) return true
   }
   if (actor.role === "CONTRACT_OFFICER") {
-    if (request.authorId === actor.id || request.status === "ON_APPROVAL") return true
-    if (scope.paidWorkQueue && PAID_WORK_QUEUE.some((status) => status === request.paidWorkStatus)) return true
+    if ((request.authorId === actor.id && request.parentId == null) || request.status === "ON_APPROVAL") return true
+    if (scope.paidWorkQueue && request.parentId == null && PAID_WORK_QUEUE.some((status) => status === request.paidWorkStatus)) return true
     if (request.departmentId && request.departmentId === actor.departmentId) return true
   }
   return false
 }
 
-// Назначать исполнителя и менять срок: ADMIN и руководитель или замещающий подразделения заявки.
+// Назначать исполнителя и менять срок: ADMIN и руководитель или замещающий подразделения заявки
+// (а для кросс-отдельских подзадач — также руководитель родительской заявки).
 // Пока флаг departments выключен, сотрудник Этапа 1 назначает, как раньше.
 export function canManageRequest(
   actor: DepartmentActor,
-  request: { departmentId: string | null },
+  request: { departmentId: string | null; parent?: { departmentId: string | null } | null },
   scope: RequestScope,
 ): boolean {
   if (actor.role === "ADMIN") return true
   // Договорной отдел заявку не ведёт: только согласование, отказ и оплата (ТЗ 3.4, контракт, раздел 7).
   if (actor.role === "CONTRACT_OFFICER") return false
   if (actor.role === "EMPLOYEE" && !scope.narrowEmployees) return true
-  return Boolean(request.departmentId && scope.managedDepartmentIds.includes(request.departmentId))
+  if (request.departmentId && scope.managedDepartmentIds.includes(request.departmentId)) return true
+  return Boolean(request.parent?.departmentId && scope.managedDepartmentIds.includes(request.parent.departmentId))
 }
 
 // Отказ договорного отдела (reject): заявки своего подразделения и тех, где он руководит или замещает,
@@ -171,5 +201,14 @@ export function canContractsReject(
 }
 
 export async function requestAccessWhere(actor: DepartmentActor): Promise<Prisma.RequestWhereInput> {
-  return requestWhereForScope(actor, await loadRequestScope(actor))
+  const scope = await loadRequestScope(actor)
+  const where = requestWhereForScope(actor, scope)
+  // Даже при откате флага requestSubtasks=false подзадачи не утекают арендаторам и через authorId.
+  if (actor.role === "TENANT" || actor.role === "LANDLORD") {
+    return { AND: [where, { parentId: null }] }
+  }
+  if (actor.role === "DEPT_HEAD" || actor.role === "CONTRACT_OFFICER") {
+    return requestWhereForScope(actor, { ...scope, subtasksEnabled: true })
+  }
+  return where
 }

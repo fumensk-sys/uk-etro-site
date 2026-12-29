@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { loadRequestCard } from "@/lib/requests/card-loader"
 import { requireCapability } from "@/lib/route-guards"
-import { canManageRequest, loadRequestScope, requestWhereForScope } from "@/lib/access/requests"
+import { canManageRequest, canSeeRequest, loadRequestScope, requestWhereForScope } from "@/lib/access/requests"
 import { isStaffRole } from "@/lib/role-policy"
 import { canAssignTo } from "@/lib/requests/assignees"
 import { getCapability } from "@/lib/capabilities"
@@ -93,16 +93,32 @@ export async function PATCH(
   const scope = await loadRequestScope(user)
   const existing = await prisma.request.findFirst({
     where: { AND: [{ id }, requestWhereForScope(user, scope)] },
-    select: { id: true, departmentId: true },
+    select: {
+      id: true,
+      status: true,
+      paidWorkStatus: true,
+      departmentId: true,
+      parentId: true,
+      depth: true,
+      authorId: true,
+      assignedToId: true,
+      isPlanned: true,
+      type: true,
+      assignedTo: { select: { departmentId: true } },
+      parent: { select: { departmentId: true } },
+      participants: { select: { userId: true } },
+    },
   })
 
-  if (!existing) {
+  if (!existing || !canSeeRequest(user, existing, scope)) {
     return NextResponse.json({ error: "Заявка не найдена." }, { status: 404 })
   }
   // Заявка без подразделения, которую руководитель видит по категории или как автор, переходит
-  // в его подразделение при первом назначении.
+  // в его подразделение при первом назначении (кроме кросс-отдельских подзадач).
   const adoptedDepartmentId =
-    user.role === "DEPT_HEAD" && !existing.departmentId ? (scope.managedDepartmentIds[0] ?? null) : null
+    user.role === "DEPT_HEAD" && !existing.departmentId && existing.depth === 0
+      ? (scope.managedDepartmentIds[0] ?? null)
+      : null
   const manageable = adoptedDepartmentId
     ? canManageRequest(user, { departmentId: adoptedDepartmentId }, scope)
     : canManageRequest(user, existing, scope)
@@ -112,7 +128,11 @@ export async function PATCH(
 
   if (typeof data.assignedToId === "string") {
     const actor = { id: user.id, role: user.role, departmentId: user.departmentId ?? null }
-    if (!(await canAssignTo(actor, scope.managedDepartmentIds, data.assignedToId))) {
+    const assignableDepartmentIds =
+      existing.parentId && existing.departmentId
+        ? [...new Set([...scope.managedDepartmentIds, existing.departmentId])]
+        : scope.managedDepartmentIds
+    if (!(await canAssignTo(actor, assignableDepartmentIds, data.assignedToId))) {
       return NextResponse.json({ error: "Исполнитель не найден среди сотрудников подразделения." }, { status: 400 })
     }
   }

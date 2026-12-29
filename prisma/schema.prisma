@@ -73,6 +73,12 @@ enum RequestRecurrence {
   MONTHLY
 }
 
+// Роль дополнительного участника заявки / подзадачи (единственный источник ответственного — Request.assignedToId).
+enum RequestParticipantRole {
+  CO_ASSIGNEE
+  OBSERVER
+}
+
 // Типы приборов учёта для журнала показаний
 enum MeterType {
   COLD_WATER
@@ -139,8 +145,11 @@ model User {
   paidWorkRequired    PaidWorkApproval[]   @relation("PaidWorkRequiredBy") // relation for 3.4
   paidWorkDecided     PaidWorkApproval[]   @relation("PaidWorkDecidedBy") // relation for 3.4
   paidWorkEvents      PaidWorkEvent[]      @relation("PaidWorkEventActor") // relation for 3.4
-  confirmedReadiness  Premise[]            @relation("PremiseReadyConfirmer") // relation for 3.7
-  siteSettings        SiteSetting[]        @relation("SiteSettingAuthor") // relation for 3.7
+  confirmedReadiness          Premise[]            @relation("PremiseReadyConfirmer") // relation for 3.7
+  siteSettings                SiteSetting[]        @relation("SiteSettingAuthor") // relation for 3.7
+  requestParticipations       RequestParticipant[] @relation("RequestParticipantUser")
+  addedRequestParticipants    RequestParticipant[] @relation("RequestParticipantAddedBy")
+  createdRequestDependencies  RequestDependency[]  @relation("RequestDependencyCreatedBy")
 
   @@index([departmentId])
 }
@@ -319,9 +328,59 @@ model Request {
   paidWorkStatus       PaidWorkStatus      @default(NOT_REQUIRED)
   inquiry              Lead?               @relation("LeadRequest", fields: [inquiryId], references: [id], onDelete: SetNull)
   paidWork             PaidWorkApproval?
+  // PR-B: 1-уровневые подзадачи (depth = 0 | 1), соисполнители/наблюдатели и зависимости BLOCKS.
+  // slaDeadline остаётся DateTime NOT NULL.
+  parentId               String?
+  depth                  Int                  @default(0)
+  subtaskSeq             Int?
+  blockedAt              DateTime?
+  parent                 Request?             @relation("RequestSubtasks", fields: [parentId], references: [id], onDelete: Cascade)
+  subtasks               Request[]            @relation("RequestSubtasks")
+  participants           RequestParticipant[]
+  dependenciesAsParent   RequestDependency[]  @relation("DependencyParent")
+  outgoingDependencies   RequestDependency[]  @relation("DependencyFrom")
+  incomingDependencies   RequestDependency[]  @relation("DependencyTo")
 
+  @@unique([parentId, subtaskSeq])
+  @@index([parentId, createdAt])
   @@index([departmentId])
   @@index([workTypeId])
+}
+
+// Дополнительные участники заявки/подзадачи: соисполнитель или наблюдатель.
+// Ответственный хранится исключительно в Request.assignedToId.
+model RequestParticipant {
+  id        String                 @id @default(cuid())
+  requestId String
+  userId    String
+  role      RequestParticipantRole
+  addedById String
+  createdAt DateTime               @default(now())
+  request   Request                @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user      User                   @relation("RequestParticipantUser", fields: [userId], references: [id], onDelete: Restrict)
+  addedBy   User                   @relation("RequestParticipantAddedBy", fields: [addedById], references: [id], onDelete: Restrict)
+
+  @@unique([requestId, userId, role])
+  @@index([userId, role])
+  @@index([requestId, role])
+}
+
+// Направленные зависимости BLOCKS строго внутри одной родительской заявки (fromRequestId блокирует toRequestId).
+model RequestDependency {
+  id              String   @id @default(cuid())
+  parentRequestId String
+  fromRequestId   String
+  toRequestId     String
+  createdById     String
+  createdAt       DateTime @default(now())
+  parentRequest   Request  @relation("DependencyParent", fields: [parentRequestId], references: [id], onDelete: Cascade)
+  fromRequest     Request  @relation("DependencyFrom", fields: [fromRequestId], references: [id], onDelete: Cascade)
+  toRequest       Request  @relation("DependencyTo", fields: [toRequestId], references: [id], onDelete: Cascade)
+  createdBy       User     @relation("RequestDependencyCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([fromRequestId, toRequestId])
+  @@index([parentRequestId])
+  @@index([toRequestId])
 }
 
 model RequestComment {

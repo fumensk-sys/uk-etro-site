@@ -105,6 +105,11 @@ export type PlannedRequest = {
   assignedToId: string | null
   authorId: string
   departmentId: string | null
+  parentId?: string | null
+  depth?: number
+  hasSubtasks?: boolean
+  openSubtasksCount?: number
+  parent?: { id: string; departmentId: string | null; authorId: string; assignedToId: string | null } | null
 }
 
 export type TransitionPlan = {
@@ -151,21 +156,51 @@ export function planTransition(input: {
   payload?: TransitionPayload
   // исполнитель в момент отправки на согласование (для approve)
   assigneeAtSubmission?: string | null
+  // внутренний флаг каскадной отмены подзадачи от родительской заявки
+  cascadeFromParent?: boolean
+  authorizedByParentCascade?: boolean
 }): TransitionPlan {
   const rule = TRANSITIONS[input.action as RequestAction]
   if (!rule) throw new ApiError(403, "TRANSITION_FORBIDDEN", "Такое действие с заявкой недоступно.")
   const { request, actor, scope } = input
   const payload = input.payload ?? {}
   const action = input.action as RequestAction
+  const isComplexParent = request.depth === 0 && Boolean(request.hasSubtasks)
+  const isSubtask = request.depth === 1
 
-  if (!rule.from.includes(request.status)) {
+  let allowedFrom: readonly RequestStatus[] = rule.from
+  let allowedWho: readonly Who[] = rule.who
+  if (action === "start" && isSubtask) {
+    // 2-таповый цикл подзадачи: ASSIGNED -> start -> IN_PROGRESS -> complete -> DONE.
+    allowedFrom = ["ASSIGNED", "ACCEPTED", "RETURNED"]
+  } else if (action === "complete" && isComplexParent) {
+    // Комплексный родитель: закрытие руководителем или ответственным из рабочих статусов без accept -> start.
+    allowedFrom = ["NEW", "ASSIGNED", "ACCEPTED", "IN_PROGRESS"]
+    allowedWho = ["manager", "assignee"]
+  } else if (action === "cancel" && isSubtask && input.cascadeFromParent) {
+    // Каскадная отмена подзадачи при отмене родителя допускает IN_PROGRESS и RETURNED.
+    allowedFrom = ["NEW", "ASSIGNED", "ACCEPTED", "IN_PROGRESS", "PAUSED", "CLARIFICATION", "RETURNED"]
+  }
+
+  if (!allowedFrom.includes(request.status)) {
     throw new ApiError(409, "INVALID_TRANSITION", "Это действие недоступно в текущем статусе заявки.", {
       status: request.status,
       action,
     })
   }
-  if (!rule.who.some((who) => actorCan(who, actor, request, scope))) {
+  const authorized =
+    (action === "cancel" && isSubtask && input.cascadeFromParent && input.authorizedByParentCascade) ||
+    allowedWho.some((who) => actorCan(who, actor, request, scope))
+  if (!authorized) {
     throw new ApiError(403, "TRANSITION_FORBIDDEN", "Недостаточно прав для этого действия с заявкой.")
+  }
+  if (action === "complete" && isComplexParent && (request.openSubtasksCount ?? 0) > 0) {
+    throw new ApiError(
+      409,
+      "SUBTASKS_INCOMPLETE",
+      "Нельзя завершить заявку, пока есть незакрытые подзадачи.",
+      { openSubtasksCount: request.openSubtasksCount },
+    )
   }
 
   const eventPayload: Record<string, unknown> = {}
@@ -248,6 +283,13 @@ export function planTransition(input: {
       break
     }
     case "complete": {
+      const relaxedComplete = isComplexParent || isSubtask
+      if (relaxedComplete && payload.acceptance === undefined) {
+        if (isComplexParent) eventPayload.complexParent = true
+        if (isSubtask) eventPayload.subtaskQuickComplete = true
+        toStatus = "DONE"
+        break
+      }
       const parsed = completeSchema.safeParse(payload)
       if (!parsed.success) throw validationError(parsed.error)
       eventPayload.acceptance = parsed.data.acceptance
@@ -264,6 +306,9 @@ export function planTransition(input: {
       toStatus = "RETURNED"
       break
     case "cancel":
+      if (isSubtask && input.cascadeFromParent && request.parentId) {
+        eventPayload.cascadedFromParentId = request.parentId
+      }
       toStatus = "CANCELLED"
       break
     case "reject":
@@ -296,6 +341,7 @@ const guards = new Map<RequestAction, TransitionGuard[]>()
 // (статический импорт дал бы цикл: файлы модулей сами импортируют registerTransitionGuard).
 let moduleGuards: Promise<unknown> | null = null
 const loadModuleGuards = () => (moduleGuards ??= import("./transition-guards"))
+export const loadModuleGuardsForTransition = loadModuleGuards
 
 // Проверка модуля перед переходом (например, обязательные фото, чат 3). Отказ — throw ApiError.
 export function registerTransitionGuard(action: RequestAction, guard: TransitionGuard): () => void {
@@ -324,6 +370,7 @@ export type StateMachineDeps = {
 
 const requestSelect = {
   id: true,
+  number: true,
   status: true,
   assignedToId: true,
   authorId: true,
@@ -333,6 +380,11 @@ const requestSelect = {
   isPlanned: true,
   recurrence: true,
   paidWorkStatus: true,
+  parentId: true,
+  depth: true,
+  parent: { select: { id: true, departmentId: true, authorId: true, assignedToId: true } },
+  participants: { select: { userId: true } },
+  _count: { select: { subtasks: true } },
   premise: { select: { building: { select: { landlordId: true } } } },
 } as const
 
@@ -365,12 +417,259 @@ async function replay(
   }
 }
 
+export type CommittedTransition = {
+  result: TransitionResult
+  domainEvent: DomainEvent
+  domainEvents: DomainEvent[]
+  isRecurring: boolean
+  completedSubtask: boolean
+}
+
+export async function transitionInTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    requestId: string
+    action: RequestAction
+    actor: TransitionActor
+    scope: RequestScope
+    payload?: TransitionPayload
+    idempotencyKey?: string
+    meta?: Meta
+    now?: Date
+    cascadeFromParent?: boolean
+    cascadeSubtasks?: boolean
+    skipVisibilityForCascade?: boolean
+    authorizedByParentCascade?: boolean
+  },
+): Promise<CommittedTransition> {
+  const { requestId, action, actor, scope } = input
+  const payload = input.payload ?? {}
+  const key = input.idempotencyKey?.trim() || undefined
+  const now = input.now ?? new Date()
+
+  const request = await tx.request.findUnique({ where: { id: requestId }, select: requestSelect })
+  if (!request || (!input.skipVisibilityForCascade && !canSeeRequest(actor, request, scope))) {
+    throw new ApiError(404, "NOT_FOUND", "Заявка не найдена.")
+  }
+
+  let assigneeAtSubmission: string | null | undefined
+  if (action === "approve" && request.status === "ON_APPROVAL") {
+    const submitted = await tx.requestEvent.findFirst({
+      where: { requestId, action: "submit_for_approval" },
+      orderBy: { createdAt: "desc" },
+      select: { payload: true },
+    })
+    const value = (submitted?.payload as { assigneeId?: string | null } | null)?.assigneeId
+    assigneeAtSubmission = value === undefined ? undefined : value
+  }
+
+  const hasSubtasks = request.depth === 0 && (request._count?.subtasks ?? 0) > 0
+  let openSubtasks: Array<{ id: string; number: number; subtaskSeq: number | null }> = []
+  if (action === "complete" && hasSubtasks) {
+    openSubtasks = await tx.request.findMany({
+      where: { parentId: requestId, status: { notIn: ["DONE", "CANCELLED", "REJECTED"] } },
+      select: { id: true, number: true, subtaskSeq: true },
+      orderBy: [{ subtaskSeq: "asc" }, { createdAt: "asc" }],
+    })
+  }
+
+  const plannedRequest: PlannedRequest = {
+    ...request,
+    hasSubtasks,
+    ...(action === "complete" && hasSubtasks ? { openSubtasksCount: openSubtasks.length } : {}),
+  }
+
+  let plan: TransitionPlan
+  try {
+    plan = planTransition({
+      request: plannedRequest,
+      action,
+      actor,
+      scope,
+      payload,
+      assigneeAtSubmission,
+      cascadeFromParent: input.cascadeFromParent,
+      authorizedByParentCascade: input.authorizedByParentCascade,
+    })
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "SUBTASKS_INCOMPLETE" && openSubtasks.length > 0) {
+      throw new ApiError(409, "SUBTASKS_INCOMPLETE", error.message, {
+        openSubtasksCount: openSubtasks.length,
+        openSubtasks: openSubtasks.map((item) => ({
+          id: item.id,
+          number: item.number,
+          subtaskSeq: item.subtaskSeq,
+        })),
+      })
+    }
+    throw error
+  }
+
+  if (request.depth === 1 && (action === "start" || action === "resume")) {
+    const { assertNotBlocked } = await import("./dependencies")
+    await assertNotBlocked(tx, requestId)
+  }
+
+  if (action === "assign" && plan.assignedToId) {
+    const assignee = await tx.user.findFirst({
+      where: { id: plan.assignedToId, isActive: true, role: { in: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"] } },
+      select: { id: true },
+    })
+    if (!assignee) {
+      throw new ApiError(400, "VALIDATION_ERROR", "Исполнитель не найден среди сотрудников.", [
+        { path: "assigneeId", message: "Нужен активный сотрудник УК." },
+      ])
+    }
+  }
+
+  for (const guard of guards.get(action) ?? []) {
+    await guard({ requestId, action, actor, request: plannedRequest, plan, payload, tx })
+  }
+
+  // Гонка: статус или исполнитель изменились после чтения → 409 STATE_CONFLICT.
+  const updated = await tx.request.updateMany({
+    where: { id: requestId, status: request.status, assignedToId: request.assignedToId },
+    data: {
+      status: plan.toStatus,
+      assignedToId: plan.assignedToId,
+      ...(plan.toStatus === "DONE" ? { completedAt: now } : {}),
+    },
+  })
+  if (updated.count !== 1) {
+    throw new ApiError(409, "STATE_CONFLICT", "Заявку только что изменил кто-то другой. Обновите страницу.")
+  }
+
+  const event = await tx.requestEvent.create({
+    data: {
+      requestId,
+      actorId: actor.id,
+      action,
+      fromStatus: request.status,
+      toStatus: plan.toStatus,
+      payload: plan.eventPayload as Prisma.InputJsonValue,
+      idempotencyKey: key,
+      createdAt: now,
+    },
+    select: { id: true, action: true },
+  })
+
+  await audit(
+    {
+      actorId: actor.id,
+      action: `request.${action}`,
+      entity: "Request",
+      entityId: requestId,
+      before: { status: request.status, assignedToId: request.assignedToId },
+      after: { status: plan.toStatus, assignedToId: plan.assignedToId },
+      reason: typeof plan.eventPayload.reason === "string" ? plan.eventPayload.reason : null,
+      meta: input.meta,
+    },
+    tx,
+  )
+
+  const domainEvent: DomainEvent = {
+    type: plan.eventType,
+    requestId,
+    actorId: actor.id,
+    fromStatus: request.status,
+    toStatus: plan.toStatus,
+    assigneeId: plan.assignedToId,
+    previousAssigneeId: request.assignedToId,
+    departmentId: request.departmentId,
+    occurredAt: now.toISOString(),
+    ...(action === "complete" && plan.eventPayload.acceptance !== undefined
+      ? {
+          acceptance: plan.eventPayload.acceptance as DomainEvent["acceptance"],
+          acceptanceReason: (plan.eventPayload.acceptanceReason as string | undefined) ?? null,
+        }
+      : {}),
+  }
+  const domainEvents: DomainEvent[] = [domainEvent]
+
+  // Каскадная отмена всех незакрытых подзадач (в т.ч. IN_PROGRESS / RETURNED) в общей транзакции.
+  if (action === "cancel" && request.depth === 0 && (input.cascadeSubtasks ?? true) && hasSubtasks) {
+    const openChildren = await tx.request.findMany({
+      where: { parentId: requestId, status: { notIn: ["DONE", "CANCELLED", "REJECTED"] } },
+      select: { id: true },
+      orderBy: [{ id: "asc" }],
+    })
+    for (const child of openChildren) {
+      const childCommitted = await transitionInTx(tx, {
+        requestId: child.id,
+        action: "cancel",
+        actor,
+        scope,
+        payload: { reason: plan.eventPayload.reason as string },
+        idempotencyKey: key ? `${key}:sub:${child.id}` : undefined,
+        meta: input.meta,
+        now,
+        cascadeFromParent: true,
+        cascadeSubtasks: false,
+        skipVisibilityForCascade: true,
+        authorizedByParentCascade: true,
+      })
+      domainEvents.push(...childCommitted.domainEvents)
+    }
+  }
+
+  // Если завершена последняя активная подзадача, уведомляем руководителя родительской заявки.
+  if (action === "complete" && request.depth === 1 && request.parentId) {
+    const remainingOpen = await tx.request.count({
+      where: { parentId: request.parentId, status: { notIn: ["DONE", "CANCELLED", "REJECTED"] } },
+    })
+    if (remainingOpen === 0) {
+      domainEvents.push({
+        type: "request.allSubtasksDone",
+        requestId: request.parentId,
+        actorId: actor.id,
+        fromStatus: null,
+        toStatus: null,
+        assigneeId: request.parent?.assignedToId ?? null,
+        previousAssigneeId: null,
+        departmentId: request.parent?.departmentId ?? null,
+        occurredAt: now.toISOString(),
+      })
+    }
+  }
+
+  // Прямая отмена/отклонение блокирующей подзадачи: не снимаем блок автоматически, а шлём сигнал руководителю.
+  if ((action === "cancel" || action === "reject") && request.depth === 1 && !input.cascadeFromParent) {
+    const { findBlockedDependentsOnCancel } = await import("./dependencies")
+    const dependents = await findBlockedDependentsOnCancel(tx, requestId)
+    for (const dependent of dependents) {
+      domainEvents.push({
+        type: "request.dependencyAttention",
+        requestId: dependent.id,
+        actorId: actor.id,
+        fromStatus: null,
+        toStatus: null,
+        assigneeId: dependent.assignedToId,
+        previousAssigneeId: null,
+        departmentId: dependent.departmentId ?? request.parent?.departmentId ?? null,
+        occurredAt: now.toISOString(),
+      })
+    }
+  }
+
+  return {
+    result: {
+      request: { id: requestId, status: plan.toStatus, assignedToId: plan.assignedToId },
+      event,
+      replayed: false,
+    },
+    domainEvent,
+    domainEvents,
+    isRecurring: request.depth === 0 && request.parentId === null && request.isPlanned && request.recurrence !== "NONE",
+    completedSubtask: request.depth === 1 && plan.toStatus === "DONE",
+  }
+}
+
 export async function transition(
   requestId: string,
   action: RequestAction,
   actor: TransitionActor,
   payload: TransitionPayload = {},
-  options: { idempotencyKey?: string; meta?: Meta } = {},
+  options: { idempotencyKey?: string; meta?: Meta; cascadeSubtasks?: boolean } = {},
   deps: StateMachineDeps = {},
 ): Promise<TransitionResult> {
   const db = deps.db ?? prisma
@@ -383,111 +682,21 @@ export async function transition(
   await loadModuleGuards()
   const now = (deps.now ?? (() => new Date()))()
 
-  let committed: { result: TransitionResult; domainEvent: DomainEvent; isRecurring: boolean }
+  let committed: CommittedTransition
   try {
-    committed = await db.$transaction(async (tx) => {
-      const request = await tx.request.findUnique({ where: { id: requestId }, select: requestSelect })
-      if (!request || !canSeeRequest(actor, request, scope)) {
-        throw new ApiError(404, "NOT_FOUND", "Заявка не найдена.")
-      }
-
-      let assigneeAtSubmission: string | null | undefined
-      if (action === "approve" && request.status === "ON_APPROVAL") {
-        const submitted = await tx.requestEvent.findFirst({
-          where: { requestId, action: "submit_for_approval" },
-          orderBy: { createdAt: "desc" },
-          select: { payload: true },
-        })
-        const value = (submitted?.payload as { assigneeId?: string | null } | null)?.assigneeId
-        assigneeAtSubmission = value === undefined ? undefined : value
-      }
-
-      const plan = planTransition({ request, action, actor, scope, payload, assigneeAtSubmission })
-
-      if (action === "assign" && plan.assignedToId) {
-        const assignee = await tx.user.findFirst({
-          where: { id: plan.assignedToId, isActive: true, role: { in: ["ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"] } },
-          select: { id: true },
-        })
-        if (!assignee) {
-          throw new ApiError(400, "VALIDATION_ERROR", "Исполнитель не найден среди сотрудников.", [
-            { path: "assigneeId", message: "Нужен активный сотрудник УК." },
-          ])
-        }
-      }
-
-      for (const guard of guards.get(action) ?? []) {
-        await guard({ requestId, action, actor, request, plan, payload, tx })
-      }
-
-      // Гонка: статус или исполнитель изменились после чтения → 409 STATE_CONFLICT.
-      const updated = await tx.request.updateMany({
-        where: { id: requestId, status: request.status, assignedToId: request.assignedToId },
-        data: {
-          status: plan.toStatus,
-          assignedToId: plan.assignedToId,
-          ...(plan.toStatus === "DONE" ? { completedAt: now } : {}),
-        },
-      })
-      if (updated.count !== 1) {
-        throw new ApiError(409, "STATE_CONFLICT", "Заявку только что изменил кто-то другой. Обновите страницу.")
-      }
-
-      const event = await tx.requestEvent.create({
-        data: {
-          requestId,
-          actorId: actor.id,
-          action,
-          fromStatus: request.status,
-          toStatus: plan.toStatus,
-          payload: plan.eventPayload as Prisma.InputJsonValue,
-          idempotencyKey: key,
-          createdAt: now,
-        },
-        select: { id: true, action: true },
-      })
-
-      await audit(
-        {
-          actorId: actor.id,
-          action: `request.${action}`,
-          entity: "Request",
-          entityId: requestId,
-          before: { status: request.status, assignedToId: request.assignedToId },
-          after: { status: plan.toStatus, assignedToId: plan.assignedToId },
-          reason: typeof plan.eventPayload.reason === "string" ? plan.eventPayload.reason : null,
-          meta: options.meta,
-        },
-        tx,
-      )
-
-      const domainEvent: DomainEvent = {
-        type: plan.eventType,
+    committed = await db.$transaction((tx) =>
+      transitionInTx(tx, {
         requestId,
-        actorId: actor.id,
-        fromStatus: request.status,
-        toStatus: plan.toStatus,
-        assigneeId: plan.assignedToId,
-        previousAssigneeId: request.assignedToId,
-        departmentId: request.departmentId,
-        occurredAt: now.toISOString(),
-        ...(action === "complete"
-          ? {
-              acceptance: plan.eventPayload.acceptance as DomainEvent["acceptance"],
-              acceptanceReason: (plan.eventPayload.acceptanceReason as string | undefined) ?? null,
-            }
-          : {}),
-      }
-      return {
-        result: {
-          request: { id: requestId, status: plan.toStatus, assignedToId: plan.assignedToId },
-          event,
-          replayed: false,
-        },
-        domainEvent,
-        isRecurring: request.isPlanned && request.recurrence !== "NONE",
-      }
-    })
+        action,
+        actor,
+        scope,
+        payload,
+        idempotencyKey: key,
+        meta: options.meta,
+        now,
+        cascadeSubtasks: options.cascadeSubtasks,
+      }),
+    )
   } catch (error) {
     // Параллельный повтор с тем же ключом: вторая транзакция упала на уникальном индексе.
     if (key && isUniqueViolation(error)) {
@@ -497,7 +706,22 @@ export async function transition(
     throw error
   }
 
-  await (deps.publish ?? publishDomainEvent)(committed.domainEvent)
+  const publish = deps.publish ?? publishDomainEvent
+  for (const event of committed.domainEvents) {
+    await publish(event)
+  }
+  if (committed.completedSubtask) {
+    try {
+      const { unblockDependentsAfterDone } = await import("./dependencies")
+      await unblockDependentsAfterDone(requestId, { db, publish: deps.publish, now: deps.now })
+    } catch (error) {
+      logger.error("Не удалось разблокировать зависимые подзадачи", {
+        module: "requests",
+        requestId,
+        error: error instanceof Error ? error : String(error),
+      })
+    }
+  }
   if (committed.result.request.status === "DONE" && committed.isRecurring) {
     // Следующая итерация плановой задачи (lib/requests/recurrence.ts). Сбой не отменяет завершение:
     // пропуск подберёт задание планировщика requests.recurrence.reconcile.
@@ -559,9 +783,10 @@ export async function recordRequestEvent(
 // ===== Старый маршрут статуса =====
 
 export type LegacyStatusCheck = {
-  request: { status: RequestStatus; paidWorkStatus: PaidWorkStatus }
+  request: { status: RequestStatus; paidWorkStatus: PaidWorkStatus; depth?: number }
   toStatus: RequestStatus
   actor: { role: string }
+  openSubtasksCount?: number
   env?: NodeJS.ProcessEnv | Record<string, string | undefined>
 }
 
@@ -576,8 +801,15 @@ const PAID_WORK_UNDECIDED: readonly PaidWorkStatus[] = ["PENDING", "AWAITING_PAY
 // - отменённую или отклонённую заявку возвращает только ADMIN, как reopen: 403 TRANSITION_FORBIDDEN;
 // - при включённом кабинете сотрудника EMPLOYEE ведёт заявку только там, а завершает её исполнитель
 //   в кабинете, с фото и данными приёмки (ТЗ 3.2.4–3.2.5); здесь DONE ставит только ADMIN: иначе 403;
-// - пока платные работы не согласованы, заявку не переводят в работу и не завершают: 409.
-export function assertLegacyStatusAllowed({ request, toStatus, actor, env = process.env }: LegacyStatusCheck): void {
+// - пока платные работы не согласованы, заявку не переводят в работу и не завершают: 409;
+// - родительскую заявку с открытыми подзадачами нельзя перевести в DONE: 409 SUBTASKS_INCOMPLETE.
+export function assertLegacyStatusAllowed({
+  request,
+  toStatus,
+  actor,
+  openSubtasksCount = 0,
+  env = process.env,
+}: LegacyStatusCheck): void {
   if (request.status === "ON_APPROVAL") {
     throw new ApiError(409, "INVALID_TRANSITION", "Заявка на согласовании: статус меняется после решения по согласованию.")
   }
@@ -595,6 +827,14 @@ export function assertLegacyStatusAllowed({ request, toStatus, actor, env = proc
         "Заявку завершает исполнитель в кабинете сотрудника, с фото и данными приёмки.",
       )
     }
+  }
+  if (toStatus === "DONE" && openSubtasksCount > 0) {
+    throw new ApiError(
+      409,
+      "SUBTASKS_INCOMPLETE",
+      "Нельзя завершить заявку, пока есть незакрытые подзадачи.",
+      { openSubtasksCount },
+    )
   }
   if (
     getCapability("paidWorks", env).enabled &&

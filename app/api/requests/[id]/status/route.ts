@@ -12,6 +12,7 @@ import { requestAccessWhere } from "@/lib/access/requests"
 import { ApiError, apiErrorResponse } from "@/lib/api/errors"
 import { assertLegacyStatusAllowed, recordLegacyStatus } from "@/lib/requests/state-machine"
 import { spawnNextIteration } from "@/lib/requests/recurrence"
+import { countOpenSubtasks } from "@/lib/requests/subtasks"
 import { getCapability } from "@/lib/capabilities"
 
 function unauthorized() {
@@ -108,7 +109,7 @@ export async function PATCH(
   const { id } = await params
   const existingRequest = await prisma.request.findFirst({
     where: { AND: [{ id }, await requestAccessWhere(user)] },
-    select: { id: true, status: true, paidWorkStatus: true },
+    select: { id: true, status: true, paidWorkStatus: true, depth: true, parentId: true },
   })
 
   if (!existingRequest) {
@@ -119,11 +120,17 @@ export async function PATCH(
   // и отмечает оплату (ТЗ 3.4) действиями машины состояний, а не сменой статуса (контракт, раздел 7).
   if (user.role === "CONTRACT_OFFICER") return forbidden()
 
+  // Синхронная проверка assertLegacyStatusAllowed получает количество открытых подзадач снаружи.
+  const openSubtasksCount =
+    nextStatus === RequestStatus.DONE && existingRequest.depth === 0
+      ? await countOpenSubtasks(prisma, id)
+      : 0
+
   // Машина состояний (контракт платформы, раздел 7): маршрут не делает того, что она запрещает
   // (согласование, возврат закрытой заявки, завершение в обход кабинета сотрудника, платные работы),
   // каждое изменение пишет RequestEvent «legacy_status» и AuditLog в той же транзакции.
   try {
-    assertLegacyStatusAllowed({ request: existingRequest, toStatus: nextStatus, actor: user })
+    assertLegacyStatusAllowed({ request: existingRequest, toStatus: nextStatus, actor: user, openSubtasksCount })
   } catch (error) {
     if (error instanceof ApiError) return apiErrorResponse(error)
     throw error
@@ -198,7 +205,13 @@ export async function PATCH(
 
   // Повторяющиеся плановые задачи: следующая итерация (lib/requests/recurrence.ts, одна на завершённую задачу).
   // С кабинетом сотрудника — в подразделении задачи и «Назначена» тому же исполнителю; без него — как в Этапе 1.
-  if (nextStatus === RequestStatus.DONE && updatedRequest.isPlanned && updatedRequest.recurrence !== "NONE") {
+  if (
+    nextStatus === RequestStatus.DONE &&
+    updatedRequest.depth === 0 &&
+    updatedRequest.parentId === null &&
+    updatedRequest.isPlanned &&
+    updatedRequest.recurrence !== "NONE"
+  ) {
     await spawnNextIteration(id, {
       actorId: user.id,
       mode: getCapability("employeeCabinet").enabled ? "platform" : "stage1",

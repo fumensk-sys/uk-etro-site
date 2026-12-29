@@ -21,6 +21,9 @@ export type RequestEventType =
   | "request.cancelled"
   | "request.rejected"
   | "request.reopened"
+  | "request.unblocked"
+  | "request.allSubtasksDone"
+  | "request.dependencyAttention"
 
 export type Acceptance = "ACCEPTED" | "ABSENT" | "REFUSED"
 
