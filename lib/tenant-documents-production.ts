@@ -58,7 +58,7 @@ export const tenantDocumentHandlers = createTenantDocumentHandlers({
     if (tenant?.email) {
       void sendMailSafe({
         to: tenant.email,
-        subject: "Новый документ УК ЭТРО",
+        subject: "Новый документ ООО «УК ЭТРО»",
         text: `Вам загружен документ «${input.title}».`,
         html: `<p>Вам загружен документ «${input.title}».</p>`,
       })

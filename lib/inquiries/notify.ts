@@ -33,7 +33,7 @@ export function buildConfirmationMail(input: { number: number; serviceLabel: str
       "",
       "Если вы не отправляли обращение, просто не отвечайте на это письмо.",
       "",
-      `${siteConfig.legalName}, ${siteConfig.phone}`,
+      `${siteConfig.shortName}, ${siteConfig.phone}`,
     ].join("\n"),
   }
 }

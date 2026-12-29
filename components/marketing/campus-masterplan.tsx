@@ -235,7 +235,7 @@ export const CampusMasterplan = memo(function CampusMasterplan({
         selectedBuilding.availableCount > 0 ? selectedBuilding.freeArea : selectedBuilding.totalArea,
       )}${focusedGeo?.routeLengthM ? `. Маршрут от въезда с ул. Планетной — около ${focusedGeo.routeLengthM} м.` : ""}`
     : officeOpen
-      ? `Офис УК «ЭТРО», ул. Планетная, 30 к1А. Телефон ${siteConfig.phone}.`
+      ? `Офис ООО «УК ЭТРО», ул. Планетная, зд. 30, корп. 1а. Телефон ${siteConfig.phone}.`
       : ""
 
   const handleSnapScroll = () => {
@@ -411,7 +411,7 @@ export const CampusMasterplan = memo(function CampusMasterplan({
                 )
               })}
 
-              {/* Ориентир Офиса УК «ЭТРО» */}
+              {/* Ориентир Офиса ООО «УК ЭТРО» */}
               {officePolygon && !groupsByOsmKey.has(officePolygon.siteKey) ? (
                 <div
                   style={{
@@ -432,7 +432,7 @@ export const CampusMasterplan = memo(function CampusMasterplan({
                       <button
                         type="button"
                         data-masterplan-pin="uk-office"
-                        aria-label="Офис УК «ЭТРО» — ул. Планетная, 30 к1А"
+                        aria-label="Офис ООО «УК ЭТРО» — ул. Планетная, зд. 30, корп. 1а"
                         aria-expanded={officeOpen}
                         onClick={(e) => {
                           e.stopPropagation()
@@ -462,8 +462,8 @@ export const CampusMasterplan = memo(function CampusMasterplan({
                           role="status"
                           className="masterplan-popover pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 w-64 -translate-x-1/2 rounded-xl border border-brass/35 bg-surface-3 p-3.5 text-left shadow-lg"
                         >
-                          <p className="text-sm font-semibold text-foreground">Офис УК «ЭТРО»</p>
-                          <p className="mt-0.5 text-[13px] text-muted-foreground">ул. Планетная, 30 к1А</p>
+                          <p className="text-sm font-semibold text-foreground">Офис ООО «УК ЭТРО»</p>
+                          <p className="mt-0.5 text-[13px] text-muted-foreground">ул. Планетная, зд. 30, корп. 1а, оф. 502</p>
                           <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-foreground tabular-nums">
                             <Phone className="h-3.5 w-3.5 shrink-0 text-brass" aria-hidden="true" />
                             {siteConfig.phone} · {siteConfig.workHours}
@@ -680,7 +680,7 @@ export const CampusMasterplan = memo(function CampusMasterplan({
           <div className="flex items-center gap-2.5 border-t border-border/80 bg-surface-sunken/60 px-4 py-3 text-sm text-muted-foreground sm:px-5">
             <MapPin className="h-4 w-4 shrink-0 text-brass" aria-hidden="true" />
             <span className="min-w-0">
-              Офис УК «ЭТРО»: <strong className="font-medium text-foreground">ул. Планетная, 30 к1А</strong>
+              Офис ООО «УК ЭТРО»: <strong className="font-medium text-foreground">ул. Планетная, зд. 30, корп. 1а, оф. 502</strong>
             </span>
           </div>
         </div>
@@ -822,7 +822,9 @@ const MasterplanPin3D = memo(function MasterplanPin3D({
               <p className="text-sm font-semibold leading-snug text-foreground">{group.name}</p>
               <p className="mt-0.5 text-[13px] text-muted-foreground">
                 {group.shortAddress}
-                {group.altAddress ? ` (${group.altAddress})` : ""}
+                {group.altAddress && !group.shortAddress.includes(group.altAddress)
+                  ? ` (${group.altAddress})`
+                  : ""}
                 {group.floors ? ` · ${group.floors} эт.` : ""}
               </p>
               <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-border/70 pt-2 text-[13px] tabular-nums">

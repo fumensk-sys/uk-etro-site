@@ -50,7 +50,7 @@ test("push text is neutral: fixed per event type, no template variables, interna
   for (const type of Object.keys(EVENT_DEFINITIONS) as NotificationEventType[]) {
     const payload = pushPayload({ eventType: type, link: "/employee/requests/r1", notificationId: "n1" })
     assert.deepEqual(Object.keys(payload).sort(), ["body", "tag", "title", "url"], type)
-    assert.equal(payload.title, "УК «ЭТРО»")
+    assert.equal(payload.title, "ООО «УК ЭТРО»")
     assert.equal(payload.body, EVENT_DEFINITIONS[type].push)
     assert.doesNotMatch(payload.body, /\{\{|\}\}|@|\d{3,}|₽|руб/i, `${type}: в push не должно быть подстановок, адресов, сумм и номеров`)
     assert.ok(payload.body.length <= 60, type)

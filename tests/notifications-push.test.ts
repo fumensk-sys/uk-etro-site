@@ -101,7 +101,7 @@ function processor(store: PushStore, sender: ReturnType<typeof recorder>["sender
 
 test("push text is neutral and the link stays internal (ТЗ 3.3.4)", () => {
   const payload = pushPayload({ eventType: "document.published", link: "/dashboard/contracts", notificationId: "n1" })
-  assert.equal(payload.title, "УК «ЭТРО»")
+  assert.equal(payload.title, "ООО «УК ЭТРО»")
   assert.equal(payload.url, "/dashboard/contracts")
   assert.equal(pushPayload({ eventType: "x", link: "https://evil.example", notificationId: "n" }).url, "/")
   assert.equal(pushPayload({ eventType: "x", link: "//evil.example", notificationId: "n" }).url, "/")

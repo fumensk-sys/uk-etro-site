@@ -325,8 +325,27 @@ test("ADMIN can bind a property to a 3D campus corpus via siteKey and invalid si
   )
   assert.equal(created.status, 201)
   const createdBody = await created.json()
-  assert.equal(createdBody.property.address, "ул. Планетная, 30 к12")
+  assert.equal(createdBody.property.address, "ул. Планетная, зд. 30, корп. 12")
   assert.equal(createdBody.property.siteKey, "planetnaya-30k12")
+
+  const legacyAlias = await api.POST(
+    request("/api/admin/properties", {
+      method: "POST",
+      role: "ADMIN",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Секция в корпусе 1Б (legacy slug)",
+        siteKey: "krasina-69",
+        number: "1Б-10",
+        floor: 1,
+        area: 120,
+      }),
+    }),
+  )
+  assert.equal(legacyAlias.status, 201)
+  const legacyAliasBody = await legacyAlias.json()
+  assert.equal(legacyAliasBody.property.siteKey, "planetnaya-30k1b")
+  assert.equal(legacyAliasBody.property.address, "ул. Планетная, зд. 30, корп. 1Б (ул. Красина, 69)")
 
   const moved = await api.PATCH(
     request(`/api/admin/properties/${createdBody.property.id}`, {

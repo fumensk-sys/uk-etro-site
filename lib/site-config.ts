@@ -8,11 +8,14 @@ const mapLat = 55.050164
 
 export const siteConfig = {
   name: "ЭТРО",
-  shortName: "УК ЭТРО",
-  legalName: 'ООО "УК Этро"',
+  brandName: "УК ЭТРО",
+  shortName: "ООО «УК ЭТРО»",
+  legalName: "Общество с ограниченной ответственностью «Управляющая компания ЭТРО»",
   url: "https://uketro.ru",
   city: "Новосибирск",
   marketSince: 2020,
+  managedBuildingsCount: 13,
+  managedAreaSqm: 85322.8,
 
   phone: "+7 (383) 278-72-51",
   phoneHref: "tel:+73832787251",

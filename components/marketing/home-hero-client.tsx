@@ -92,7 +92,7 @@ export const HomeHeroMasterplan = memo(function HomeHeroMasterplan({ buildings }
         isBuildingInteractive={isBuildingInteractive}
         isBuildingLifted={isBuildingLifted}
         onBuildingHover={setHoveredKey}
-        ariaLabel="Интерактивный 3D-макет делового квартала УК «ЭТРО» на ул. Планетной, 30"
+        ariaLabel="Интерактивный 3D-макет делового квартала ООО «УК ЭТРО» на ул. Планетной, 30"
         className="h-full w-full rounded-2xl lg:rounded-r-none"
       >
         <div className="pointer-events-none absolute inset-0">

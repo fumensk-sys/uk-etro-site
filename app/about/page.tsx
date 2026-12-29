@@ -17,7 +17,6 @@ import { Header } from "@/components/marketing/header"
 import { Footer } from "@/components/marketing/footer"
 import { BuildingPortrait } from "@/components/marketing/building-portrait"
 import { Breadcrumb } from "@/components/Breadcrumb"
-import { MASTERPLAN_CAMPUS_BUILDINGS } from "@/lib/campus-masterplan-geometry"
 import { getCatalogStats } from "@/lib/catalog"
 import { formatArea } from "@/lib/format-ru"
 import {
@@ -36,7 +35,7 @@ export const revalidate = 120
 export const metadata: Metadata = {
   title: "О компании",
   description:
-    'ООО "УК Этро" — управляющая компания коммерческой недвижимости в Новосибирске. Аренда помещений и обслуживание объектов.',
+    "ООО «УК ЭТРО» — управляющая компания коммерческой недвижимости в Новосибирске. Аренда помещений и обслуживание объектов.",
 }
 
 // Тексты о кабинете зависят от включённых модулей (lib/public-cabinet-copy.ts).
@@ -83,7 +82,8 @@ export default async function AboutPage() {
   const services = servicesFor(cabinet)
   const principles = principlesFor(cabinet)
   const stats = await getCatalogStats()
-  const campusCount = MASTERPLAN_CAMPUS_BUILDINGS.length
+  const managedBuildings = siteConfig.managedBuildingsCount
+  const managedArea = siteConfig.managedAreaSqm
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -102,29 +102,27 @@ export default async function AboutPage() {
                   Управляем недвижимостью — и отношениями вокруг неё
                 </h1>
                 <p className="mt-5 max-w-[60ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
-                  УК «ЭТРО» — управляющая компания коммерческой недвижимости в Новосибирске с {siteConfig.marketSince} года.
+                  {siteConfig.legalName} ({siteConfig.shortName}) — управляющая компания коммерческой недвижимости в Новосибирске с {siteConfig.marketSince} года.
                   Мы объединяем помещения, договоры, показания счётчиков и службу эксплуатации в единой системе.
                 </p>
 
-                <dl className="mt-8 grid grid-cols-1 gap-5 border-t border-border/70 pt-6 sm:grid-cols-3 sm:gap-6">
+                <dl className="mt-8 grid grid-cols-1 gap-5 border-t border-border/70 pt-6 sm:grid-cols-3 sm:gap-5">
                   <div>
-                    <dd className="font-sans text-3xl font-semibold tracking-tight text-primary tabular-nums sm:text-4xl">
-                      {campusCount}
+                    <dd className="font-sans text-2xl font-semibold tracking-tight text-primary tabular-nums sm:text-[1.65rem] xl:text-3xl">
+                      {managedBuildings}
                     </dd>
                     <dt className="mt-1 text-sm text-muted-foreground">
-                      {pluralRu(campusCount, ["корпус", "корпуса", "корпусов"])} в 3D-каталоге квартала
+                      {pluralRu(managedBuildings, ["корпус", "корпуса", "корпусов"])} в управлении
                     </dt>
                   </div>
                   <div>
-                    <dd className="font-sans text-3xl font-semibold tracking-tight text-primary tabular-nums sm:text-4xl">
-                      {stats.freeCount}
+                    <dd className="font-sans text-2xl font-semibold tracking-tight text-primary tabular-nums sm:text-[1.65rem] xl:text-3xl">
+                      {formatArea(managedArea)}
                     </dd>
-                    <dt className="mt-1 text-sm text-muted-foreground">
-                      {pluralRu(stats.freeCount, ["помещение доступно", "помещения доступны", "помещений доступно"])} к аренде
-                    </dt>
+                    <dt className="mt-1 text-sm text-muted-foreground">площадь в управлении</dt>
                   </div>
                   <div>
-                    <dd className="font-sans text-3xl font-semibold tracking-tight text-primary tabular-nums sm:text-4xl">
+                    <dd className="font-sans text-2xl font-semibold tracking-tight text-primary tabular-nums sm:text-[1.65rem] xl:text-3xl">
                       {formatArea(stats.freeArea)}
                     </dd>
                     <dt className="mt-1 text-sm text-muted-foreground">доступно к аренде на витрине</dt>
