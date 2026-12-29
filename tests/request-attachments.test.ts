@@ -337,11 +337,41 @@ test("generic /api/uploads/[filename] route stays guarded by documents capabilit
   }
 })
 
-test("stage 1 surface classification permits attachment subroute for cabinet roles", () => {
+test("stage 1 surface classification permits attachment subroute for cabinet roles and excludes EMPLOYEE from POST upload", () => {
   const getDecision = getStage1Surface("/api/requests/req-1/attachments/att-1", "GET")
   assert.equal(getDecision.kind, "allow")
   assert.deepEqual(getDecision.requiredRoles, ["TENANT", "ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER", "EMPLOYEE"])
 
+  const postUploadDecision = getStage1Surface("/api/requests/req-1/attachments", "POST")
+  assert.equal(postUploadDecision.kind, "allow")
+  assert.deepEqual(postUploadDecision.requiredRoles, ["TENANT", "ADMIN", "DEPT_HEAD", "CONTRACT_OFFICER"])
+  assert.equal(postUploadDecision.requiredRoles?.includes("EMPLOYEE"), false)
+
   const postDecision = getStage1Surface("/api/requests/req-1/attachments/att-1", "POST")
   assert.equal(postDecision.kind, "notFound")
+})
+
+test("GET attachment resolves StoredFile (/api/files/<id>) attachments seamlessly", async () => {
+  const pdfBytes = Buffer.from("%PDF-1.4\nstored-platform-file\n%%EOF")
+  const handlers = createRequestAttachmentHandlers({
+    env: { UKETRO_FEATURE_HELPDESK: "true" },
+    requireUser: async () => ({ id: "tenant-owner", role: "TENANT" }),
+    findRequest: async () => ({ id: "req-200", authorId: "tenant-owner", isPlanned: false, premise: null }),
+    findAttachment: async () => ({
+      id: "att-stored-1",
+      requestId: "req-200",
+      fileUrl: "/api/files/sf-123?ext=.pdf",
+      fileName: "Схема.pdf",
+    }),
+    readPlatformFile: async (fileId) =>
+      fileId === "sf-123" ? { buffer: pdfBytes, size: pdfBytes.byteLength, contentType: "application/pdf" } : null,
+  })
+
+  const res = await handlers.GET(new Request("https://uketro.ru/api/requests/req-200/attachments/att-stored-1"), {
+    params: Promise.resolve({ id: "req-200", attachmentId: "att-stored-1" }),
+  })
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get("Content-Type"), "application/pdf")
+  assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff")
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()), pdfBytes)
 })

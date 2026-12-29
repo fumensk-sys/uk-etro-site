@@ -172,6 +172,10 @@ test("field employee meter boundaries: read active meters and submit readings wi
     assert.ok(entry, `отсутствует маршрут: ${routeKey}`)
     assert.ok(!entry.roles.includes("EMPLOYEE"), `${routeKey} не должен быть открыт EMPLOYEE`)
   }
+
+  const uploadAttachment = inventory.find((item) => key(item) === "POST /api/requests/:id/attachments")
+  assert.ok(uploadAttachment)
+  assert.deepEqual([...uploadAttachment.roles].sort(), ["ADMIN", "CONTRACT_OFFICER", "DEPT_HEAD", "TENANT"])
 })
 
 test("staff-only and admin-only write routes", () => {

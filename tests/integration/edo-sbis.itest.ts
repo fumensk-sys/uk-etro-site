@@ -7,7 +7,7 @@ import { PrismaClient } from "@prisma/client"
 import type { Actor } from "../../lib/api/with-auth"
 import { MockSbisClient } from "../../lib/edo/sbis/mock-client"
 import { createEdoRoutes } from "../../lib/edo/sbis/routes"
-import { syncSbisDocuments } from "../../lib/edo/sbis/sync"
+import { EdoSyncConflictError, syncSbisDocuments } from "../../lib/edo/sbis/sync"
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL?.trim()
 
@@ -195,6 +195,73 @@ test(
       assert.equal(statusRes.status, 200)
       const statusJson = (await statusRes.json()) as { counts: { total: number } }
       assert.equal(statusJson.counts.total, 7)
+
+      // BUG-01 (PG): параллельный запуск двух syncSbisDocuments на PostgreSQL атомарно пропускает ровно один процесс
+      const slowClient = new MockSbisClient()
+      const origList = slowClient.listChanges.bind(slowClient)
+      slowClient.listChanges = async (params) => {
+        await new Promise((resolve) => setTimeout(resolve, 40))
+        return origList(params)
+      }
+      const raceResults = await Promise.allSettled([
+        syncSbisDocuments(prisma, slowClient, { storageRootDir: tempRoot }),
+        syncSbisDocuments(prisma, slowClient, { storageRootDir: tempRoot }),
+      ])
+      assert.equal(raceResults.filter((r) => r.status === "fulfilled").length, 1)
+      const conflicts = raceResults.filter((r): r is PromiseRejectedResult => r.status === "rejected")
+      assert.equal(conflicts.length, 1)
+      assert.ok(conflicts[0]?.reason instanceof EdoSyncConflictError)
+
+      // BUG-01 (PG): сбой скачивания вложения не сдвигает курсор lastEventId в PostgreSQL
+      const stateBeforeFail = await prisma.edoSyncState.findUniqueOrThrow({ where: { provider: "SBIS" } })
+      const prevCursor = stateBeforeFail.lastEventId
+      const silentLogger = { info: () => undefined, warn: () => undefined, error: () => undefined }
+      let shouldFail = true
+      const retryClient: MockSbisClient = Object.create(new MockSbisClient())
+      retryClient.listChanges = async () => ({
+        Документ: [
+          {
+            Идентификатор: `${prefix}-flaky-doc`,
+            Тип: "ДокОтгрИсх",
+            Подтип: "УПД",
+            Направление: "Исходящий",
+            Номер: "УПД-PG-RETRY",
+            Дата: "20.12.2026",
+            Сумма: "5000.00",
+            Состояние: { Код: "7", Название: "Подписан" },
+            СсылкаНаPDF: "https://online.sbis.ru/pdf/pg-retry.pdf",
+            Событие: [{ Идентификатор: `${prefix}-evt-after-retry` }],
+          },
+        ],
+        Навигация: { ЕстьЕще: false },
+      })
+      retryClient.downloadFile = async () => {
+        if (shouldFail) {
+          throw new Error("СБИС вернул JSON вместо PDF")
+        }
+        return {
+          bytes: Buffer.from("%PDF-1.4\npg-recovered\n%%EOF"),
+          mimeType: "application/pdf",
+          fileName: "pg-retry.pdf",
+        }
+      }
+
+      const failedSync = await syncSbisDocuments(prisma, retryClient, {
+        storageRootDir: tempRoot,
+        logger: silentLogger,
+      })
+      assert.equal(failedSync.lastEventId, prevCursor)
+      const stateAfterFail = await prisma.edoSyncState.findUniqueOrThrow({ where: { provider: "SBIS" } })
+      assert.equal(stateAfterFail.lastEventId, prevCursor)
+      assert.equal(stateAfterFail.lastStatus, "ERROR")
+
+      shouldFail = false
+      const recoveredSync = await syncSbisDocuments(prisma, retryClient, {
+        storageRootDir: tempRoot,
+        logger: silentLogger,
+      })
+      assert.equal(recoveredSync.lastEventId, `${prefix}-evt-after-retry`)
+      assert.equal(recoveredSync.attachmentsSaved, 1)
     } finally {
       await prisma.edoAttachment.deleteMany({}).catch(() => undefined)
       await prisma.edoDocument.deleteMany({}).catch(() => undefined)

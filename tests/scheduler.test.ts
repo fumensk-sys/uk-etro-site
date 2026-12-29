@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { latestCronOccurrence, parseCron } from "../lib/scheduler/cron"
 import { createJobRegistry, parseInterval, type JobDefinition } from "../lib/scheduler/registry"
-import { createScheduler, type SchedulerStore } from "../lib/scheduler/run"
+import { createScheduler, MAX_CONCURRENT_JOBS, type SchedulerStore } from "../lib/scheduler/run"
 
 type Run = {
   id: string
@@ -188,4 +188,103 @@ test("registry validates keys, intervals and attempts", () => {
   const cronJob = registry.register(job({ key: "test.cron", schedule: { cron: "*/15 * * * *" }, run: async () => {} }))
   assert.equal(cronJob.attempts, 3)
   assert.equal(registry.register(job({ run: async () => {} })).attempts, 1)
+})
+
+test("MAX_CONCURRENT_JOBS = 2 ограничивает параллелизм tick(), а running очищается только в finally исходного job.run()", async () => {
+  assert.equal(MAX_CONCURRENT_JOBS, 2)
+
+  // 1. Проверка лимита MAX_CONCURRENT_JOBS = 2
+  const memory = memoryScheduler()
+  const registry = createJobRegistry()
+  let active = 0
+  let peakActive = 0
+  const releases: Array<() => void> = []
+
+  for (const idx of [1, 2, 3, 4]) {
+    registry.register(
+      job({
+        key: `test.concurrent${idx}`,
+        run: () =>
+          new Promise<void>((resolve) => {
+            active += 1
+            peakActive = Math.max(peakActive, active)
+            releases.push(() => {
+              active -= 1
+              resolve()
+            })
+          }),
+      }),
+    )
+  }
+
+  const scheduler = createScheduler({ store: memory.store, jobs: registry.list, clock: () => T0, useLease: false })
+  const tick1 = await scheduler.tick()
+  assert.equal(tick1.started.length, 2, "первый такт запускает не более MAX_CONCURRENT_JOBS = 2 задач")
+  assert.equal(peakActive, 2)
+
+  // Повторный такт при занятых слотах не запускает 3-ю и 4-ю задачи
+  const tickWhileBusy = await scheduler.tick()
+  assert.equal(tickWhileBusy.started.length, 0)
+
+  // Освобождаем первые две задачи и дожидаемся микрозадач finally
+  while (releases.length > 0) releases.shift()!()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+
+  const tick2 = await scheduler.tick()
+  assert.equal(tick2.started.length, 2, "следующий такт запускает оставшиеся 2 задачи")
+  assert.equal(peakActive, 2)
+  while (releases.length > 0) releases.shift()!()
+  await scheduler.stop()
+
+  // 2. Зависший после JobTimeoutError промис job.run удерживает ключ в running до своего завершения
+  const timeoutMem = memoryScheduler()
+  const timeoutReg = createJobRegistry()
+  let runCalls = 0
+  let releaseHungDbQuery!: () => void
+
+  timeoutReg.register(
+    job({
+      key: "test.hungdb",
+      timeoutMs: 20,
+      attempts: 2,
+      retryDelayMs: 10,
+      run: () => {
+        runCalls += 1
+        if (runCalls === 1) {
+          // Имитируем неотменяемый запрос БД, игнорирующий AbortSignal
+          return new Promise<void>((resolve) => {
+            releaseHungDbQuery = resolve
+          })
+        }
+        return Promise.resolve()
+      },
+    }),
+  )
+
+  let now = T0
+  const timeoutSched = createScheduler({ store: timeoutMem.store, jobs: timeoutReg.list, clock: () => now, useLease: false })
+  const keepAlive = setInterval(() => {}, 1_000)
+  try {
+    const firstReport = await timeoutSched.tick({ wait: true })
+    assert.deepEqual(firstReport.finished, [{ key: "test.hungdb", status: "FAILED" }])
+    assert.equal(timeoutMem.runs[0]?.error, "JOB_TIMEOUT")
+    assert.equal(runCalls, 1)
+
+    // Время прошло больше retryDelayMs, но исходный промис ещё висит -> ретрай НЕ должен наложиться
+    now = new Date(now.getTime() + 30_000)
+    const overlapReport = await timeoutSched.tick({ wait: true })
+    assert.equal(overlapReport.started.length, 0, "зависший промис не должен перекрываться новым запуском")
+    assert.equal(runCalls, 1)
+
+    // Как только исходный промис завершился, finally освобождает running и следующий такт выполняет ретрай
+    releaseHungDbQuery()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const retryReport = await timeoutSched.tick({ wait: true })
+    assert.deepEqual(retryReport.started, ["test.hungdb"])
+    assert.deepEqual(retryReport.finished, [{ key: "test.hungdb", status: "SUCCEEDED" }])
+    assert.equal(runCalls, 2)
+  } finally {
+    clearInterval(keepAlive)
+    await timeoutSched.stop()
+  }
 })

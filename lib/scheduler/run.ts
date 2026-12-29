@@ -70,9 +70,12 @@ export type SchedulerDeps = {
   leaseTtlMs?: number
   /** false — без аренды (разовый запуск из CLI или теста). */
   useLease?: boolean
+  /** Максимум одновременно выполняющихся задач в одном процессе (защита пула БД). */
+  maxConcurrentJobs?: number
 }
 
 export const LEASE_NAME = "scheduler"
+export const MAX_CONCURRENT_JOBS = 2
 
 export class JobTimeoutError extends Error {
   readonly code = "JOB_TIMEOUT"
@@ -99,40 +102,68 @@ export function createScheduler(deps: SchedulerDeps) {
   const tickMs = deps.tickMs ?? 15_000
   const leaseTtlMs = deps.leaseTtlMs ?? Math.max(tickMs * 6, 60_000)
   const useLease = deps.useLease ?? true
+  const maxConcurrentJobs = Math.max(1, deps.maxConcurrentJobs ?? MAX_CONCURRENT_JOBS)
   const running = new Map<string, Promise<void>>()
+  const inFlightOutcomes = new Set<Promise<void>>()
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = true
   let leader = false
   let failedTicks = 0
 
-  async function execute(job: RegisteredJob, runId: string, scheduledFor: Date): Promise<"SUCCEEDED" | "FAILED"> {
+  function startExecution(
+    job: RegisteredJob,
+    runId: string,
+    scheduledFor: Date,
+  ): { outcome: Promise<"SUCCEEDED" | "FAILED">; rawSettled: Promise<void> } {
     const controller = new AbortController()
     const now = clock()
     let timeout: ReturnType<typeof setTimeout> | null = null
-    try {
-      const result = await Promise.race([
-        job.run({ key: job.key, scheduledFor, now, runId, signal: controller.signal, log }),
-        new Promise<never>((_, reject) => {
-          timeout = setTimeout(() => {
-            // Сначала reject: задача, остановившаяся по сигналу, не должна выиграть гонку как SUCCEEDED.
-            reject(new JobTimeoutError(job.key, job.timeoutMs))
-            controller.abort()
-          }, job.timeoutMs)
-          timeout.unref?.()
-        }),
-      ])
-      await deps.store.finishRun({ id: runId, status: "SUCCEEDED", finishedAt: clock(), error: null, result: toResult(result) })
-      return "SUCCEEDED"
-    } catch (error) {
-      const code = errorCode(error)
-      log.error("scheduler.jobFailed", { job: job.key, code })
-      await deps.store
-        .finishRun({ id: runId, status: "FAILED", finishedAt: clock(), error: code, result: null })
-        .catch(() => log.error("scheduler.finishFailed", { job: job.key }))
-      return "FAILED"
-    } finally {
-      if (timeout) clearTimeout(timeout)
-    }
+
+    const rawRunPromise = Promise.resolve().then(() =>
+      job.run({ key: job.key, scheduledFor, now, runId, signal: controller.signal, log }),
+    )
+
+    // Снимаем признак выполнения строго после завершения исходного промиса job.run(...),
+    // а не после Promise.race, чтобы зависший на тайм-ауте запрос БД не перекрылся ретраем.
+    const rawSettled = rawRunPromise
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        running.delete(job.key)
+      })
+
+    running.set(job.key, rawSettled)
+
+    const outcome = (async (): Promise<"SUCCEEDED" | "FAILED"> => {
+      try {
+        const result = await Promise.race([
+          rawRunPromise,
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => {
+              // Сначала reject: задача, остановившаяся по сигналу, не должна выиграть гонку как SUCCEEDED.
+              reject(new JobTimeoutError(job.key, job.timeoutMs))
+              controller.abort()
+            }, job.timeoutMs)
+            timeout.unref?.()
+          }),
+        ])
+        await deps.store.finishRun({ id: runId, status: "SUCCEEDED", finishedAt: clock(), error: null, result: toResult(result) })
+        return "SUCCEEDED"
+      } catch (error) {
+        const code = errorCode(error)
+        log.error("scheduler.jobFailed", { job: job.key, code })
+        await deps.store
+          .finishRun({ id: runId, status: "FAILED", finishedAt: clock(), error: code, result: null })
+          .catch(() => log.error("scheduler.finishFailed", { job: job.key }))
+        return "FAILED"
+      } finally {
+        if (timeout) clearTimeout(timeout)
+      }
+    })()
+
+    return { outcome, rawSettled }
   }
 
   /**
@@ -158,6 +189,7 @@ export function createScheduler(deps: SchedulerDeps) {
     }
     const launched: Array<Promise<void>> = []
     for (const job of deps.jobs()) {
+      if (running.size >= maxConcurrentJobs) break
       if (running.has(job.key)) continue
       const scheduledFor = job.latestSlot(now)
       if (!scheduledFor) continue
@@ -172,12 +204,14 @@ export function createScheduler(deps: SchedulerDeps) {
       })
       if (!runId) continue
       report.started.push(job.key)
-      const tracked = execute(job, runId, scheduledFor)
-        .then((status) => {
-          report.finished.push({ key: job.key, status })
-        })
-        .finally(() => running.delete(job.key))
-      running.set(job.key, tracked)
+      const { outcome } = startExecution(job, runId, scheduledFor)
+      const tracked = outcome.then((status) => {
+        report.finished.push({ key: job.key, status })
+      })
+      inFlightOutcomes.add(tracked)
+      void tracked.finally(() => {
+        inFlightOutcomes.delete(tracked)
+      })
       launched.push(tracked)
     }
     if (options.wait) await Promise.all(launched)
@@ -224,7 +258,7 @@ export function createScheduler(deps: SchedulerDeps) {
       stopped = true
       if (timer) clearTimeout(timer)
       if (current) await current
-      await Promise.allSettled([...running.values()])
+      await Promise.allSettled([...running.values(), ...inFlightOutcomes])
       if (useLease) await deps.store.releaseLease(LEASE_NAME, instanceId).catch(() => {})
     },
   }

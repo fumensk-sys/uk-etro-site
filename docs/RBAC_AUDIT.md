@@ -201,7 +201,7 @@
 | GET | `/api/request-templates` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
 | POST | `/api/request-templates` | сессия | ADMIN | — |
 | GET | `/api/requests/:id/attachments/:attachmentId` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
-| POST | `/api/requests/:id/attachments` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
+| POST | `/api/requests/:id/attachments` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER | — |
 | POST | `/api/requests/:id/cancel` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | обработчик модуля |
 | POST | `/api/requests/:id/comments` | сессия | TENANT, ADMIN, DEPT_HEAD, CONTRACT_OFFICER, EMPLOYEE | — |
 | POST | `/api/requests/:id/rating` | без сессии | — | — |

@@ -63,6 +63,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "notificationRule.reset": "Правило уведомлений сброшено",
   "siteSetting.update": "Изменена настройка",
   "premise.availabilityChange": "Изменена доступность помещения",
+  "premise.tenantChange": "Изменён арендатор помещения",
+  "tenantDocument.create": "Загружен документ арендатора",
   "premise.readinessConfirm": "Готовность помещения подтверждена",
   "premise.readinessRevoke": "Готовность помещения отозвана",
   "premise.autoOpen": "Помещение открыто автоматически",
@@ -104,6 +106,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   Tariff: "Тариф",
   ChargeRun: "Расчёт начислений",
   EdoDocument: "Документ ЭДО",
+  TenantDocument: "Документ арендатора",
 }
 
 export const AUDIT_FIELD_LABELS: Record<string, string> = {

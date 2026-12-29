@@ -5,6 +5,7 @@ import type { Prisma, PrismaClient } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { getCapability } from "@/lib/capabilities"
+import { detectMime, MIME } from "@/lib/files/signature"
 import { getUploadsDirectory } from "@/lib/file-storage"
 import { propertyPhotoKey, type AdminPropertyVisibility } from "@/lib/admin-properties"
 import { createAdminPropertyHandlers } from "@/lib/admin-properties-route"
@@ -196,8 +197,28 @@ export const adminPropertyHandlers = createAdminPropertyHandlers({
     }))
   },
   writeAudit: async (event) => {
-    const { writeSecurityAudit } = await import("@/lib/security/audit-log")
-    await writeSecurityAudit({ type: event.type as "PREMISE_TENANT_CHANGED", success: event.success })
+    const [{ writeSecurityAudit }, { audit }] = await Promise.all([
+      import("@/lib/security/audit-log"),
+      import("@/lib/audit/log"),
+    ])
+    await writeSecurityAudit({
+      type: event.type as "PREMISE_TENANT_CHANGED",
+      success: event.success,
+      userId: event.actorId,
+      metadata: {
+        entityId: event.entityId,
+        before: event.before ?? null,
+        after: event.after ?? null,
+      },
+    })
+    await audit({
+      actorId: event.actorId,
+      action: "premise.tenantChange",
+      entity: "Premise",
+      entityId: event.entityId,
+      before: event.before ?? null,
+      after: event.after ?? null,
+    })
   },
   requireUser: (request) => requireCurrentUser(request),
   listProperties: (isArchived) =>
@@ -260,8 +281,8 @@ export const adminPropertyHandlers = createAdminPropertyHandlers({
       where: { id },
       include: { building: { select: { name: true, address: true } } },
     }),
-  async savePhoto(premiseId, fileName, bytes) {
-    const ext = fileName.toLowerCase().endsWith(".png") ? ".png" : ".jpeg"
+  async savePhoto(premiseId, _fileName, bytes) {
+    const ext = detectMime(bytes) === MIME.png ? ".png" : ".jpeg"
     const storedName = `${Date.now()}-${randomUUID()}${ext}`
     const storageKey = propertyPhotoKey(premiseId, storedName)
     const filePath = resolveStoredPhoto(storageKey)

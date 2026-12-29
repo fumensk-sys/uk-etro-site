@@ -143,6 +143,7 @@ model User {
   siteSettings        SiteSetting[]        @relation("SiteSettingAuthor") // relation for 3.7
 
   @@index([departmentId])
+  @@index([role, isActive])
 }
 
 model Building {
@@ -247,6 +248,8 @@ model Contract {
 
   @@unique([source, contractNumber])
   @@unique([source, externalId])
+  @@index([tenantId, status])
+  @@index([premiseId])
 }
 
 model Document {
@@ -322,6 +325,10 @@ model Request {
 
   @@index([departmentId])
   @@index([workTypeId])
+  @@index([status, slaDeadline])
+  @@index([assignedToId, status])
+  @@index([authorId, isPlanned, createdAt])
+  @@index([premiseId])
 }
 
 model RequestComment {

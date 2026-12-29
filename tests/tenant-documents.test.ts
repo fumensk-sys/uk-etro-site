@@ -2,12 +2,13 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
+import type { AuditEntry } from "../lib/audit/log"
 import {
   assertCanReadTenantDocument,
   isTenantDocumentType,
   tenantDocumentKey,
 } from "../lib/tenant-documents"
-import { createTenantDocumentHandlers } from "../lib/tenant-documents-route"
+import { createTenantDocumentHandlers, MAX_TENANT_DOCUMENT_BYTES } from "../lib/tenant-documents-route"
 
 test("only CONTRACT ACT INVOICE are accepted tenant document types", () => {
   assert.equal(isTenantDocumentType("CONTRACT"), true)
@@ -33,7 +34,7 @@ test("admin, contract officer and owning tenant can read a tenant document", () 
   )
 })
 
-function memoryDocs() {
+function memoryDocs(audits: AuditEntry[] = []) {
   const rows = new Map<string, {
     id: string; tenantId: string; type: string; title: string; fileName: string; storageKey: string; createdAt: Date
   }>()
@@ -41,6 +42,9 @@ function memoryDocs() {
   let seq = 1
   return createTenantDocumentHandlers({
     env: { UKETRO_FEATURE_DOCUMENTS: "true" },
+    audit: async (entry) => {
+      audits.push(entry)
+    },
     requireUser: async (request) => {
       const role = request.headers.get("x-test-role")
       const id = request.headers.get("x-test-user") ?? "actor"
@@ -223,4 +227,57 @@ test("document UI pages call the tenant-documents API and hide delete when !canD
   assert.doesNotMatch(admin, /\/api\/users/)
   assert.match(tenant, /\/api\/tenant-documents/)
   assert.doesNotMatch(admin, /FeaturePlaceholder/)
+})
+
+test("POST /api/tenant-documents: отказ на пустой файл, превышение 25 МБ, поддельный MIME и запись tenantDocument.create в аудит", async () => {
+  const audits: AuditEntry[] = []
+  const api = memoryDocs(audits)
+
+  // 1. Поддельный PDF (клиентский Content-Type application/pdf, но внутри HTML) -> 400
+  const fakeForm = new FormData()
+  fakeForm.set("tenantId", "t1")
+  fakeForm.set("title", "Подделка")
+  fakeForm.set("type", "ACT")
+  fakeForm.set("file", new File([Buffer.from("<html><script>alert(1)</script></html>")], "fake.pdf", { type: "application/pdf" }))
+  const fakeRes = await api.POST(request("/api/tenant-documents", { method: "POST", role: "ADMIN", user: "admin-1", body: fakeForm }))
+  assert.equal(fakeRes.status, 400)
+  assert.equal(audits.length, 0)
+
+  // 2. Пустой файл -> 400
+  const emptyForm = new FormData()
+  emptyForm.set("tenantId", "t1")
+  emptyForm.set("title", "Пустой")
+  emptyForm.set("type", "ACT")
+  emptyForm.set("file", new File([Buffer.alloc(0)], "empty.pdf", { type: "application/pdf" }))
+  const emptyRes = await api.POST(request("/api/tenant-documents", { method: "POST", role: "ADMIN", user: "admin-1", body: emptyForm }))
+  assert.equal(emptyRes.status, 400)
+
+  // 3. Превышение лимита 25 МБ -> 413 до сохранения
+  const bigBytes = Buffer.alloc(MAX_TENANT_DOCUMENT_BYTES + 1, 0x20)
+  Buffer.from("%PDF-1.4\n").copy(bigBytes, 0)
+  const bigForm = new FormData()
+  bigForm.set("tenantId", "t1")
+  bigForm.set("title", "Огромный")
+  bigForm.set("type", "CONTRACT")
+  bigForm.set("file", new File([bigBytes], "huge.pdf", { type: "application/pdf" }))
+  const bigRes = await api.POST(request("/api/tenant-documents", { method: "POST", role: "ADMIN", user: "admin-1", body: bigForm }))
+  assert.equal(bigRes.status, 413)
+  assert.equal(audits.length, 0)
+
+  // 4. Валидный PDF (даже с нейтральным клиентским типом application/octet-stream) -> 201 + запись аудита с реальным actorId и entityId
+  const validForm = new FormData()
+  validForm.set("tenantId", "t1")
+  validForm.set("title", "Акт сверки")
+  validForm.set("type", "ACT")
+  validForm.set("file", new File([Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF")], "act.pdf", { type: "application/octet-stream" }))
+  const validRes = await api.POST(
+    request("/api/tenant-documents", { method: "POST", role: "CONTRACT_OFFICER", user: "officer-77", body: validForm }),
+  )
+  assert.equal(validRes.status, 201)
+  const createdDoc = (await validRes.json()).document as { id: string }
+  assert.equal(audits.length, 1)
+  assert.equal(audits[0]?.actorId, "officer-77")
+  assert.equal(audits[0]?.action, "tenantDocument.create")
+  assert.equal(audits[0]?.entity, "TenantDocument")
+  assert.equal(audits[0]?.entityId, createdDoc.id)
 })
