@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import test from "node:test"
-import { makePasswordResetService } from "../lib/auth/password-reset-service"
+import { createPrismaPasswordResetRepository, makePasswordResetService } from "../lib/auth/password-reset-service"
 
 const genericAccepted = { ok: true, code: "ACCEPTED" } as const
 
@@ -111,6 +111,14 @@ function createHarness(options?: { smtpConfigured?: boolean; failDelivery?: bool
           row.usedAt = now
         }
       },
+      async invalidateUserTokens(userId: string, at = now) {
+        for (const row of tokens) {
+          if (row.userId === userId && row.usedAt === null) {
+            row.invalidated = true
+            row.usedAt = at
+          }
+        }
+      },
       async findValidToken(tokenHash: string, at: Date) {
         return (
           tokens.find(
@@ -128,10 +136,16 @@ function createHarness(options?: { smtpConfigured?: boolean; failDelivery?: bool
         passwordHash: string
         now: Date
       }) {
-        const token = tokens.find((row) => row.id === input.tokenId)
+        const token = tokens.find(
+          (row) => row.id === input.tokenId && row.userId === input.userId && row.usedAt === null && row.expiresAt > input.now,
+        )
         const user = [...users.values()].find((row) => row.id === input.userId)
-        if (!token || !user) throw new Error("INVALID_TOKEN")
-        token.usedAt = input.now
+        if (!token || !user) throw new Error("INVALID_RESET")
+        for (const row of tokens) {
+          if (row.userId === input.userId && row.usedAt === null) {
+            row.usedAt = input.now
+          }
+        }
         user.password = input.passwordHash
         user.sessionVersion += 1
       },
@@ -215,4 +229,124 @@ test("configured SMTP has one enumeration-safe accepted response", async () => {
   harness.fakeMailAdapter.failNextDelivery()
   assert.deepEqual(await harness.requestPasswordReset("tenant@example.ru"), genericAccepted)
   assert.equal(harness.resetRepository.latest().invalidated, true)
+})
+
+test("SEC-03: createPrismaPasswordResetRepository атомарно гасит токен через updateMany, отзывает остальные активные токены userId при смене пароля и при повторном выпуске", async () => {
+  const now = new Date("2026-12-29T12:00:00.000Z")
+  const tokens: Array<{ id: string; userId: string; tokenHash: string; expiresAt: Date; usedAt: Date | null }> = []
+  let userPassword = "initial-hash"
+  let userSessionVersion = 1
+  let sessionsRevokedAt: Date | null = null
+
+  const fakePrisma = {
+    user: {
+      findUnique: async () => ({ id: "u-1", email: "user@uketro.ru", isActive: true }),
+      update: async ({ data }: { data: { password: string; sessionVersion: { increment: number } } }) => {
+        userPassword = data.password
+        userSessionVersion += data.sessionVersion.increment
+        return {}
+      },
+    },
+    passwordResetToken: {
+      create: async ({ data }: { data: { userId: string; tokenHash: string; expiresAt: Date } }) => {
+        const row = { id: `t-${tokens.length + 1}`, ...data, usedAt: null }
+        tokens.push(row)
+        return row
+      },
+      update: async ({ where, data }: { where: { id: string }; data: { usedAt: Date } }) => {
+        const found = tokens.find((t) => t.id === where.id)
+        if (found) found.usedAt = data.usedAt
+        return found
+      },
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id?: string; userId?: string; usedAt?: null; expiresAt?: { gt: Date } }
+        data: { usedAt: Date }
+      }) => {
+        let count = 0
+        for (const t of tokens) {
+          if (where.id !== undefined && t.id !== where.id) continue
+          if (where.userId !== undefined && t.userId !== where.userId) continue
+          if ("usedAt" in where && t.usedAt !== where.usedAt) continue
+          if (where.expiresAt?.gt && !(t.expiresAt > where.expiresAt.gt)) continue
+          t.usedAt = data.usedAt
+          count += 1
+        }
+        return { count }
+      },
+      findFirst: async ({ where }: { where: { tokenHash: string; usedAt: null; expiresAt: { gt: Date } } }) =>
+        tokens.find((t) => t.tokenHash === where.tokenHash && t.usedAt === null && t.expiresAt > where.expiresAt.gt) ?? null,
+    },
+    authSession: {
+      updateMany: async ({ data }: { data: { revokedAt: Date } }) => {
+        sessionsRevokedAt = data.revokedAt
+        return { count: 1 }
+      },
+    },
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(fakePrisma),
+  }
+
+  const repo = createPrismaPasswordResetRepository(fakePrisma as never)
+
+  // 1. Повторный createToken отзывает предыдущий активный токен этого userId, не трогая чужого пользователя
+  tokens.push({
+    id: "t-other",
+    userId: "u-other",
+    tokenHash: "hash-other",
+    expiresAt: new Date(now.getTime() + 86_400_000),
+    usedAt: null,
+  })
+  const first = await repo.createToken({
+    userId: "u-1",
+    tokenHash: "hash-1",
+    expiresAt: new Date(now.getTime() + 86_400_000),
+  })
+  assert.equal(first.usedAt, null)
+
+  const second = await repo.createToken({
+    userId: "u-1",
+    tokenHash: "hash-2",
+    expiresAt: new Date(now.getTime() + 86_400_000),
+  })
+  assert.notEqual(tokens.find((t) => t.id === first.id)?.usedAt, null, "первый инвайт-токен должен быть отозван при повторной отправке")
+  assert.equal(second.usedAt, null)
+  assert.equal(tokens.find((t) => t.id === "t-other")?.usedAt, null, "токен другого пользователя не затрагивается")
+
+  // 2. Если параллельно добавился ещё один активный токен того же userId, confirmReset гасит оба
+  tokens.push({
+    id: "t-parallel",
+    userId: "u-1",
+    tokenHash: "hash-parallel",
+    expiresAt: new Date(now.getTime() + 86_400_000),
+    usedAt: null,
+  })
+
+  await repo.confirmReset({
+    tokenId: second.id,
+    userId: "u-1",
+    passwordHash: "new-bcrypt-hash",
+    now,
+  })
+  assert.equal(userPassword, "new-bcrypt-hash")
+  assert.equal(userSessionVersion, 2)
+  assert.deepEqual(sessionsRevokedAt, now)
+  assert.equal(
+    tokens.filter((t) => t.userId === "u-1" && t.usedAt === null).length,
+    0,
+    "все токены u-1 должны быть погашены после смены пароля",
+  )
+
+  // 3. Гонка / повторное использование уже погашенного токена: атомарный updateMany возвращает count=0 → INVALID_RESET без смены пароля
+  await assert.rejects(
+    repo.confirmReset({
+      tokenId: second.id,
+      userId: "u-1",
+      passwordHash: "attacker-hash",
+      now,
+    }),
+    /INVALID_RESET/,
+  )
+  assert.equal(userPassword, "new-bcrypt-hash")
 })

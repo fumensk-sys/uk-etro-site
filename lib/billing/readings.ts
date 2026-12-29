@@ -42,6 +42,7 @@ export type ReadingCheckCode =
   | "INVALID_DATE"
   | "INVALID_PERIOD"
   | "INVALID_COEFFICIENT"
+  | "COEFFICIENT_ON_RESET"
   | "PHOTO_REQUIRED"
   | "METER_ARCHIVED"
   | "BEFORE_INSTALLATION"
@@ -237,7 +238,7 @@ export function checkReading(input: {
       )
     }
   }
-  const sameDate = others.find((reading) => reading.readAt === readAt)
+  const sameDate = others.find((reading) => reading.status !== "RETURNED" && reading.readAt === readAt)
   if (sameDate) {
     return failure("DUPLICATE_DATE", `На ${formatDateRu(readAt)} уже есть показание этого прибора.`, {
       readingId: sameDate.id,
@@ -320,6 +321,9 @@ export function checkMeterEvent(input: {
   const occurredAt = draft.occurredAt
   let coefficientAfter: Rational | null = null
   if (draft.coefficientAfter !== undefined && draft.coefficientAfter !== null && draft.coefficientAfter !== "") {
+    if (draft.kind === "RESET") {
+      return failure("COEFFICIENT_ON_RESET", "Коэффициент меняется только при замене прибора.")
+    }
     coefficientAfter = parseCoefficient(draft.coefficientAfter)
     if (!coefficientAfter) {
       return failure("INVALID_COEFFICIENT", "Коэффициент — число больше 0, не более 4 знаков после запятой.")

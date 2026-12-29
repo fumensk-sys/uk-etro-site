@@ -8,6 +8,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client"
 import { audit } from "@/lib/audit/log"
 import { prisma } from "@/lib/prisma"
+import type { TenantContractWindow } from "./access"
 import { Rational } from "./decimal"
 import { isoDateToDate, toIsoDate } from "./period"
 import {
@@ -176,6 +177,48 @@ async function unique<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Интервалы дат договоров арендатора по помещениям (портальные Contract и импортированные LeaseContract). */
+export async function loadTenantContractWindows(db: Db, userId: string): Promise<TenantContractWindow[]> {
+  const [portalContracts, leasePremises] = await Promise.all([
+    db.contract.findMany({
+      where: { tenantId: userId },
+      select: { premiseId: true, startDate: true, endDate: true },
+    }),
+    db.leaseContractPremise.findMany({
+      where: {
+        leaseContract: {
+          isArchived: false,
+          counterparty: { portalUserId: userId },
+        },
+      },
+      select: {
+        premiseId: true,
+        startDate: true,
+        endDate: true,
+        leaseContract: { select: { date: true, startDate: true, endDate: true, terminationDate: true } },
+      },
+    }),
+  ])
+
+  const windows: TenantContractWindow[] = portalContracts.map((contract) => ({
+    premiseId: contract.premiseId,
+    startDate: toIsoDate(contract.startDate),
+    endDate: contract.endDate ? toIsoDate(contract.endDate) : null,
+  }))
+
+  for (const row of leasePremises) {
+    const effectiveStart = row.startDate ?? row.leaseContract.startDate ?? row.leaseContract.date
+    const effectiveEnd = row.endDate ?? row.leaseContract.terminationDate ?? row.leaseContract.endDate
+    windows.push({
+      premiseId: row.premiseId,
+      startDate: toIsoDate(effectiveStart),
+      endDate: effectiveEnd ? toIsoDate(effectiveEnd) : null,
+    })
+  }
+
+  return windows
+}
+
 function createReader(db: Db): MeterReader {
   return {
     async getMeter(id) {
@@ -299,6 +342,9 @@ function createReader(db: Db): MeterReader {
         select: { id: true },
       })
       return rows.map((row) => row.id)
+    },
+    async tenantContractWindows(userId) {
+      return loadTenantContractWindows(db, userId)
     },
   }
 }

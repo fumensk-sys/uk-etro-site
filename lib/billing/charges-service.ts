@@ -354,7 +354,7 @@ async function loadRunInput(tx: Prisma.TransactionClient, buildingId: string, pe
   const meters = await tx.meter.findMany({
     where: { buildingId, installedAt: { lt: isoDateToDate(periodEnd(period)) } },
     include: {
-      shares: { select: { premiseId: true, percent: true } },
+      shares: { select: { premiseId: true, percent: true, premise: { select: { isArchived: true } } } },
       readings: { where: { activeKey: { not: null }, period: { lte: period } } },
       events: { where: { cancelledAt: null } },
     },
@@ -377,7 +377,11 @@ async function loadRunInput(tx: Prisma.TransactionClient, buildingId: string, pe
       periodStartDay: meter.periodStartDay,
       premiseId: meter.premiseId,
       isShared: meter.isShared,
-      shares: meter.shares.map((share) => ({ premiseId: share.premiseId, percent: dec(share.percent) as string })),
+      shares: meter.shares.map((share) => ({
+        premiseId: share.premiseId,
+        percent: dec(share.percent) as string,
+        isArchived: share.premise.isArchived,
+      })),
       readings: meter.readings.map((reading) => ({
         id: reading.id,
         kind: reading.kind,
@@ -432,29 +436,32 @@ export async function createChargeRun(
           buildingId: input.buildingId,
           version: (latest?.version ?? 0) + 1,
           rules,
-          totalAmount: totals.totalAmount,
+          totalAmount: new Prisma.Decimal(totals.totalAmount),
           linesCount: totals.linesCount,
           issuesCount: totals.issuesCount,
           note: input.note ?? "",
           createdById: actor.id,
-          lines: {
-            create: lines.map((line) => ({
-              meterId: line.meterId,
-              component: line.component ?? "",
-              premiseId: line.premiseId,
-              status: line.status,
-              sharePercent: line.sharePercent,
-              consumption: line.consumption,
-              amount: line.amount,
-              unit: line.unit,
-              issueCode: line.issueCode,
-              issueMessage: line.issueMessage,
-              details: line.details as Prisma.InputJsonValue,
-            })),
-          },
         },
         include: runInclude,
       })
+      if (lines.length > 0) {
+        await tx.chargeLine.createMany({
+          data: lines.map((line) => ({
+            runId: run.id,
+            meterId: line.meterId,
+            component: line.component ?? "",
+            premiseId: line.premiseId,
+            status: line.status,
+            sharePercent: line.sharePercent === null ? null : new Prisma.Decimal(line.sharePercent),
+            consumption: line.consumption === null ? null : new Prisma.Decimal(line.consumption),
+            amount: line.amount === null ? null : new Prisma.Decimal(line.amount),
+            unit: line.unit,
+            issueCode: line.issueCode,
+            issueMessage: line.issueMessage,
+            details: line.details as Prisma.InputJsonValue,
+          })),
+        })
+      }
       await audit(
         {
           actorId: actor.id,
@@ -489,6 +496,34 @@ export async function confirmChargeRun(
       fail(409, "RUN_HAS_ISSUES", `В расчёте ${run.issuesCount} строк без начисления: исправьте данные и пересчитайте или подтвердите с причинами.`, {
         issuesCount: run.issuesCount,
       })
+    }
+    const runLines = await tx.chargeLine.findMany({
+      where: { runId },
+      select: { details: true },
+    })
+    const usedReadingIds = [
+      ...new Set(
+        runLines.flatMap((line) => {
+          const details = line.details as ChargeLineDetails | null
+          return Array.isArray(details?.readingIds) ? details.readingIds : []
+        }),
+      ),
+    ]
+    if (usedReadingIds.length > 0) {
+      const activeConfirmed = await tx.meterReading.findMany({
+        where: { id: { in: usedReadingIds }, activeKey: { not: null }, status: "CONFIRMED" },
+        select: { id: true },
+      })
+      const validIds = new Set(activeConfirmed.map((reading) => reading.id))
+      const staleReadingIds = usedReadingIds.filter((id) => !validIds.has(id))
+      if (staleReadingIds.length > 0) {
+        fail(
+          409,
+          "STALE_CHARGE_RUN",
+          "Исходные показания изменились после расчёта: выполните пересчёт перед подтверждением.",
+          { readingIds: staleReadingIds },
+        )
+      }
     }
     const previous = await tx.chargeRun.findMany({
       where: { buildingId: run.buildingId, period: run.period, status: "CONFIRMED" },

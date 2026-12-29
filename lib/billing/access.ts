@@ -39,6 +39,12 @@ export type MeterAccessTarget = {
   sharePremiseIds: readonly string[]
 }
 
+export type TenantContractWindow = {
+  premiseId: string
+  startDate: string
+  endDate: string | null
+}
+
 export function isStaff(actor: Pick<Actor, "role">): boolean {
   return isStaffRole(actor.role)
 }
@@ -49,6 +55,9 @@ export function meterAccess(
   action: MeterAction,
   tenantPremiseIds: readonly string[] = [],
 ): AccessDecision {
+  if (meter.isArchived && (actor.role === "EMPLOYEE" || actor.role === "TENANT")) {
+    return "not_found"
+  }
   if (isStaff(actor)) {
     if (action === "view") return "allow"
     if (action === "submit") return READING_SUBMIT_ROLES.includes(actor.role) ? "allow" : "forbidden"
@@ -79,4 +88,25 @@ export function canCorrectReading(
 /** Фото к показанию обязательно для сотрудника на обходе (ТЗ 3.5.1); администратор и арендатор — по желанию. */
 export function photoRequiredFor(actor: Pick<Actor, "role">): boolean {
   return actor.role === "EMPLOYEE" || actor.role === "DEPT_HEAD"
+}
+
+/**
+ * Видимость исторических показаний и их фото для TENANT (SEC-04):
+ * арендатор видит показания, которые передал сам, либо снятые в интервале дат
+ * его договоров по помещению прибора, чтобы новый арендатор не видел историю и фото предыдущего.
+ */
+export function canTenantSeeReading(
+  actorId: string,
+  reading: { readAt: string; submittedById: string },
+  meterPremiseIds: readonly string[],
+  contracts: readonly TenantContractWindow[],
+): boolean {
+  if (reading.submittedById === actorId) return true
+  if (meterPremiseIds.length === 0) return false
+  return contracts.some(
+    (contract) =>
+      meterPremiseIds.includes(contract.premiseId) &&
+      reading.readAt >= contract.startDate &&
+      (contract.endDate === null || reading.readAt <= contract.endDate),
+  )
 }

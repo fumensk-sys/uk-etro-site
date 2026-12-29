@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
-import { createAdminContractHandlers } from "../lib/admin-contracts-route"
+import { createAdminContractHandlers, DuplicateContractNumberError } from "../lib/admin-contracts-route"
 
 type Row = {
   id: string
@@ -16,19 +16,23 @@ type Row = {
 
 function memory() {
   const rows = new Map<string, Row>()
-  const audits: Array<{ type: string }> = []
+  const audits: Array<{ type: string; userId?: string; metadata?: Record<string, unknown> }> = []
   let n = 1
   const api = createAdminContractHandlers({
     env: { UKETRO_FEATURE_ADMIN_DOCUMENTS: "true" },
     requireUser: async (request) => {
       const role = request.headers.get("x-test-role")
       if (!role) return null
-      return { id: "actor", role }
+      const actorId = request.headers.get("x-test-actor-id") ?? `actor-${role.toLowerCase()}`
+      return { id: actorId, role }
     },
     premiseExists: async (id) => id === "p1",
     tenantExists: async (id) => id === "t1",
     listContracts: async () => [...rows.values()],
     createContract: async (input) => {
+      if ([...rows.values()].some((existing) => existing.number === input.number)) {
+        throw new DuplicateContractNumberError()
+      }
       const row: Row = {
         id: `c${n++}`,
         tenantId: input.tenantId,
@@ -152,4 +156,89 @@ test("admin users UI binds a contract", () => {
   const source = readFileSync(join(process.cwd(), "app/admin/users/page.tsx"), "utf8")
   assert.match(source, /\/api\/admin\/contracts/)
   assert.match(source, /договор/i)
+})
+
+test("SEC-01 contracts: writeAudit атрибутирует userId реальному сотруднику (gate.user.id, а не tenantId), а дубль номера договора (P2002) возвращает 409", async () => {
+  const { api, audits } = memory()
+
+  const created = await api.POST(
+    new Request("https://uketro.ru/api/admin/contracts", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-test-role": "CONTRACT_OFFICER",
+        "x-test-actor-id": "officer-42",
+      },
+      body: JSON.stringify({ tenantId: "t1", premiseId: "p1", number: "Д-42", dateStart: "2026-03-01" }),
+    }),
+  )
+  assert.equal(created.status, 201)
+  const contractId = ((await created.json()) as { contract: { id: string } }).contract.id
+
+  assert.equal(audits.length, 1)
+  assert.equal(audits[0].type, "CONTRACT_CREATED")
+  assert.equal(audits[0].userId, "officer-42", "в SecurityAuditEvent.userId должен писаться сотрудник УК, а не арендатор")
+  assert.deepEqual(audits[0].metadata, {
+    contractId,
+    tenantId: "t1",
+    premiseId: "p1",
+    number: "Д-42",
+  })
+
+  // Повторная отправка с тем же номером договора → 409 CONTRACT_NUMBER_TAKEN (не 500)
+  const duplicate = await api.POST(
+    new Request("https://uketro.ru/api/admin/contracts", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-test-role": "CONTRACT_OFFICER",
+        "x-test-actor-id": "officer-42",
+      },
+      body: JSON.stringify({ tenantId: "t1", premiseId: "p1", number: "Д-42", dateStart: "2026-03-01" }),
+    }),
+  )
+  assert.equal(duplicate.status, 409)
+  assert.equal(((await duplicate.json()) as { code: string }).code, "CONTRACT_NUMBER_TAKEN")
+  assert.equal(audits.length, 1, "при 409 запись об успешном создании не пишется")
+
+  // Прямой Prisma-код P2002 тоже перехватывается в 409
+  const rawP2002Api = createAdminContractHandlers({
+    env: { UKETRO_FEATURE_ADMIN_DOCUMENTS: "true" },
+    requireUser: async () => ({ id: "admin-7", role: "ADMIN" }),
+    premiseExists: async () => true,
+    tenantExists: async () => true,
+    listContracts: async () => [],
+    createContract: async () => {
+      throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" })
+    },
+    archiveContract: async () => null,
+    writeAudit: async () => {},
+  })
+  const rawDupRes = await rawP2002Api.POST(
+    req("/api/admin/contracts", {
+      method: "POST",
+      role: "ADMIN",
+      body: { tenantId: "t1", premiseId: "p1", number: "Д-99", dateStart: "2026-03-01" },
+    }),
+  )
+  assert.equal(rawDupRes.status, 409)
+
+  // Архивация договора также фиксирует userId сотрудника УК
+  const archived = await api.PATCH(
+    new Request(`https://uketro.ru/api/admin/contracts/${contractId}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        "x-test-role": "ADMIN",
+        "x-test-actor-id": "admin-99",
+      },
+      body: JSON.stringify({ status: "ARCHIVED" }),
+    }),
+    { params: Promise.resolve({ id: contractId }) },
+  )
+  assert.equal(archived.status, 200)
+  assert.equal(audits.length, 2)
+  assert.equal(audits[1].type, "CONTRACT_ARCHIVED")
+  assert.equal(audits[1].userId, "admin-99")
+  assert.equal(audits[1].metadata?.tenantId, "t1")
 })

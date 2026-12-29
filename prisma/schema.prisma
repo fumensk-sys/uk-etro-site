@@ -566,6 +566,7 @@ model RequestEvent {
 
   @@unique([requestId, idempotencyKey])
   @@index([requestId, createdAt])
+  @@index([requestId, toStatus, createdAt])
   @@index([actorId, createdAt])
 }
 
@@ -818,6 +819,7 @@ model MailMessage {
   @@index([messageId])
   @@index([sentAt])
   @@index([triageStatus])
+  @@index([state, triageStatus, receivedAt])
 }
 
 enum MailTriageStatus {

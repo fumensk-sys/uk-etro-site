@@ -1,7 +1,8 @@
+import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCurrentUser } from "@/lib/auth-server"
 import { writeSecurityAudit } from "@/lib/security/audit-log"
-import { createAdminContractHandlers } from "@/lib/admin-contracts-route"
+import { createAdminContractHandlers, DuplicateContractNumberError } from "@/lib/admin-contracts-route"
 
 function mapRow(row: {
   id: string
@@ -32,18 +33,25 @@ export const adminContractHandlers = createAdminContractHandlers({
     return rows.map(mapRow)
   },
   async createContract(input) {
-    const row = await prisma.contract.create({
-      data: {
-        contractNumber: input.number,
-        tenantId: input.tenantId,
-        premiseId: input.premiseId,
-        startDate: input.dateStart,
-        endDate: input.dateEnd,
-        monthlyRent: 0,
-        status: "ACTIVE",
-      },
-    })
-    return mapRow(row)
+    try {
+      const row = await prisma.contract.create({
+        data: {
+          contractNumber: input.number,
+          tenantId: input.tenantId,
+          premiseId: input.premiseId,
+          startDate: input.dateStart,
+          endDate: input.dateEnd,
+          monthlyRent: 0,
+          status: "ACTIVE",
+        },
+      })
+      return mapRow(row)
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new DuplicateContractNumberError()
+      }
+      throw error
+    }
   },
   async archiveContract(id) {
     const existing = await prisma.contract.findUnique({ where: { id } })
@@ -52,6 +60,11 @@ export const adminContractHandlers = createAdminContractHandlers({
     return mapRow(row)
   },
   writeAudit: async (event) => {
-    await writeSecurityAudit({ type: event.type as "CONTRACT_CREATED", success: event.success, userId: event.userId })
+    await writeSecurityAudit({
+      type: event.type as "CONTRACT_CREATED" | "CONTRACT_ARCHIVED",
+      success: event.success,
+      userId: event.userId,
+      metadata: event.metadata ?? null,
+    })
   },
 })

@@ -124,6 +124,8 @@ test("BUG-02 (PG): все 7 подтверждённых индексов при
     "Request_assignedToId_status_idx",
     "Request_authorId_isPlanned_createdAt_idx",
     "Request_premiseId_idx",
+    "RequestEvent_requestId_toStatus_createdAt_idx",
+    "MailMessage_state_triageStatus_receivedAt_idx",
   ]
   const rows = await prisma.$queryRaw<Array<{ indexname: string }>>`
     SELECT indexname

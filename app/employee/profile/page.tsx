@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 import { LogOut } from "lucide-react"
+import { LogoutForm } from "@/components/auth/logout-form"
 import { PwaGuide } from "@/components/employee/pwa-guide"
 import { getCurrentUserFromCookies } from "@/lib/auth-server"
 
@@ -30,12 +31,12 @@ export default async function EmployeeProfilePage() {
           <p className="mt-2 break-all text-base text-muted-foreground">{currentUser.email}</p>
         </section>
         <PwaGuide />
-        <form action="/logout" method="get">
+        <LogoutForm>
           <button type="submit" className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-card font-semibold text-destructive">
             <LogOut className="h-5 w-5" aria-hidden />
             Выйти
           </button>
-        </form>
+        </LogoutForm>
       </main>
     </>
   )

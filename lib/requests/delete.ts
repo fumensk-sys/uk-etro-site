@@ -23,7 +23,7 @@ export async function deleteRequest(input: AdminDeleteInput): Promise<AdminDelet
 
   const [requestFiles, legacyAttachments] = await Promise.all([
     prisma.storedFile.findMany({
-      where: { ownerKind: "request", ownerId: request.id },
+      where: { ownerKind: { in: ["request", "requestPhoto"] }, ownerId: request.id },
       select: { id: true, storageKey: true, variants: { select: { storageKey: true } } },
     }),
     prisma.requestAttachment.findMany({ where: { requestId: request.id }, select: { fileUrl: true } }),

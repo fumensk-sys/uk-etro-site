@@ -1,9 +1,11 @@
 import type { Actor } from "@/lib/api/with-auth"
 import { decideAccess as decideProductionAccess, type AccessDecision } from "@/lib/access/policy"
+import { audit } from "@/lib/audit/log"
 import { readSessionFromRequest } from "@/lib/auth/session-service"
 import { prisma } from "@/lib/prisma"
 import { isProductionRole } from "@/lib/role-policy"
 import { consumeRateLimit, getClientAddress, RATE_LIMITS } from "@/lib/security/request-security"
+import { SENSITIVE_OWNER_KINDS } from "./files-route"
 import { resolveStoragePath, type StoredFileRecord } from "./store"
 import {
   parsePreviewQuery,
@@ -26,6 +28,7 @@ export type FilePreviewRouteDeps = {
   decideAccess?: (actor: FileActor, target: { kind: string; id: string; action: string }) => Promise<AccessDecision>
   consumeRateLimit?: typeof consumeRateLimit
   resolvePath?: (storageKey: string) => string
+  audit?: typeof audit
   preview?: PdfPreviewDeps
 }
 
@@ -97,6 +100,25 @@ export function createFilePreviewHandlers(deps: FilePreviewRouteDeps = {}) {
       pdfPath = resolvePath(file.storageKey)
     } catch {
       return notFound()
+    }
+
+    if (
+      SENSITIVE_OWNER_KINDS.has(file.ownerKind) &&
+      (query.mode === "meta" || (query.mode === "page" && query.page === 1))
+    ) {
+      await (deps.audit ?? audit)({
+        actorId: actor.id,
+        action: "file.preview",
+        entity: "StoredFile",
+        entityId: file.id,
+        after: {
+          ownerKind: file.ownerKind,
+          ownerId: file.ownerId,
+          purpose: file.purpose,
+          mode: query.mode,
+          page: query.mode === "page" ? query.page : null,
+        },
+      }).catch(() => undefined)
     }
 
     if (query.mode === "meta") {

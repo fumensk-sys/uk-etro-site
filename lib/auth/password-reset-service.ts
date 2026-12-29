@@ -34,6 +34,7 @@ export type PasswordResetRepository = {
   findUserByEmail(email: string): Promise<PasswordResetUser | null>
   createToken(input: { userId: string; tokenHash: string; expiresAt: Date }): Promise<PasswordResetTokenRecord>
   invalidateToken(id: string): Promise<void>
+  invalidateUserTokens?(userId: string, at?: Date): Promise<void>
   findValidToken(tokenHash: string, at: Date): Promise<PasswordResetTokenRecord | null>
   confirmReset(input: {
     tokenId: string
@@ -92,11 +93,13 @@ export function makePasswordResetService(deps: {
       return { ok: true, code: "ACCEPTED" }
     }
 
+    const now = clock()
     const raw = randomToken()
+    await deps.repository.invalidateUserTokens?.(user.id, now)
     const created = await deps.repository.createToken({
       userId: user.id,
       tokenHash: hashToken(raw),
-      expiresAt: new Date(clock().getTime() + TOKEN_TTL_MS),
+      expiresAt: new Date(now.getTime() + TOKEN_TTL_MS),
     })
 
     try {
@@ -152,6 +155,7 @@ type PrismaLike = {
   passwordResetToken: {
     create(args: unknown): Promise<PasswordResetTokenRecord>
     update(args: unknown): Promise<unknown>
+    updateMany(args: unknown): Promise<{ count: number }>
     findFirst(args: unknown): Promise<PasswordResetTokenRecord | null>
   }
   authSession: {
@@ -164,39 +168,66 @@ function getPrisma(): PrismaLike {
   return require("../prisma").prisma as PrismaLike
 }
 
-export function createPrismaPasswordResetRepository(): PasswordResetRepository {
+export function createPrismaPasswordResetRepository(prismaOverride?: PrismaLike): PasswordResetRepository {
+  const db = () => prismaOverride ?? getPrisma()
   return {
     findUserByEmail(email) {
-      return getPrisma().user.findUnique({
+      return db().user.findUnique({
         where: { email },
         select: { id: true, email: true, isActive: true },
       })
     },
-    createToken(input) {
-      return getPrisma().passwordResetToken.create({
-        data: {
-          userId: input.userId,
-          tokenHash: input.tokenHash,
-          expiresAt: input.expiresAt,
-        },
+    async createToken(input) {
+      const prisma = db()
+      const now = new Date()
+      return prisma.$transaction(async (tx) => {
+        await tx.passwordResetToken.updateMany({
+          where: { userId: input.userId, usedAt: null },
+          data: { usedAt: now },
+        })
+        return tx.passwordResetToken.create({
+          data: {
+            userId: input.userId,
+            tokenHash: input.tokenHash,
+            expiresAt: input.expiresAt,
+          },
+        })
       })
     },
     async invalidateToken(id) {
-      await getPrisma().passwordResetToken.update({
+      await db().passwordResetToken.update({
         where: { id },
         data: { usedAt: new Date() },
       })
     },
+    async invalidateUserTokens(userId, at = new Date()) {
+      await db().passwordResetToken.updateMany({
+        where: { userId, usedAt: null },
+        data: { usedAt: at },
+      })
+    },
     findValidToken(tokenHash, at) {
-      return getPrisma().passwordResetToken.findFirst({
+      return db().passwordResetToken.findFirst({
         where: { tokenHash, usedAt: null, expiresAt: { gt: at } },
       })
     },
     async confirmReset(input) {
-      const prisma = getPrisma()
+      const prisma = db()
       await prisma.$transaction(async (tx) => {
-        await tx.passwordResetToken.update({
-          where: { id: input.tokenId },
+        const consumed = await tx.passwordResetToken.updateMany({
+          where: {
+            id: input.tokenId,
+            userId: input.userId,
+            usedAt: null,
+            expiresAt: { gt: input.now },
+          },
+          data: { usedAt: input.now },
+        })
+        if (consumed.count === 0) {
+          throw new Error("INVALID_RESET")
+        }
+        await tx.passwordResetToken.updateMany({
+          where: { userId: input.userId, usedAt: null },
           data: { usedAt: input.now },
         })
         await tx.user.update({
@@ -246,8 +277,10 @@ export async function sendTenantAccountInvite(input: {
   if (!isSmtpConfigured()) return "not-configured"
 
   const repository = createPrismaPasswordResetRepository()
+  const now = new Date()
   const raw = randomBytes(32).toString("base64url")
-  const expiresAt = new Date(Date.now() + INVITE_TOKEN_TTL_MS)
+  const expiresAt = new Date(now.getTime() + INVITE_TOKEN_TTL_MS)
+  await repository.invalidateUserTokens?.(input.userId, now)
   const created = await repository.createToken({
     userId: input.userId,
     tokenHash: hashToken(raw),
@@ -294,7 +327,9 @@ type InviteMailDelivery = {
 }
 
 export function makePortalUserInviteService(deps: {
-  repository: Pick<PasswordResetRepository, "createToken" | "invalidateToken">
+  repository: Pick<PasswordResetRepository, "createToken" | "invalidateToken"> & {
+    invalidateUserTokens?: PasswordResetRepository["invalidateUserTokens"]
+  }
   isMailConfigured: () => boolean
   sendMail: (
     message: { to: string; subject: string; text: string },
@@ -314,8 +349,10 @@ export function makePortalUserInviteService(deps: {
     if (!deps.isMailConfigured()) return "not-configured"
 
     const normalizedEmail = input.email.trim().toLowerCase()
+    const now = clock()
     const raw = randomToken()
-    const expiresAt = new Date(clock().getTime() + INVITE_TOKEN_TTL_MS)
+    const expiresAt = new Date(now.getTime() + INVITE_TOKEN_TTL_MS)
+    await deps.repository.invalidateUserTokens?.(input.userId, now)
     const created = await deps.repository.createToken({
       userId: input.userId,
       tokenHash: hashToken(raw),

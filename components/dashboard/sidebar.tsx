@@ -30,6 +30,7 @@ import {
   RadioTower,
   FileCheck2,
 } from "lucide-react"
+import { clearUketroLocalStorage } from "@/lib/auth/client-storage"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -189,7 +190,7 @@ function SidebarContent({
             <p className="truncate text-xs text-muted-foreground" title={userEmail}>{roleLabel}</p>
           </div>
         </div>
-        <form action="/logout" method="get" className="mt-1">
+        <form action="/logout" method="get" className="mt-1" onSubmit={() => clearUketroLocalStorage()}>
           <button
             type="submit"
             className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-base font-medium text-destructive transition-colors hover:bg-destructive/10 lg:text-sm"

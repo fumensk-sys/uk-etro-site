@@ -1,8 +1,12 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { Prisma, type PrismaClient } from "@prisma/client"
 import * as XLSX from "xlsx"
+import { ApiError } from "../lib/api/errors"
+import type { Actor } from "../lib/api/with-auth"
 import type { CalcEvent, CalcReading } from "../lib/billing/calc"
 import { buildChargeLines, summarizeLines, type RunMeter } from "../lib/billing/charge-run"
+import { confirmChargeRun, createChargeRun } from "../lib/billing/charges-service"
 import { numberCell, toCsv, toXlsx, exportResponse, type ExportTable } from "../lib/billing/export"
 import { checkTariff, selectTariffs, type CurrentTariff } from "../lib/billing/tariffs"
 import { DEFAULT_BILLING_RULES } from "../lib/billing/calc"
@@ -280,4 +284,209 @@ test("export response is a private attachment with the right type", async () => 
   assert.equal(xlsx.headers.get("Content-Type"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
   const bytes = new Uint8Array(await xlsx.arrayBuffer())
   assert.deepEqual([...bytes.slice(0, 2)], [0x50, 0x4b])
+})
+
+test("BUG-03: archived premise in MeterShare yields SHARES_INVALID instead of charging an archived premise", () => {
+  const lines = buildChargeLines({
+    period: "2026-09",
+    buildingId: "b1",
+    meters: [
+      runMeter("shared-archived", {
+        isShared: true,
+        shares: [
+          { premiseId: "P-1", percent: "60", isArchived: false },
+          { premiseId: "P-2", percent: "40", isArchived: true },
+        ],
+        readings: [reading("s-aug", "2026-08", "2026-08-31", "10"), reading("s-sep", "2026-09", "2026-09-30", "20")],
+      }),
+    ],
+    tariffs: [current("water")],
+    rules: DEFAULT_BILLING_RULES,
+  })
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].status, "ISSUE")
+  assert.equal(lines[0].issueCode, "SHARES_INVALID")
+  assert.match(lines[0].issueMessage ?? "", /архивное помещение/)
+})
+
+test("BUG-03: createChargeRun uses batch chargeLine.createMany with Prisma.Decimal and confirmChargeRun rejects stale readingIds with 409 STALE_CHARGE_RUN", async () => {
+  const admin: Actor = {
+    id: "admin-1",
+    role: "ADMIN",
+    email: "admin@uketro.test",
+    firstName: "Админ",
+    lastName: "УК",
+    departmentId: null,
+    sessionId: "s-1",
+  }
+
+  let createdRunData: Record<string, unknown> | null = null
+  let createdManyLines: Array<Record<string, unknown>> = []
+  const readingStates = new Map<string, { id: string; activeKey: string | null; status: "CONFIRMED" | "SUBMITTED" | "RETURNED" }>([
+    ["r-aug", { id: "r-aug", activeKey: "m-1:2026-08", status: "CONFIRMED" }],
+    ["r-sep", { id: "r-sep", activeKey: "m-1:2026-09", status: "CONFIRMED" }],
+  ])
+
+  const fakeTx = {
+    $queryRaw: async () => [{ pg_advisory_xact_lock: "" }],
+    meter: {
+      findMany: async () => [
+        {
+          id: "m-1",
+          serialNumber: "E-101",
+          resource: "ELECTRICITY",
+          unit: "кВт·ч",
+          coefficient: new Prisma.Decimal("10"),
+          installedAt: new Date("2025-01-01T00:00:00.000Z"),
+          initialValue: new Prisma.Decimal("0"),
+          periodStartDay: 1,
+          premiseId: null,
+          isShared: true,
+          isArchived: false,
+          shares: [
+            { premiseId: "p-1", percent: new Prisma.Decimal("70"), premise: { isArchived: false } },
+            { premiseId: "p-2", percent: new Prisma.Decimal("30"), premise: { isArchived: false } },
+          ],
+          readings: [
+            {
+              id: "r-aug",
+              kind: "REGULAR",
+              period: "2026-08",
+              readAt: new Date("2026-08-31T00:00:00.000Z"),
+              value: new Prisma.Decimal("100"),
+              status: "CONFIRMED",
+            },
+            {
+              id: "r-sep",
+              kind: "REGULAR",
+              period: "2026-09",
+              readAt: new Date("2026-09-30T00:00:00.000Z"),
+              value: new Prisma.Decimal("125"),
+              status: "CONFIRMED",
+            },
+          ],
+          events: [],
+        },
+      ],
+    },
+    tariff: {
+      findMany: async () => [
+        {
+          id: "t-1",
+          version: 1,
+          name: "Электроэнергия",
+          resource: "ELECTRICITY",
+          buildingId: "b-1",
+          unit: "кВт·ч",
+          price: new Prisma.Decimal("6.40"),
+          component: "",
+          vatRate: new Prisma.Decimal("0"),
+          priceWithVat: null,
+          validFrom: new Date("2026-01-01T00:00:00.000Z"),
+          validTo: null,
+        },
+      ],
+    },
+    chargeRun: {
+      findFirst: async () => null,
+      updateMany: async () => ({ count: 0 }),
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        createdRunData = data
+        return {
+          id: "run-1",
+          period: "2026-09",
+          buildingId: "b-1",
+          version: 1,
+          status: "DRAFT",
+          rules: data.rules,
+          totalAmount: data.totalAmount,
+          linesCount: data.linesCount,
+          issuesCount: data.issuesCount,
+          note: "",
+          createdAt: new Date("2026-10-05T10:00:00.000Z"),
+          confirmedAt: null,
+          building: { id: "b-1", name: "Корпус 1" },
+          createdBy: { id: admin.id, firstName: "Админ", lastName: "УК" },
+          confirmedBy: null,
+        }
+      },
+      findUniqueOrThrow: async () => ({
+        id: "run-1",
+        period: "2026-09",
+        buildingId: "b-1",
+        version: 1,
+        status: "DRAFT",
+        issuesCount: 0,
+      }),
+      findMany: async () => [],
+      update: async () => ({
+        id: "run-1",
+        period: "2026-09",
+        buildingId: "b-1",
+        version: 1,
+        status: "CONFIRMED",
+        rules: DEFAULT_BILLING_RULES,
+        totalAmount: new Prisma.Decimal("1600.00"),
+        linesCount: 2,
+        issuesCount: 0,
+        note: "",
+        createdAt: new Date("2026-10-05T10:00:00.000Z"),
+        confirmedAt: new Date("2026-10-05T10:05:00.000Z"),
+        building: { id: "b-1", name: "Корпус 1" },
+        createdBy: { id: admin.id, firstName: "Админ", lastName: "УК" },
+        confirmedBy: { id: admin.id, firstName: "Админ", lastName: "УК" },
+      }),
+    },
+    chargeLine: {
+      createMany: async ({ data }: { data: Array<Record<string, unknown>> }) => {
+        createdManyLines = data
+        return { count: data.length }
+      },
+      findMany: async () => createdManyLines.map((line) => ({ details: line.details })),
+    },
+    meterReading: {
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in
+          .map((id) => readingStates.get(id))
+          .filter((item): item is NonNullable<typeof item> => Boolean(item && item.activeKey !== null && item.status === "CONFIRMED"))
+          .map((item) => ({ id: item.id })),
+    },
+    auditLog: {
+      create: async () => ({}),
+    },
+  }
+
+  const fakeClient = {
+    building: { findUnique: async () => ({ id: "b-1" }) },
+    siteSetting: { findUnique: async () => null },
+    chargeRun: { findUnique: async () => ({ buildingId: "b-1", period: "2026-09" }) },
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(fakeTx),
+  } as unknown as PrismaClient
+
+  const run = await createChargeRun(admin, { period: "2026-09", buildingId: "b-1" }, {}, fakeClient)
+  assert.equal(run.totalAmount, "1600.00")
+  assert.ok(createdRunData)
+  assert.equal("lines" in (createdRunData as Record<string, unknown>), false, "вложенный lines.create заменён на chargeLine.createMany")
+  assert.equal((createdRunData as Record<string, unknown>).totalAmount instanceof Prisma.Decimal, true)
+  assert.equal(createdManyLines.length, 2)
+  assert.equal(createdManyLines[0].amount instanceof Prisma.Decimal, true)
+  assert.equal(createdManyLines[0].consumption instanceof Prisma.Decimal, true)
+  assert.equal(createdManyLines[0].sharePercent instanceof Prisma.Decimal, true)
+
+  // Если показание исправлено после расчёта (activeKey сброшен в null) → confirmChargeRun возвращает 409 STALE_CHARGE_RUN
+  readingStates.set("r-sep", { id: "r-sep", activeKey: null, status: "CONFIRMED" })
+  await assert.rejects(
+    confirmChargeRun(admin, "run-1", {}, {}, fakeClient),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.status === 409 &&
+      error.code === "STALE_CHARGE_RUN" &&
+      Array.isArray((error.details as { readingIds?: string[] })?.readingIds) &&
+      (error.details as { readingIds: string[] }).readingIds.includes("r-sep"),
+  )
+
+  // Когда все показания действующие и подтверждены → расчёт подтверждается
+  readingStates.set("r-sep", { id: "r-sep", activeKey: "m-1:2026-09", status: "CONFIRMED" })
+  const confirmed = await confirmChargeRun(admin, "run-1", {}, {}, fakeClient)
+  assert.equal(confirmed.status, "CONFIRMED")
 })
